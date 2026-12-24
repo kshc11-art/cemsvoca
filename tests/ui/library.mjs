@@ -30,7 +30,6 @@ test('자료를 가져오면 표현장은 그대로이고 검색에 자료실 �
 
   await settings(page);
   await pick(page, '자료.cemslib', packed(english()));
-  // 파일 안의 이름에 있는 말은 화면의 말로 바꾼다.
   await title(page, '영어 단어 자료');
   await page.getByRole('button', { name: '가져오기 24' }).waitFor();
   assert.deepEqual([await facts(page, 0), await facts(page, 1)], [['새로 24'], ['덱에 쓸 수 있음 22', '검색에만 나옴 2']]);
@@ -113,8 +112,6 @@ test('엑셀: 시트와 문제의 수, 이미 있는 줄, 저장 후 다시 넣�
   assert.deepEqual(await facts(page, 1), ['Words단어 5', 'Verbs표현 1', 'Notes 제외']);
   assert.deepEqual(await facts(page, 2), ['뜻 없음 1']);
   assert.deepEqual(await facts(page, 3), ['너무 짧은 예문 1']);
-  await press(page, '속성 2종');
-  assert.equal(await fact(page.locator('main'), 'CEFR').textContent(), '2');
   await press(page, '가져오기 4');
   await title(page, '가져오기 완료');
   assert.deepEqual(await facts(page, 0), ['자료실 28', '표현장 만난 후 표시']);

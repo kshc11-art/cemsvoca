@@ -8,7 +8,6 @@ import { fileKind, StoreError } from '../../store/index.ts';
 import { pickFile } from '../../device/index.ts';
 import { APP_VERSION } from '../../version.ts';
 import { clock, useApp, useAppState } from '../app.ts';
-import { uploadName } from '../attrs.ts';
 import { useBackup } from '../backup.ts';
 import { courseName, dateText, langName, langTag, num } from '../format.ts';
 import type { Opened } from '../imports.ts';
@@ -78,7 +77,7 @@ export function Settings() {
   const remove = (upload: Upload) => {
     setRemoving({ upload, isOpen: false });
     setBusy('upload');
-    void app.removeUpload(upload.id).then(() => { setBusy(null); setReport({ of: 'upload', text: `${uploadName(upload.name)} 삭제` }); }).catch(failed('upload'));
+    void app.removeUpload(upload.id).then(() => { setBusy(null); setReport({ of: 'upload', text: `${upload.name} 삭제` }); }).catch(failed('upload'));
   };
   const said = (of: Row) => (busy === of || (of === 'backup' && backup.isWaiting) ? '준비 중' : report?.of === of ? report.text : null);
   const words = wordsDeck(snapshot);
@@ -106,7 +105,7 @@ export function Settings() {
           <h2>자료</h2>
           <List hasDividers className="set-list">
             <ListItem label="가져오기" description={said('import') ?? '대화, 단어, 엑셀'} onClick={onImport} />
-            {uploads.map((u) => <ListItem key={u.id} label={<span data-learn>{uploadName(u.name)}</span>} description={`${langName(u.lang)} ${num(rowsIn(u))}`} onClick={() => setRemoving({ upload: u, isOpen: true })} />)}
+            {uploads.map((u) => <ListItem key={u.id} label={<span data-learn>{u.name}</span>} description={`${langName(u.lang)} ${num(rowsIn(u))}`} onClick={() => setRemoving({ upload: u, isOpen: true })} />)}
           </List>
           <div role="status" className="set-report">
             {report && <span className="vh">{report.text}</span>}
@@ -124,7 +123,7 @@ export function Settings() {
         <p className="set-version">버전 {APP_VERSION}</p>
       </Frame>
       <AlertDialog isOpen={asking !== null} onOpenChange={(open) => { if (!open) setAsking(null); }} title="백업 복원" description="이 기기의 기록 삭제 후 백업 내용으로 교체" actionLabel={asking?.bytes ? '교체' : '파일 선택'} cancelLabel="취소" onAction={onRestore} />
-      <AlertDialog isOpen={removing?.isOpen === true} onOpenChange={(open) => { if (!open && removing) setRemoving({ ...removing, isOpen: false }); }} title={`${uploadName(removing?.upload.name ?? '')} 삭제`} description="자료실에서 삭제 · 만난 표현과 복습은 그대로" actionLabel="삭제" cancelLabel="취소" onAction={() => { if (removing) remove(removing.upload); }} />
+      <AlertDialog isOpen={removing?.isOpen === true} onOpenChange={(open) => { if (!open && removing) setRemoving({ ...removing, isOpen: false }); }} title={`${removing?.upload.name ?? ''} 삭제`} description="자료실에서 삭제 · 만난 표현과 복습은 그대로" actionLabel="삭제" cancelLabel="취소" onAction={() => { if (removing) remove(removing.upload); }} />
       {sheet}
     </>
   );

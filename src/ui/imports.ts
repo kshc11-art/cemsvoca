@@ -8,7 +8,7 @@ export type Opened = { name: string; bytes: Uint8Array; kind: 'lib' | 'table' };
 type Sums = { added: number; changed: number; have: number; gone: number; usable: number; rows: number; total: number };
 export type Preview =
   | ({ kind: 'lib'; langs: Lang[]; file: LibFile; sha256: string } & Sums)
-  | ({ kind: 'table'; langs: Lang[]; plans: UploadPlan[]; sheets: { name: string; kind: Recognized['kind']; rows: number }[]; problems: { kind: UploadProblem; n: number }[]; attrs: { name: string; n: number }[] } & Sums);
+  | ({ kind: 'table'; langs: Lang[]; plans: UploadPlan[]; sheets: { name: string; kind: Recognized['kind']; rows: number }[]; problems: { kind: UploadProblem; n: number }[] } & Sums);
 
 async function sha256Of(bytes: Uint8Array): Promise<string> {
   const hash = await crypto.subtle?.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>);
@@ -52,7 +52,6 @@ async function previewTable(library: LibraryStore, name: string, bytes: Uint8Arr
     // 쓰지 않는 시트는 뒤에
     sheets: found.map((r) => ({ name: r.sheet, kind: r.kind, rows: kept.get(r.sheet) ?? 0 })).sort((a, b) => Number(a.kind === 'skip') - Number(b.kind === 'skip')),
     problems: [...problems].filter(([kind]) => kind !== 'in-clean').map(([kind, n]) => ({ kind, n })).sort((a, b) => b.n - a.n),
-    attrs: [...tally(plans.flatMap((p) => p.entries.flatMap((e) => Object.keys(e.attrs))))].map(([key, n]) => ({ name: key, n })).sort((a, b) => b.n - a.n),
     rows: sum((p) => p.counts.rows), added: sum((p) => p.counts.added), changed: sum((p) => p.counts.changed), usable: sum((p) => p.counts.deckable),
     gone: sum((p) => p.removed.length), have: sum((p) => p.counts.same) + (problems.get('in-clean') ?? 0), total: known.reduce((n, k) => n + Object.keys(k).length, 0) + sum((p) => p.counts.added - p.removed.length),
   };

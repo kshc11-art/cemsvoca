@@ -1,12 +1,10 @@
 // 단어 파일 가져오기: 읽는 중, 미리 보기, 저장 후. [가져오기]를 누르기 전에는 저장하지 않는다.
 import { useEffect, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
-import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import type { Lang } from '../../engine/index.ts';
 import { StoreError } from '../../store/index.ts';
 import { useApp } from '../app.ts';
-import { attrName, uploadName } from '../attrs.ts';
 import { num } from '../format.ts';
 import { DROPS, previewOf, PROBLEM, SHEET_KIND, troubleOf, type Opened, type Preview } from '../imports.ts';
 import { Fact, Facts } from '../parts/Facts.tsx';
@@ -45,7 +43,7 @@ export function Import({ file, onClose, onPick, onNewDeck }: Props) {
   };
 
   const top = <TopBar leave={{ label: '설정으로', icon: 'back', onPress: onClose }}><p className="step-title">가져오기</p></TopBar>;
-  const name = phase.at !== 'reading' && phase.at !== 'trouble' && phase.preview.kind === 'lib' ? uploadName(phase.preview.file.name) : file.name;
+  const name = phase.at !== 'reading' && phase.at !== 'trouble' && phase.preview.kind === 'lib' ? phase.preview.file.name : file.name;
   const fresh = phase.at === 'preview' ? phase.preview.added + phase.preview.changed : 0;
 
   return (
@@ -121,11 +119,6 @@ function Counted({ preview: p }: { preview: Preview }) {
               <h2 className="label">쓰지 않는 예문</h2>
               <Facts>{weak.map((x) => <Fact key={x.kind} name={PROBLEM[x.kind]} value={num(x.n)} />)}</Facts>
             </section>
-          )}
-          {p.attrs.length > 0 && (
-            <Collapsible trigger={`속성 ${p.attrs.length}종`} defaultIsOpen={false} className="import-attrs">
-              <Facts>{p.attrs.map((x) => <Fact key={x.name} name={attrName(x.name)} value={num(x.n)} />)}</Facts>
-            </Collapsible>
           )}
         </>
       )}

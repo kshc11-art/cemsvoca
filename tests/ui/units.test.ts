@@ -4,7 +4,7 @@ import test from 'node:test';
 import { builtinPacks } from '../../src/content/index.ts';
 import { adopt, dayOfYmd, lineSentence, makeDeck, removeDeck, type Snapshot, type Upload } from '../../src/engine/index.ts';
 import { applyChanges } from '../../src/ui/changes.ts';
-import { groupsOf as attrGroups, partsOf, registerParts, uploadName } from '../../src/ui/attrs.ts';
+import { groupsOf as attrGroups, partsOf, registerParts } from '../../src/ui/attrs.ts';
 import { presetsOf, queryText, sortsOf } from '../../src/ui/decks.ts';
 import { chipsOf, isPlain, sameFilter, tidy, toggle, toggleAttr } from '../../src/ui/filters.ts';
 import { courseName, dateText, dayOfIso, dayText, examName, farText, isoOf, posName, weekdayText } from '../../src/ui/format.ts';
@@ -72,7 +72,7 @@ test('필터의 이름표를 지우면 그것만 꺼진다', () => {
 });
 
 const UPLOAD: Upload = {
-  id: 'lib:en:x', name: '영어 정리본', bytes: 1, sha256: '', at: 1, lang: 'en', sheets: [],
+  id: 'lib:en:x', name: '영어 단어 자료', bytes: 1, sha256: '', at: 1, lang: 'en', sheets: [],
   attrs: { priority: { label: '우선순위', values: ['P1', 'P2'], src: '빈도' }, cefr: { label: 'CEFR', values: ['A1', 'A2', 'B1'], src: '공개 목록' }, register: { label: '격식', values: ['격식', '중립'] } },
 };
 
@@ -81,11 +81,11 @@ test('속성: 그룹의 순서와 값의 순서, 추정과 출처, 답 화면에
   const many = Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`v${i}`, n]));
   const groups = attrGroups({ register: { 중립: n, 격식: n }, cefr: { B1: n, A2: n }, kind: { word: n, expr: n }, sheet: { word: n }, topic: many }, [UPLOAD]);
   assert.deepEqual(groups.map((g) => [g.label, g.values.map((v) => v.label)]), [['종류', ['단어', '표현']], ['CEFR', ['A2', 'B1']], ['격식', ['격식', '중립']]], '값이 13종인 속성은 뺀다');
+  assert.deepEqual(attrGroups({ topic: { 일상: n }, register: { 중립: n }, medium: { 글: n }, cefr: { B1: n } }, [UPLOAD]).map((g) => g.name), ['cefr', 'medium', 'register', 'topic'], '추정뿐인 격식과 주제는 모르는 속성보다도 뒤다');
   const attrs = { cefr: { v: 'B1', by: 'source' as const }, priority: { v: 'P1', by: 'calc' as const }, register: { v: '격식', by: 'guess' as const }, list: { v: '가|나', by: 'source' as const } };
   assert.deepEqual(partsOf(attrs, [UPLOAD]).map((p) => [p.text, p.isGuess]), [['P1', false], ['CEFR B1', false], ['가', false], ['나', false], ['격식', true]]);
   assert.deepEqual(partsOf(attrs, [UPLOAD]).slice(0, 2).map((p) => p.from), ['우선순위 · 계산값 · 빈도', 'CEFR · 공개 목록']);
   assert.deepEqual([registerParts(attrs).length, registerParts({ register: { v: '중립', by: 'guess' } }).length], [1, 0]);
-  assert.deepEqual([uploadName('영어 정리본'), uploadName('내 단어.xlsx')], ['영어 단어 자료', '내 단어.xlsx']);
   assert.deepEqual([posName({ pos: '성어', kind: 'expr' }), posName({ pos: 'noun', kind: 'word' }), posName({ pos: 'V', kind: 'word' })], ['성어', '단어', '동사']);
 });
 

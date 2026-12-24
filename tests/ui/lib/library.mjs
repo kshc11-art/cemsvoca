@@ -38,7 +38,7 @@ export const english = (edit = (list) => list) => file(edit([
   })),
   entry('harbour', { ko: '마음에 품다', sense: 2, attrs: { cefr: 'C1' }, by: { cefr: 'guess' }, ex: [] }),
   entry('trellis', { ko: '격자 울타리', attrs: { priority: 'P3' }, by: { priority: 'calc' }, ex: [] }),
-]), { name: '영어 정리본' });
+]), { name: '영어 단어 자료' });
 
 const ZH_ATTRS = {
   priority: { label: '우선순위', values: ['P1', 'P2', 'P3'], src: '계산' }, tocfl: { label: 'TOCFL', values: ['N1', 'N2', 'L1', 'L2'], src: 'TOCFL' }, hsk: { label: 'HSK', values: ['1', '2', '3', '7-9'], src: 'HSK 3.0' },
@@ -53,7 +53,7 @@ export const chinese = () => file([
   ...ZH.map(([lemma, read, ko, text, koText, priority, tocfl, hsk], i) => entry(lemma, { lang: 'zh-TW', sheet: 'hsk', read, ko, pos: '명사', attrs: { priority, tocfl, hsk }, by: { priority: 'calc', tocfl: 'source', hsk: 'source' }, ex: [{ text, ko: koText }], z: 900 - i })),
   entry('亂', { lang: 'zh-TW', sheet: 'hsk', sense: 2, read: 'luàn', ko: '함부로', attrs: { hsk: '3' }, by: { hsk: 'source' }, ex: [{ text: '不要在路上亂丟東西。', ko: '길에 함부로 물건을 버리지 마라.' }] }),
   entry('地鐵', { lang: 'zh-TW', sheet: 'hsk', read: 'dìtiě', ko: '지하철', attrs: { hsk: '2' }, by: { hsk: 'source' }, extra: { tw: '捷運' }, more: ['tw:other'], ex: [{ text: '我每天坐地鐵去上班。', ko: '나는 매일 지하철로 출근한다.' }] }),
-], { lang: 'zh-TW', name: '중국어 정리본', attrs: ZH_ATTRS });
+], { lang: 'zh-TW', name: '중국어 단어 자료', attrs: ZH_ATTRS });
 
 export const packed = (lib) => gzipSync(JSON.stringify(lib));
 

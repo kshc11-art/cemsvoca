@@ -320,7 +320,6 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .import-trouble { display: grid; gap: 4px; }
 .import-trouble b { font-size: var(--font-size-lg); }
 .frame-import .facts { padding: 8px 16px; border-radius: 16px; background: var(--color-background-surface); }
-.import-attrs .astryx-collapsible-trigger { min-block-size: 48px; }
 .import-part { display: grid; gap: 8px; }
 
 /* ── 덱 ─────────────────────────────────────────── */

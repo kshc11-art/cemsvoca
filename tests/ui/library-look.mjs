@@ -26,7 +26,7 @@ async function newScreens(page) {
   await bring(page, english());
   await bring(page, chinese());
   await pick(page, '단어 모음.xlsx', table());
-  await press(page, '속성 2종');
+  await page.getByRole('button', { name: /^가져오기 \d/ }).waitFor();
   await check('엑셀 미리 보기');
   await press(page, /^가져오기 \d/, false);
   await page.getByRole('heading', { name: '가져오기 완료' }).waitFor();

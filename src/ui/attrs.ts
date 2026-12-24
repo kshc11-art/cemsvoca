@@ -9,7 +9,10 @@ const NAMES: Record<string, string> = {
   sheet: '종류', kind: '종류',
 };
 /** 필터와 조건에서 먼저 보이는 순서. 여기에 없는 것은 그 뒤에 이름순으로 */
-const ORDER = ['sheet', 'kind', 'priority', 'cefr', 'tocfl', 'hsk', 'list', 'tbcl', 'register', 'topic'];
+const ORDER = ['sheet', 'kind', 'priority', 'cefr', 'tocfl', 'hsk', 'list', 'tbcl'];
+/** 근거 목록이 없는 추정뿐이라 맨 뒤 */
+const LAST = ['formality', 'register', 'topic'];
+const rankOf = (name: string): number => (LAST.includes(name) ? ORDER.length + 1 + LAST.indexOf(name) : place(ORDER, name));
 const EXAMS = new Set(['cefr', 'hsk', 'tocfl', 'tbcl']);
 const KINDS: Record<string, string> = { word: '단어', expr: '표현', pattern: '문형' };
 const SHEETS: Record<string, string> = { word: '단어', expression: '표현', idiom: '숙어', phrasalverb: '구동사', collocation: '연어', pattern: '문형' };
@@ -40,7 +43,7 @@ export function groupsOf(counts: Counts, uploads: Upload[], lang?: Lang): AttrGr
   // 영어는 종류를 구동사, 숙어까지 나누고, 중국어의 자료는 한 종류라 단어와 굳은 표현으로 나눈다.
   const skip = lang?.startsWith('zh') || Object.keys(counts.sheet ?? {}).length < 2 ? 'sheet' : 'kind';
   return Object.entries(counts).filter(([name, values]) => name !== skip && Object.keys(values).length > (name === 'sheet' || name === 'kind' ? 1 : 0) && Object.keys(values).length <= VALUES_MAX)
-    .sort(([a], [b]) => place(ORDER, a) - place(ORDER, b) || attrName(a, uploads).localeCompare(attrName(b, uploads), 'ko'))
+    .sort(([a], [b]) => rankOf(a) - rankOf(b) || attrName(a, uploads).localeCompare(attrName(b, uploads), 'ko'))
     .map(([name, values]) => {
       const order = name === 'sheet' ? Object.keys(SHEETS) : name === 'kind' ? Object.keys(KINDS) : uploads.flatMap((u) => u.attrs?.[name]?.values ?? []);
       return {
@@ -60,7 +63,7 @@ function sourceOf(name: string, { by }: AttrValue, uploads: Upload[]): string {
 }
 
 export function partsOf(attrs: Record<string, AttrValue>, uploads: Upload[]): AttrPart[] {
-  return Object.entries(attrs).filter(([name]) => name !== 'pos').sort(([a], [b]) => place(ORDER, a) - place(ORDER, b))
+  return Object.entries(attrs).filter(([name]) => name !== 'pos').sort(([a], [b]) => rankOf(a) - rankOf(b))
     .flatMap(([name, a]) => a.v.split('|').map((v) => ({ name, text: fullName(name, v), isGuess: !isSure(a.by), from: `${attrName(name, uploads)} · ${sourceOf(name, a, uploads)}` })));
 }
 
@@ -72,8 +75,5 @@ export const registerParts = (attrs: Record<string, AttrValue>): AttrPart[] => p
 /** 단어 확인의 한 줄: 급수, 시험 목록, 중립이 아닌 격식 */
 export const answerParts = (attrs: Record<string, AttrValue>, uploads: Upload[]): AttrPart[] =>
   [...partsOf(attrs, uploads).filter(({ name }) => ['cefr', 'hsk', 'tocfl', 'list'].includes(name)), ...registerParts(attrs)];
-
-/** 올린 파일의 화면 이름 */
-export const uploadName = (name: string): string => name.replace(/\s*정리본$/, ' 단어 자료');
 
 export const isAiSentence = (s: Snapshot, ref: string): boolean => s.variants.find((v) => v.id === ref)?.origin === 'ai';
