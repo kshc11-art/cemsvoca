@@ -4,7 +4,7 @@ import { closeSheet, sheet } from './notebook.mjs';
 
 const PARAS = [
   'The ferry had been out of service since March, and most people in the village gave up waiting for it. They bought a second boat instead, a small grey one that smelled of diesel and oranges, and took turns at the wheel.',
-  'Mira was the last to learn. She put the lesson off for weeks because the engine scared her, and because her brother, who had crossed the bay every summer since he was nine, laughed whenever she held the fennick, the old mooring rope, as if it might bite.',
+  'Mira was the last to learn. She put it off for weeks because the engine scared her, and because her brother, who had crossed the bay every summer since he was nine, laughed whenever she held the fennick, the old mooring rope, as if it might bite.',
   'One quiet morning she went down to the harbour alone. The water was flat. She scraped the skerrils off the ladder, started the engine on the third try, and steered in a wide circle that brought her back to where she began, soaked and extremely pleased with herself.',
   'Nobody saw it. She told them anyway, and by evening the circle had become a crossing.',
 ];

@@ -678,7 +678,6 @@ IndexedDB 이름 `cems`, 버전 1(`src/store/db.ts`의 `STORES`, `DB_VERSION`). 
 
 - 검사: `checkShape`는 `variants[].more`를 아직 보지 않는다(모르는 칸으로 지나간다). 자리가 글 안인지의 검사를 더해야 한다.
 - 거둔 뜻이 자료실의 행이었으면 항목이 남는다(4.6). `Changes`에 항목을 지우는 칸이 없다.
-- 떨어져 쓰인 구동사 찾기가 주어를 넘어 걸리는 일이 있다(One quiet morning she went down에서 quiet down).
 - `source.private`의 값은 0.7.0에서 바깥으로 보내는 동의와 함께 정한다.
 
 ### 15.2 중국어 교재 변환(0.4.0에 첫 3과, 0.6.0에 나머지)
