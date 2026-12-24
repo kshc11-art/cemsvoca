@@ -6,7 +6,7 @@ import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import { useAnnounce } from '@astryxdesign/core/hooks';
 import type { Filter, Row } from '../../engine/index.ts';
 import { notebook, peekItem } from '../../engine/index.ts';
-import { isOpen, todayIn, useApp, useAppState } from '../app.ts';
+import { isUnderway, todayIn, useApp, useAppState } from '../app.ts';
 import { dateText, langTag, STATUS } from '../format.ts';
 import { chipsOf, isPlain, sameFilter, tidy, type Sort } from '../filters.ts';
 import { Icon } from '../icons.tsx';
@@ -45,14 +45,14 @@ export function Notebook() {
     { label: '북마크', n: counts.star, filter: { star: true }, isStar: true },
   ];
   const chips = quick.some((c) => sameFilter(c.filter, filter)) ? [] : chipsOf(filter, facets);
-  const open = isOpen(day);
+  const isGoing = isUnderway({ day, snapshot, now });
   const clear = () => {
     setQ('');
     save({});
   };
 
   const foot = counts.all === 0 ? null
-    : open ? <Button label="오늘 학습 이어 하기" size="lg" variant="primary" width="100%" onClick={() => app.openDay()} />
+    : isGoing ? <Button label="오늘 학습 이어 하기" size="lg" variant="primary" width="100%" onClick={() => app.openDay()} />
       : practice ? <Button label={`연습 이어 하기 ${practice.at + 1} / ${practice.limit}`} size="lg" variant="primary" width="100%" onClick={() => app.openPractice()} />
         : rows.length ? <Button label={`연습 ${rows.length}`} size="lg" variant="primary" width="100%" onClick={() => setSheet('practice')} />
           : null;

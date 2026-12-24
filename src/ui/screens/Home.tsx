@@ -4,7 +4,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import type { Snapshot } from '../../engine/index.ts';
 import { courseOf, homeSummary, stepOf } from '../../engine/index.ts';
-import { isOpen, todayIn, useApp, useAppState } from '../app.ts';
+import { isOpen, isUnderway, todayIn, useApp, useAppState } from '../app.ts';
 import { courseName, dateText, weekdayText } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { Frame, Title } from '../parts/Frame.tsx';
@@ -22,6 +22,7 @@ export function Home() {
   const open = isOpen(day) ? day : null;
   const record = snapshot.days.find((r) => r.day === today);
   const isDone = !open && home.doneToday;
+  const isGoing = isUnderway({ day, snapshot, now });
   const pack = snapshot.packs.find((p) => p.id === (isDone ? day?.touched[0] ?? home.pack?.id : home.pack?.id));
   const nth = snapshot.days.filter((r) => r.course === home.course && r.day < today).length + 1;
   // 한 날에는 실제로 한 시간, 하기 전에는 계획한 시간
@@ -39,8 +40,8 @@ export function Home() {
       foot={
         <div className="foot-stack">
           {isDone ? <Button label={day ? '오늘 기록' : '더 하기'} size="lg" variant="secondary" width="100%" onClick={() => app.openDay()} />
-            : <Button label={open ? '이어 하기' : '오늘 시작'} size="lg" variant="primary" width="100%" isDisabled={!home.course} onClick={() => app.openDay()} />}
-          {open && <Button label="오늘은 여기까지" size="md" variant="ghost" width="100%" onClick={() => { app.move(open.seq, { type: 'stop' }); app.openDay(); }} />}
+            : <Button label={isGoing ? '이어 하기' : '오늘 시작'} size="lg" variant="primary" width="100%" isDisabled={!home.course} onClick={() => app.openDay()} />}
+          {open && <Button label="오늘은 여기까지" size="md" variant="ghost" width="100%" onClick={() => app.endDay(open.seq)} />}
         </div>
       }
     >
@@ -60,7 +61,7 @@ export function Home() {
       </section>
       <section className="home-plan" aria-label="오늘 분량">
         <div className="home-sum">
-          <h2>{isDone ? '오늘 완료' : open ? '남은 시간' : '오늘'}{total > 0 && ` ${total}분`}</h2>
+          <h2>{isDone ? '오늘 완료' : isGoing ? '남은 시간' : '오늘'}{total > 0 && ` ${total}분`}</h2>
           <Counts list={ahead !== null ? [['내일 기한', ahead], ['대기', waiting(snapshot, today + 1)]] : [['오늘 기한', home.notebook.due], ['새 표현', isDone ? 0 : waiting(snapshot, today)]]} isEmpty={home.notebook.all === 0} />
         </div>
         <ul className="timebar">

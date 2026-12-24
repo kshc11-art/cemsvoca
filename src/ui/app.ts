@@ -43,6 +43,12 @@ export const todayIn = (s: Snapshot, c: Clock): number => Math.max(studyDay(c), 
 /** 오늘 시작했고 아직 마치지 않은 하루 */
 export const isOpen = (day: DayState | null): day is DayState => day !== null && day.phase !== 'done';
 
+/** 오늘을 시작했지만 완료한 날이 아님: 진행 중이거나, 복습 도중에 '여기까지'를 누른 날. 연습은 이때 시작할 수 없다(5.16) */
+export function isUnderway({ day, snapshot, now }: Pick<AppState, 'day' | 'snapshot' | 'now'>): boolean {
+  const record = snapshot.days.find((r) => r.day === todayIn(snapshot, now));
+  return isOpen(day) || (record?.started === true && !record.done);
+}
+
 /** 화면이 열리면서 나는 소리: 누른 순간에 시작한다 */
 export function openingSound(step: Step): { key: string; lines: string | string[]; lang: string } | null {
   if (step.kind === 'review') return screenSound(step.screen);
@@ -164,11 +170,18 @@ export function createApp(store: Store) {
     openDay(): void {
       closeOldDay();
       const now = clock();
-      const day = state.day ?? startDay(state.snapshot, now);
+      let day = state.day ?? startDay(state.snapshot, now);
+      // 복습 도중에 멈춘 날은 멈춘 자리부터 이어 간다.
+      if (day === state.day && day.phase === 'done' && isUnderway({ ...state, now })) day = dispatch(day, { type: 'more', at: day.seq }, now);
       set({ view: 'day', now });
       allowReload(false);
       if (day !== state.day) setDay(day);
       playOpening(day);
+    },
+    /** 홈에서 '오늘은 여기까지': 멈추고 영수증을 보인다 */
+    endDay(at: number): void {
+      this.move(at, { type: 'stop' });
+      set({ view: 'day', now: clock() });
     },
     /** at: 누른 화면의 seq. 같은 화면을 두 번 눌러도 한 번만 반영된다. 화면이 바뀌면 그 화면의 소리를 낸다 */
     move(at: number, e: DayMove): DayState | null {

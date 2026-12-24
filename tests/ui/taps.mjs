@@ -60,6 +60,27 @@ test('질문은 맞고 틀림을 보여 주고, 모두 맞힌 후 뜻을 열지 
   assert.ok(!(await finishDay(quick)).includes('shadow'));
 });
 
+test('복습 도중에 여기까지를 누른 날은 이어 할 수 있고, 그동안 연습은 시작하지 않는다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await restore(page, await history({ days: 4 }));
+  await press(page, '오늘 시작');
+  await settled(page);
+  await press(page, '홈으로');
+  await press(page, '오늘은 여기까지');
+  await page.getByRole('heading', { name: '오늘 여기까지' }).waitFor();
+  await settled(page);
+  await press(page, '닫기');
+  await page.getByRole('button', { name: '이어 하기' }).waitFor();
+  await page.getByRole('button', { name: /^표현장/ }).tap();
+  await press(page, '오늘 학습 이어 하기');
+  await settled(page);
+  assert.equal(await page.locator('.receipt').count(), 0);
+  assert.notEqual(await where(page), 'done');
+  await finishDay(page);
+  assert.equal((await rowsIn(page, 'days')).find((r) => r.day === TODAY).done, true);
+});
+
 test('신고한 문장은 다시 나오지 않고, 그 화면의 판정은 남지 않는다', LIMIT, async () => {
   const phone = await kit.phone();
   const page = await phone.open();

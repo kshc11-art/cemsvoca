@@ -22,7 +22,7 @@ export function Done({ day, summary, onMore, onImport, onClose }: Props) {
         </div>
       }
     >
-      <Receipt title={<Title>오늘 완료</Title>} when={`${dateText(day.day)}${summary.minutes ? ` ${summary.minutes}분` : ''}`}>
+      <Receipt title={<Title>{day.record.done ? '오늘 완료' : '오늘 여기까지'}</Title>} when={`${dateText(day.day)}${summary.minutes ? ` ${summary.minutes}분` : ''}`}>
         <Cut />
         <dl className="entries">
           {known + missed > 0 && <Entry name="기억한 표현" value={known} />}
