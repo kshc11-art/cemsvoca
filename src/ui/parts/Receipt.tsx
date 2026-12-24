@@ -1,7 +1,7 @@
 // 영수증: 하루와 연습의 마지막 화면.
 import type { ReactNode } from 'react';
-import type { DaySummary } from '../../engine/index.ts';
-import { dateText } from '../format.ts';
+import type { DaySummary, Item } from '../../engine/index.ts';
+import { dateText, langTag } from '../format.ts';
 
 export function Receipt({ title, when, children }: { title: ReactNode; when: string; children: ReactNode }) {
   return (
@@ -18,6 +18,12 @@ export const Cut = () => <hr className="cut" />;
 
 export function Entry({ name, value }: { name: ReactNode; value: ReactNode }) {
   return <div className="entry"><dt>{name}</dt><dd>{value}</dd></div>;
+}
+
+/** 여러 번 이어 틀려 쉬어 가는 표현. 없으면 줄도 없다 */
+export function HeldEntry({ items, lang }: { items: Item[]; lang: string }) {
+  if (!items.length) return null;
+  return <Entry name={<>보류한 표현 <span className="entry-steps" lang={langTag(lang)} data-learn>{items.map((it) => it.lemma).join(' · ')}</span></>} value={items.length} />;
 }
 
 /** 앞으로 14일의 날짜별 복습 수. 값은 엔진이 센 것 그대로다 */

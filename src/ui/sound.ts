@@ -15,13 +15,16 @@ export type SoundState = {
   end: Exclude<SpeakEnd, 'cancelled'> | null;
   /** 이 key의 소리를 끝까지 들은 횟수 */
   heard: number;
+  /** 이 key를 재생한 횟수. 한 줄도 들리지 않은 것은 세지 않는다 */
+  spent: number;
 };
 
-const IDLE: SoundState = { key: null, playing: false, line: null, read: 0, end: null, heard: 0 };
+const IDLE: SoundState = { key: null, playing: false, line: null, read: 0, end: null, heard: 0, spent: 0 };
 
 let state = IDLE;
 let run: AbortController | null = null;
 let startedAt = 0;
+let endedAt = -Infinity;
 const listeners = new Set<() => void>();
 const set = (next: SoundState) => {
   state = next;
@@ -33,7 +36,8 @@ function play(key: string, lines: string | string[], lang: string, options: { ga
   const mine = new AbortController();
   run = mine;
   startedAt = performance.now();
-  set({ key, playing: true, line: null, read: 0, end: null, heard: state.key === key ? state.heard : 0 });
+  const { heard, spent } = state.key === key ? state : IDLE;
+  set({ key, playing: true, line: null, read: 0, end: null, heard, spent });
   const total = typeof lines === 'string' ? 1 : lines.length;
   void speak(lines, langOf(lang)?.ttsLang ?? lang, {
     ...options,
@@ -42,8 +46,9 @@ function play(key: string, lines: string | string[], lang: string, options: { ga
   }).then(({ end, played }) => {
     if (run !== mine) return;
     run = null;
+    endedAt = performance.now();
     // 녹음처럼 다른 소리가 끊은 것이면 멈춘 것으로만 둔다.
-    set({ ...state, playing: false, line: null, end: end === 'cancelled' ? null : end, heard: state.heard + (played >= total ? 1 : 0) });
+    set({ ...state, playing: false, line: null, end: end === 'cancelled' ? null : end, heard: state.heard + (played >= total ? 1 : 0), spent: state.spent + (played > 0 ? 1 : 0) });
   });
 }
 
@@ -51,15 +56,18 @@ function stop(): void {
   const old = run;
   run = null;
   old?.abort();
-  if (state.playing) set({ ...state, playing: false, line: null });
+  if (!state.playing) return;
+  endedAt = performance.now();
+  set({ ...state, playing: false, line: null, spent: state.spent + (state.read > 0 ? 1 : 0) });
 }
 
 const TWICE_MS = 500;
 
-/** 듣기와 멈춤이 같은 자리에 있는 단추. 두 번 누름이 방금 시작한 소리를 멈추지 않는다 */
+/** 듣기와 멈춤이 같은 자리에 있는 단추. 막 시작한 소리를 멈추거나, 막 멈춘 소리를 다시 내지 않는다 */
 function toggle(...what: Parameters<typeof play>): void {
-  if (!state.playing || state.key !== what[0]) play(...what);
-  else if (performance.now() - startedAt > TWICE_MS) stop();
+  const now = performance.now();
+  if (state.key !== what[0]) play(...what);
+  else if (state.playing ? now - startedAt > TWICE_MS : now - endedAt > TWICE_MS) state.playing ? stop() : play(...what);
 }
 
 /** 다른 화면으로 옮길 때 */

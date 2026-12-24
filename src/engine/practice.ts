@@ -2,13 +2,13 @@ import type {
   Card, Clock, Filter, Grade, Item, LogEntry, PlannedScreen, PracticeEvent, PracticeState, PracticeStep, ReviewScreen, Snapshot, Status,
 } from './types.ts';
 import { dueAfter, isDue, nextDay, retrievability } from './memory.ts';
-import { blankRecord, emptyChanges, startedPacks, todayOf } from './plan.ts';
+import { blankRecord, cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
 import { buildReview } from './review.ts';
-import { log, reviewGrade, saidOtherwise } from './grading.ts';
+import { holdsOnMiss, log, reviewGrade, saidOtherwise } from './grading.ts';
 import { selection, statusOf } from './notebook.ts';
 import { cardKey, keyOf, lastByKey, must } from './util.ts';
-import { STEP_MAX_SECS } from './constants.ts';
+import { REVIEW_STEP_MAX_SECS } from './constants.ts';
 
 export const PRACTICE_SCREENS = 10;
 const PLAN_MAX = 200;
@@ -22,12 +22,13 @@ function plan(s: Snapshot, recent: LogEntry[], f: Filter, c: Clock): Plan {
   const rec = s.days.find((r) => r.day === today);
   const { rows, packOf } = selection(s, recent, f, today);
   const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags);
+  const cards = cardsOn(s, today);
   const queue: Card[] = [];
   const outside: string[] = [];
   const itemMap: Record<string, Item> = {};
   for (const row of rows) {
     itemMap[row.item.id] = row.item;
-    const own = s.cards.filter((k) => k.itemId === row.item.id && k.status !== 'suspended' && hasSentence(k, index));
+    const own = cards.filter((k) => k.itemId === row.item.id && k.status !== 'suspended' && hasSentence(k, index));
     // 상태나 방향으로 걸렀으면 그 카드만 묻는다
     const picked = own.filter((k) => (!f.dir?.length || f.dir.includes(k.dir)) && (!f.status?.length || f.status.includes(statusOf(k, today))));
     // 보류되었거나 쓸 문장이 없는 카드는 묻지 않는다
@@ -87,6 +88,7 @@ export function practiceStep(p: PracticeState): PracticeStep {
       kind: 'done',
       summary: {
         known: p.tally.known, missed: p.tally.missed, counted: p.tally.counted, tomorrow: p.tomorrow.length,
+        held: (p.heldNow ?? []).flatMap((id) => (p.items[id] ? [p.items[id]] : [])),
         missedNoCard: p.missedNoCard.map((id) => must(p.items[id])), canMore: p.at < p.screens.length,
       },
     };
@@ -98,9 +100,13 @@ export function practiceStep(p: PracticeState): PracticeStep {
       const card = must(p.cards[key]);
       const item = must(p.items[card.itemId]);
       // 후보와 복습 밖 항목은 연습으로 카드가 되지 않는다
-      if (card.status !== 'active') return { item, card, ifKnown: null, ifPartly: null, ifMissed: null };
+      if (card.status !== 'active') return { item, card, ifKnown: null, ifPartly: null, ifMissed: null, heldIfMissed: false };
       const partly = dueAfter(card, 2, p.day, 'ignore');
-      return { item, card, ifKnown: s.hinted ? partly : dueAfter(card, 3, p.day, 'ignore'), ifPartly: partly, ifMissed: dueAfter(card, 1, p.day, 'ignore') };
+      const holds = holdsOnMiss(card, isDue(card, p.day));
+      return {
+        item, card, ifKnown: s.hinted ? partly : dueAfter(card, 3, p.day, 'ignore'), ifPartly: partly,
+        ifMissed: holds ? null : dueAfter(card, 1, p.day, 'ignore'), heldIfMissed: holds,
+      };
     }),
   };
   return { kind: 'review', screen, index: p.at, total: p.limit };
@@ -125,7 +131,7 @@ export function practiceDispatch(p0: PracticeState, e: PracticeEvent, c: Clock):
   else {
     const screen = must(p.screens[p.at]);
     if (e.type !== 'flag' && (e.type === 'produce') !== (screen.dir === 'produce')) return p0;
-    extra.secs += Math.min(STEP_MAX_SECS, stay / 1000);
+    extra.secs += Math.min(REVIEW_STEP_MAX_SECS, stay / 1000);
     extra.screens++;
     p.record.usedRefs = [...new Set([...(p.record.usedRefs ?? []), screen.sentence.ref])];
     if (e.type === 'flag') p.changes.flags.push({ sentenceRef: screen.sentence.ref, at: c.ms, kind: 'odd', resolved: false });
@@ -163,7 +169,8 @@ function judge(p: PracticeState, e: Extract<PracticeEvent, { type: 'review' | 'p
     else log(p, c, before, before, 'practice', undefined, false, { ...extra, screen: no, targets: 1, sentenceRef: screen.sentence.ref });
     return;
   }
-  reviewGrade(p, c, key, g, screen, no, extra, { src: 'practice', countMiss: due, show: due });
+  const r = reviewGrade(p, c, key, g, screen, no, extra, { src: 'practice', countMiss: due, show: due });
+  if (r.held) p.heldNow = [...new Set([...(p.heldNow ?? []), before.itemId])];
   if (due) {
     p.tally.counted++;
     p.record.reviewed++;

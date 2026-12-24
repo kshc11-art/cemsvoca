@@ -1,5 +1,5 @@
 // 설계서 5.1과 8장의 고정값
-export const APP = '0.2.0';
+export const APP = '0.2.1';
 export const PARAMS = 'fsrs6-default-r90-m365';
 export const W = [
   0.212, 1.2931, 2.3065, 8.2956, 6.4133, 0.8334, 3.0194, 0.001, 1.8722, 0.1666, 0.796, 1.4835, 0.0614, 0.2629,
@@ -19,9 +19,13 @@ export const CANDIDATE_DAYS = 14;
 export const HOLD_CANDIDATES = 20;
 export const HOLD_DAYS = 2;
 export const SUSPEND_MISSES = 4;
+// '몰랐음'으로 쉬어 가는 표현이 스스로 돌아오기까지의 날(달력)
+export const HELD_REST_DAYS = 14;
 export const BACK_AFTER_DAYS = 7;
 export const START_MIN_SECS = 180;
 export const LINE_SECS = 45;
 export const FORECAST_DAYS = 14;
 // 화면 하나에 머문 시간으로 세는 상한. 닫았다 다시 연 사이의 시간이 구간 시간에 들어가지 않게 한다
 export const STEP_MAX_SECS = 300;
+// 복습 화면은 길어야 36초로 잡은 화면이다. 300초면 한 번 멈춘 것이 10분 과정의 복습 상한(240초)을 다 쓴다
+export const REVIEW_STEP_MAX_SECS = 60;

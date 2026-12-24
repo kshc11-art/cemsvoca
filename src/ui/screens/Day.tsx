@@ -41,7 +41,7 @@ export function Day() {
         </>
       );
     case 'listen':
-      return <Listen key={key} pack={step.pack} kind={step.again ? 'again' : 'first'} next={step.again ? '이어 따라 말하기' : step.pack.questions?.length ? '질문' : '줄 보기'} onNext={next} onLeave={onLeave} />;
+      return <Listen key={key} pack={step.pack} kind={step.again ? 'again' : 'first'} replays={step.replays} next={step.again ? '이어 따라 말하기' : step.pack.questions?.length ? '질문' : '줄 보기'} onNext={next} onLeave={onLeave} />;
     case 'questions':
       return <Questions key={key} pack={step.pack} onDone={(picked) => send({ type: 'answers', picked })} onLeave={onLeave} />;
     case 'lines':
@@ -51,7 +51,7 @@ export function Day() {
         ? <Listen key={key} pack={step.pack} kind="shadow" next="다음 단계" onNext={next} onLeave={onLeave} />
         : <Shadow key={key} pack={step.pack} at={step.line} onNext={next} onLeave={onLeave} />;
     case 'role':
-      return <Role key={key} step={step} onResult={(ok) => send({ type: 'role', ok })} onLeave={onLeave} />;
+      return <Role key={key} step={step} cards={day.cards} onResult={(ok) => send({ type: 'role', ok })} onLeave={onLeave} />;
     case 'tryout':
       return <Tryout key={key} step={step} today={day.day} onResult={(result) => send({ type: 'tryout', result })} onLeave={onLeave} />;
     case 'done':

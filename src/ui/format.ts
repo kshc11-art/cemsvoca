@@ -1,5 +1,5 @@
 // 화면에 쓰는 날짜와 이름.
-import type { Dir, Item, Status } from '../engine/index.ts';
+import type { Clock, Dir, Item, Status } from '../engine/index.ts';
 import { dateOf } from '../engine/index.ts';
 
 /** 12.24. */
@@ -7,6 +7,9 @@ export function dateText(day: number): string {
   const { m, d } = dateOf(day);
   return `${m}.${d}.`;
 }
+
+/** 그 학습일의 한낮. 엔진에 그날의 시각으로 넘긴다 */
+export const noonOf = (day: number): Clock => ({ ms: (day + 0.5) * 86_400_000, tz: 0 });
 
 /** 판정 단추와 목록: 오늘과 내일은 말로, 그 뒤는 날짜로 */
 export function dayText(day: number, today: number): string {

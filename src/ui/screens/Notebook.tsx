@@ -5,7 +5,7 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import { useAnnounce } from '@astryxdesign/core/hooks';
 import type { Filter, Row } from '../../engine/index.ts';
-import { notebook, peekItem } from '../../engine/index.ts';
+import { notebook, peekItem, resumeItem } from '../../engine/index.ts';
 import { isUnderway, todayIn, useApp, useAppState } from '../app.ts';
 import { dateText, langTag, STATUS } from '../format.ts';
 import { chipsOf, isPlain, sameFilter, tidy, type Sort } from '../filters.ts';
@@ -14,6 +14,8 @@ import { Frame, Title, TopBar } from '../parts/Frame.tsx';
 import { FilterSheet } from '../sheets/FilterSheet.tsx';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
 import { PracticeSheet } from '../sheets/PracticeSheet.tsx';
+
+const HELD: Filter = { status: ['held'] };
 
 export function Notebook() {
   const app = useApp();
@@ -42,6 +44,8 @@ export function Notebook() {
     { label: '오늘 기한', n: counts.due, filter: { status: ['due'] } },
     { label: '약함', n: counts.weak, filter: { status: ['weak'] } },
     { label: '최근 틀림', n: missed, filter: { recent: 'missed' } },
+    // 보류한 것이 있을 때만. 마지막 하나를 되돌린 직후에는 켜 둔 필터를 끌 수 있게 남긴다.
+    ...(counts.held > 0 || sameFilter(filter, HELD) ? [{ label: '보류', n: counts.held, filter: HELD }] : []),
     { label: '북마크', n: counts.star, filter: { star: true }, isStar: true },
   ];
   const chips = quick.some((c) => sameFilter(c.filter, filter)) ? [] : chipsOf(filter, facets);
@@ -51,10 +55,17 @@ export function Notebook() {
     save({});
   };
 
+  // 보류한 표현은 연습에서 묻지 않는다.
+  const askable = rows.filter((row) => row.status !== 'held').length;
+  const resume = (row: Row) => {
+    app.outside((s, c) => resumeItem(s, row.item.id, c));
+    announce(`${row.item.lemma} 내일 다시`);
+  };
+
   const foot = counts.all === 0 ? null
     : isGoing ? <Button label="오늘 학습 이어 하기" size="lg" variant="primary" width="100%" onClick={() => app.openDay()} />
       : practice ? <Button label={`연습 이어 하기 ${practice.at + 1} / ${practice.limit}`} size="lg" variant="primary" width="100%" onClick={() => app.openPractice()} />
-        : rows.length ? <Button label={`연습 ${rows.length}`} size="lg" variant="primary" width="100%" onClick={() => setSheet('practice')} />
+        : askable ? <Button label={`연습 ${askable}`} size="lg" variant="primary" width="100%" onClick={() => setSheet('practice')} />
           : null;
 
   return (
@@ -68,7 +79,7 @@ export function Notebook() {
                 <Button label="필터" icon={<Icon name="filter" size={18} />} size="sm" variant="secondary" className="pill" onClick={() => setSheet('filter')} />
                 {quick.map((c) => (
                   <ToggleButton key={c.label} label={`${c.label} ${c.n}`} size="sm" isPressed={sameFilter(c.filter, filter)} onPressedChange={() => save(c.filter)}>
-                    {c.isStar ? <Icon name="star" size={16} filled /> : c.label} <span className="num">{c.n}</span>
+                    <span className="quick-in">{c.isStar ? <Icon name="star" size={16} filled /> : c.label}<span className="num">{c.n}</span></span>
                   </ToggleButton>
                 ))}
               </div>
@@ -82,25 +93,25 @@ export function Notebook() {
                 </div>
               )}
             </div>
-            {rows.length ? <Rows rows={rows} langs={langs} today={today} onOpen={(row) => { if (row.hideKo) app.outside((s, c) => peekItem(s, row.item.id, c)); setItem(row.item.id); }} />
+            {rows.length ? <Rows rows={rows} langs={langs} today={today} onOpen={(row) => { if (row.hideKo) app.outside((s, c) => peekItem(s, row.item.id, c)); setItem(row.item.id); }} isHeldView={filter.status?.includes('held') ?? false} onResume={resume} />
               : <div className="empty"><h2>해당 표현 없음</h2><Button label={isPlain(filter) ? '전체 보기' : '필터 지우기'} variant="secondary" size="md" onClick={clear} /></div>}
           </>
         )}
       </Frame>
       <FilterSheet isOpen={sheet === 'filter'} filter={filter} sort={sort} facets={facets} count={(f) => notebook(snapshot, recent, tidy({ ...f, q: typed }), sort, now).rows.length} onDone={(f, s) => { save(f, s); setSheet(null); }} onClose={() => setSheet(null)} />
-      <PracticeSheet isOpen={sheet === 'practice'} filter={full} name={chipsOf(full, facets).map((c) => c.label).concat(typed ? [`검색 ${typed}`] : []).join(' · ') || '전체'} onClose={() => setSheet(null)} />
+      <PracticeSheet isOpen={sheet === 'practice'} filter={full} count={askable} name={chipsOf(full, facets).map((c) => c.label).concat(typed ? [`검색 ${typed}`] : []).join(' · ') || '전체'} onClose={() => setSheet(null)} />
       <ItemSheet itemId={item} onClose={() => setItem(null)} />
     </>
   );
 }
 
-type RowsProps = { rows: Row[]; langs: Map<string, string>; today: number; onOpen: (row: Row) => void };
+type RowsProps = { rows: Row[]; langs: Map<string, string>; today: number; onOpen: (row: Row) => void; isHeldView: boolean; onResume: (row: Row) => void };
 
 /** 이보다 길면 보이는 줄만 그린다 */
 const ALL_AT_ONCE = 200;
 const SPARE = 8;
 
-function Rows({ rows, langs, today, onOpen }: RowsProps) {
+function Rows({ rows, langs, today, onOpen, isHeldView, onResume }: RowsProps) {
   const list = useRef<HTMLUListElement>(null);
   const isLong = rows.length > ALL_AT_ONCE;
   const [view, setView] = useState({ from: 0, to: 30, height: 64 });
@@ -127,12 +138,14 @@ function Rows({ rows, langs, today, onOpen }: RowsProps) {
   const shown = isLong ? rows.slice(view.from, view.to) : rows;
   return (
     <ul className="nb-list" data-long={isLong || undefined} ref={list} style={isLong ? { paddingBlockStart: view.from * view.height, paddingBlockEnd: Math.max(0, rows.length - view.to) * view.height } : undefined}>
-      {shown.map((row, i) => <NotebookRow key={row.item.id} row={row} lang={langs.get(row.item.id) ?? 'zh-TW'} today={today} onOpen={onOpen} place={isLong ? [view.from + i + 1, rows.length] : undefined} />)}
+      {shown.map((row, i) => <NotebookRow key={row.item.id} row={row} lang={langs.get(row.item.id) ?? 'zh-TW'} today={today} onOpen={onOpen} canResume={row.status === 'held' || (isHeldView && row.cards.some((c) => c.status === 'held'))} onResume={onResume} place={isLong ? [view.from + i + 1, rows.length] : undefined} />)}
     </ul>
   );
 }
 
-function NotebookRow({ row, lang, today, onOpen, place }: { row: Row; lang: string; today: number; onOpen: (row: Row) => void; place?: [number, number] }) {
+type RowProps = { row: Row; lang: string; today: number; onOpen: (row: Row) => void; /** 보류한 줄, 또는 보류 필터에서 한 방향이라도 보류한 줄 */ canResume: boolean; onResume: (row: Row) => void; place?: [number, number] };
+
+function NotebookRow({ row, lang, today, onOpen, canResume, onResume, place }: RowProps) {
   const { item, status, nextDay, star, hideKo } = row;
   // 오늘 기한이면 '오늘', 날짜가 있으면 날짜, 없으면 상태의 이름
   const when = status === 'due' ? '오늘' : nextDay === undefined ? STATUS[status] : nextDay <= today ? '오늘' : dateText(nextDay);
@@ -145,6 +158,7 @@ function NotebookRow({ row, lang, today, onOpen, place }: { row: Row; lang: stri
         <span className="nb-ko">{hideKo ? <><span className="vh">뜻 가림</span><i className="nb-hidden" style={{ inlineSize: `${Math.min(12, [...item.ko].length)}em` }} aria-hidden="true" /></> : <span data-learn>{item.ko}</span>}</span>
         <span className="nb-mark">{status === 'weak' && '약함'}{star && <><span className="vh">북마크</span><Icon name="star" size={14} filled /></>}</span>
       </button>
+      {canResume && <Button label={`${item.lemma} 다시 복습`} variant="secondary" size="sm" onClick={() => onResume(row)}>다시 복습</Button>}
     </li>
   );
 }
