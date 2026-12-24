@@ -49,6 +49,8 @@ function Body({ isOpen, onClose, newIn, onImport }: Props) {
   };
   // 오늘 학습을 시작한 후에 켠 덱은 다음 학습일부터 나온다.
   const isLater = (deck: Deck) => day?.day === today && day.check?.deck.id !== deck.id;
+  const started = snapshot.days.find((r) => r.day === today && r.started);
+  const courseNote = (id: string) => (!started || courses.length > 1 ? '' : chosen.includes(id) ? (started.course === id ? '' : ' · 내일부터') : started.course === id ? ' · 오늘까지' : '');
 
   if (isNew) return <NewDeck isOpen={isOpen} lang={newIn} onBack={() => setNew(false)} onClose={onClose} />;
   return (
@@ -62,7 +64,7 @@ function Body({ isOpen, onClose, newIn, onImport }: Props) {
           {courses.map(({ id, packs }) => (
             <li key={id} className="deck">
               <Switch
-                label={courseName(id)} description={`대화 ${packs.length}편`} labelPosition="start" labelSpacing="spread" width="100%" value={chosen.includes(id)}
+                label={courseName(id)} description={`대화 ${packs.length}편${courseNote(id)}`} labelPosition="start" labelSpacing="spread" width="100%" value={chosen.includes(id)}
                 onChange={(on) => app.saveSettings({ courses: on ? [...chosen, id] : chosen.filter((c) => c !== id), levels: { [id]: 1, ...snapshot.settings.levels } })}
               />
             </li>

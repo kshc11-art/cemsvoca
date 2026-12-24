@@ -71,7 +71,8 @@ const TROUBLE: Record<FileErrorCode, string> = {
 export function troubleOf(error: unknown): { text: string; details: string[] } {
   if (!(error instanceof FileError)) return { text: '파일 읽기 안 됨', details: [] };
   if (error.details[0] === 'no-sheet') return { text: '단어와 뜻 열이 있는 시트 없음', details: [] };
-  return { text: TROUBLE[error.code], details: error.details };
+  // 사유는 파일을 만든 쪽이 읽을 것이지만 화면에는 화면의 말로 쓴다.
+  return { text: TROUBLE[error.code], details: error.details.map((d) => d.replaceAll('토막', '표시')) };
 }
 
 export const PROBLEM: Record<UploadProblem, string> = {

@@ -149,6 +149,7 @@ test('틀린 파일은 사유가 나오고 저장된 것이 없다. 백업과 �
     await pick(page, name, bytes);
     await page.getByRole('alert').getByText(said).waitFor();
     await page.getByText('바뀐 것 없음').waitFor();
+    assert.doesNotMatch(await page.locator('main').textContent(), /토막/);
     await settled(page);
     await press(page, '설정으로');
     await settled(page);

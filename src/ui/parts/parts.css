@@ -26,8 +26,8 @@
   border-block-end: 3px solid transparent;
   transition: color var(--duration-fast), border-color var(--duration-fast), background-color var(--duration-fast);
 }
-.words[data-script='latin'] { column-gap: 7px; }
-.words[data-script='latin'] .word { column-gap: 7px; }
+/* 로마자는 낱말 사이가 글자 크기를 따라 벌어진다. */
+.words[data-script='latin'], .words[data-script='latin'] .word { column-gap: calc(var(--font-size-base) * .42); }
 button.word { position: relative; min-inline-size: 38px; justify-content: center; border-radius: 6px 6px 0 0; border-block-end: 3px solid transparent; }
 button.word::after { content: ''; position: absolute; inset: -2px -3px -5px; }
 button.word:active { background: var(--color-accent-muted); }

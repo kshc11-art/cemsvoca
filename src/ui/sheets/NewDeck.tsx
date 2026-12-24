@@ -40,7 +40,8 @@ export function NewDeck({ isOpen, lang: first, onBack, onClose }: Props) {
 
   const query = useMemo(() => (draft ? deckQuery({ lang, ...draft.query }) : null), [lang, draft?.query]);
   const { members, isSlow } = useCount(query, draft?.sort);
-  const total = members?.ids.length ?? null;
+  // 언어를 바꾼 직후에는 앞 언어의 수가 남아 있지 않게 한다.
+  const total = draft ? members?.ids.length ?? null : null;
   const own = presets.find((p) => p.key === draft?.key);
   const shownName = name ?? deckName(lang, own?.label ?? '단어');
   const status = useMemo(() => {

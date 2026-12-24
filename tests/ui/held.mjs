@@ -54,6 +54,11 @@ test('네 번째 몰랐음은 날짜 대신 보류로 보이고, 영수증은 �
   assert.equal(await page.locator('.nb-row').count(), 1);
   assert.equal(await page.getByRole('button', { name: /^연습/ }).count(), 0, '보류만 있으면 연습할 것이 없다');
   await audit(page, '보류 필터');
+  // 스스로 돌아올 날은 자세히에 있다: 14일 후
+  await page.locator('.nb-row > button').first().tap();
+  await page.getByRole('dialog').getByText('자주 틀려 보류 · 1.7. 다시').waitFor();
+  await page.getByRole('dialog').getByRole('button', { name: '닫기' }).tap();
+  await page.waitForFunction(() => !document.querySelector('dialog[open]'));
   await page.getByRole('button', { name: `${lemma} 다시 복습` }).tap();
   await page.getByRole('heading', { name: '해당 표현 없음' }).waitFor();
   assert.equal((await suspended(page)).length, 0);
