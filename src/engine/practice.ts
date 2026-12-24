@@ -5,7 +5,7 @@ import { dueAfter, isDue, nextDay, retrievability } from './memory.ts';
 import { blankRecord, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
 import { buildReview } from './review.ts';
-import { log, reviewGrade, saidOtherwise } from './grading.ts';
+import { holdsOnMiss, log, reviewGrade, saidOtherwise } from './grading.ts';
 import { selection, statusOf } from './notebook.ts';
 import { cardKey, keyOf, lastByKey, must } from './util.ts';
 import { STEP_MAX_SECS } from './constants.ts';
@@ -87,6 +87,7 @@ export function practiceStep(p: PracticeState): PracticeStep {
       kind: 'done',
       summary: {
         known: p.tally.known, missed: p.tally.missed, counted: p.tally.counted, tomorrow: p.tomorrow.length,
+        held: (p.heldNow ?? []).flatMap((id) => (p.items[id] ? [p.items[id]] : [])),
         missedNoCard: p.missedNoCard.map((id) => must(p.items[id])), canMore: p.at < p.screens.length,
       },
     };
@@ -98,9 +99,13 @@ export function practiceStep(p: PracticeState): PracticeStep {
       const card = must(p.cards[key]);
       const item = must(p.items[card.itemId]);
       // 후보와 복습 밖 항목은 연습으로 카드가 되지 않는다
-      if (card.status !== 'active') return { item, card, ifKnown: null, ifPartly: null, ifMissed: null };
+      if (card.status !== 'active') return { item, card, ifKnown: null, ifPartly: null, ifMissed: null, heldIfMissed: false };
       const partly = dueAfter(card, 2, p.day, 'ignore');
-      return { item, card, ifKnown: s.hinted ? partly : dueAfter(card, 3, p.day, 'ignore'), ifPartly: partly, ifMissed: dueAfter(card, 1, p.day, 'ignore') };
+      const holds = holdsOnMiss(card, isDue(card, p.day));
+      return {
+        item, card, ifKnown: s.hinted ? partly : dueAfter(card, 3, p.day, 'ignore'), ifPartly: partly,
+        ifMissed: holds ? null : dueAfter(card, 1, p.day, 'ignore'), heldIfMissed: holds,
+      };
     }),
   };
   return { kind: 'review', screen, index: p.at, total: p.limit };
@@ -163,7 +168,8 @@ function judge(p: PracticeState, e: Extract<PracticeEvent, { type: 'review' | 'p
     else log(p, c, before, before, 'practice', undefined, false, { ...extra, screen: no, targets: 1, sentenceRef: screen.sentence.ref });
     return;
   }
-  reviewGrade(p, c, key, g, screen, no, extra, { src: 'practice', countMiss: due, show: due });
+  const r = reviewGrade(p, c, key, g, screen, no, extra, { src: 'practice', countMiss: due, show: due });
+  if (r.held) p.heldNow = [...new Set([...(p.heldNow ?? []), before.itemId])];
   if (due) {
     p.tally.counted++;
     p.record.reviewed++;

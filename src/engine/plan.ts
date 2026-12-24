@@ -1,6 +1,6 @@
 import type { Card, Clock, DayRecord, DayState, Item, Pack, PackProgress, Snapshot, Stage } from './types.ts';
 import {
-  BACK_AFTER_DAYS, EST_SAMPLE, EST_SCALE, FORECAST_DAYS, HOLD_CANDIDATES, HOLD_DAYS, HOLD_REVIEW_SHARE, NEW_CARDS_PER_DAY, SHARE,
+  BACK_AFTER_DAYS, HELD_REST_DAYS, EST_SAMPLE, EST_SCALE, FORECAST_DAYS, HOLD_CANDIDATES, HOLD_DAYS, HOLD_REVIEW_SHARE, NEW_CARDS_PER_DAY, SHARE,
 } from './constants.ts';
 import { studyDay } from './day.ts';
 import { nextDay } from './memory.ts';
@@ -38,6 +38,12 @@ export function unstarted(s: Snapshot, course: string): Pack[] {
     .sort((a, b) => rank(a) - rank(b) || (a.order ?? 0) - (b.order ?? 0) || (a.id < b.id ? -1 : 1));
 }
 
+/** '몰랐음'으로 쉬어 가는 카드가 돌아올 날이 되었는지. 0.2.0의 기록은 마지막 복습일에서 센다 */
+export function rested(card: Card, today: number): boolean {
+  if (card.status !== 'suspended' || card.heldBy !== 'misses' || card.s === undefined) return false;
+  return today - (card.heldDay ?? card.lastDay ?? today) >= HELD_REST_DAYS;
+}
+
 /** 문장을 낼 수 있는 묶음: 진행 중이거나 종료한 것 */
 export function startedPacks(s: Snapshot): Set<string> {
   return new Set(s.progress.filter((p) => p.status === 'active' || p.status === 'done').map((p) => p.packId));
@@ -65,7 +71,13 @@ export function startDay(s: Snapshot, c: Clock): DayState {
   const cards: Card[] = [];
   for (const card of s.cards) {
     if (expired(card, day, s.days)) changes.removedCards.push({ itemId: card.itemId, dir: card.dir });
-    else cards.push(card);
+    else if (rested(card, day)) {
+      // '몰랐음'이 이어져 쉬어 가던 표현은 14일 후 스스로 돌아온다(5.9)
+      const { heldBy: _h, heldDay: _d, checkDay: _c, ...rest } = card;
+      const back: Card = { ...rest, status: 'active', lapses: 0, dueDay: day };
+      changes.cards.push(back);
+      cards.push(back);
+    } else cards.push(card);
   }
 
   const courseOfCard = (card: Card) => {

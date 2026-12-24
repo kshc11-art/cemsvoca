@@ -62,7 +62,7 @@ test('8장 규칙 1: 기한이 된 카드의 연습 판정은 그날의 복습(�
   assert.deepEqual([homeSummary(w.s, at(3)).dueItems, homeSummary(w.s, at(3)).notebook.due], [0, 0], '홈의 예정에서도 곧 빠짐');
   const done = pr.step;
   assert.ok(done.kind === 'done');
-  assert.deepEqual(done.summary, { known: 1, missed: 0, counted: 1, tomorrow: 0, missedNoCard: [], canMore: false });
+  assert.deepEqual(done.summary, { known: 1, missed: 0, counted: 1, tomorrow: 0, held: [], missedNoCard: [], canMore: false });
   assert.deepEqual(w.s.days.find((r) => r.day === 3), { ...dayRec(3, { done: false, course: null }), reviewed: 1, extra: { secs: 5, screens: 1 }, usedRefs: [`${P}/L3`] });
 });
 

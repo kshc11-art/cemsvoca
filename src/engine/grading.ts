@@ -45,8 +45,13 @@ export type GradeHow = {
   show: boolean;
 };
 
+/** 지금 '몰랐음'이면 쉬어 가게 되는 카드인지(5.9) */
+export function holdsOnMiss(card: Card, counts: boolean): boolean {
+  return counts && card.lapses + 1 >= SUSPEND_MISSES;
+}
+
 /** 문장 화면의 판정 하나(5.4, 5.5). 기한 전의 성공은 상태를 바꾸지 않는다 */
-export function reviewGrade(d: Board, c: Clock, key: string, g: Grade, screen: PlannedScreen, screenNo: number, extra: LogExtra, how: GradeHow): { changed: boolean; wasNew: boolean } {
+export function reviewGrade(d: Board, c: Clock, key: string, g: Grade, screen: PlannedScreen, screenNo: number, extra: LogExtra, how: GradeHow): { changed: boolean; wasNew: boolean; held: boolean } {
   const before = must(d.cards[key]);
   const res = grade(before, g, d.day, 'ignore');
   const ref = screen.sentence.ref;
@@ -56,11 +61,14 @@ export function reviewGrade(d: Board, c: Clock, key: string, g: Grade, screen: P
     card.lastMs = c.ms;
     delete card.hinted;
   }
-  if (g === 1 && how.countMiss) {
-    card.lapses = before.lapses + 1;
-    if (card.lapses >= SUSPEND_MISSES) {
+  if (how.countMiss) {
+    // 이어진 '몰랐음'만 센다. 전체로 세면 오래 본 표현이 모두 언젠가 쉬어 가게 된다
+    if (g === 1) card.lapses = before.lapses + 1;
+    else if (g === 3 && res.changed && before.lapses > 0) card.lapses = 0;
+    if (holdsOnMiss(before, how.countMiss) && g === 1) {
       card.status = 'suspended';
       card.heldBy = 'misses';
+      card.heldDay = d.day;
     }
   }
   if (how.show || card !== before) putCard(d, card);
@@ -68,7 +76,7 @@ export function reviewGrade(d: Board, c: Clock, key: string, g: Grade, screen: P
     ...extra, screen: screenNo, targets: screen.targets.length, hinted: screen.hinted || undefined,
     sentenceRef: ref, sentenceShown: n, peeked: res.peeked || undefined,
   });
-  return { changed: res.changed, wasNew: res.changed && before.status === 'candidate' };
+  return { changed: res.changed, wasNew: res.changed && before.status === 'candidate', held: card.status === 'suspended' };
 }
 
 /** '다른 말로 함': 상태는 그대로, 카드는 다음 날 뜻과 함께 다시 나온다(5.5) */

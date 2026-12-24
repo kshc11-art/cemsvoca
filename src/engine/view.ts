@@ -4,6 +4,7 @@ import { dueAfter, isDue, nextDay } from './memory.ts';
 import { cardKey, keyOf, must, stageLabel, stepLabel } from './util.ts';
 import { current, liveTargets, ownLines } from './lesson.ts';
 import { canMore } from './session.ts';
+import { holdsOnMiss } from './grading.ts';
 import { startDay, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
 import { notebookCounts } from './notebook.ts';
@@ -42,7 +43,11 @@ function screenOf(d: DayState, i: number): ReviewScreen {
     targets: liveTargets(d, i).map((key) => {
       const card = must(d.cards[key]);
       const partly = dueAfter(card, 2, d.day, 'ignore');
-      return { item: must(d.items[card.itemId]), card, ifKnown: s.hinted ? partly : dueAfter(card, 3, d.day, 'ignore'), ifPartly: partly, ifMissed: dueAfter(card, 1, d.day, 'ignore') };
+      const holds = holdsOnMiss(card, true);
+      return {
+        item: must(d.items[card.itemId]), card, ifKnown: s.hinted ? partly : dueAfter(card, 3, d.day, 'ignore'), ifPartly: partly,
+        ifMissed: holds ? null : dueAfter(card, 1, d.day, 'ignore'), heldIfMissed: holds,
+      };
     }),
   };
 }
@@ -65,6 +70,7 @@ function summaryOf(d: DayState): DaySummary {
     secs: d.record.secs,
     tryouts: { ok: d.tally.ok, other: d.tally.other, stuck: d.tally.stuck },
     forecast: counts.map((count, i) => ({ day: d.day + i + 1, count })),
+    held: (d.heldToday ?? []).flatMap((id) => (d.items[id] ? [d.items[id]] : [])),
     tomorrowStep: active ? stepLabel(active.step === 'R2' && !active.short ? 'D4' : active.step) : d.packLeft > 0 ? '새 대화' : null,
     noNewPack: d.course !== null && !active && d.packLeft === 0,
     canMore: canMore(d),

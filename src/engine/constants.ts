@@ -19,6 +19,8 @@ export const CANDIDATE_DAYS = 14;
 export const HOLD_CANDIDATES = 20;
 export const HOLD_DAYS = 2;
 export const SUSPEND_MISSES = 4;
+// '몰랐음'으로 쉬어 가는 표현이 스스로 돌아오기까지의 날(달력)
+export const HELD_REST_DAYS = 14;
 export const BACK_AFTER_DAYS = 7;
 export const START_MIN_SECS = 180;
 export const LINE_SECS = 45;
