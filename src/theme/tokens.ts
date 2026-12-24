@@ -1,0 +1,26 @@
+// 색의 원본. [밝은 화면, 어두운 화면]. 화면에서는 CSS 변수(cemsTheme.ts의 이름)로만 쓴다.
+export const colors = {
+  page: ['#F4F6F5', '#0F1714'],
+  paper: ['#FFFFFF', '#18221E'],
+  ink: ['#15211C', '#E9F0EC'],
+  inkSoft: ['#4B5A54', '#A9B8B1'],
+  inkOff: ['#8A9791', '#5C6963'], // 못 쓰는 단추
+  green: ['#0C5C45', '#86CFAE'],
+  onGreen: ['#FFFFFF', '#0F1714'],
+  greenPale: ['#DCEBE4', '#1D3A30'],
+  onGreenPale: ['#0A4A38', '#B9E3CE'],
+  greenMid: ['#5E9C86', '#4F8C74'],
+  greenSoft: ['#A9CBBD', '#35594B'],
+  missed: ['#B92D22', '#FF9C8F'],
+  onMissed: ['#FFFFFF', '#0F1714'],
+  missedPale: ['#FBE9E6', '#3B211D'],
+  // 글자가 얹히는 넓은 초록 바탕(홈 위쪽, 완료, 차림표). 어두운 화면에서도 짙은 초록.
+  scene: ['#0C5C45', '#0F4534'],
+  sceneDeep: ['#0A4A38', '#0B3427'],
+  onScene: ['#FFFFFF', '#E9F0EC'],
+  onSceneSoft: ['#D5E4DD', '#B5C9C0'],
+  line: ['#15211C1F', '#E9F0EC1F'],
+  lineStrong: ['#15211C55', '#E9F0EC55'],
+  control: ['#75857E', '#6E8078'],
+  overlay: ['#0B1F1876', '#000000A6'],
+} satisfies Record<string, [light: string, dark: string]>;

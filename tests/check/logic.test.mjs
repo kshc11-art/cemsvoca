@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import {
   VERSION, ZH_LINES, EN_LINE, STEPS,
   pickVoice, lineTimeoutMs, verdict, reopenOk, testFileText, checkFileText, iosVersion, resultText,
@@ -8,10 +7,8 @@ import {
 
 const voice = (name, lang, localService = true, voiceURI = '') => ({ name, lang, localService, default: false, voiceURI });
 
-test('판 번호는 package.json과 같다', async () => {
-  const pkg = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
-  assert.equal(VERSION, '0.1.1');
-  assert.equal(pkg.version, VERSION);
+test('확인 화면의 판 번호는 앱과 별개로 0.1.2이다', () => {
+  assert.equal(VERSION, '0.1.2');
 });
 
 test('문장과 단계는 계획서의 것이다', () => {
@@ -139,7 +136,7 @@ const env = { ios: '19.1', width: 393, height: 852 };
 
 test('resultText: 계획서의 예시와 글자까지 같다', () => {
   const state = { ...ok, record: { heard: '들림', after: '작아짐' } };
-  assert.equal(resultText(state, env), `아이폰 확인 0.1.1
+  assert.equal(resultText(state, env), `아이폰 확인 0.1.2
 홈 화면 앱: 통과
 중국어 음성: 통과 (대만 중국어, Meijia zh-TW, 5/5줄)
 영어 음성: 통과 (자연스러움, Samantha en-US)
@@ -152,7 +149,7 @@ AI 직접 연결: 통과 (400)
 
 test('resultText: 확인하지 않은 항목은 미확인', () => {
   const skipped = Object.fromEntries(Object.keys(ok).map((k) => [k, { skipped: true }]));
-  const want = `아이폰 확인 0.1.1
+  const want = `아이폰 확인 0.1.2
 홈 화면 앱: 미확인
 중국어 음성: 미확인
 영어 음성: 미확인
