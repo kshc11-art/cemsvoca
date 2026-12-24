@@ -1,10 +1,10 @@
 // IndexedDB 열기와 트랜잭션 하나. 저장소 배치는 설계서 6.6이다.
 const NAME = 'cems';
 /**
- * 저장소의 판. STORES에 저장소나 색인을 더하는 커밋에서 1 올린다. 1은 0.3.0까지.
+ * 저장소의 판. STORES에 저장소나 색인을 더하는 커밋에서만 1 올린다. 시험은 다음 판을 미리 올려 본다.
  * 내보낸 번호는 다시 내리지 않는다: 옛 코드로 되돌려 내보낼 때도 번호는 그대로여야 쓰던 기기에서 열린다.
  */
-export const DB_VERSION = 2;
+export const DB_VERSION = 1;
 
 type Layout = { key?: string | string[]; auto?: boolean; index?: Record<string, string | string[]>; unique?: string[]; multi?: string[] };
 
@@ -75,7 +75,7 @@ function addMissing(db: IDBDatabase, tx: IDBTransaction): void {
   }
 }
 
-function open(idb: IDBFactory): Promise<IDBDatabase> {
+function open(idb: IDBFactory, version: number): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     let late = false;
     let reason: unknown;
@@ -87,7 +87,7 @@ function open(idb: IDBFactory): Promise<IDBDatabase> {
         reject(new StoreError('unavailable', '응답 없음'));
       }, ms);
     };
-    const request = idb.open(NAME, DB_VERSION);
+    const request = idb.open(NAME, version);
     waitAtMost(OPEN_LIMIT_MS);
     // 판을 올리려면 다른 창의 연결이 닫혀야 한다. 앱은 저장 하나마다 닫으므로(0.3.0도) 그 저장이 끝날 만큼 기다린다.
     request.onblocked = () => waitAtMost(WORK_LIMIT_MS + OPEN_LIMIT_MS);
@@ -121,11 +121,11 @@ function open(idb: IDBFactory): Promise<IDBDatabase> {
  * work가 실패하면 아무것도 저장되지 않는다. work 안에서는 저장소의 요청만 기다린다.
  */
 export async function transact<T>(
-  mode: IDBTransactionMode, names: StoreName[], work: (tx: IDBTransaction) => Promise<T>, limitMs = WORK_LIMIT_MS, idb?: IDBFactory,
+  mode: IDBTransactionMode, names: StoreName[], work: (tx: IDBTransaction) => Promise<T>, limitMs = WORK_LIMIT_MS, idb?: IDBFactory, version = DB_VERSION,
 ): Promise<T> {
   let db: IDBDatabase;
   try {
-    db = await open(idb ?? globalThis.indexedDB);
+    db = await open(idb ?? globalThis.indexedDB, version);
   } catch (error) {
     throw toStoreError(error, 'unavailable');
   }

@@ -296,6 +296,7 @@ test('더 새 앱이 저장소를 고치면 막지 않고, 옛 창은 newer로 �
 const RELEASED = readdirSync(new URL('./fixtures/', import.meta.url)).flatMap((f) => /^db-(.+)\.json\.gz$/.exec(f)?.[1] ?? []);
 const layoutOf = ({ stores }: Dump) => Object.fromEntries(Object.entries(stores).map(([name, { rows: _rows, keys: _keys, ...layout }]) => [name, layout]));
 const fresh = async () => { const idb = newDevice(); await openApp(idb).loadSnapshot(); return dump(idb); };
+const NEXT = DB_VERSION + 1;
 const without = (d: Dump, stores: string[], index: [string, string]): Dump => {
   const out = structuredClone(d);
   for (const name of stores) delete out.stores[name];
@@ -308,15 +309,15 @@ test('내보낸 버전의 저장소를 열면 줄은 그대로이고 배치는 �
   const now = layoutOf(await fresh());
   for (const version of RELEASED) {
     const old = recorded(version);
-    // 뒤의 것은 저장소 둘과 색인 하나가 아직 없던 판이라고 친다: 새로 만드는 길을 지난다
-    for (const [from, lost] of [[old, []], [without(old, ['decks', 'uploads'], ['library', 'tags']), ['decks', 'uploads']]] as [Dump, string[]][]) {
+    // 뒤의 것은 저장소 둘과 색인 하나가 아직 없던 판이라고 친다: 다음 판으로 올리며 새로 만든다
+    for (const [from, lost, version] of [[old, [], DB_VERSION], [old, [], NEXT], [without(old, ['decks', 'uploads'], ['library', 'tags']), ['decks', 'uploads'], NEXT]] as [Dump, string[], number][]) {
       const idb = newDevice();
       await fill(from, idb);
-      await openApp(idb, { builtins: [] }).loadSnapshot();
+      await openApp(idb, { builtins: [], version }).loadSnapshot();
       const after = await dump(idb);
-      assert.equal(after.version, DB_VERSION);
-      assert.deepEqual(layoutOf(after), now, version);
-      for (const [name, { rows, keys }] of Object.entries(from.stores)) assert.deepEqual([after.stores[name]!.rows, after.stores[name]!.keys], [rows, keys], `${version} ${name}`);
+      assert.equal(after.version, version);
+      assert.deepEqual(layoutOf(after), now);
+      for (const [name, { rows, keys }] of Object.entries(from.stores)) assert.deepEqual([after.stores[name]!.rows, after.stores[name]!.keys], [rows, keys], name);
       for (const name of lost) assert.deepEqual(after.stores[name]!.rows, []);
     }
   }
@@ -327,7 +328,7 @@ test('내보낸 버전에서 하던 하루를 이어 마치고, 덱과 자료실
     const old = recorded(version);
     const idb = newDevice();
     await fill(old, idb);
-    const app = openApp(idb);
+    const app = openApp(idb, { version: NEXT });
     let { day, snapshot } = await app.loadSnapshot();
     const { decks } = snapshot;
     assert.ok(day && decks!.length && snapshot.cards.length && snapshot.uploads!.every((u) => u.stored));
@@ -342,11 +343,11 @@ test('내보낸 버전에서 하던 하루를 이어 마치고, 덱과 자료실
       await app.saveChanges(day.changes, { day });
     }
     assert.equal(day.phase, 'done', version);
-    const end = await everything(idb);
+    const end = await everything(idb, builtinPacks, NEXT);
     const kept = old.stores.log!.rows as { id: string }[];
     assert.deepEqual(end.log.slice(0, kept.length), plain(kept));
     const again = newDevice();
-    assert.ok((await openApp(again).restoreBackup((await openApp(idb).exportBackup()).text)).ok);
+    assert.ok((await openApp(again).restoreBackup((await openApp(idb, { version: NEXT }).exportBackup()).text)).ok);
     assert.deepEqual(await everything(again), end);
   }
 });
@@ -360,23 +361,23 @@ test('판을 올리다 실패하면 옛 판 그대로이고, 다음에 열면 �
     await fill(from, idb);
     prototype.createObjectStore = () => { throw new DOMException('', name); };
     try {
-      await assert.rejects(openApp(idb).loadSnapshot(), fails(code));
+      await assert.rejects(openApp(idb, { version: NEXT }).loadSnapshot(), fails(code));
     } finally {
       prototype.createObjectStore = real;
     }
     assert.deepEqual(await dump(idb), from);
-    assert.ok((await openApp(idb).loadSnapshot()).day);
-    assert.equal((await dump(idb)).version, DB_VERSION);
+    assert.ok((await openApp(idb, { version: NEXT }).loadSnapshot()).day);
+    assert.equal((await dump(idb)).version, NEXT);
   }
 });
 
 test('다른 창이 저장소를 놓지 않으면 기다리다 unavailable로 알리고, 놓은 후에는 열린다', async () => {
   const idb = newDevice();
   await fill(recorded('0.3.0'), idb);
-  const held = await new Promise<IDBDatabase>((resolve) => { const r = idb.open('cems', 1); r.onsuccess = () => resolve(r.result); });
+  const held = await new Promise<IDBDatabase>((resolve) => { const r = idb.open('cems'); r.onsuccess = () => resolve(r.result); });
   const turn = async (n = 20) => { for (let i = 0; i < n; i += 1) await new Promise((done) => { setImmediate(done); }); };
   mock.timers.enable({ apis: ['setTimeout'] });
-  const app = openApp(idb);
+  const app = openApp(idb, { version: NEXT });
   let over = false;
   const outcome = assert.rejects(app.loadSnapshot().finally(() => { over = true; }), fails('unavailable'));
   await turn();
@@ -387,8 +388,8 @@ test('다른 창이 저장소를 놓지 않으면 기다리다 unavailable로 �
   await outcome;
   mock.timers.reset();
   held.close();
-  for (const { day } of await Promise.all([app, openApp(idb)].map((a) => a.loadSnapshot()))) assert.ok(day, '두 창이 함께 열어도');
-  assert.equal((await dump(idb)).version, DB_VERSION);
+  for (const { day } of await Promise.all([app, openApp(idb, { version: NEXT })].map((a) => a.loadSnapshot()))) assert.ok(day, '두 창이 함께 열어도');
+  assert.equal((await dump(idb)).version, NEXT);
 });
 
 test('판의 규칙: 배치를 바꾸면 번호가 오르고, 있던 저장소는 키가 그대로이며 유일 색인을 새로 얻지 않는다', async () => {

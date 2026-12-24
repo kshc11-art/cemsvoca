@@ -24,8 +24,8 @@ export function sorted(s: Snapshot): Snapshot {
 }
 
 /** 창에서 보이는 모든 것 */
-export async function everything(idb: IDBFactory, builtins: Pack[] = builtinPacks): Promise<{ loaded: Loaded; log: object[] }> {
-  const app = openApp(idb, { builtins });
+export async function everything(idb: IDBFactory, builtins: Pack[] = builtinPacks, version?: number): Promise<{ loaded: Loaded; log: object[] }> {
+  const app = openApp(idb, { builtins, version });
   const loaded = await app.loadSnapshot();
   return { loaded: plain({ ...loaded, snapshot: sorted(loaded.snapshot) }), log: plain(await app.logSince(0)) };
 }

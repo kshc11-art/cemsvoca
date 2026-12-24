@@ -13,7 +13,8 @@ export type Running = { day: DayState | null; practice: PracticeState | null };
 export type Loaded = Running & { snapshot: Snapshot };
 export type RestoreResult = { ok: true; exportedAt: string } | { ok: false; error: BackupError };
 
-export type StoreOptions = { builtins?: Pack[]; app?: string; idb?: IDBFactory };
+/** idb, version: 시험만 준다(메모리의 기기, 아직 내보내지 않은 저장소의 판) */
+export type StoreOptions = { builtins?: Pack[]; app?: string; idb?: IDBFactory; version?: number };
 
 const NOTHING: Changes = { cards: [], removedCards: [], progress: [], day: null, log: [], flags: [], marks: [], settings: null };
 /** 과정이 비어 있으면 처음 실행이다 */
@@ -58,7 +59,7 @@ async function putChanges(tx: IDBTransaction, changes: Changes): Promise<void> {
 export type Store = ReturnType<typeof createStore>;
 
 /** 창 하나의 저장소. 앱은 index.ts의 store를 쓰고, 시험은 여러 창을 만든다. */
-export function createStore({ builtins = [], app = '', idb }: StoreOptions = {}) {
+export function createStore({ builtins = [], app = '', idb, version }: StoreOptions = {}) {
   /** 이 창이 마지막으로 읽거나 쓴 저장 번호. 저장소의 번호와 다르면 다른 창이 먼저 저장한 것이다 */
   let seen: number | null = null;
   /** 저장하지 못한 변경. 다음 저장에 함께 넣는다 */
@@ -72,7 +73,7 @@ export function createStore({ builtins = [], app = '', idb }: StoreOptions = {})
     return next;
   };
 
-  const run = <T>(mode: IDBTransactionMode, names: StoreName[], work: (tx: IDBTransaction) => Promise<T>, limitMs?: number) => transact(mode, names, work, limitMs, idb);
+  const run = <T>(mode: IDBTransactionMode, names: StoreName[], work: (tx: IDBTransaction) => Promise<T>, limitMs?: number) => transact(mode, names, work, limitMs, idb, version);
 
   const readAll = () => run('readonly', ['packs', 'variants', 'items', 'cards', 'progress', 'days', 'flags', 'marks', 'decks', 'uploads', 'library', 'settings', 'running'], async (tx) => {
     const snapshot: Snapshot = {
