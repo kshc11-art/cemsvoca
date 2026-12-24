@@ -34,7 +34,9 @@ export function Home() {
   const { course, words } = home;
   const isReading = course?.endsWith('.reading') ?? false;
   const names = isReading ? READ_NAMES : NAMES;
-  const decks = wordDecks(snapshot).map((deck) => ({ deck, status: snapshot.status?.[deck.id], turn: deckTurn({ day, snapshot, now }, deck, words?.id) }));
+  const decks = wordDecks(snapshot).map((deck) => ({ deck, status: snapshot.status?.[deck.id], turn: deckTurn({ day, snapshot, now }, deck, words?.id) }))
+    // 오늘 하는 덱이 먼저
+    .sort((a, b) => Number(b.turn === 'today') - Number(a.turn === 'today'));
   const hasWords = isDone && record ? (record.checked ?? 0) > 0 : decks.some((d) => d.turn === 'today');
   // 한 날에는 실제로 한 시간, 하기 전에는 계획한 시간. 단어 확인의 시간은 대화와 함께 적혀 있다.
   const minutes: Record<Part, number> = isDone && record

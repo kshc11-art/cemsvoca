@@ -314,6 +314,7 @@ test('언어마다 단어 덱 하나: 읽는 날은 영어 덱, 대화하는 날
   await addText(page, ARTICLE);
   const rest = () => page.locator('.leader', { hasText: '오늘 쉼' }).locator('span').first().textContent();
   assert.equal(await rest(), '영어 표현', '첫날은 중국어 대화');
+  assert.deepEqual((await page.locator('.leader > span:first-child').allTextContents()).slice(0, 2), ['중국어 자주 쓰는 단어', '영어 표현'], '오늘 하는 덱이 먼저');
   await audit(page, '덱 둘의 홈');
   await press(page, '오늘 시작');
   await settled(page);
