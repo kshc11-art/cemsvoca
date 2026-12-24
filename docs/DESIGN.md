@@ -554,6 +554,38 @@ ID의 규칙: 한 번 쓴 ID는 바꾸거나 다시 쓰지 않는다. 항목은 
 - 덱의 순서(`members`): 정한 속성의 값 순서, 그다음 `z`가 큰 순, 영어는 CEFR과 알파벳순, 끝으로 파일 순.
 - 들이지 않은 속성과 이유: TOEFL 관련도(83%가 High), 말뭉치 장르(실제와 48% 일치), 지어낸 철자 오류 메모 3,141개, 중국어 격식. 주제는 대분류만 필터에 쓰고 중분류는 표시만 한다.
 
+### 9.6 자료 바로 받기 [0.5.0]
+
+비공개 저장소의 폴더 `for-app/`에 있는 것을 앱이 직접 받는다. 두 언어가 같은 길이다(영어 단어, 중국어 단어, 교재 대화). 형은 `src/engine/feedTypes.ts`, 받는 길은 `src/device/feed.ts`(`githubFeed`), 넣고 적는 일은 `src/store/feed.ts`(`store.feed`).
+
+- 받는 코드는 바이트를 가져오는 일만 한다. 넣는 일은 파일 가져오기와 같은 함수(`saveLibFile`, `importPacks`)가 하므로 받은 뒤의 저장소가 파일로 가져온 것과 칸마다 같다(시험). 미리 보기는 없다: [받기] 한 번으로 끝난다.
+- 요청: `GET api.github.com/repos/<저장소>/contents/for-app`(목록), 그 안의 `index.json`, 파일마다 하나. 붙이는 머리는 `Authorization`과 `Accept` 둘뿐이다. `X-GitHub-Api-Version`은 GitHub이 브라우저에 허용한 머리가 아니어서 붙이면 요청 전체가 막힌다. GitHub은 60초 동안 저장해도 된다고 답하므로 `no-store`로 묻는다. 서비스 워커는 범위 밖의 주소라 손대지 않는다.
+- 폴더 목록이 `index.json`(`cems-feed-1`: 화면 이름, 언어, 수, 날짜, 필요한 앱 버전)을 이긴다. 목록 파일이 없거나 깨졌거나 모르는 판이면 없는 것으로 보고, 틀린 줄은 그 줄만 뺀다.
+- 받은 바이트는 크기와 git의 `sha`(`blob <크기>\0<바이트>`의 SHA-1)가 목록과 같을 때만 넣는다. 종류는 이름이 아니라 안의 `format`으로 정한다. 눌렀는지도 내용으로 안다. 단어 자료의 이름은 `.cemslib`, `.lib.json`, 대화는 `.packs.json`, 뒤에 `.gz`가 붙어도 된다.
+- 받은 것은 `Settings.feed.got[경로] = {sha, at, size}`에 넣기가 끝난 뒤에만 적는다. 검사에 걸린 대화가 하나라도 있으면 적지 않는다(나머지는 들어간다). 이 칸은 `store.updateFeed`만 고치고 저장 번호를 올리지 않는다: 받는 동안 열려 있던 다른 창의 저장이 거절되지 않는다.
+- 30초 동안 한 바이트도 오지 않으면 끊긴 것으로 본다. 전체 시간에는 한도가 없다.
+
+어긋나는 경우. 앞의 자료와 카드는 그대로이고, 답은 `{ok: false, problem, detail}`이다. `detail`은 화면의 줄 밑에 작게 붙일 사실이다(아이폰에서만 생기는 일을 사용자가 읽어 줄 수 있게)
+
+| `problem` | 언제 | `detail` |
+|---|---|---|
+| `offline` | 요청이 실패함 | 비어 있음, `답 없음`, 또는 `GitHub은 열림 · 열쇠를 붙인 요청만 막힘`(머리 없는 요청은 되는지 한 번 물어 가린다) |
+| `no-key` | 열쇠가 없음. 묻지 않는다 | |
+| `bad-key` | 401. 열쇠는 지우지 않는다. 열쇠에 한글이나 빈칸이 있으면 보내지 않고 같은 답 | `401`, `열쇠에 쓸 수 없는 글자` |
+| `not-found` | 404, 또는 403인데 남은 횟수가 있음(저장소는 보이지만 읽기 권한이 없는 열쇠) | `404`, `403`, `폴더가 아님` |
+| `limited` | 403과 남은 횟수 0, 429, GitHub의 고장(5xx) | 상태 번호 |
+| `broken` | 크기나 `sha`가 목록과 다름, 도중에 끊김. 넣지 않는다 | `받은 크기/목록의 크기`, `목록과 다른 내용` |
+| `too-new` | 모르는 `cems-…` 형식 | 그 형식 |
+| `rejected` | 온전히 받았으나 검사에 걸림. `error`가 파일 가져오기의 `FileError`와 같다 | |
+
+열쇠
+
+- `settings` 저장소의 `secrets` 줄 하나에만 있다(`store.secrets`의 `hints`, `get`, `set`). 설정(`main` 줄)에 두지 않는 까닭: 설정은 화면과 하루와 백업으로 돌아다니고, 0.4.0의 백업은 그 줄을 그대로 옮긴다. `Settings.secrets`로 들어온 것은 저장할 때 버린다.
+- 백업에 없고, 복원은 이 기기의 열쇠를 남기며 백업에 든 열쇠를 받지 않는다. 답과 오류에 요청을 싣지 않는다. 화면에는 `hints`의 끝 네 글자만 간다. 소스와 빌드 결과에 열쇠의 꼴인 글자가 없음을 시험이 본다(`tests/store/files.test.ts`, `feed.test.ts`).
+- 열쇠는 그 저장소 하나의 내용을 읽기만 하는 것이어야 한다. 옛 CEMS가 같은 주소에서 바깥의 스크립트를 싣고, 그 스크립트는 이 앱의 저장소를 읽을 수 있다.
+
+시험의 서버는 `tests/store/github.ts`다. 실제 서버처럼 사전 요청에 답하고 열쇠와 `Accept`를 확인한다. Chromium의 사전 요청까지는 `tests/store/browser.mjs`가 보고, 아이폰은 확인하지 않았다.
+
 ## 10. 저장, 백업, 버전
 
 IndexedDB 이름 `cems`, 버전 1(`src/store/db.ts`의 `STORES`, `DB_VERSION`). 저장소나 색인을 더할 때만 올린다.
@@ -565,7 +597,7 @@ IndexedDB 이름 `cems`, 버전 1(`src/store/db.ts`의 `STORES`, `DB_VERSION`). 
 | `cards` | `[itemId, dir]` | 카드 |
 | `progress`, `days`, `flags`, `marks` | `packId`, `day`, `sentenceRef`, `itemId` | 묶음의 진행, 하루 기록, 제외한 문장, 북마크와 메모 |
 | `log` | 자동 번호. `id`는 유일 색인 | 복습 기록. 더하기만 하고 고치지 않는다. `id`는 `<학습일>:<시작 시각>:<순번>` |
-| `settings`, `running` | `name` | 설정 한 줄(`main`), 진행 중인 하루와 연습, 저장 번호(`rev`) |
+| `settings`, `running` | `name` | 설정 한 줄(`main`)과 열쇠(`secrets`, 9.6), 진행 중인 하루와 연습, 저장 번호(`rev`) |
 | `checks`, `aijobs` | | 비어 있다. 쓰는 코드가 없다 |
 
 - 저장은 사건 하나에 트랜잭션 하나다. 전부 저장되거나 전혀 저장되지 않는다. 실패한 변경은 다음 저장에 함께 넣는다.
@@ -594,7 +626,7 @@ IndexedDB 이름 `cems`, 버전 1(`src/store/db.ts`의 `STORES`, `DB_VERSION`). 
 
 백업(`src/store/backup.ts`)
 
-- `cems-backup-1`: `content`, `state`, `log`, `settings`와 그 넷을 이은 SHA-256. 모든 저장소를 담고 `aijobs`와 `settings.ai.key`만 뺀다. 파일은 `cems-backup-YYYYMMDD.json.gz` [0.3.0]. 누르지 않은 `.json`도 복원된다.
+- `cems-backup-1`: `content`, `state`, `log`, `settings`와 그 넷을 이은 SHA-256. 모든 저장소를 담고 `aijobs`와 열쇠(`secrets` 줄, `settings.ai.key`)만 뺀다. 파일은 `cems-backup-YYYYMMDD.json.gz` [0.3.0]. 누르지 않은 `.json`도 복원된다.
 - 복원은 합치지 않고 전부 바꾼다. 검사값이나 형식이 틀리면 아무것도 바꾸지 않는다. 더 새 버전의 백업은 거절한다. 그 후에 생긴 저장소는 `LATER`에 넣어 옛 백업도 열리게 한다.
 - 마지막 백업 후 학습한 날이 7일을 넘으면 완료 화면에 한 줄로 알린다. 알릴 날이 아니면 완료 화면에서 백업을 미리 만들지 않는다. 첫 완료 때 저장 유지를 요청한다(`requestPersistence`).
 

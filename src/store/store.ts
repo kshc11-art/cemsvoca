@@ -2,7 +2,7 @@
 // 저장소의 문제는 StoreError로 던지고, 파일의 문제(틀린 묶음, 틀린 백업)는 값으로 돌려준다.
 import { cardKey, guardRemovals, studyDay, ymd } from '../engine/index.ts';
 import type { Card, Changes, Clock, DayState, LogEntry, Pack, PracticeState, Settings, Snapshot, Upload } from '../engine/index.ts';
-import type { Secrets } from '../engine/feedTypes.ts';
+import type { FeedState, Secrets } from '../engine/feedTypes.ts';
 import { ALL, ask, LONG_WORK_MS, StoreError, transact, type StoreName } from './db.ts';
 import { itemOf, packsIn, putChecked, putNewer, type ImportResult, type ItemRow } from './packs.ts';
 import { pack, unpack, type BackupError, type Rows } from './backup.ts';
@@ -203,6 +203,17 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     saveChanges: (changes: Changes, running: Partial<Running> = {}): Promise<void> => save(changes, running),
 
     saveSettings: (settings: Partial<Settings>): Promise<void> => save({ ...NOTHING, settings }, {}),
+
+    /**
+     * 받은 자료의 기록(Settings.feed)만 읽고 고쳐 쓴다. 학습의 계산과 상관없으므로 저장 번호를 올리지 않는다:
+     * 받는 동안 열려 있던 다른 창의 저장이 'stale'이 되지 않는다. 바뀐 것을 돌려준다
+     */
+    updateFeed: (change: (old: FeedState) => FeedState): Promise<FeedState> => inOrder(() => run('readwrite', ['settings'], async (tx) => {
+      const settings = await readSettings(tx);
+      const feed = change(settings.feed ?? { got: {} });
+      tx.objectStore('settings').put({ ...settings, feed, name: MAIN });
+      return feed;
+    })),
 
     /** 그 학습일부터의 기록 */
     logSince,
