@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, DictEntry, LibEntry, Pack, ReadStep, Sense, Snapshot } from '../../src/engine/index.ts';
-import { checkOf, deckOfDay, dispatch, homeSummary, makeDeck, markItem, notebook, notebookCounts, readOf, removeText, restoreLost, setDeck, startDay, stepOf, tagsOf } from '../../src/engine/index.ts';
+import { checkOf, deckOfDay, dispatch, homeSummary, makeDeck, markItem, promote, notebook, notebookCounts, readOf, removeText, restoreLost, setDeck, startDay, stepOf, tagsOf } from '../../src/engine/index.ts';
 import { TEXT, applyFound, chunkLines, cutsOf, findInText, lookup, lookupKeys, planText, sentencesOf } from '../../src/engine/reading.ts';
 import { countWords, lemmaKeys, phraseKeys, phraseKeysOf } from '../../src/engine/forms.ts';
 import { ZH, ace, at, beginner, builtin, runDay, save, world } from './helpers.ts';
@@ -544,4 +544,10 @@ test('0.3.0의 기록: 새 칸이 없는 진행, 표시, 하루 기록으로도 
   const courses = [1, 2].map((i) => runDay(w2, DAY + i, ace, { check: () => true }).d.course);
   assert.deepEqual(courses.sort(), [EN, ZH].sort());
   assert.equal(old.progress.find((p) => p.packId === old.packs.at(-1)!.id)!.status, 'done');
+});
+
+test('자료실의 예문: 활용된 표현의 자리를 찾고, 자리를 찾지 못한 예문은 문장으로 쓰지 않는다', () => {
+  const e: LibEntry = { ...phrase('run out of', '다 떨어지다'), ex: [{ text: 'We ran out of milk before the weekend was over.' }, { text: 'There was nothing left in the shop by noon.' }, { text: 'They run out of time every single year.' }] };
+  const { variants } = promote(e, '');
+  assert.deepEqual(variants.map((v) => [v.id, v.text.slice(v.r[0]![0], v.r[0]![1])]), [['v:en:run out of:up1:1', 'ran out of'], ['v:en:run out of:up1:3', 'run out of']]);
 });
