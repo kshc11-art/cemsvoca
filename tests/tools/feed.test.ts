@@ -116,13 +116,13 @@ const MORE = `
 我:o1
 什麼:o1
 買:t1 | mǎi | 사다 | V
-嗎:t1 | ma | ~인가요?(묻는 말의 끝) | Ptc
+嗎:t1 | ma | 문장을 물음으로 바꿈 | Ptc
 對:t1 | duì | 맞다 | Vs
-了:t1 | le | 그렇게 되었음(변화) | Ptc
+了:t1 | le | 벌써 달라짐 | Ptc
 有:t1 | yǒu | 있다 | V
 
 [문형]
-…嗎:t1 | … ma | …해요? | BOK1-L01-G01
+…嗎:t1 | … ma | …하니? | BOK1-L01-G01
 `;
 
 test('교재: 정하지 않은 것이 있으면 물음만 내고, 정하면 묶음과 등록부를 만든다', () => {
@@ -175,6 +175,27 @@ test('목록: 폴더에서 지운 파일은 다음에 만들 때 빠진다. 이�
   rmSync(path.join(root, DIR, 'talks-zh.packs.json'));
   assert.equal(run('library').status, 0);
   assert.deepEqual(index().files.map((f) => f.name), ['words-en.cemslib', 'words-zh.cemslib']);
-  put('library/설정.json', JSON.stringify({ ...SETTINGS, books: [{ ...SETTINGS.books[0], out: '낱말.cemslib' }] }));
-  assert.match(run('library').said, /이름은 영문 소문자와 숫자/);
+  assert.equal(run('textbook').status, 0);
+});
+
+test('내보낼 이름이 틀리거나 비어 있으면 첫 파일을 쓰기 전에, 무엇을 고칠지 한 줄로 말한다', () => {
+  const before = offered();
+  const [one, two] = SETTINGS.books;
+  // 첫째는 옳은 새 이름, 둘째가 틀림: 첫째도 쓰지 않아야 한다
+  const books: [object[], RegExp][] = [
+    [[{ ...one, out: 'words-en2.cemslib' }, { ...two, out: '낱말.cemslib' }], /^설정\.json의 books '낱말\.cemslib': 앱이 받는 이름은 영문 소문자, 숫자, -이고 끝은 \.cemslib$/m],
+    [[{ ...one, out: 'words-en2.cemslib' }, { ...two, title: ' ' }], /^설정\.json의 books 'words-zh\.cemslib': 앱의 목록에 보일 이름이 비어 있음$/m],
+    [[{ ...one, out: 'words-en2.cemslib' }, { ...two, out: undefined }], /^설정\.json의 books '': 앱이 받는 이름은/m],
+    [[{ ...one, out: 'words-zh.cemslib' }, two!], /^설정\.json의 books 'words-zh\.cemslib': 같은 이름이 둘$/m],
+  ];
+  const isPlain = ({ status, said }: ReturnType<typeof run>, why: RegExp) => { assert.equal(status, 1, said); assert.match(said, why); assert.doesNotMatch(said, /\n\s+at /, '도구의 안쪽이 아니라 고칠 곳만'); assert.deepEqual(offered(), before); };
+  for (const [change, why] of books) {
+    put('library/설정.json', JSON.stringify({ ...SETTINGS, books: change }));
+    isPlain(run('library'), why);
+  }
+  const at = JUDGED.split('\n').findIndex((l) => l.startsWith('내보낼 파일')) + 1;
+  for (const [line, why] of [['내보낼 파일 | talks-zh.packs.json', "'talks-zh.packs.json': 앱의 목록에 보일 이름이 비어 있음"], ['내보낼 파일 | 대화.json | 지어낸 대화', "'대화.json': 앱이 받는 이름은 영문 소문자, 숫자, -이고 끝은 .packs.json"]] as const) {
+    put('textbook/판단.txt', JUDGED.replace(/^내보낼 파일.*$/m, line) + MORE);
+    isPlain(run('textbook'), new RegExp(`^판단\\.txt ${at}줄: ${why.replaceAll('.', '\\.')}$`, 'm'));
+  }
 });

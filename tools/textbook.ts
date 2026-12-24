@@ -10,7 +10,7 @@ import { builtinPacks } from '../src/content/index.ts';
 import { checkFile, checkPack } from '../src/engine/index.ts';
 import { sameMeaning } from '../src/engine/decks.ts';
 import { zhTW } from '../src/lang/zh-TW.ts';
-import { indexOf, offer, offeredPath } from './feed.ts';
+import { indexOf, offer, offeredPath, wrongOffer } from './feed.ts';
 
 const flags = new Set(process.argv.slice(2).filter((a) => a.startsWith('--')).map((a) => a.normalize('NFC')));
 const root = process.argv.slice(2).find((a) => !a.startsWith('--')) ?? '';
@@ -97,7 +97,12 @@ function readJudgements(): void {
       switch (c[0]) {
         case '책': [book.title, book.code] = [c[1]!, c[2]!]; break;
         case '대화와 단어표': book.seed = c[1]!; break;
-        case '내보낼 파일': [book.out, book.outTitle] = [c[1]!, c[2]!]; break;
+        case '내보낼 파일': {
+          const wrong = wrongOffer('packs', c[1], c[2]);
+          if (wrong) broken(i + 1, `'${c[1] ?? ''}': ${wrong}`);
+          [book.out, book.outTitle] = [c[1]!, c[2]!];
+          break;
+        }
         case '병음이 교재의 것인 권': book.ownPinyin = new Set(list.map(Number)); break;
         case '이름인 뜻': book.nameGloss = list; break;
         case '나눌 이름인 뜻': book.inTwo = list; break;

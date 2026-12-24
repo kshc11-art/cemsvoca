@@ -171,11 +171,22 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
       hints: (): Promise<Secrets> => run('readonly', ['settings'], async (tx) => Object.fromEntries(Object.entries(await readSecrets(tx)).map(([name, key]) => [name, key.slice(-4)]))),
       /** 요청을 보내기 바로 전에만 부른다. 화면의 상태나 오류에 두지 않는다 */
       get: (name: keyof Secrets): Promise<string | null> => run('readonly', ['settings'], async (tx) => (await readSecrets(tx))[name] ?? null),
-      /** null이나 빈칸이면 지운다 */
+      /**
+       * null이나 빈칸이면 지운다. 남는 열쇠가 없으면 줄째 지운다: 저장 공간이 차면 쓰기는 안 되어도 지우기는 된다.
+       * 하지 못하면 StoreError를 던진다. 그때는 앞의 열쇠가 그대로 있다
+       */
       set: (name: keyof Secrets, key: string | null): Promise<void> => inOrder(() => run('readwrite', ['settings'], async (tx) => {
-        const { [name]: _old, ...rest } = await readSecrets(tx);
+        const { [name]: old, ...rest } = await readSecrets(tx);
         const value = key?.trim();
-        tx.objectStore('settings').put({ ...rest, ...(value && { [name]: value }), name: SECRETS });
+        const store = tx.objectStore('settings');
+        if (value || Object.keys(rest).length) store.put({ ...rest, ...(value && { [name]: value }), name: SECRETS });
+        else store.delete(SECRETS);
+        // 만료일은 앞 열쇠의 것이다. 새 열쇠의 것은 목록을 볼 때 온다
+        const { feed, ...settings } = await readSettings(tx);
+        if (name === 'github' && value && value !== old && feed?.keyExpires) {
+          const { keyExpires: _expires, ...left } = feed;
+          store.put({ ...settings, feed: left, name: MAIN });
+        }
       })),
     },
 
