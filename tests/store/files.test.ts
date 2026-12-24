@@ -79,6 +79,19 @@ async function reader(): Promise<{ idb: IDBFactory; app: Store; pack: Pack }> {
   return { idb, app, pack: picked };
 }
 
+test('자료실의 ID로 만든 대화를 가져와도 자료실에서 올라온 항목은 그대로다: 만난 날, 덱의 표시, 합쳐진 곳', async () => {
+  const app = openApp(newDevice());
+  await app.loadSnapshot();
+  const mine: Item = { id: 'zh:杯:o1', rev: 1, kind: 'word', lemma: '杯', read: 'bēi', ko: '잔', by: 'library', lang: 'zh-TW', tags: ['use:deck'], met: DAY, aliasOf: 'zh:other:t1' };
+  // 대화의 말 하나를 자료실에서 올라온 것으로 바꿔 두고, 그 말의 정의가 더 높은 대화를 가져온다
+  await app.saveChanges({ ...NOTHING, items: [mine] });
+  const next = edited(p1, (p) => { p.rev += 1; p.items = p.items.map((it) => ({ ...it, rev: it.rev + 5 })); });
+  assert.deepEqual(results(await app.importPacks(bundle(next))), [[p1.id, 'replaced']]);
+  const { items } = (await app.loadSnapshot()).snapshot;
+  assert.deepEqual(plain(items.find((i) => i.id === mine.id)), plain(mine));
+  assert.equal(items.find((i) => i.id === 'zh:喝:o1')!.rev, p1.items.find((i) => i.id === 'zh:喝:o1')!.rev + 5, '묶음의 항목은 새 정의가 된다');
+});
+
 test('붙여 넣은 글: 뜻을 선택할 때마다 글과 항목과 후보가 한 번에 저장되고, 지우면 글만 없어진다', async () => {
   const { idb, app, pack } = await reader();
   const { snapshot } = await openApp(idb).loadSnapshot();

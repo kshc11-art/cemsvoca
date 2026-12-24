@@ -36,7 +36,8 @@ async function put(tx: IDBTransaction, pack: Pack): Promise<void> {
   const items = tx.objectStore('items');
   for (const item of pack.items) {
     const old = await ask<ItemRow | undefined>(items.get(item.id));
-    if (!old || item.rev >= old.rev) items.put({ ...item, lang: pack.lang });
+    // 자료실, 사전, 직접 넣은 뜻으로 만난 항목(by)의 정의는 그쪽 것이다(DESIGN 4.6). 덮으면 만난 날과 합쳐진 곳까지 없어진다
+    if (!old || (!old.by && item.rev >= old.rev)) items.put({ ...item, lang: pack.lang });
   }
 }
 

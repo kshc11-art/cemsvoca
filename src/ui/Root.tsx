@@ -1,8 +1,9 @@
 // 화면을 고르는 곳과 저장소의 문제를 알리는 곳.
-import { useEffect, useRef } from 'react';
+import { Component, type ReactNode, useEffect, useRef } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import type { StoreErrorCode } from '../store/index.ts';
 import { AppContext, type App, useApp, useAppState } from './app.ts';
+import { Frame, Title } from './parts/Frame.tsx';
 import { Day } from './screens/Day.tsx';
 import { FirstRun } from './screens/FirstRun.tsx';
 import { Home } from './screens/Home.tsx';
@@ -18,7 +19,31 @@ export function Root({ app }: { app: App }) {
     document.addEventListener('visibilitychange', wake);
     return () => document.removeEventListener('visibilitychange', wake);
   }, [app]);
-  return <AppContext value={app}><div className="app"><TextSize /><Trouble /><Screens /></div></AppContext>;
+  return <AppContext value={app}><div className="app"><TextSize /><Trouble /><Net onHome={() => app.show('home')}><Screens /></Net></div></AppContext>;
+}
+
+/** 화면을 그리다 멈추면 React는 앱 전체를 지운다. 빈 화면 대신 까닭과 나갈 단추를 보인다 */
+class Net extends Component<{ children: ReactNode; onHome: () => void }, { trouble: string | null }> {
+  override state = { trouble: null as string | null };
+  static getDerivedStateFromError(error: unknown) { return { trouble: String(error) }; }
+  override render() {
+    if (this.state.trouble === null) return this.props.children;
+    return (
+      <Frame
+        step="stuck" className="frame-stuck"
+        foot={
+          <div className="foot-stack">
+            <Button label="홈으로" size="lg" variant="primary" width="100%" onClick={() => { this.props.onHome(); this.setState({ trouble: null }); }} />
+            <Button label="앱 다시 열기" size="md" variant="ghost" width="100%" onClick={() => location.reload()} />
+          </div>
+        }
+      >
+        <Title>화면을 열지 못함</Title>
+        <p>저장된 기록은 그대로</p>
+        <p className="note" data-learn>{this.state.trouble}</p>
+      </Frame>
+    );
+  }
 }
 
 const LARGE_PX = 25; // 본문 17px의 1.5배쯤

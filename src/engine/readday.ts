@@ -63,8 +63,12 @@ function takeBack(d: DayState, c: Clock, pack: Pack, line: Line, r: Range[], kee
   const ref = lineRef(pack.id, line.id);
   const drop = (sp: Line['spans'][number]) => {
     line.spans.splice(line.spans.indexOf(sp), 1);
-    if (!pack.lines.some((l) => l.spans.some((x) => x.item === sp.item))) pack.items = pack.items.filter((it) => it.id !== sp.item);
+    if (pack.lines.some((l) => l.spans.some((x) => x.item === sp.item))) return;
+    const item = pack.items.find((it) => it.id === sp.item);
+    pack.items = pack.items.filter((it) => it.id !== sp.item);
+    dropped.push(...(item ? [item] : []));
   };
+  const dropped: Item[] = [];
   for (const sp of line.spans.filter((x) => x.item !== keep && overlaps(x.r, r))) {
     const key = keyOf(sp.item, 'read');
     const item = d.items[sp.item];
@@ -87,6 +91,20 @@ function takeBack(d: DayState, c: Clock, pack: Pack, line: Line, r: Range[], kee
     // 오늘 여기서 한 선택이 아니다. 지난날 이 줄에서 선택해 아직 기다리는 후보만 거둔다
     const card = d.cards[key];
     if (actsOf(d, key).length || card?.status !== 'candidate' || card.srcRef !== ref) continue;
+    // 0.4.0에서 시작한 하루: 선택이 looked의 열쇠로 적혀 있다. 다른 줄의 선택이 서 있으면 카드를 그 줄로 옮긴다
+    const mine = `picked:${ref}:${sp.item}:`;
+    const elsewhere = d.looked.find((k) => k.startsWith('picked:') && k.includes(`:${sp.item}:`) && !k.startsWith(mine));
+    if (elsewhere && d.looked.some((k) => k.startsWith(mine))) {
+      const to = pack.lines.find((l) => elsewhere.startsWith(`picked:${lineRef(pack.id, l.id)}:`));
+      if (to) {
+        const hung = d.looked.some((k) => k.startsWith(`hung:${ref}:${sp.item}:`));
+        d.looked = d.looked.filter((k) => !k.startsWith(mine) && !k.startsWith(`hung:${ref}:${sp.item}:`));
+        if (hung) drop(sp);
+        putCard(d, { ...card, srcRef: lineRef(pack.id, to.id) });
+        any = true;
+        continue;
+      }
+    }
     delete d.undo?.[key];
     delete d.cards[key];
     d.changes.cards = d.changes.cards.filter((x) => cardKey(x) !== key);
@@ -105,6 +123,10 @@ function takeBack(d: DayState, c: Clock, pack: Pack, line: Line, r: Range[], kee
       }
     }
     any = true;
+  }
+  // 카드가 남으면 항목도 남는다: 글에서 빠진 사전·직접 넣은 뜻의 카드가 남아 있으면(다른 글에서 생긴 카드, 쉬게 해 되돌리지 못한 카드) 항목을 묶음 밖에 둔다
+  for (const item of dropped) {
+    if (Object.values(d.cards).some((k) => k.itemId === item.id) || d.elsewhere?.some((k) => k.startsWith(`${item.id}|`))) (d.changes.items ??= []).push({ ...item, lang: item.lang ?? pack.lang });
   }
   if (any) (d.changes.packs ??= []).push(pack);
   return any;
@@ -126,6 +148,9 @@ export function readEvent(d: DayState, e: DayEvent, c: Clock, pack: Pack, p: Pac
         if (sense.card?.itemId !== item.id || sense.card.dir !== 'read') return false;
         d.cards[key] = sense.card;
         d.elsewhere = d.elsewhere.filter((k) => k !== key);
+        // 완료 요약의 날짜별 수가 이 카드를 두 번 세지 않게, 싣지 않은 카드로 세어 둔 자리에서 뺀다
+        const n = sense.card.status === 'active' && sense.card.dueDay !== undefined ? Math.max(1, Math.min(sense.card.dueDay, sense.card.checkDay ?? Infinity) - d.day) : 0;
+        if (n >= 1 && n <= d.others.length && d.others[n - 1]! > 0) d.others[n - 1]!--;
         if (!d.met.includes(item.id)) d.met.push(item.id);
       }
       if (!d.items[item.id]) {

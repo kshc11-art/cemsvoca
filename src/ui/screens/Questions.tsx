@@ -1,5 +1,5 @@
 // 듣고 답하는 질문. 하나씩 묻고 맞힌 답을 그 자리에서 보여 준다.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { useAnnounce } from '@astryxdesign/core/hooks';
 import type { Pack } from '../../engine/index.ts';
@@ -16,7 +16,9 @@ export function Questions({ pack, onDone, onLeave }: Props) {
   const [at, setAt] = useState(0);
   const announce = useAnnounce();
   const question = list[at];
-  if (!question) return null;
+  // 질문이 없으면 이 단계는 한 것이다
+  useEffect(() => { if (!question) onDone([]); }, [question, onDone]);
+  if (!question) return <Frame step="questions" top={<StepTop pack={pack} name="질문" at={[0, 0]} onLeave={onLeave} />}>{null}</Frame>;
   const mine = picked[at];
   const isLast = at === list.length - 1;
   const pick = (i: number) => {

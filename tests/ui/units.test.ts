@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { builtinPacks } from '../../src/content/index.ts';
-import { adopt, checkOf, dayOfYmd, deckStatus, homeSummary, lineSentence, makeDeck, markItem, removeDeck, setDeck, wordsDeck, type Clock, type LogEntry, type Snapshot, type Upload } from '../../src/engine/index.ts';
-import { createApp, isUnderway, todayIn } from '../../src/ui/app.ts';
+import { adopt, checkOf, dayOfYmd, deckStatus, homeSummary, lineSentence, makeDeck, markItem, practiceStep, type PracticeState, removeDeck, setDeck, stepOf, wordsDeck, type Clock, type LibFile, type LogEntry, type Snapshot, type Upload } from '../../src/engine/index.ts';
+import { createApp, isUnderway, todayIn, type View } from '../../src/ui/app.ts';
 import { applyChanges, NO_CHANGES } from '../../src/ui/changes.ts';
 import { groupsOf as attrGroups, partsOf, registerParts } from '../../src/ui/attrs.ts';
 import { presetsOf, queryLabel, queryText, sortsOf } from '../../src/ui/decks.ts';
@@ -12,7 +12,9 @@ import { courseName, dateText, dayOfIso, dayText, examName, farText, isoOf, item
 import { groupPacks, previewOf } from '../../src/ui/imports.ts';
 import { findRanges, groupsOf, piecesOf } from '../../src/ui/parts/pieces.ts';
 import { lastRead, markedPieces, openingOf, readMinutes } from '../../src/ui/reading.ts';
-import { keyProblem, rowsOf, tokenUrl } from '../../src/ui/receive.ts';
+import type { FeedFile, FeedState } from '../../src/engine/feedTypes.ts';
+import { StoreError, type Received } from '../../src/store/index.ts';
+import { createReceiver, keyProblem, NOT_RECEIVED, type ReceiveState, rowsOf, tokenUrl } from '../../src/ui/receive.ts';
 import { ace, runDay, save, world, type World } from '../engine/helpers.ts';
 import { everything, failAt, newDevice, openApp, plain, sorted } from '../store/device.ts';
 import { entry, file, manyEntries } from '../store/lib.ts';
@@ -339,6 +341,263 @@ test('다른 창이 먼저 저장해 다시 읽는 동안과, 백업을 복원�
   answer();
   assert.equal(app.get().day!.check!.at, 4, '복원한 후에는 다시 받는다');
   await same();
+});
+
+/** 시험하는 동안의 시계. 돌려준 함수로 되돌린다 */
+function clockAt(iso: string): { go: (iso: string) => void; back: () => void } {
+  const real = Date.now;
+  const go = (at: string) => { const from = Date.parse(at) - real(); Date.now = () => real() + from; };
+  go(iso);
+  return { go, back: () => { Date.now = real; } };
+}
+
+test('볼 것이 없어진 화면은 비지 않고 홈으로 간다: 하루 없는 하루 화면, 연습 없는 연습 화면', async () => {
+  const views: Record<View, true> = { home: true, day: true, notebook: true, practice: true, settings: true, texts: true, key: true };
+  const { app, store, midway } = openMidway();
+  await app.load();
+  app.saveSettings({ courses: ['zh-TW.dialogue'], minutes: 20, levels: {} });
+  for (const view of Object.keys(views) as View[]) {
+    app.show(view);
+    const { view: shown, day, practice } = app.get();
+    assert.deepEqual([shown, day, practice], [view === 'day' || view === 'practice' ? 'home' : view, null, null], view);
+  }
+  app.show('home');
+  const { bytes: empty } = await store.exportBackupFile();
+  // 하루가 없는 백업을 하루 화면에서 되돌림(다른 창의 저장도 같은 길이다)
+  app.openDay();
+  assert.equal(app.get().view, 'day');
+  await store.recentLog(1, app.get().now);
+  assert.ok((await app.restoreBackup(empty)).ok);
+  assert.deepEqual([app.get().view, app.get().day], ['home', null]);
+  // 되돌리는 동안의 [오늘 시작]은 받지 않고, 끝나면 홈에서 시작할 수 있다
+  midway(() => { app.openDay(); });
+  assert.ok((await app.restoreBackup(empty)).ok);
+  assert.deepEqual([app.get().view, app.get().day, app.get().isOutdated], ['home', null, false]);
+  app.openDay();
+  assert.equal(app.get().view, 'day');
+});
+
+test('손상된 하루와 연습은 [오늘은 여기까지]나 다음 날에 하던 자리만 버리고, 답한 기록은 남는다', async () => {
+  const time = clockAt('2026-12-24T09:00:00+09:00');
+  try {
+    for (const when of ['그날', '다음 날'] as const) {
+      const { app, store, same } = openMidway();
+      await app.load();
+      app.saveSettings({ courses: ['zh-TW.dialogue'], minutes: 20, levels: {} });
+      app.openDay();
+      const { day } = app.get();
+      assert.ok(day?.record);
+      // 하루의 대화가 사라진 모습을 저장소에 둔다
+      await store.saveChanges(day.changes, { day: { ...day, packs: {} } });
+      if (when === '다음 날') time.go('2026-12-25T09:00:00+09:00');
+      await app.load();
+      const { days, cards } = app.get().snapshot;
+      if (when === '그날') {
+        assert.notEqual(app.get().day, null);
+        app.endDay(day.seq);
+      }
+      assert.deepEqual([app.get().phase, app.get().view, app.get().day], ['ready', 'home', null], when);
+      assert.deepEqual([app.get().snapshot.days, app.get().snapshot.cards], [days, cards], when);
+      app.openDay();
+      assert.deepEqual([app.get().view, Object.keys(app.get().day!.packs).length > 0], ['day', true], `${when}: 새로 시작한다`);
+      await same();
+      // 꺼낼 것이 없는 연습도 앱을 막지 않는다
+      await store.saveChanges(NO_CHANGES, { practice: { day: app.get().day!.day } as PracticeState });
+      await app.load();
+      assert.deepEqual([app.get().phase, app.get().practice], ['ready', null], when);
+      time.go('2026-12-24T09:00:00+09:00');
+    }
+  } finally { time.back(); }
+});
+
+test('하루나 연습을 하는 동안 자료가 들어와도 보던 화면이 그대로다: 04시를 넘긴 하루, 마친 연습', async () => {
+  const time = clockAt('2026-12-24T09:00:00+09:00');
+  try {
+    const { app, same } = openMidway();
+    await app.load();
+    app.saveSettings({ courses: ['zh-TW.dialogue'], minutes: 20, levels: {} });
+    await app.importLib(file(manyEntries(20)), 1, 'a');
+    await app.changeDecks(WORD_DECK);
+    app.openDay();
+    for (let i = 0; i < 4; i++) app.move(app.get().day!.seq, { type: 'check', known: false });
+    app.show('home');
+    // 다음 날 새벽 3시 57분에 시작해 04시를 넘긴다
+    time.go('2026-12-26T03:57:00+09:00');
+    app.show('home');
+    app.openDay();
+    const { day } = app.get().day!;
+    time.go('2026-12-26T04:01:00+09:00');
+    await app.importLib(file(manyEntries(22)), 1, 'b');
+    assert.deepEqual([app.get().view, app.get().day?.day, app.get().day?.record.done], ['day', day, false], '쉬지 않고 이어 하던 하루');
+    await same();
+    // 복습한 카드로 하는 연습을 마친 화면
+    while (checkOf(app.get().day!) === null && stepOf(app.get().day!).kind === 'review') app.move(app.get().day!.seq, { type: 'review', missed: [], replayed: false });
+    app.move(app.get().day!.seq, { type: 'stop' });
+    time.go('2026-12-27T09:00:00+09:00');
+    app.show('home');
+    app.show('notebook');
+    assert.ok(app.startPractice({}));
+    for (let i = 0; i < 40 && practiceStep(app.get().practice!).kind !== 'done'; i++) app.movePractice(app.get().practice!.seq, { type: 'review', missed: [], replayed: false });
+    assert.equal(practiceStep(app.get().practice!).kind, 'done');
+    await app.importLib(file(manyEntries(24)), 1, 'c');
+    assert.deepEqual([app.get().view, app.get().practice === null], ['practice', false], '연습 완료의 화면');
+    app.closePractice();
+    assert.deepEqual([app.get().view, app.get().practice], ['notebook', null]);
+  } finally { time.back(); }
+});
+
+/** 자료 받기의 부품만. 답은 시험이 정한 때에 온다 */
+function openReceiver() {
+  // 받는 동안 화면을 켜 두는 일(keepAwake)이 문서를 본다
+  Object.assign(globalThis, { document: { visibilityState: 'hidden', addEventListener: () => {}, removeEventListener: () => {} } });
+  let state: ReceiveState = { ...NOT_RECEIVED };
+  let feed: FeedState | undefined;
+  let key: string | null = null;
+  const file = (name: string, sha: string) => ({ name, path: `for-app/${name}`, size: 1, sha });
+  /** 폴더에 지금 있는 것 */
+  const folder: Record<string, string> = { 'a.cemslib': '1', 'b.cemslib': '1', 'c.cemslib': '1' };
+  const asked: { key: string | null; answer: () => void }[] = [];
+  const got: string[] = [];
+  let isHeld = false;
+  let again: () => Promise<void> = async () => {};
+  const receiver = createReceiver({
+    store: {
+      secrets: { hints: async () => (key ? { github: key.slice(-4) } : {}), get: async () => key, set: async (_: 'github' | 'ai', k: string | null) => { key = k; } },
+      feed: {
+        look: async () => {
+          const mine = key;
+          if (isHeld) await new Promise<void>((done) => { asked.push({ key: mine, answer: done }); });
+          if (mine === 'old!') return { ok: false, problem: 'bad-key', detail: '401' };
+          feed = { got: {}, ...feed, files: Object.entries(folder).map(([n, sha]) => file(n, sha)), seenAt: Date.now(), keyExpires: mine === 'soon' ? '2026-12-28' : '2027-12-24' };
+          return { ok: true, feed };
+        },
+        receive: async (_, f) => {
+          got.push(`${f.name}:${f.sha}`);
+          if (!(f.name in folder)) return { ok: false, problem: 'not-found', detail: '404' };
+          if (folder[f.name] !== f.sha) return { ok: false, problem: 'broken', detail: '1/2' };
+          feed = { ...feed!, got: { ...feed!.got, [f.path]: { sha: f.sha, at: 1, size: 1 } } };
+          return { ok: true, kind: 'lib', file: { lang: 'en', entries: [] } as unknown as LibFile, counts: { added: 1, changed: 0, same: 0 } };
+        },
+      },
+    },
+    get: () => ({ receive: state, feed }), set: (part) => { state = { ...state, ...part }; }, onList: (f) => { feed = f; }, onReceived: () => again(), hold: () => {},
+  });
+  const soon = () => new Promise((done) => { setTimeout(done, 5); });
+  return { receiver, folder, asked, got, soon, see: () => state, feed: () => feed, hold: (on: boolean) => { isHeld = on; }, setKey: (k: string | null) => { key = k; state = { ...state, hint: k?.slice(-4) ?? null }; }, onReceived: (f: () => Promise<void>) => { again = f; } };
+}
+/** 저장하기 전의 열쇠를 물어보는 길(githubFeed)의 답 */
+async function answering(ok: boolean, run: (go: () => void) => Promise<void>): Promise<void> {
+  const real = globalThis.fetch;
+  let go = () => {};
+  const held = new Promise<void>((done) => { go = done; });
+  globalThis.fetch = (async () => { await held; return new Response(ok ? '[]' : '{}', { status: ok ? 200 : 401 }); }) as typeof fetch;
+  try { await run(go); } finally { globalThis.fetch = real; }
+}
+
+test('앞 열쇠로 물은 답은 새 열쇠나 지운 열쇠에 붙지 않는다', async () => {
+  for (const [old, name] of [['old!', '틀린 열쇠의 늦은 답'], ['soon', '만료가 가까운 열쇠의 늦은 답']] as const) {
+    const r = openReceiver();
+    r.setKey(old);
+    r.hold(true);
+    void r.receiver.look();
+    await r.soon();
+    r.hold(false);
+    await answering(true, async (go) => { go(); await r.receiver.enter('github_pat_new'); });
+    assert.deepEqual([r.see().hint, r.see().trouble, r.see().isLooking, r.feed()?.keyExpires], ['_new', null, false, '2027-12-24'], `${name}: 새 열쇠의 답`);
+    r.asked[0]!.answer();
+    await r.soon();
+    assert.deepEqual([r.see().hint, r.see().trouble, r.see().isLooking, r.feed()?.keyExpires], ['_new', null, false, '2027-12-24'], name);
+  }
+  const r = openReceiver();
+  r.setKey('old!');
+  r.hold(true);
+  void r.receiver.look();
+  await r.soon();
+  await r.receiver.forget();
+  r.asked[0]!.answer();
+  await r.soon();
+  assert.deepEqual([r.see().hint, r.see().trouble, r.see().isLooking], [null, null, false], '지운 열쇠');
+});
+
+test('확인하는 동안 화면을 떠났으면 틀린 열쇠의 말은 남지 않고, 그 사이에 지웠으면 저장하지 않는다', async () => {
+  const r = openReceiver();
+  await answering(false, async (go) => {
+    const asked = r.receiver.enter('github_pat_cut');
+    r.receiver.leaveTried();
+    go();
+    await asked;
+  });
+  assert.deepEqual([r.see().tried, r.see().hint], [null, null]);
+  await answering(true, async (go) => {
+    r.setKey('keep');
+    const asked = r.receiver.enter('github_pat_new');
+    r.receiver.leaveTried();
+    await r.receiver.forget();
+    go();
+    await asked;
+  });
+  assert.deepEqual([r.see().tried, r.see().hint], [null, null], '지운 뒤에 온 답');
+});
+
+test('모두 받기: 없어진 자료의 이름이 모두 남고, 목록이 바뀌었으면 새 목록의 것을 받는다', async () => {
+  const r = openReceiver();
+  r.setKey('good');
+  await r.receiver.look();
+  delete r.folder['a.cemslib'];
+  r.folder['b.cemslib'] = '2';
+  await r.receiver.receiveAll();
+  assert.deepEqual(r.see().gone, ['a.cemslib']);
+  assert.deepEqual(r.got, ['a.cemslib:1', 'b.cemslib:2', 'c.cemslib:1'], '첫 파일에서 다시 본 목록으로 나머지를 받는다');
+  delete r.folder['b.cemslib'];
+  delete r.folder['c.cemslib'];
+  const [b, c] = r.feed()!.files!;
+  await r.receiver.receive(b!);
+  assert.deepEqual(r.see().gone, ['b.cemslib'], '새로 누르면 앞의 말은 없어진다');
+  await r.receiver.receive(c!);
+  assert.deepEqual(r.see().gone, ['c.cemslib']);
+});
+
+test('목록을 보는 중에 받다가 끊겨도, 그 답을 기다려 다시 보고 새 파일을 받는다', async () => {
+  const r = openReceiver();
+  r.setKey('good');
+  await r.receiver.look();
+  const [a] = r.feed()!.files!;
+  r.hold(true);
+  void r.receiver.look();
+  await r.soon();
+  r.folder['a.cemslib'] = '2';
+  r.hold(false);
+  const receiving = r.receiver.receive(a!);
+  await r.soon();
+  r.asked[0]!.answer();
+  await receiving;
+  assert.deepEqual([r.got, r.see().done['for-app/a.cemslib']?.ok], [['a.cemslib:1', 'a.cemslib:2'], true]);
+});
+
+test('자료를 넣은 뒤에 다시 읽지 못해도 바뀐 것이 없다고 하지 않는다. 복원하면 그 전에 받은 결과는 없어진다', async () => {
+  const { app, store, midway, same } = openMidway();
+  await app.load();
+  app.saveSettings({ courses: ['zh-TW.dialogue'], minutes: 20, levels: {} });
+  const { bytes } = await store.exportBackupFile();
+  midway(() => { throw new StoreError('failed'); });
+  await app.importLib(file(manyEntries(20)), 1, 'a');
+  assert.deepEqual([app.get().phase, app.get().snapshot.uploads!.length], ['ready', 1]);
+  await same();
+  // 바로 받기도 같은 길이다
+  const idb = newDevice();
+  const one = openApp(idb);
+  let isBad = true;
+  const words = file(manyEntries(3));
+  const row: FeedFile = { name: 'a.cemslib', path: 'for-app/a.cemslib', size: 1, sha: '1' };
+  const feed = { look: async () => ({ ok: true as const, feed: await one.updateFeed((old) => ({ ...old, files: [row], seenAt: Date.now() })) }), receive: async (): Promise<Received> => ({ ok: true, kind: 'lib', file: words, counts: await one.library.saveLibFile(words, 1, 'a', 1) }) };
+  const other = createApp({ ...one, feed, loadSnapshot: async () => { if (isBad && one) { const loaded = await one.loadSnapshot(); if (loaded.snapshot.uploads!.length) { isBad = false; throw new StoreError('failed'); } return loaded; } return one.loadSnapshot(); } } as unknown as Parameters<typeof createApp>[0]);
+  Object.assign(globalThis, { document: { visibilityState: 'hidden', addEventListener: () => {}, removeEventListener: () => {} } });
+  await other.load();
+  await other.receive.look();
+  await other.receive.receive(row);
+  assert.deepEqual([other.get().receive.done[row.path]?.ok, other.get().snapshot.uploads!.length], [true, 1]);
+  assert.ok((await other.restoreBackup(bytes)).ok);
+  assert.deepEqual([other.get().receive.done, other.get().snapshot.uploads], [{}, []]);
 });
 
 test('덱을 바꾸는 동안 들어온 다른 변경 위에 다시 계산한다', async () => {

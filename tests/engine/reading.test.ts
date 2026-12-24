@@ -1005,6 +1005,13 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): void {
     }
     reviewed = now;
     assert.deepEqual(w.s.items.filter((it) => it.aliasOf === it.id), [], `${i + 1}일째: 스스로를 가리키는 항목`);
+    // ④ 남아 있는 카드에는 항목이 있고 표현장에서 찾을 수 있다(합쳐진 것은 가리키는 항목으로)
+    const shown = new Set(notebook(w.s, [], {}, 'recent', at(day, 9000)).rows.map((r) => r.item.id));
+    for (const c of w.s.cards) {
+      const it = w.s.items.find((x) => x.id === c.itemId);
+      const id = it?.aliasOf && it.aliasOf !== it.id ? it.aliasOf : c.itemId;
+      assert.ok(shown.has(id), `${i + 1}일째: 카드의 항목이 표현장에 없다 ${cardKey(c)} ${c.status}`);
+    }
     // ③ 복습 중이던 말에 오늘 한 선택이 서 있으면 그 판정도 서 있다(쉬어 가던 것은 풀려 있다)
     for (const x of placed) {
       if (placedBefore.has(x) || !hadMemory.has(x.id)) continue;

@@ -3,14 +3,15 @@ import assert from 'node:assert/strict';
 import test, { afterEach, beforeEach } from 'node:test';
 import { builtinPacks } from '../../src/content/index.ts';
 import { FEED } from '../../src/engine/index.ts';
-import { KEY, REPO, startGithub } from '../store/github.ts';
+import { KEY, startGithub } from '../store/github.ts';
 import { entry, file } from '../store/lib.ts';
 import { audit } from './lib/audit.mjs';
 import { LIMIT, reopen, use, wake } from './lib/day.mjs';
 import { rowsIn, setTextSize, setTime } from './lib/harness.mjs';
 import { firstRun, press, settled, step, where } from './lib/learner.mjs';
-import { chinese, english, packed } from './lib/library.mjs';
-import { sheetGone } from './lib/notebook.mjs';
+import { chinese, english, keyScreen, packed, paste, toGithub } from './lib/library.mjs';
+import { notebook, practise, sheet, sheetGone } from './lib/notebook.mjs';
+import { history, restore } from './lib/seed.mjs';
 
 const kit = use();
 let github;
@@ -29,28 +30,12 @@ beforeEach(async () => {
 });
 afterEach(() => github.close().catch(() => {}));
 
-/** 앱이 부르는 진짜 주소를 대역으로. 그 요청과 그 실패만 빼고 바깥 요청과 화면 오류를 그대로 본다 */
 async function newPhone(options) {
   const phone = await kit.phone(options);
-  await phone.context.route('https://api.github.com/**', async (route) => {
-    const url = route.request().url().replace('https://api.github.com', github.api).replace(FEED.repo, REPO);
-    const response = await route.fetch({ url }).catch(() => null);
-    await (response ? route.fulfill({ response }) : route.abort());
-  });
-  const { external, errors } = phone;
-  phone.context.on('request', () => { external.splice(0, external.length, ...external.filter((u) => !u.startsWith('https://api.github.com/'))); });
-  phone.context.on('console', () => { errors.splice(0, errors.length, ...errors.filter((e) => !/Failed to load resource/.test(e))); });
+  await toGithub(phone, github);
   return phone;
 }
 const settings = async (page) => { await press(page, '설정'); await settled(page); };
-const keyScreen = async (page) => { await page.getByRole('button', { name: /^자료 받기/ }).tap(); await page.getByRole('heading', { name: '자료 저장소의 열쇠' }).waitFor(); await settled(page); };
-/** 아이폰의 붙여 넣기: 글자를 치지 않고 paste 사건으로 온다 */
-const paste = (page, text) => page.getByLabel('열쇠', { exact: true }).evaluate((el, value) => {
-  const data = new DataTransfer();
-  data.setData('text', value);
-  el.focus();
-  if (el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))) document.execCommand('insertText', false, value);
-}, text);
 const row = (page, name) => page.locator('.feed-list li', { hasText: name });
 const enter = async (page) => {
   await firstRun(page);
@@ -388,6 +373,58 @@ test('막힌 열쇠를 GitHub에서 고치고 돌아오면, 앱이 닫혔어도 
   await page.locator('.home-date').waitFor();
 });
 
+/** 자료 하나의 답을 붙들어 둔다. 돌려준 함수로 놓는다 */
+function holdFile(phone, name) {
+  let go;
+  const held = new Promise((done) => { go = done; });
+  phone.wait = (url) => (url.endsWith(name) ? held : undefined);
+  return () => { phone.wait = undefined; go(); };
+}
+const hasScreen = async (page, what) => {
+  await page.waitForTimeout(300);
+  const { text, buttons } = await page.evaluate(() => ({ text: document.querySelector('.app').innerText.trim().length, buttons: document.querySelectorAll('.app button').length }));
+  assert.ok(text > 5 && buttons > 0, `${what}: 글자 ${text}, 단추 ${buttons}`);
+};
+const received = (page) => page.waitForFunction(() => new Promise((done) => { const open = indexedDB.open('cems'); open.onsuccess = () => { const q = open.result.transaction('uploads').objectStore('uploads').count(); q.onsuccess = () => { open.result.close(); done(q.result > 0); }; }; }));
+
+test('연습을 마친 화면과 04시를 넘긴 하루에 자료가 들어와도 보던 화면이 그대로다', { timeout: 90_000 }, async () => {
+  for (const at of ['연습', '하루']) {
+    const phone = await newPhone({ time: at === '하루' ? '2026-12-25T03:50' : '2026-12-24T09:00' });
+    const page = await phone.open();
+    if (at === '연습') await restore(page, await history({ days: 9 }));
+    else await firstRun(page);
+    await settings(page);
+    await keyScreen(page);
+    await paste(page, KEY);
+    await page.getByRole('heading', { name: '열쇠 맞음' }).waitFor();
+    await settled(page);
+    await press(page, '닫기');
+    await settled(page);
+    const go = holdFile(phone, 'en.cemslib');
+    await press(page, '영어 단어 받기');
+    await page.getByText(/받는 중/).waitFor();
+    await press(page, '홈으로');
+    await settled(page);
+    if (at === '연습') {
+      await notebook(page);
+      await page.getByRole('button', { name: /^연습 / }).tap();
+      await sheet(page).getByRole('button', { name: '시작' }).tap();
+      await practise(page);
+    } else {
+      await press(page, '오늘 시작');
+      await settled(page);
+      await setTime(phone, '2026-12-25T04:01');
+      await step(page);
+      await settled(page);
+    }
+    const before = await page.locator('.frame-main').innerText();
+    go();
+    await received(page);
+    await hasScreen(page, at);
+    assert.equal(await page.locator('.frame-main').innerText(), before, at);
+  }
+});
+
 test('받은 중국어 자료가 많아도 화면이 멈추지 않는다: 글꼴 조각을 한 번만 셈한다', { timeout: 90_000 }, async () => {
   const phone = await newPhone();
   // 실제 자료만 한 글자 수(예문 8,000줄, 한 줄 40자)
@@ -440,8 +477,10 @@ for (const [name, prepare] of [['글자 200%', (p) => p.context.addInitScript(()
     await audit(page, '열쇠 화면');
     github.status = 404;
     await paste(page, KEY);
-    await page.getByRole('heading', { name: '자료 저장소가 열리지 않음' }).waitFor();
+    const title = page.getByRole('heading', { name: '자료 저장소가 열리지 않음' });
+    await title.waitFor();
     await settled(page);
+    assert.ok((await title.boundingBox()).y >= 0, '까닭이 화면의 맨 위에서 시작한다');
     await audit(page, '열리지 않는 저장소');
     github.status = 0;
     await press(page, '다시 확인');

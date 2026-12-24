@@ -135,7 +135,7 @@ function withNewText(d0: DayState, ch: Changes): DayState {
   const d = structuredClone(d0);
   d.unread = [...(d.unread ?? []), ...fresh.map((p) => p.id)];
   d.packLeft = d0.unread ? d.unread.length : d0.packLeft + fresh.length;
-  // 오늘의 글이 되는 때: 아직 새 글을 읽지 않았고 읽을 글도 없다. 복습을 하다 멈춘 날은 멈춘 자리 그대로 둔다(이어 하면 복습 다음에 이 글이 온다)
+  // 오늘의 글이 되는 때: 아직 새 글을 읽지 않았고 읽을 글도 없다. 복습을 하다 멈춘 날은 멈춘 자리 그대로 둔다(그 글은 다음 학습일에 온다: 이어 하는 하루는 새 글을 시작하지 않는다)
   const stopped = d.phase === 'done' && !d.record.done;
   if (d.more || d.nextPack || stopped || d.read?.some((r) => !r.again) || Object.values(d.progress).some((p) => p.status === 'active')) return d;
   const pack = fresh[0]!;
