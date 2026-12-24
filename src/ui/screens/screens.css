@@ -392,7 +392,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .deck-when b { color: var(--color-text-error); }
 .deck-late { display: flex; flex-wrap: wrap; gap: 8px; }
 .deck-form { display: grid; gap: 14px; margin-block-start: 10px; }
-.deck-count { display: inline-flex; align-items: center; gap: 8px; }
+.deck-count { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .chip-n { font-size: var(--font-size-xs); font-weight: 400; opacity: .85; }
 
 /* ── 단어 확인 ───────────────────────────────────── */
@@ -427,6 +427,11 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 [data-text='large'] .nb-list:not([data-long]) :is(.dots, .nb-mark:empty) { display: none; }
 [data-text='large'] .nb-list:not([data-long]) :is(.nb-when, .nb-ko, .nb-mark) { grid-column: 1; justify-content: flex-start; text-align: start; }
 [data-text='large'] .slip-write { grid-template-columns: minmax(0, 1fr); }
+[data-text='large'] .slip-more { flex-wrap: wrap; }
+[data-text='large'] .slip-more .sense { word-break: keep-all; overflow-wrap: break-word; min-inline-size: min-content; }
+/* 자세히의 큰 단어는 단추 아래 줄에서 너비를 다 쓴다 */
+[data-text='large'] .sheet-head:has(.item-word) { flex-direction: column-reverse; gap: 0; }
+[data-text='large'] .sheet-head:has(.item-word) .sheet-acts { align-self: flex-end; }
 /* 글 칸 아래의 단어 수와 넣을 수 없는 이유가 한 화면에 있게 */
 [data-text='large'] .add-text textarea { block-size: 32dvh; }
 [data-text='large'] .timebar { flex-direction: column; }
@@ -446,8 +451,15 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 /* 병음은 조각보다 길면 줄을 바꾼다 */
 [data-text='large'] .piece { max-inline-size: 100%; }
 [data-text='large'] .piece-read { white-space: normal; text-align: center; }
-[data-text='large'] :is(.pick-head, .check-word, .gloss-head, .add-says) { flex-wrap: wrap; }
+[data-text='large'] :is(.pick-head, .check-word, .gloss-head, .add-says, .leader) { flex-wrap: wrap; }
 [data-text='large'] .pick-head .label { flex-basis: 100%; }
+/* 덱의 줄: 이름이 한 줄, 값은 넘치면 다음 줄의 오른쪽 */
+[data-text='large'] .leader > i { display: none; }
+[data-text='large'] .leader:has(small) > span { flex-basis: 100%; }
+[data-text='large'] .leader > i + * { margin-inline-start: auto; }
+/* 복습 답의 줄: 다음 날짜를 뜻의 아래로 */
+[data-text='large'] .due-main { grid-template-columns: minmax(0, 1fr); }
+[data-text='large'] .due-day { grid-column: 1; grid-row: auto; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; margin-block-start: 4px; }
 /* 나란한 세 칸은 줄을 바꿀 수 없어 글자의 크기에 끝을 둔다 */
 [data-text='large'] .astryx-segmented-control-item { padding-inline: 2px; font-size: min(var(--font-size-base), 40px); }
 [data-text='large'] .stamp { inset: auto -4px -10px auto; inline-size: 104px; }
