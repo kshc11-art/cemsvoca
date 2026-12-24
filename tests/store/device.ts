@@ -1,4 +1,6 @@
 // 시험용 기기: 메모리에만 있는 IndexedDB와, 정해진 순간에 실패하는 쓰기.
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import type { Pack, Snapshot } from '../../src/engine/index.ts';
@@ -22,8 +24,8 @@ export function sorted(s: Snapshot): Snapshot {
 }
 
 /** 창에서 보이는 모든 것 */
-export async function everything(idb: IDBFactory, builtins: Pack[] = builtinPacks): Promise<{ loaded: Loaded; log: object[] }> {
-  const app = openApp(idb, { builtins });
+export async function everything(idb: IDBFactory, builtins: Pack[] = builtinPacks, version?: number): Promise<{ loaded: Loaded; log: object[] }> {
+  const app = openApp(idb, { builtins, version });
   const loaded = await app.loadSnapshot();
   return { loaded: plain({ ...loaded, snapshot: sorted(loaded.snapshot) }), log: plain(await app.logSince(0)) };
 }
@@ -54,3 +56,49 @@ export function failAt(n: number, how: 'full' | 'killed'): () => number {
     return count;
   };
 }
+
+/** 저장소 전체를 글자로 옮긴 것: 판, 저장소마다의 키와 색인, 줄. 줄 안에 키가 없는 저장소(log)는 키도 */
+export type Dump = { version: number; stores: Record<string, { key: string | string[] | null; auto: boolean; index: [name: string, path: string | string[], unique: boolean, multi: boolean][]; rows: unknown[]; keys?: IDBValidKey[] }> };
+
+/** 저장소를 그대로 읽는다. 앱의 코드를 쓰지 않으며, 화면에도 그대로 넘겨 쓴다(page.evaluate) */
+export function dump(idb: IDBFactory = indexedDB): Promise<Dump> {
+  return new Promise((resolve, reject) => {
+    const request = idb.open('cems');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const out: Dump = { version: db.version, stores: {} };
+      const tx = db.transaction([...db.objectStoreNames]);
+      for (const name of db.objectStoreNames) {
+        const store = tx.objectStore(name);
+        const mine: Dump['stores'][string] = out.stores[name] = {
+          key: store.keyPath, auto: store.autoIncrement, rows: [],
+          index: [...store.indexNames].map((i) => [i, store.index(i).keyPath, store.index(i).unique, store.index(i).multiEntry]),
+        };
+        store.getAll().onsuccess = (e) => { mine.rows = (e.target as IDBRequest<unknown[]>).result; };
+        if (store.keyPath === null) store.getAllKeys().onsuccess = (e) => { mine.keys = (e.target as IDBRequest<IDBValidKey[]>).result; };
+      }
+      tx.oncomplete = () => { db.close(); resolve(out); };
+      tx.onabort = () => reject(tx.error);
+    };
+  });
+}
+
+/** 빈 기기에 그 판의 저장소를 만들고 줄을 넣는다. dump의 반대 */
+export function fill(from: Dump, idb: IDBFactory = indexedDB): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const request = idb.open('cems', from.version);
+    request.onerror = () => reject(request.error);
+    request.onupgradeneeded = () => {
+      for (const [name, { key, auto, index, rows, keys }] of Object.entries(from.stores)) {
+        const store = request.result.createObjectStore(name, { keyPath: key, autoIncrement: auto });
+        for (const [i, path, unique, multiEntry] of index) store.createIndex(i, path, { unique, multiEntry });
+        rows.forEach((row, n) => (keys ? store.put(row, keys[n]) : store.put(row)));
+      }
+    };
+    request.onsuccess = () => { request.result.close(); resolve(); };
+  });
+}
+
+/** 내보낸 버전의 앱을 눌러 만든 저장소. 만드는 법은 tests/ui/upgrade.mjs */
+export const recorded = (version: string): Dump => JSON.parse(gunzipSync(readFileSync(new URL(`./fixtures/db-${version}.json.gz`, import.meta.url))).toString());

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
 import test, { mock } from 'node:test';
 import { addToReview, cardKey, dispatch, holdItem, markItem, practiceDispatch, practiceStep, startDay, startPractice, stepOf } from '../../src/engine/index.ts';
 import type { Changes, DayEvent, DayState, Filter, LogEntry, Pack, PracticeEvent } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
-import type { StoreErrorCode } from '../../src/store/db.ts';
+import { DB_VERSION, type StoreErrorCode } from '../../src/store/db.ts';
 import { at, beginner, save, world, ZH, type Learner } from '../engine/helpers.ts';
-import { everything, failAt, newDevice, openApp, plain, sorted } from './device.ts';
+import { dump, everything, failAt, fill, newDevice, openApp, plain, recorded, sorted, type Dump } from './device.ts';
 
 const DAY = 21_000;
 const NOTHING: Changes = { cards: [], removedCards: [], progress: [], day: null, log: [], flags: [], marks: [], settings: null };
@@ -32,7 +33,7 @@ test('저장소의 이름, 키, 색인은 설계서 6.6과 자료실 계획 17.1
   const idb = newDevice();
   await openApp(idb).loadSnapshot();
   const db = await new Promise<IDBDatabase>((resolve) => { const r = idb.open('cems'); r.onsuccess = () => resolve(r.result); });
-  assert.equal(db.version, 1);
+  assert.equal(db.version, DB_VERSION);
   const tx = db.transaction([...db.objectStoreNames]);
   const layout = Object.fromEntries([...db.objectStoreNames].map((name) => {
     const s = tx.objectStore(name);
@@ -279,7 +280,7 @@ test('더 새 앱이 저장소를 고치면 막지 않고, 옛 창은 newer로 �
   const app = openApp(idb);
   await app.loadSnapshot();
   const upgraded = new Promise<IDBDatabase>((resolve, reject) => {
-    const request = idb.open('cems', 2);
+    const request = idb.open('cems', DB_VERSION + 1);
     request.onblocked = () => reject(new Error('옛 창이 막음'));
     request.onsuccess = () => resolve(request.result);
   });
@@ -288,6 +289,123 @@ test('더 새 앱이 저장소를 고치면 막지 않고, 옛 창은 newer로 �
   await saving;
   await assert.rejects(app.saveSettings({ minutes: 30 }), fails('newer'));
   await assert.rejects(app.loadSnapshot(), fails('newer'));
+});
+
+// ── 저장소의 판 올리기 ─────────────────────────────────
+/** 내보낸 버전마다의 저장소. 만드는 법은 tests/ui/upgrade.mjs */
+const RELEASED = readdirSync(new URL('./fixtures/', import.meta.url)).flatMap((f) => /^db-(.+)\.json\.gz$/.exec(f)?.[1] ?? []);
+const layoutOf = ({ stores }: Dump) => Object.fromEntries(Object.entries(stores).map(([name, { rows: _rows, keys: _keys, ...layout }]) => [name, layout]));
+const fresh = async () => { const idb = newDevice(); await openApp(idb).loadSnapshot(); return dump(idb); };
+const NEXT = DB_VERSION + 1;
+const without = (d: Dump, stores: string[], index: [string, string]): Dump => {
+  const out = structuredClone(d);
+  for (const name of stores) delete out.stores[name];
+  out.stores[index[0]]!.index = out.stores[index[0]]!.index.filter(([name]) => name !== index[1]);
+  return out;
+};
+
+test('내보낸 버전의 저장소를 열면 줄은 그대로이고 배치는 새 기기와 같다', async () => {
+  assert.ok(RELEASED.includes('0.3.0'));
+  const now = layoutOf(await fresh());
+  for (const version of RELEASED) {
+    const old = recorded(version);
+    // 뒤의 것은 저장소 둘과 색인 하나가 아직 없던 판이라고 친다: 다음 판으로 올리며 새로 만든다
+    for (const [from, lost, version] of [[old, [], DB_VERSION], [old, [], NEXT], [without(old, ['decks', 'uploads'], ['library', 'tags']), ['decks', 'uploads'], NEXT]] as [Dump, string[], number][]) {
+      const idb = newDevice();
+      await fill(from, idb);
+      await openApp(idb, { builtins: [], version }).loadSnapshot();
+      const after = await dump(idb);
+      assert.equal(after.version, version);
+      assert.deepEqual(layoutOf(after), now);
+      for (const [name, { rows, keys }] of Object.entries(from.stores)) assert.deepEqual([after.stores[name]!.rows, after.stores[name]!.keys], [rows, keys], name);
+      for (const name of lost) assert.deepEqual(after.stores[name]!.rows, []);
+    }
+  }
+});
+
+test('내보낸 버전에서 하던 하루를 이어 마치고, 덱과 자료실과 백업도 쓸 수 있다', async () => {
+  for (const version of RELEASED) {
+    const old = recorded(version);
+    const idb = newDevice();
+    await fill(old, idb);
+    const app = openApp(idb, { version: NEXT });
+    let { day, snapshot } = await app.loadSnapshot();
+    const { decks } = snapshot;
+    assert.ok(day && decks!.length && snapshot.cards.length && snapshot.uploads!.every((u) => u.stored));
+    const deck = await app.library.members(decks![0]!);
+    assert.ok(deck.ids.length && (await app.library.entries(deck.ids)).length === deck.ids.length);
+    const learner = beginner(new Set());
+    let ms = day.lastMs;
+    for (let i = 0; i < 300 && day.phase !== 'done'; i += 1) {
+      const { e, secs } = learner(stepOf(day), day);
+      ms += secs * 1000;
+      day = dispatch(day, { ...e, at: day.seq } as DayEvent, { ms, tz: day.tz });
+      await app.saveChanges(day.changes, { day });
+    }
+    assert.equal(day.phase, 'done', version);
+    const end = await everything(idb, builtinPacks, NEXT);
+    const kept = old.stores.log!.rows as { id: string }[];
+    assert.deepEqual(end.log.slice(0, kept.length), plain(kept));
+    const again = newDevice();
+    assert.ok((await openApp(again).restoreBackup((await openApp(idb, { version: NEXT }).exportBackup()).text)).ok);
+    assert.deepEqual(await everything(again), end);
+  }
+});
+
+test('판을 올리다 실패하면 옛 판 그대로이고, 다음에 열면 된다', async () => {
+  const from = without(recorded('0.3.0'), ['decks'], ['library', 'tags']);
+  const { prototype } = (globalThis as unknown as { IDBDatabase: { prototype: IDBDatabase } }).IDBDatabase;
+  const real = prototype.createObjectStore;
+  for (const [name, code] of [['QuotaExceededError', 'full'], ['UnknownError', 'unavailable']] as const) {
+    const idb = newDevice();
+    await fill(from, idb);
+    prototype.createObjectStore = () => { throw new DOMException('', name); };
+    try {
+      await assert.rejects(openApp(idb, { version: NEXT }).loadSnapshot(), fails(code));
+    } finally {
+      prototype.createObjectStore = real;
+    }
+    assert.deepEqual(await dump(idb), from);
+    assert.ok((await openApp(idb, { version: NEXT }).loadSnapshot()).day);
+    assert.equal((await dump(idb)).version, NEXT);
+  }
+});
+
+test('다른 창이 저장소를 놓지 않으면 기다리다 unavailable로 알리고, 놓은 후에는 열린다', async () => {
+  const idb = newDevice();
+  await fill(recorded('0.3.0'), idb);
+  const held = await new Promise<IDBDatabase>((resolve) => { const r = idb.open('cems'); r.onsuccess = () => resolve(r.result); });
+  const turn = async (n = 20) => { for (let i = 0; i < n; i += 1) await new Promise((done) => { setImmediate(done); }); };
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const app = openApp(idb, { version: NEXT });
+  let over = false;
+  const outcome = assert.rejects(app.loadSnapshot().finally(() => { over = true; }), fails('unavailable'));
+  await turn();
+  mock.timers.tick(14_000);
+  await turn();
+  assert.equal(over, false, '옛 창의 저장 하나(10초)가 끝날 만큼은 기다린다');
+  mock.timers.tick(1000);
+  await outcome;
+  mock.timers.reset();
+  held.close();
+  for (const { day } of await Promise.all([app, openApp(idb, { version: NEXT })].map((a) => a.loadSnapshot()))) assert.ok(day, '두 창이 함께 열어도');
+  assert.equal((await dump(idb)).version, NEXT);
+});
+
+test('판의 규칙: 배치를 바꾸면 번호가 오르고, 있던 저장소는 키가 그대로이며 유일 색인을 새로 얻지 않는다', async () => {
+  const now = layoutOf(await fresh());
+  for (const version of RELEASED) {
+    const old = recorded(version);
+    const was = layoutOf(old);
+    if (JSON.stringify(was) !== JSON.stringify(now)) assert.ok(DB_VERSION > old.version, 'STORES를 바꾸었으면 DB_VERSION을 올린다');
+    assert.ok(DB_VERSION >= old.version, '내보낸 번호는 내리지 않는다');
+    for (const [name, { key, auto, index }] of Object.entries(was)) {
+      assert.deepEqual([now[name]?.key, now[name]?.auto], [key, auto], `${name}: 있는 저장소의 키는 바꿀 수 없다`);
+      for (const i of index) assert.deepEqual(now[name]!.index.find(([n]) => n === i[0]), i, `${name}.${i[0]}: 같은 이름의 색인을 다르게 만들 수 없다`);
+      // 이미 겹친 줄이 있는 기기에서는 유일 색인을 만들지 못해 저장소가 영영 열리지 않는다
+      for (const [n, , unique] of now[name]!.index) assert.ok(!unique || index.some(([i]) => i === n), `${name}.${n}`);
+    }
+  }
 });
 
 test('IndexedDB가 없거나 막혔거나 답이 없으면 unavailable', async () => {
