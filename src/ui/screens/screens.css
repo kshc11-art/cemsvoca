@@ -227,7 +227,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 
 /* 아이폰은 누를 수 있어 보이지 않는 곳의 누름을 알리지 않는다. 여백을 눌러 쪽지를 닫는 데 필요하다 */
 .frame-read .frame-main, .frame-chunk .frame-main { cursor: pointer; }
-.read { display: grid; padding-block: 4px 24px; }
+.read { display: grid; grid-template-columns: minmax(0, 1fr); padding-block: 4px 24px; }
 .read-title { font-size: var(--font-size-2xl); line-height: 1.28; }
 .read-meta { margin-block: 6px 20px; font-size: var(--font-size-sm); color: var(--color-text-secondary); }
 .read > button { margin-block-start: 40px; }
@@ -421,11 +421,11 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 [data-text='large'] .tag.page { inline-size: auto; block-size: auto; max-block-size: 520px; rotate: none; }
 [data-text='large'] .page-body { mask: linear-gradient(#000 120px, #0000 300px); }
 [data-text='large'] .page[data-kind='dialogue'] .page-body p { grid-template-columns: minmax(0, 1fr); gap: 2px; }
-/* 긴 영어 제목은 값과 한 줄에 두면 낱글자로 끊긴다 */
+/* 영어 단어와 긴 제목은 값과 한 줄에 두면 낱글자로 끊긴다 */
 [data-text='large'] :is(.entry, .facts > div) { flex-wrap: wrap; }
-[data-text='large'] .texts .nb-row > button:first-child { grid-template-columns: minmax(0, 1fr); }
-[data-text='large'] .texts .dots { display: none; }
-[data-text='large'] .texts :is(.nb-when, .nb-ko) { grid-column: 1; text-align: start; }
+[data-text='large'] .nb-list:not([data-long]) .nb-row > button:first-child { grid-template-columns: minmax(0, 1fr); }
+[data-text='large'] .nb-list:not([data-long]) :is(.dots, .nb-mark:empty) { display: none; }
+[data-text='large'] .nb-list:not([data-long]) :is(.nb-when, .nb-ko, .nb-mark) { grid-column: 1; justify-content: flex-start; text-align: start; }
 [data-text='large'] .slip-write { grid-template-columns: minmax(0, 1fr); }
 [data-text='large'] .timebar { flex-direction: column; }
 [data-text='large'] .timebar li { grid-template-columns: 1fr auto; min-inline-size: 0; }
@@ -433,14 +433,18 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 [data-text='large'] .group { grid-template-columns: minmax(0, 1fr); }
 [data-text='large'] :is(.group-chips, .deck-late) > button { block-size: auto; min-block-size: 44px; max-inline-size: 100%; white-space: normal; }
 /* 단추의 이름은 줄임표로 자르지 않고 줄을 바꾼다 */
-[data-text='large'] .astryx-button { block-size: auto; min-block-size: 44px; max-inline-size: 100%; }
+[data-text='large'] .astryx-button { block-size: auto; min-block-size: 44px; max-inline-size: 100%; word-break: keep-all; }
 [data-text='large'] :is(.astryx-button > span, .astryx-button > span > span, .set-list button span) { white-space: normal; }
 [data-text='large'] .home-deck { text-align: start; }
 /* 소리, 느리게, 다음이 한 줄에 들지 않으면 다음을 아래 줄에 둔다 */
 [data-text='large'] .foot-pair[data-slow] { grid-template-columns: auto 1fr; }
 [data-text='large'] .foot-pair[data-slow] > :last-child { grid-column: 1 / -1; }
-[data-text='large'] .card-ko { grid-template-columns: minmax(0, 1fr); justify-items: start; }
-[data-text='large'] :is(.pick-head, .check-word) { flex-wrap: wrap; }
+[data-text='large'] :is(.card-top, .card-ko, .partner, .uses li) { grid-template-columns: minmax(0, 1fr); justify-items: start; }
+[data-text='large'] .uses .speak { flex-direction: row; margin-inline-start: -10px; }
+/* 병음은 조각보다 길면 줄을 바꾼다 */
+[data-text='large'] .piece { max-inline-size: 100%; }
+[data-text='large'] .piece-read { white-space: normal; text-align: center; }
+[data-text='large'] :is(.pick-head, .check-word, .gloss-head) { flex-wrap: wrap; }
 [data-text='large'] .pick-head .label { flex-basis: 100%; }
 /* 나란한 세 칸은 줄을 바꿀 수 없어 글자의 크기에 끝을 둔다 */
 [data-text='large'] .astryx-segmented-control-item { padding-inline: 2px; font-size: min(var(--font-size-base), 40px); }

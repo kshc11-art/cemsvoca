@@ -1,10 +1,11 @@
 // 내 글 읽기: 붙여 넣기부터 영수증까지, 뜻 쪽지, 끊어 읽기, 읽던 자리, 언어별 단어 덱의 하루.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { entry } from '../store/lib.ts';
 import { audit } from './lib/audit.mjs';
 import { LIMIT, reopen, use } from './lib/day.mjs';
 import { overflowX, rowsIn, setTextSize, setTime, waitForOffline } from './lib/harness.mjs';
-import { finishDay, firstRun, press, settled, where } from './lib/learner.mjs';
+import { finishDay, firstRun, press, settled, step, where } from './lib/learner.mjs';
 import { begin, bring, chinese, deckSheet, english, newDeck } from './lib/library.mjs';
 import { closeSheet, notebook, sheet } from './lib/notebook.mjs';
 import { ARTICLE, addText, LONG, onlyReading, readTo, tapWord, wordBox } from './lib/reading.mjs';
@@ -375,3 +376,93 @@ for (const [name, prepare] of [['글자 200%', (p) => p.context.addInitScript(()
     assert.equal(await overflowX(page), 0);
   });
 }
+
+// 빈칸이 없어 줄을 바꿀 곳이 없는 글자
+const UNBROKEN = { title: 'https://example.com/a/very/long/address/that/does/not/break/anywhere?query=one', word: 'Superextraordinarilylongwordthatneverendsandneverwrapsonthephonescreen', ko: '띄어쓰기없이붙여적은아주긴뜻이라서줄을바꿀곳이하나도없는데도화면을넘지않는다' };
+
+test('빈칸 없는 긴 주소와 단어: 읽기, 쪽지, 끊어 읽기, 단어 확인, 복습, 영수증, 목록과 자세히가 옆으로 넘치지 않는다', { timeout: 90_000 }, async () => {
+  const phone = await kit.phone();
+  let page = await phone.open();
+  const { title, word, ko } = UNBROKEN;
+  const long = (lang) => (list) => [entry(word, { lang, ko, sheet: lang === 'en' ? 'word' : 'hsk', read: lang === 'en' ? '' : word.toLowerCase(), attrs: { priority: 'P1' }, by: { priority: 'source' }, extra: { syn: title }, ex: [{ text: lang === 'en' ? `We found the ${word} at ${title} last week.` : `我們在${title}看到${word}。`, ko: `${ko} ${title}` }], z: 9999 }), ...list];
+  await begin(page, { ...english(long('en')), name: `${word}.xlsx` }, chinese(long('zh-TW')));
+  await press(page, '설정');
+  await settled(page);
+  await audit(page, '설정');
+  await press(page, '홈으로');
+  await settled(page);
+  await newDeck(page, { preset: '자주 쓰는 단어', lang: '영어' });
+  await closeSheet(page);
+  await newDeck(page, { preset: '자주 쓰는 단어', lang: '중국어' });
+  await audit(page, '덱');
+  await closeSheet(page);
+  await addText(page, { title, text: `${title}\n\nThe team wrote ${word} on the wall, and everybody who walked past the harbour that week stopped to read it aloud. They kept the full story at ${title}&page=two for anyone who had missed it, because nobody could remember how it began or who had started it.` });
+  await texts(page);
+  await audit(page, '글 목록');
+  await page.locator('.texts button').first().tap();
+  await sheet(page).getByRole('button', { name: '글 삭제' }).waitFor();
+  await audit(page, '글 자세히');
+  await closeSheet(page);
+  await press(page, '홈으로');
+  await settled(page);
+  await audit(page, '홈, 중국어 단어와 대화');
+  await press(page, '오늘 시작');
+  await settled(page);
+  for (let i = 0; i < 2; i++) {
+    const day = ['중국어', '영어'][i];
+    assert.equal(await where(page), 'front');
+    await audit(page, `${day} 단어`);
+    await press(page, '답 보기');
+    await settled(page);
+    await audit(page, `${day} 단어의 답`);
+    await page.locator('.results-row button').first().tap();
+    await settled(page);
+    if (i) break;
+    await press(page, '홈으로');
+    await page.getByRole('button', { name: '오늘은 여기까지' }).tap();
+    await press(page, '닫기');
+    await setTime(phone, '2026-12-25T09:00');
+    page = await reopen(phone, page);
+    await page.locator('.page-title').waitFor();
+    await audit(page, '홈, 읽는 날');
+    await press(page, '오늘 시작');
+    await settled(page);
+  }
+  for (let i = 0; i < 40 && await where(page) !== 'read'; i++) { await step(page); await page.waitForTimeout(40); await settled(page); }
+  await audit(page, '읽기');
+  // 화면의 오른쪽 끝에 있는 글자도 눌린다
+  const edge = await page.locator('.passage > p').first().evaluate((p) => { p.scrollIntoView(); const r = document.createRange(); r.selectNodeContents(p); const b = [...r.getClientRects()].sort((x, y) => y.right - x.right)[0]; return { x: b.right - 6, y: b.y + b.height / 2 }; });
+  assert.ok(edge.x < 375 - 12, '줄이 화면 안에서 끝난다');
+  await page.touchscreen.tap(edge.x, edge.y);
+  await slip(page).waitFor();
+  await audit(page, '쪽지');
+  await slip(page).getByRole('button', { name: '닫기' }).tap();
+  await tapWord(page, 'harbour');
+  await slip(page).locator('.sense').first().tap();
+  await press(page, '다 읽음');
+  await settled(page);
+  if (await where(page) === 'chunk') await audit(page, '끊어 읽기');
+  await readTo(page, 'done');
+  await audit(page, '영수증');
+  await press(page, '닫기');
+  await settled(page);
+  await audit(page, '마친 홈');
+  await notebook(page);
+  await audit(page, '표현장');
+  for (const at of ['영어', '중국어']) {
+    await page.locator('.nb-row', { hasText: word }).nth(at === '영어' ? 0 : 1).locator('button').first().tap();
+    await sheet(page).locator('.item-word').waitFor();
+    await audit(page, `${at} 자세히`);
+    await closeSheet(page);
+  }
+  await setTime(phone, '2026-12-26T09:00');
+  page = await reopen(phone, page);
+  await page.locator('.home-date').waitFor();
+  await press(page, '오늘 시작');
+  await settled(page);
+  await audit(page, '복습');
+  await press(page, '답 보기');
+  await settled(page);
+  assert.equal(await where(page), 'review');
+  await audit(page, '복습의 답');
+});
