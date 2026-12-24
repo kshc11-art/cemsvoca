@@ -20,7 +20,7 @@ export const fromText = (card: Pick<Card, 'pinned' | 'srcRef'>): boolean => card
 
 /**
  * 복습한 카드(s가 있음)는 되살릴 수 없는 기록이다(10장). 지워도 되는 때는 같은 변경이 그 기억을 다른 카드로 옮길 때뿐이다:
- * carried에 적혀 있고, 옮겨 갈 카드가 이 변경에 기억과 함께 들어 있거나 이미 기억을 가진 채 저장되어 있다.
+ * carried에 적혀 있고, 옮겨 갈 카드가 이 변경에 기억과 함께 들어 있거나 이미 기억을 가진 채 저장되어 있으며, 그 복습 횟수가 지우는 카드보다 적지 않다.
  * 그렇지 않은 지움은 removedCards에서 빼고, 기억 있는 카드를 기억 없는 카드로 덮는 것은 cards에서 빼고(카드는 남는다) 그 열쇠를 돌려준다. 저장 층과 화면의 사본, 엔진이 모두 이것을 거친다
  */
 export function guardRemovals(stored: (key: string) => Card | undefined, ch: Pick<Changes, 'cards' | 'removedCards' | 'carried'>): string[] {
@@ -34,7 +34,8 @@ export function guardRemovals(stored: (key: string) => Card | undefined, ch: Pic
     const to = ch.carried?.find((x) => cardKey(x.from) === cardKey(k))?.to;
     if (!to) return false;
     const target = coming.get(cardKey(to)) ?? (gone.has(cardKey(to)) ? undefined : stored(cardKey(to)));
-    return target?.s !== undefined;
+    // 이어받는 쪽이 복습을 덜 했으면 기억을 잃는 것이다
+    return target?.s !== undefined && target.reps >= (stored(cardKey(k))?.reps ?? 0);
   };
   const kept = ch.removedCards.filter((k) => ok(k) || (struck.push(cardKey(k)), false));
   if (struck.length) ch.removedCards = kept;

@@ -265,6 +265,16 @@ export function adopt(s: Snapshot, e: LibEntry, c: Clock): Changes {
  * 덱에서 올라온 항목과 같은 말이 시작한 묶음에 있으면 묶음의 항목으로 합친다(계획 1.8).
  * 양쪽 다 그 열쇠의 뜻이 하나뿐일 때만, 중국어는 성조 뺀 읽기까지 같을 때만 합친다.
  */
+/**
+ * 두 뜻이 겹치는가: 쌍반점·쉼표·빗금으로 나눈 조각(괄호 안과 ~는 뺀다) 가운데 하나가 같거나, 두 글자 이상인 조각을 다른 쪽이 품는다.
+ * 합칠지 정하는 데만 쓴다. 다르게 적힌 같은 뜻을 놓치면 카드가 둘이 되고, 다른 뜻을 같다고 하면 한 뜻을 다시 묻지 않게 된다: 놓치는 쪽이 덜 해롭다
+ */
+export function sameMeaning(a: string, b: string): boolean {
+  const pieces = (x: string) => x.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').split(/[;,/·|]/).map((p) => p.replace(/[~…\s.]/g, '')).filter(Boolean);
+  const [pa, pb] = [pieces(a), pieces(b)];
+  return pa.some((x) => pb.some((y) => x === y || (Math.min(x.length, y.length) >= 2 && (x.includes(y) || y.includes(x)))));
+}
+
 export function mergeAliases(s: Snapshot): { items: Item[]; cards: Card[]; removedCards: CardKey[]; marks: Mark[]; carried: { from: CardKey; to: CardKey }[] } {
   const none = { items: [] as Item[], cards: [] as Card[], removedCards: [] as CardKey[], marks: [] as Mark[], carried: [] as { from: CardKey; to: CardKey }[] };
   const own = new Set(s.items.map((it) => it.id));
@@ -299,6 +309,8 @@ export function mergeAliases(s: Snapshot): { items: Item[]; cards: Card[]; remov
     const target = packs[0]!;
     if (target.id === lib.id) continue;
     if (isZh(lib.lang!) && tonelessRead(lib.read) !== tonelessRead(target.read)) continue;
+    // 뜻이 다른 말은 합치지 않는다(자료실의 要 '원하다'와 대화의 要 '~해야 한다'): 합치면 한 뜻을 다시 묻지 않게 된다
+    if (!sameMeaning(lib.ko, target.ko)) continue;
     out.items.push({ ...lib, aliasOf: target.id });
     // 이 항목으로 합쳐져 있던 쌍둥이도 묶음의 항목을 가리키게 한다
     for (const twin of s.items) if (twin.id !== lib.id && twin.aliasOf === lib.id) out.items.push({ ...twin, aliasOf: target.id });
@@ -307,8 +319,8 @@ export function mergeAliases(s: Snapshot): { items: Item[]; cards: Card[]; remov
       const moved: Card = { ...card, itemId: target.id };
       out.carried.push({ from: { itemId: card.itemId, dir: card.dir }, to: { itemId: target.id, dir: card.dir } });
       const there = byKey.get(cardKey(moved));
-      // 묶음 쪽에 그 방향의 카드가 있으면 기억 상태가 있는 쪽을 남긴다. 둘 다 있으면 묶음 쪽
-      if (there && (there.s !== undefined || moved.s === undefined)) {
+      // 묶음 쪽에 그 방향의 카드가 있으면 기억 상태가 있는 쪽을 남긴다. 둘 다 있으면 더 많이 복습한 쪽, 같으면 묶음 쪽
+      if (there && (there.s !== undefined || moved.s === undefined) && !(there.s !== undefined && moved.s !== undefined && moved.reps > there.reps)) {
         // 둘 다 후보이면 직접 넣은 표시와 앞선 순서를 잇는다: 잃으면 모른다고 한 말이 14일 뒤에 지워진다
         if (there.status !== 'candidate' || !moved.pinned) continue;
         const kept: Card = { ...there, pinned: true, priority: Math.min(there.priority ?? 3, moved.priority ?? 3) as Card['priority'], evidenceAt: [...new Set([...there.evidenceAt, ...moved.evidenceAt])].sort((a, b) => a - b) };

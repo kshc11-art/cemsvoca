@@ -52,7 +52,7 @@ export function save(w: World, ch: Changes): void {
     if (old?.s === undefined) continue;
     const to = ch.carried?.find((x) => cardKey(x.from) === cardKey(k))?.to;
     const heir = to && (ch.cards.find((c) => cardKey(c) === cardKey(to)) ?? cards.get(cardKey(to)));
-    if (!heir || heir.s === undefined || ch.cards.some((c) => cardKey(c) === cardKey(k))) throw new Error(`복습한 카드를 잃는 변경: ${cardKey(k)}`);
+    if (!heir || heir.s === undefined || heir.reps < old.reps || ch.cards.some((c) => cardKey(c) === cardKey(k))) throw new Error(`복습한 카드를 잃는 변경: ${cardKey(k)}`);
   }
   // 기억이 있는 카드를 기억 없는 카드로 덮는 것도 같은 잃음이다
   for (const c of ch.cards) if (c.s === undefined && cards.get(cardKey(c))?.s !== undefined) throw new Error(`복습한 카드를 빈 카드로 덮는 변경: ${cardKey(c)}`);

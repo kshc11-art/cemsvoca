@@ -338,7 +338,7 @@ test('합치기: 덱에서 카드가 된 말이 시작한 묶음에 나오면 �
   const packs = builtin();
   const item = packs[0]!.items.find((it) => it.kind === 'word' && packs[0]!.items.filter((x) => x.lemma === it.lemma).length === 1)!;
   const w = world(packs);
-  const e: LibEntry = { id: `zh:${item.lemma}:uw1`, rev: 1, lang: 'zh-TW', kind: 'word', lemma: item.lemma, key: item.lemma, read: item.read, ko: '자료실의 뜻', attrs: { hsk: '1' }, by: { hsk: 'source' }, ex: [{ text: `我們今天也有${item.lemma}這個詞。`, ko: '번역' }], tags: [], upload: 'u', n: 0 };
+  const e: LibEntry = { id: `zh:${item.lemma}:uw1`, rev: 1, lang: 'zh-TW', kind: 'word', lemma: item.lemma, key: item.lemma, read: item.read, ko: `${item.ko}; 자료실의 뜻`, attrs: { hsk: '1' }, by: { hsk: 'source' }, ex: [{ text: `我們今天也有${item.lemma}這個詞。`, ko: '번역' }], tags: [], upload: 'u', n: 0 };
   save(w, adopt(w.s, e, at(DAY - 3)));
   w.s.cards = w.s.cards.map((c) => ({ ...c, status: 'active', s: 5, d: 3, dueDay: DAY + 9, lastDay: DAY - 1, reps: 2 }));
   runDay(w, DAY, ace);

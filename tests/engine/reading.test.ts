@@ -6,7 +6,8 @@ import { applyToDay, checkOf, deckOfDay, dispatch, homeSummary, makeDeck, markIt
 import { TEXT, applyFound, chunkLines, cutsOf, findInText, lookup, lookupKeys, planText, sentencesOf } from '../../src/engine/reading.ts';
 import { countWords, lemmaKeys, phraseKeys, phraseKeysOf } from '../../src/engine/forms.ts';
 import { ZH, ace, at, beginner, builtin, rng, runDay, save, world } from './helpers.ts';
-import { cardKey } from '../../src/engine/index.ts';
+import { adopt, cardKey } from '../../src/engine/index.ts';
+import { sameMeaning } from '../../src/engine/decks.ts';
 import { buildIndex } from '../../src/engine/sentences.ts';
 import { buildReview } from '../../src/engine/review.ts';
 
@@ -1134,4 +1135,58 @@ test('대화: 카드의 상태마다 줄 보기에서 뜻을 열거나 새 상�
     keptMemory(w, before, label);
     assert.equal(d.struck, undefined, label);
   }
+});
+
+// ── 합치기: 뜻이 다른 말은 합치지 않고, 기억은 많이 복습한 쪽을 남긴다 ──────────
+
+test('글에서 사전의 다른 뜻을 선택해도 덱에서 배운 뜻은 그 카드와 예문 그대로 남는다(붙여 넣은 글의 항목으로는 합치지 않는다)', () => {
+  const w = world([]);
+  w.s.settings.courses = [EN];
+  paste(w, 'The mayor will address the crowd in the old square tonight, and nobody in the town expects the speech to be short or kind.');
+  const card = learned(w, libRow('address', '주소'), { reps: 2, s: 13.8 });
+  const run1 = runDay(w, DAY, ace, { read: (r) => (r.kind === 'chunk' ? { e: { type: 'next' }, secs: 5 } : { before: [{ type: 'pick', line: 0, sense: dictSense(r.pack, 0, 'address', '연설하다'), rank: 1 }], e: { type: 'read', activeMs: 30_000 }, secs: 30 }) });
+  assert.equal(run1.steps.at(-1)!.kind, 'done');
+  for (let i = 1; i < 4; i++) runDay(w, DAY + i, ace);
+  assert.deepEqual(w.s.cards.find((c) => c.itemId === 'en:address:uw1'), card);
+  assert.equal(w.s.items.find((it) => it.id === 'en:address:uw1')!.aliasOf, undefined);
+  const speech = w.s.cards.find((c) => c.itemId === 'en:address:d1')!;
+  assert.ok(speech.srcRef!.startsWith(w.s.packs[0]!.id) && speech.reps <= 3 && speech.s !== 13.8, '연설하다는 제 문장과 제 기억');
+  assert.deepEqual(notebook(w.s, [], { q: 'address' }, 'recent', at(DAY + 4)).rows.map((r) => r.item.ko).sort(), ['연설하다', '주소']);
+});
+
+test('대화의 말과 덱의 말: 뜻이 겹칠 때만 합치고, 둘 다 복습했으면 더 많이 복습한 쪽의 기억을 남긴다', () => {
+  const setup = (ko: (packKo: string) => string, libCard: Partial<Card>, packCard?: Partial<Card>) => {
+    const packs = builtin();
+    const item = packs[0]!.items.find((it) => it.kind === 'word' && packs[0]!.items.filter((x) => x.lemma === it.lemma).length === 1)!;
+    const w = world(packs);
+    const e: LibEntry = { id: `zh:${item.lemma}:uw1`, rev: 1, lang: 'zh-TW', kind: 'word', lemma: item.lemma, key: item.lemma, read: item.read, ko: ko(item.ko), attrs: {}, ex: [{ text: `我們今天也說${item.lemma}這個詞。`, ko: '번역' }], tags: [], upload: 'u', n: 0 };
+    save(w, adopt(w.s, { ...e, tags: tagsOf(e) }, at(DAY - 30)));
+    w.s.cards = w.s.cards.map((c) => ({ ...c, status: 'active', s: 5, d: 3, dueDay: DAY + 40, lastDay: DAY - 1, reps: 2, ...libCard }));
+    runDay(w, DAY, ace);
+    if (packCard) w.s.cards = [...w.s.cards.filter((c) => c.itemId !== item.id), { itemId: item.id, dir: 'listen', status: 'active', evidenceAt: [DAY], s: 9, d: 4, dueDay: DAY + 50, lastDay: DAY, reps: 1, lapses: 0, shown: {}, ...packCard }];
+    const before = structuredClone(w.s.cards);
+    save(w, startDay(w.s, at(DAY + 1)).changes);
+    return { w, item, e, before };
+  };
+  // 뜻이 다르다(要: 원하다와 ~해야 한다 같은 경우): 합치지 않고 둘 다 남는다
+  const a = setup(() => '전혀 다른 뜻', {});
+  assert.deepEqual([a.w.s.items.find((it) => it.id === a.e.id)!.aliasOf, a.w.s.cards.filter((c) => c.s !== undefined).length], [undefined, a.before.filter((c) => c.s !== undefined).length]);
+  assert.deepEqual(a.w.s.cards.find((c) => c.itemId === a.e.id), a.before.find((c) => c.itemId === a.e.id));
+  // 뜻이 겹친다: 합치고 기억이 따라간다
+  const b = setup((k) => `${k}, 다른 말로`, {});
+  assert.equal(b.w.s.items.find((it) => it.id === b.e.id)!.aliasOf, b.item.id);
+  assert.deepEqual(b.w.s.cards.filter((c) => c.itemId === b.item.id && c.dir === 'listen').map((c) => [c.s, c.reps]), [[5, 2]]);
+  // 둘 다 복습했다: 더 많이 복습한 쪽(자료실 7회, 묶음 1회)
+  const c = setup((k) => k, { reps: 7, s: 60 }, { reps: 1, s: 9 });
+  assert.deepEqual(c.w.s.cards.filter((x) => x.itemId === c.item.id && x.dir === 'listen').map((x) => [x.s, x.reps]), [[60, 7]]);
+  // 묶음 쪽이 더 많거나 같으면 묶음 쪽
+  const d = setup((k) => k, { reps: 2, s: 5 }, { reps: 2, s: 9 });
+  assert.deepEqual(d.w.s.cards.filter((x) => x.itemId === d.item.id && x.dir === 'listen').map((x) => [x.s, x.reps]), [[9, 2]]);
+  assert.equal(d.w.s.cards.some((x) => x.itemId === d.e.id), false);
+});
+
+test('뜻이 겹치는지: 조각 하나가 같거나 한쪽이 다른 쪽을 품으면 같은 뜻으로 본다', () => {
+  const same = (x: string, y: string) => sameMeaning(x, y);
+  assert.deepEqual([same('돈', '돈; 금전'), same('마시다', '(음료를) 마시다'), same('원하다, 바라다', '바라다'), same('주소', '주소지')], [true, true, true, true]);
+  assert.deepEqual([same('주소', '연설하다'), same('원하다', '~해야 한다'), same('', '돈'), same('가', '가다')], [false, false, false, false]);
 });
