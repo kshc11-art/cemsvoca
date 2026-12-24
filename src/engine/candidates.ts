@@ -1,7 +1,7 @@
 import type { Card, DayRecord, Item, Range, Sentence } from './types.ts';
 import { CANDIDATE_DAYS } from './constants.ts';
 import { cardKey } from './util.ts';
-import { retrievability } from './memory.ts';
+import { isDue, retrievability } from './memory.ts';
 
 const overlaps = (a: Range, b: Range) => a[0] < b[1] && b[0] < a[1];
 const same = (a: Range, b: Range) => a[0] === b[0] && a[1] === b[1];
@@ -42,10 +42,10 @@ export function expired(card: Card, today: number, days: DayRecord[]): boolean {
 const kindRank = (items: Record<string, Item>, c: Card) => (items[c.itemId]?.kind === 'word' ? 1 : 0);
 const byKey = (a: Card, b: Card) => (cardKey(a) < cardKey(b) ? -1 : 1);
 
-/** 5.4의 대상 목록: 예정 카드(기억 확률이 낮은 순), 이어서 후보(5.9의 순서) */
+/** 5.4의 대상 목록: 예정일이나 확인일이 된 카드(기억 확률이 낮은 순), 이어서 후보(5.9의 순서). 새 항목의 순서를 정하는 곳은 여기 하나다 */
 export function reviewQueue(cards: Card[], items: Record<string, Item>, today: number): Card[] {
   const due = cards
-    .filter((c) => c.status === 'active' && c.dueDay !== undefined && c.dueDay <= today && items[c.itemId])
+    .filter((c) => isDue(c, today) && items[c.itemId])
     .sort((a, b) => retrievability(a, today) - retrievability(b, today) || byKey(a, b));
   const fresh = cards
     // 후보는 다음 학습일부터 대상이다

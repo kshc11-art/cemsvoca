@@ -199,7 +199,7 @@ test("5.5 '다른 말로 함': 상태는 그대로, 다음 날 뜻과 함께 다
   assert.equal(day.send({ type: 'review', missed: [], replayed: false }), false, '꺼내 쓰기 화면의 사건이 아님');
   day.send({ type: 'produce', result: 'other' });
   const c = cardOf(w, 'zh:多少錢:o1', 'produce')!;
-  assert.deepEqual([c.s, c.reps, c.lastDay, c.dueDay, c.hinted], [14, 1, T - 14, T + 1, true]);
+  assert.deepEqual([c.s, c.reps, c.lastDay, c.dueDay, c.checkDay, c.hinted], [14, 1, T - 14, T, undefined, true]);
   assert.deepEqual([w.log[0]!.src, w.log[0]!.grade, w.log[0]!.changed], ['other', undefined, false]);
   day.finish();
   const d2 = open(w, T + 1);
@@ -279,7 +279,7 @@ test("5.8 새 상황 '다른 말로 됨': 카드에 반영하지 않고 기록�
   assert.deepEqual([w.log[0]!.src, w.log[0]!.changed, w.log[0]!.grade], ['other', false, undefined]);
 });
 
-test("5.8 같은 학습일에 이미 복습한 카드: 상태는 그대로, '막힘'이면 예정일만 다음 날", () => {
+test("5.8 같은 학습일에 이미 복습한 카드: 상태는 그대로, '막힘'이면 확인일을 다음 날로", () => {
   for (const result of ['stuck', 'ok'] as const) {
     const before = active('zh:我要…:o1', 'produce', { s: 9, dueDay: T + 9, lastDay: T, reps: 2 });
     const { w, day, s } = atTryout([before]);
@@ -287,7 +287,7 @@ test("5.8 같은 학습일에 이미 복습한 카드: 상태는 그대로, '막
     assert.equal(s.targets[0]!.ifOk, T + 9);
     day.send({ type: 'tryout', result });
     const c = cardOf(w, 'zh:我要…:o1', 'produce')!;
-    assert.deepEqual([c.s, c.reps, c.dueDay], [9, 2, result === 'stuck' ? T + 1 : T + 9]);
+    assert.deepEqual([c.s, c.reps, c.dueDay, c.checkDay], [9, 2, T + 9, result === 'stuck' ? T + 1 : undefined]);
     assert.equal(w.log[0]!.changed, false);
   }
 });

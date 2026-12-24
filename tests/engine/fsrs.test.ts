@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fsrs, generatorParameters, createEmptyCard, type Card as FCard, type Grade as FGrade } from 'ts-fsrs';
-import { grade, dueAfter, retrievability, nextMemory } from '../../src/engine/memory.ts';
+import { grade, dueAfter, retrievability, nextMemory, nextDay } from '../../src/engine/memory.ts';
 import { W } from '../../src/engine/constants.ts';
 import { noon } from '../../src/engine/day.ts';
 import type { Card, Grade } from '../../src/engine/types.ts';
@@ -82,7 +82,7 @@ test('8장 기억 확률: 라이브러리의 값과 같고 안정도만큼 지�
   assert.equal(retrievability(blank(), 5), 0);
 });
 
-test('8장 같은 학습일: 두 번째 판정은 상태 불변, 몰랐음이면 예정일만 내일', () => {
+test('8장 같은 학습일: 두 번째 판정은 상태 불변, 몰랐음이면 예정일은 두고 확인일을 다음 날로', () => {
   const first = grade(blank(), 3, 100);
   const again = grade(first.card, 3, 100);
   assert.equal(again.changed, false);
@@ -92,14 +92,14 @@ test('8장 같은 학습일: 두 번째 판정은 상태 불변, 몰랐음이면
   assert.equal(miss.card.s, first.card.s);
   assert.equal(miss.card.d, first.card.d);
   assert.equal(miss.card.reps, 1);
-  assert.equal(miss.card.dueDay, 101);
+  assert.deepEqual([miss.card.dueDay, miss.card.checkDay, nextDay(miss.card)], [103, 101, 101]);
 });
 
 test('8장 학습일 번호가 거꾸로 가면 같은 날로 봄', () => {
   const first = grade(blank(), 3, 100);
   const back = grade(first.card, 1, 99);
   assert.equal(back.changed, false);
-  assert.equal(back.card.dueDay, 101);
+  assert.equal(back.card.checkDay, 101);
   assert.equal(back.card.lastDay, 100);
 });
 
@@ -133,7 +133,7 @@ test('5.15 미리 보기: dueAfter는 판정 후의 예정일과 같음', () => 
     const g = (1 + Math.floor(next() * 3)) as Grade;
     const want = dueAfter(card, g, day);
     card = grade(card, g, day).card;
-    assert.equal(card.dueDay, want);
+    assert.equal(nextDay(card), want);
     day = next() < 0.3 ? day : card.dueDay!;
   }
 });

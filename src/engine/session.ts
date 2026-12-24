@@ -55,7 +55,14 @@ function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
   const produce = screen.dir === 'produce';
   const no = d.record.screens + 1;
   const extra = { revealMs: 'revealMs' in e ? e.revealMs : undefined, plays: 'plays' in e ? e.plays : undefined, totalMs: stayMs };
+  const how = { src: 'review', countMiss: true, show: true } as const;
+  const tally = (g: Grade, r: { wasNew: boolean }) => {
+    if (r.wasNew) d.record.newCards++;
+    d.tally[g === 1 ? 'missed' : 'known']++;
+    d.record.reviewed++;
+  };
   const close = (counted: boolean): true => {
+    d.record.usedRefs = [...new Set([...(d.record.usedRefs ?? []), screen.sentence.ref])];
     if (counted) {
       d.record.screens++;
       d.record.est += screen.est;
@@ -71,7 +78,7 @@ function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
       const missed = new Set(e.missed);
       for (const key of live) {
         const g: Grade = missed.has(card(key).itemId) ? 1 : e.replayed && screen.dir === 'listen' ? 2 : 3;
-        reviewGrade(d, c, key, g, screen, no, extra);
+        tally(g, reviewGrade(d, c, key, g, screen, no, extra, how));
       }
       return close(true);
     }
@@ -79,8 +86,11 @@ function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
       if (!produce) return false;
       for (const key of live) {
         if (e.result === 'other') saidOtherwise(d, c, key, screen, no, extra);
-        // 앞면에 뜻을 함께 보여 준 화면의 '알았음'은 '겨우'로 기록한다(5.5)
-        else reviewGrade(d, c, key, e.result === 'missed' ? 1 : e.result === 'partly' || screen.hinted ? 2 : 3, screen, no, extra);
+        else {
+          // 앞면에 뜻을 함께 보여 준 화면의 '알았음'은 '겨우'로 기록한다(5.5)
+          const g: Grade = e.result === 'missed' ? 1 : e.result === 'partly' || screen.hinted ? 2 : 3;
+          tally(g, reviewGrade(d, c, key, g, screen, no, extra, how));
+        }
       }
       return close(true);
     }
@@ -91,7 +101,7 @@ function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
     case 'suspend': {
       const key = live.find((k) => card(k).itemId === e.itemId);
       if (!key) return false;
-      putCard(d, { ...card(key), status: 'suspended' });
+      putCard(d, { ...card(key), status: 'suspended', heldBy: 'user' });
       return liveTargets(d, d.screenAt).length ? true : close(false);
     }
     case 'lookup':

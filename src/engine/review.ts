@@ -18,6 +18,9 @@ export type ReviewInput = {
   idPrefix: string;
   /** 주어지면 예정 목록 대신 이 카드들을 이 순서로 화면에 싣는다(고른 목록 연습용) */
   queue?: Card[];
+  /** 오늘 이미 낸 문장 */
+  usedRefs?: string[];
+  maxScreens?: number;
 };
 
 export function screenEst(dir: Card['dir'], targets: Card[]): number {
@@ -32,7 +35,7 @@ export function buildReview(inp: ReviewInput): PlannedScreen[] {
   const queue = inp.queue ?? reviewQueue(inp.cards, items, today);
   const dueRecognise = new Set(queue.filter((c) => c.status === 'active' && c.dir !== 'produce').map((c) => c.itemId));
   const placed = new Set<string>();
-  const usedRefs = new Set<string>();
+  const usedRefs = new Set<string>(inp.usedRefs ?? []);
   const produced = new Set<string>();
   const recognised = new Set<string>();
   const screens: Omit<PlannedScreen, 'id'>[] = [];
@@ -73,7 +76,7 @@ export function buildReview(inp: ReviewInput): PlannedScreen[] {
     if (!sentence) continue;
 
     const est = screenEst(card.dir, targets);
-    if (total + est * inp.scale > inp.cap) break;
+    if (total + est * inp.scale > inp.cap || screens.length >= (inp.maxScreens ?? Infinity)) break;
     total += est * inp.scale;
     usedRefs.add(sentence.ref);
     for (const t of targets) {
