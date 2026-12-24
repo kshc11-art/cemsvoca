@@ -122,6 +122,8 @@ function check(json: unknown, known: Item[]): { result: CheckResult; placed: Map
     newWords(v, where, 'K11', 1, items, lang, err);
   }
   for (const it of pack.items) if (!placed.has(it.id)) err('K4', `items.${it.id}`, '쓰인 곳 없음');
+  // 자료실의 행이 올라오면 같은 ID로 items에 저장된다. 묶음이 그 ID를 쓰면 서로 덮는다(붙여 넣은 글은 묶음만 저장하므로 괜찮다)
+  for (const it of pack.items) if (/:u[wpg]\d+$/.test(it.id) || it.by === 'library') err('K3', `items.${it.id}`, '자료실의 ID로 항목을 정의할 수 없음');
   for (const { where, s } of sentences) {
     if (!HANGUL.test(s.ko)) err('K8', where, '번역에 한글 없음');
     const ratio = s.ko.length / Math.max(1, s.text.length);

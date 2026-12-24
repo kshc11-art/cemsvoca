@@ -6,7 +6,7 @@ import { applyToDay, checkOf, deckOfDay, dispatch, homeSummary, makeDeck, markIt
 import { TEXT, applyFound, chunkLines, cutsOf, findInText, lookup, lookupKeys, planText, sentencesOf } from '../../src/engine/reading.ts';
 import { countWords, lemmaKeys, phraseKeys, phraseKeysOf } from '../../src/engine/forms.ts';
 import { ZH, ace, at, beginner, builtin, rng, runDay, save, world } from './helpers.ts';
-import { adopt, cardKey, dueOn, titleOf } from '../../src/engine/index.ts';
+import { adopt, cardKey, checkPack, dueOn, titleOf } from '../../src/engine/index.ts';
 import { sameMeaning } from '../../src/engine/decks.ts';
 import { buildIndex } from '../../src/engine/sentences.ts';
 import { buildReview } from '../../src/engine/review.ts';
@@ -880,12 +880,13 @@ test('자료실의 ID를 그대로 쓴 중국어 대화: 덱에서 배운 카드
   pack.variants = (pack.variants ?? []).filter((v) => v.item !== word.id);
   word.id = id;
   const w = world([pack]);
-  w.s.items.push({ ...word, by: 'library', lang: 'zh-TW', met: DAY - 20, tags: [] });
+  // 저장소에는 ID마다 한 줄이다: 자료실에서 올라온 것이 묶음의 것을 덮은 모습
+  w.s.items = [...w.s.items.filter((it) => it.id !== id), { ...word, by: 'library', lang: 'zh-TW', met: DAY - 20, tags: [] }];
   const card: Card = { itemId: id, dir: 'listen', status: 'active', pinned: true, evidenceAt: [DAY - 20], s: 12, d: 5, dueDay: DAY + 9, lastDay: DAY - 3, reps: 3, lapses: 0, shown: {} };
   w.s.cards.push(card);
   for (let i = 0; i < 4; i++) runDay(w, DAY + i, ace);
   assert.deepEqual(w.s.cards.find((c) => c.itemId === id && c.dir === 'listen'), card);
-  assert.deepEqual(w.s.items.map((it) => it.aliasOf), [undefined]);
+  assert.deepEqual(w.s.items.filter((it) => it.aliasOf), []);
 });
 
 test('스스로를 가리키는 항목이 기록에 있어도 읽는 쪽은 버티고, 하루를 시작하면 바로잡는다', () => {
@@ -1354,4 +1355,17 @@ test('문장 색인: 시작하지 않은 묶음의 교체 문장은 쓰지 않�
       if (cue) assert.ok(idx.byItem[it.id]!.some((s) => s.spans.some((sp) => sp.item === it.id && sp.cue)), `${mask} ${it.id} 상황 문구`);
     }
   }
+});
+
+test('가져오는 묶음은 자료실의 ID로 항목을 정의하지 못한다: 저장소가 그 줄을 덮어 자료실에서 올라온 표시를 잃는다', () => {
+  const pack: Pack = structuredClone(builtin()[0]!);
+  const word = pack.items.find((it) => it.kind === 'word' && !it.name)!;
+  const id = `zh:${word.lemma}:uw1`;
+  for (const l of pack.lines) for (const sp of l.spans) if (sp.item === word.id) sp.item = id;
+  for (const v of pack.variants ?? []) if (v.item === word.id) v.item = id;
+  for (const t of pack.tryouts ?? []) t.items = t.items.map((x) => (x === word.id ? id : x));
+  word.id = id;
+  const res = checkPack({ ...pack, id: 'zh.d.test-9', rev: 1 }, []);
+  assert.ok(!res.ok && res.errors.some((e) => e.where === `items.${id}` && e.message.includes('자료실')), JSON.stringify(res));
+  assert.equal(checkPack(builtin()[0]!, []).ok, true);
 });

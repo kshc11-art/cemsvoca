@@ -503,7 +503,7 @@ test('무작위 변경 400번: 복습한 카드의 기억은 그 자리에 있�
 });
 
 // 저장소의 items에는 묶음의 항목도 모두 있다(엔진 시험의 world는 비어 있다)
-test('덱에서 복습하던 말이 시작한 대화의 말과 합쳐질 때: 저장이 어디서 끊겨도 카드는 하나이고 기억이 따라간다', { todo: '28f9261부터 mergeAliases가 묶음의 항목을 모두 건너뛴다. 고치면 이 표시를 지운다' }, async () => {
+test('덱에서 복습하던 말이 시작한 대화의 말과 합쳐질 때: 저장이 어디서 끊겨도 카드는 하나이고 기억이 따라간다', async () => {
   const word = builtinPacks[0]!.items.find((it) => it.kind === 'word' && builtinPacks[0]!.items.filter((x) => x.lemma === it.lemma).length === 1)!;
   const row = { id: `zh:${word.lemma}:uw1`, rev: 1, lang: 'zh-TW', kind: 'word', lemma: word.lemma, key: word.lemma, read: word.read, ko: word.ko, attrs: {}, ex: [{ text: `我們今天也說${word.lemma}這個詞。` }], tags: [], upload: 'u', n: 0 } as unknown as LibEntry;
   const device = async () => {
@@ -683,3 +683,20 @@ test('카드 키는 엔진의 것과 같은 짝이다', async () => {
   assert.deepEqual((await app.loadSnapshot()).snapshot.cards.map(cardKey), ['a|produce']);
 });
 
+
+test('엔진 시험의 처음 상태(world)는 저장소에서 읽은 것과 칸마다 같다: 내장 묶음만, 그리고 묶음을 가져온 뒤', async () => {
+  const idb = newDevice();
+  const app = openApp(idb);
+  const first = (await app.loadSnapshot()).snapshot;
+  const mine = world(structuredClone(builtinPacks)).s;
+  // 저장소는 과정을 사용자가 켤 때까지 비워 둔다. 시험의 world는 중국어 대화를 켜 둔다
+  assert.deepEqual(sorted(plain({ ...first, settings: { ...first.settings, courses: [ZH] } })), sorted(plain(mine)));
+  assert.deepEqual(Object.keys(first).sort(), Object.keys(mine).sort(), '칸의 이름');
+  // 가져온 묶음: 항목이 items에도 들어간다(판이 낮지 않으면 덮는다)
+  const extra: Pack = { ...structuredClone(builtinPacks[0]!), id: 'zh.d.test-0009', rev: 1, order: 99, items: structuredClone(builtinPacks[0]!.items).map((it, i) => (i === 0 ? { ...it, rev: it.rev + 1, note: '고친 것' } : it)) };
+  const got = await app.importPacks(JSON.stringify(extra));
+  assert.ok(got.ok && got.packs[0]!.result === 'added', JSON.stringify(got));
+  const second = (await app.loadSnapshot()).snapshot;
+  const two = world([...structuredClone(builtinPacks), extra]).s;
+  assert.deepEqual(sorted(plain({ ...second, settings: { ...second.settings, courses: [ZH] } })), sorted(plain(two)));
+});
