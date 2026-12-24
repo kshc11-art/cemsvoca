@@ -87,7 +87,7 @@ test('열쇠를 붙여 넣으면 그 자리에서 확인하고, 모두 받으면
   await page.getByRole('button', { name: /다시 받기$/ }).nth(2).waitFor();
   assert.deepEqual(await page.locator('.feed-list li .feed-line').allTextContents(), ['24개 · 받음 12.24.', '8개 · 받음 12.24.', '1편 · 받음 12.24.']);
   await row(page, '영어 단어').getByText('새로 24').waitFor();
-  await row(page, '교재 대화').getByText('買雨傘').waitFor();
+  await row(page, '교재 대화').getByText('새로 1편').waitFor();
   await audit(page, '모두 받음');
   await press(page, '닫기');
   await settled(page);
@@ -168,6 +168,7 @@ test('받다가 끊기거나 손상된 파일은 넣지 않고, 연결이 없으
   await audit(page, '받다가 끊긴 줄');
   github.trouble = null;
   github.files['zh.cemslib'] = 'not a file of words';
+  github.files['talks.packs.json'] = JSON.stringify({ format: 'cems-bundle-1', packs: [talk, { ...talk, id: 'zh.d.made-up-2', title: '짧은 대화', lines: talk.lines.slice(0, 1) }] });
   github.files['later.lib.json'] = JSON.stringify({ format: 'cems-lib-9' });
   github.files['index.json'] = index([...LISTED, { name: 'later.lib.json', kind: 'lib', lang: 'en', title: '다음 앱의 자료', count: 3, madeAt: '2026-12-24', minApp: '9.0.0' }]);
   page = await reopen(phone, page);
@@ -181,6 +182,14 @@ test('받다가 끊기거나 손상된 파일은 넣지 않고, 연결이 없으
   await row(page, '중국어 단어').getByText('손상된 파일').waitFor();
   assert.deepEqual(await rowsIn(page, 'library'), []);
   await audit(page, '손상된 파일의 줄');
+  // 대화 하나가 검사에 걸리면 나머지는 들어가고, 걸린 것의 까닭이 나오며 '받음'이 되지 않는다
+  await press(page, '교재 대화 받기');
+  await row(page, '교재 대화').getByText('검사 미통과 · 넣지 않음').waitFor();
+  assert.equal(await row(page, '교재 대화').locator('.packs li').count(), 1);
+  await row(page, '교재 대화').getByText('새로 1편').waitFor();
+  await page.getByRole('button', { name: '교재 대화 받기' }).waitFor();
+  assert.ok((await rowsIn(page, 'packs')).some((p) => p.id === talk.id));
+  await audit(page, '검사에 걸린 대화의 줄');
   // 비행기 모드
   await github.close();
   await setTime(phone, '2026-12-24T09:10');

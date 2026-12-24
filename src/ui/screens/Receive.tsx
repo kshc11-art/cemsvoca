@@ -14,6 +14,8 @@ import { Icon } from '../icons.tsx';
 import { Facts } from '../parts/Facts.tsx';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
 import { type Done, isKeyTrouble, keyProblem, leaveForKey, placeOf, rowsOf, tokenUrl, TOKENS_URL, type Trouble, troubleText } from '../receive.ts';
+import type { PackReport } from '../../store/index.ts';
+import { glyphsOfPacks } from '../imports.ts';
 import { GlyphFact, PackReports } from './Import.tsx';
 
 const dayText = (ms: number, c: Clock) => dateText(studyDay({ ...c, ms }));
@@ -65,16 +67,29 @@ export function FeedList({ onNewDeck }: { onNewDeck?: (lang: Lang) => void }) {
   );
 }
 
+const saidOf = ({ added, changed, same }: { added: number; changed: number; same: number }, unit = '') =>
+  [added > 0 && `새로 ${num(added)}${unit}`, changed > 0 && `바뀜 ${num(changed)}${unit}`, same > 0 && `그대로 ${num(same)}${unit}`].filter(Boolean).join(' · ');
+
 function Ended({ end, onNewDeck }: { end: Done; onNewDeck?: (lang: Lang) => void }) {
   const { snapshot } = useAppState();
   if (!end.ok) return <span role="alert"><Why trouble={end.trouble} /></span>;
-  if (end.kind === 'packs') return <span className="feed-end" role="status"><PackReports result={end.result} /></span>;
-  const { added, changed, same } = end.counts;
-  const said = [added > 0 && `새로 ${num(added)}`, changed > 0 && `바뀜 ${num(changed)}`, same > 0 && `그대로 ${num(same)}`].filter(Boolean).join(' · ');
+  if (end.kind === 'packs') {
+    const { packs } = end.result;
+    const count = (result: PackReport['result']) => packs.filter((p) => p.result === result).length;
+    const fresh = new Set(packs.filter((p) => p.result === 'added' || p.result === 'replaced').map((p) => p.id));
+    const bad = packs.filter((p) => p.result === 'failed' || p.result === 'older');
+    return (
+      <span className="feed-end" role="status">
+        <b>{saidOf({ added: count('added'), changed: count('replaced'), same: count('same') }, '편')}</b>
+        {bad.length > 0 && <PackReports result={{ ...end.result, packs: bad }} />}
+        {fresh.size > 0 && <Facts><GlyphFact needs={() => glyphsOfPacks(snapshot.packs.filter((p) => fresh.has(p.id)))} /></Facts>}
+      </span>
+    );
+  }
   const hasDeck = wordDecks(snapshot).some((d) => d.query?.lang === end.lang);
   return (
     <span className="feed-end" role="status">
-      <b>{said}</b>
+      <b>{saidOf(end.counts)}</b>
       <Facts><GlyphFact needs={() => end.glyphs} /></Facts>
       {onNewDeck && !hasDeck && <Button label="덱 만들기" variant="secondary" size="sm" onClick={() => onNewDeck(end.lang)} />}
     </span>

@@ -354,7 +354,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .packs li { padding: 12px 16px; border-radius: 12px; background: var(--color-background-surface); }
 .packs p:first-child { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .packs-title { font-size: var(--font-size-zh-md); }
-.packs b { font-size: var(--font-size-sm); font-weight: 600; }
+.packs b { flex: 0 1 auto; min-inline-size: 2.4em; font-size: var(--font-size-sm); font-weight: 600; text-align: end; word-break: keep-all; }
 .packs [data-result='failed'] b, .packs [data-result='older'] b { color: var(--color-text-error); }
 .packs-error { margin-block-start: 4px; font-size: var(--font-size-xs); color: var(--color-text-secondary); }
 .set-version { margin-block-start: auto; padding-block: 16px; font-size: var(--font-size-xs); color: var(--color-text-secondary); text-align: center; }
@@ -366,6 +366,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .feed-line { display: block; }
 .feed-soon { font-weight: 600; color: var(--color-text-error); }
 .feed-end { display: grid; gap: 6px; padding-block: 6px 2px; justify-items: start; }
+.feed-end > b:empty { display: none; }
 .feed-end > b { font-weight: 600; color: var(--color-text-primary); }
 .feed-end :is(.packs, .facts) { inline-size: 100%; }
 .feed-end .packs li { padding: 6px 0; background: none; }
