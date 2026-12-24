@@ -4,6 +4,14 @@ import { langOf } from '../lang/index.ts';
 import { must, newProgress, stageLabel } from './util.ts';
 import { checkOpen } from './deckday.ts';
 import { isLib } from './decks.ts';
+import { TEXT, chunkLines } from './reading.ts';
+import { countWords } from './forms.ts';
+
+export const wordsIn = (pack: Pack, fromPara = 1, toPara = Infinity): number =>
+  pack.lines.reduce((n, l) => n + ((l.para ?? 1) >= fromPara && (l.para ?? 1) <= toPara ? countWords(l.text) : 0), 0);
+
+/** 읽기 단계인지: 시간 재며 읽기, 끊어 읽기, 다시 읽기 */
+export const isReadStage = (st: Stage): boolean => (st.sec === 'text' && (st.kind === 'READ' || st.kind === 'CHUNK')) || (st.sec === 'tryout' && st.kind === 'again');
 
 export const ownLines = (pack: Pack, speaker: string): number[] =>
   pack.lines.map((l, i) => (l.sp === speaker ? i : -1)).filter((i) => i >= 0);
@@ -11,7 +19,7 @@ export const ownLines = (pack: Pack, speaker: string): number[] =>
 export const pendingNow = (pack: Pack, p: PackProgress): Tryout[] =>
   (pack.tryouts ?? []).filter((t) => t.when === 'now' && !p.tryouts[t.id]);
 
-export const firstDaySecs = (pack: Pack): number => pack.lines.length * LINE_SECS + 60;
+export const firstDaySecs = (pack: Pack): number => (pack.kind === 'reading' ? wordsIn(pack) * TEXT.secsPerWord + 30 : pack.lines.length * LINE_SECS + 60);
 
 /** 묶음 하나의 오늘 단계(5.7, 5.8). 그날 차례가 아닌 단계는 넣지 않는다 */
 export function stagesFor(pack: Pack, p: PackProgress): Stage[] {
@@ -22,6 +30,9 @@ export function stagesFor(pack: Pack, p: PackProgress): Stage[] {
     return speaker ? [{ sec: 'tryout', kind: 'role', pack: pack.id, speaker, step }] : [];
   };
   const now: Stage[] = (pack.tryouts ?? []).filter((t) => t.when === 'now').map((t) => ({ sec: 'tryout', kind: 'tryout', pack: pack.id, tryout: t.id }));
+  // 읽는 글(5.18): 읽기, 끊어 읽기. 다시 읽기는 하루가 따로 정한다
+  if (p.step === 'READ') return [{ sec: 'text', kind: 'READ', pack: pack.id, replay: false }, { sec: 'text', kind: 'CHUNK', pack: pack.id, replay: false }];
+  if (p.step === 'CHUNK') return [{ sec: 'text', kind: 'CHUNK', pack: pack.id, replay: false }];
   const first = ['D1', 'D2', 'D3'] as const;
   const second = ['D4', 'D5'] as const;
   switch (p.step) {
@@ -50,7 +61,9 @@ function stageValid(d: DayState, i: number): boolean {
   if (!p || !pack) return false;
   if (st.sec === 'text') return st.replay || (p.status === 'active' && p.step === st.kind);
   if (st.kind === 'role') return p.status === 'active' && p.step === st.step;
-  const t = (pack.tryouts ?? []).find((x) => x.id === st.tryout);
+  if (st.kind === 'again') return p.status === 'done';
+  const id = st.tryout;
+  const t = (pack.tryouts ?? []).find((x) => x.id === id);
   if (!t || p.tryouts[t.id]) return false;
   return t.when === 'now' ? p.status === 'active' && p.step === 'NOW' : p.status === 'done';
 }
@@ -80,13 +93,22 @@ export function completeStage(d: DayState): void {
   const label = stageLabel(st, pack);
   if (!d.doneLabels.includes(label)) d.doneLabels.push(label);
   if (!d.touched.includes(pack.id)) d.touched.push(pack.id);
-  const replay = st.sec === 'text' && st.replay;
+  const replay = (st.sec === 'text' && st.replay) || (st.sec === 'tryout' && st.kind === 'again');
   if (replay) p.heardDay = d.day;
   else if (p.lastDay !== d.day) {
     p.lastDay = d.day;
     p.days++;
   }
-  if (st.sec === 'text' && !replay) {
+  if (st.sec === 'text' && st.kind === 'READ') {
+    // 문단에서 멈췄으면 단계는 그대로 두고 다음 읽는 날 잇는다
+    if (p.para === undefined) {
+      p.chunks = chunkLines(pack, new Set(Object.values(d.cards).filter((c) => c.srcRef?.startsWith(`${pack.id}/`)).map((c) => c.itemId)));
+      p.step = p.chunks.length ? 'CHUNK' : 'NOW';
+    }
+  } else if (st.sec === 'text' && st.kind === 'CHUNK') {
+    p.step = 'NOW';
+  }
+  else if (st.sec === 'text' && !replay && st.kind !== 'READ') {
     if (st.kind === 'D2') {
       const lang = langOf(pack.lang);
       const met = new Set(d.met);
@@ -96,7 +118,7 @@ export function completeStage(d: DayState): void {
       // 질문을 모두 맞히고 아무 뜻도 열어 보지 않았으면 D3~D5를 건너뛴다(5.7)
       if (allRight && p.lookups === 0) p.short = true;
       p.step = p.short ? 'R2' : 'D3';
-    } else p.step = ({ D1: 'D2', D2: 'D3', D3: 'R2', D4: 'D5', D5: 'R1' } as const)[st.kind];
+    } else if (st.kind !== 'CHUNK') p.step = ({ D1: 'D2', D2: 'D3', D3: 'R2', D4: 'D5', D5: 'R1' } as const)[st.kind];
   } else if (st.sec === 'tryout' && st.kind === 'role') {
     p.step = st.step === 'R2' && !p.short ? 'D4' : 'NOW';
   }
@@ -117,14 +139,20 @@ function waitingOf(d: DayState): number {
 /** 다음 묶음 시작(5.3, 5.7): 진행 중인 묶음 없음, 남은 시간, 후보 20개 미만 */
 function tryStartPack(d: DayState): boolean {
   const pack = d.nextPack ? d.packs[d.nextPack] : undefined;
-  if (!pack || d.more || d.hold || d.back) return false;
+  // 읽는 글은 후보가 쌓여도, 쉬다 온 날에도 막지 않는다(5.18): 읽는 양이 목표다
+  const reading = pack?.kind === 'reading';
+  if (!pack || d.more || (!reading && (d.hold || d.back))) return false;
   if (Object.values(d.progress).some((p) => p.status === 'active')) return false;
-  if (!d.holdOver && waitingOf(d) >= HOLD_CANDIDATES) return false;
+  if (!reading && !d.holdOver && waitingOf(d) >= HOLD_CANDIDATES) return false;
   const { review, text, tryout } = d.record.secs;
   // 오늘 글·대화와 써 보기를 아직 하지 않았으면 남은 시간을 보지 않는다. 10분 과정은 12줄 대화의 첫날 예상 시간(10분)을 채울 수 없어 영영 시작하지 못한다
   const worked = d.doneStages.length > 0;
   if (worked && d.total - review - text - tryout < Math.max(firstDaySecs(pack), START_MIN_SECS)) return false;
   const p: PackProgress = { ...newProgress(pack.id), status: 'active', startedDay: d.day };
+  if (reading) {
+    p.step = 'READ';
+    p.words = wordsIn(pack);
+  }
   d.progress[pack.id] = p;
   d.changes.progress.push(p);
   const stages = stagesFor(pack, p);

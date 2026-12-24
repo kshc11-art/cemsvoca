@@ -30,9 +30,26 @@ export const WORDS = {
 export const isLib = (item: Item | undefined): boolean => item?.by === 'library';
 export const naturalDir = (lang: Lang): 'listen' | 'read' => (isZh(lang) ? 'listen' : 'read');
 
-/** 켜진 낱말 덱. 하나만 켠다 */
+/** 켜진 낱말 덱들. 언어마다 하나만 켠다(5.17) */
+export function wordDecks(s: Snapshot): Deck[] {
+  return (s.decks ?? []).filter((d) => d.on && d.kind === 'words' && d.query).sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
+}
+
+/** 켜진 낱말 덱 가운데 첫 것. 그날의 덱은 deckOfDay가 정한다 */
 export function wordsDeck(s: Snapshot): Deck | undefined {
-  return (s.decks ?? []).filter((d) => d.on && d.kind === 'words' && d.query).sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1))[0];
+  return wordDecks(s)[0];
+}
+
+/**
+ * 그날 새 낱말과 낱말 확인을 내는 덱(5.17): 켜진 덱이 하나면 그 덱. 언어마다 하나씩 둘이면 그날의 글·대화와 같은 언어의 덱,
+ * 그 언어에 덱이 없으면 다른 덱. 글·대화가 없는 날은 지난 학습일에 쓰지 않은 덱(번갈아)
+ */
+export function deckOfDay(s: Snapshot, course: string | null): Deck | undefined {
+  const on = wordDecks(s);
+  if (on.length < 2) return on[0];
+  if (course !== null) return on.find((d) => isZh(d.query!.lang) === isZh(course.split('.')[0] as Lang)) ?? on[0];
+  const last = s.days.filter((r) => r.started && r.words !== undefined).sort((a, b) => b.day - a.day)[0]?.words;
+  return on[(on.findIndex((d) => d.id === last) + 1) % on.length];
 }
 
 /** 자료실의 행을 항목과 교체 문장으로. src는 출처 이름(값마다의 출처가 없는 속성은 추정으로 본다) */
@@ -187,7 +204,9 @@ const changesOf = (part: Partial<Changes>): Changes => ({ ...emptyChanges(), ...
 /** 낱말 덱은 하나만 켠다: 켜는 덱이 낱말 덱이면 켜져 있던 다른 낱말 덱을 끈다 */
 function withOthersOff(s: Snapshot, deck: Deck): Deck[] {
   if (!deck.on || deck.kind !== 'words') return [deck];
-  return [...(s.decks ?? []).filter((d) => d.id !== deck.id && d.on && d.kind === 'words').map((d) => ({ ...d, on: false })), deck];
+  // 같은 언어의 다른 낱말 덱만 끈다: 낱말 덱은 언어마다 하나다
+  const zh = (d: Deck) => isZh(d.query?.lang ?? 'en');
+  return [...(s.decks ?? []).filter((d) => d.id !== deck.id && d.on && d.kind === 'words' && zh(d) === zh(deck)).map((d) => ({ ...d, on: false })), deck];
 }
 
 /**

@@ -1,6 +1,7 @@
 // 엔진 창구의 형: 하루의 상태와 화면, 표현장과 연습
 import type { Card, CardKey, DayRecord, Dir, Flag, Give, Item, Lang, LogEntry, Mark, Pack, PackProgress, Secs, Settings, Span, Tryout, Variant } from './types.ts';
 import type { Deck, DeckStatus, LibEntry, Upload } from './libraryTypes.ts';
+import type { Sense } from './readingTypes.ts';
 
 // ── 엔진 창구 ────────────────────────────────────────────
 
@@ -79,6 +80,15 @@ export type Step =
   | { kind: 'done'; summary: DaySummary };
 
 /**
+ * 읽기(5.18). Step에 넣지 않고 readOf()로 준다: 읽기 단계에서는 stepOf()를 쓸 수 없다.
+ * read: 글 전체를 시간을 재며 읽는다. again은 전에 읽은 글, para는 이어 읽을 문단(1부터), lastWpm은 이 글의 지난 속도.
+ * chunk: 끊어 읽을 문장 하나와 덩어리가 시작하는 글자 위치
+ */
+export type ReadStep =
+  | { kind: 'read'; pack: Pack; again: boolean; para: number; words: number; lastWpm: number | null }
+  | { kind: 'chunk'; pack: Pack; line: number; cuts: number[]; index: number; total: number };
+
+/**
  * 낱말 덱의 낱말 확인: 예문 속 낱말을 보고 알았음 또는 몰랐음. ifMissed는 몰랐을 때 처음 묻는 날.
  * Step에 넣지 않고 checkOf()로 준다: phase가 'check'인 동안 stepOf()는 쓸 수 없다
  */
@@ -96,6 +106,11 @@ export type DayEvent = { at: number } & (
   | { type: 'role'; ok: boolean }
   | { type: 'tryout'; result: 'stuck' | 'other' | 'ok' }
   | { type: 'check'; known: boolean }
+  /** 읽기(0.4.0). pick: 뜻을 선택함(rank는 보인 순서, 0이 첫 뜻). gloss: 뜻을 직접 넣음, ko가 비면 표시만.
+   * read: 다 읽음. activeMs는 화면을 떠난 시간과 뜻 풍선이 열린 시간을 뺀 읽은 시간, upTo는 멈춘 문단(그 문단까지 읽음) */
+  | { type: 'pick'; line: number; sense: Sense; rank?: number }
+  | { type: 'gloss'; line: number; r: [number, number]; lemma: string; ko: string }
+  | { type: 'read'; activeMs: number; upTo?: number }
   | { type: 'stop' }
   | { type: 'more' }
 );
@@ -119,6 +134,10 @@ export type DaySummary = {
   /** 시작하지 않은 묶음이 없음(5.10의 '새 글 없음') */
   noNewPack: boolean;
   canMore: boolean;
+  /** 읽은 날: 오늘 읽은 글마다 단어 수, 분당 단어 수(재지 못했으면 null), 그 글의 지난 속도, 100단어당 뜻을 연 수 */
+  reading?: { packId: string; title: string; again: boolean; words: number; wpm: number | null; lastWpm: number | null; per100: number | null }[];
+  /** 오늘 아침 14학습일이 지나 빠진 후보의 수. 표현장의 '빠진 것'에서 되돌린다 */
+  fellOut?: number;
 };
 
 /** 한 사건이 만든 변경. 모든 항목은 키로 덮어쓰는 완성된 값이어서 두 번 써도 같다 */
@@ -135,6 +154,9 @@ export type Changes = {
   items?: Item[];
   variants?: Variant[];
   decks?: Deck[];
+  /** 바뀐 묶음(읽는 글의 줄에 걸린 것, 붙여 넣은 글)과 지울 묶음 */
+  packs?: Pack[];
+  removedPacks?: string[];
   /** 지운 덱의 id. 그 덱에서 온 항목, 카드, 기록은 그대로다 */
   removedDecks?: string[];
 };
@@ -153,6 +175,9 @@ export type PlannedScreen = {
 
 export type Stage =
   | { sec: 'text'; kind: 'D1' | 'D2' | 'D3' | 'D4' | 'D5'; pack: string; replay: boolean }
+  /** 읽기: 시간 재며 읽기, 끊어 읽기, 다시 읽기(써 보기의 몫) */
+  | { sec: 'text'; kind: 'READ' | 'CHUNK'; pack: string; replay: false }
+  | { sec: 'tryout'; kind: 'again'; pack: string }
   | { sec: 'tryout'; kind: 'role'; pack: string; speaker: string; step: 'R1' | 'R2' }
   | { sec: 'tryout'; kind: 'tryout'; pack: string; tryout: string };
 
@@ -215,6 +240,10 @@ export type DayState = {
   changes: Changes;
   /** 낱말 덱의 낱말 확인(5.17). 켜진 낱말 덱이 없으면 없다 */
   check?: DayCheck;
+  /** 오늘 읽은 것(영수증). lookups는 그 글에서 지금까지 뜻을 연 수 */
+  read?: { packId: string; again: boolean; words: number; wpm: number | null; lastWpm: number | null; lookups: number }[];
+  /** 오늘 아침 14학습일이 지나 빠진 후보의 수 */
+  fellOut?: number;
   /** 복습 후 남은 시간 가운데 글·대화의 몫. 없으면 2/3 */
   textPart?: number;
 };
@@ -263,6 +292,8 @@ export type Filter = {
   /** 확인된 값(공개 목록과 같음, 계산, 직접 고침)만 조건에 맞는 것으로 본다 */
   sure?: boolean;
   deck?: string;
+  /** 뜻을 찾아봤지만 복습에 오지 못하고 빠진 것만 */
+  lost?: boolean;
 };
 
 export type Row = {
@@ -278,6 +309,8 @@ export type Row = {
   missedDay?: number;
   /** 오늘 기한: 목록에서 뜻을 가림 */
   hideKo: boolean;
+  /** 뜻을 찾아봤지만 복습에 오지 못하고 빠진 것(지금 카드가 없음) */
+  lost?: boolean;
 };
 
 export type Facets = {

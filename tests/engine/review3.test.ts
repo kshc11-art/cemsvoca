@@ -69,7 +69,9 @@ test('1. 덱을 다른 언어로 바꾸거나 꺼도 앞 덱에서 모른다고 
   assert.equal(w.s.cards.filter((c) => c.status === 'candidate').length, 24);
   // 이미 다 만난 중국어 덱으로 바꿈: 그 덱의 하루 몫은 0
   const second = deck(w, '중국어', 'zh-TW', DAY + 1);
-  assert.equal(w.s.decks!.find((d) => d.id === first.id)!.on, false);
+  // 0.4.0부터 다른 언어의 덱은 함께 켜져 있을 수 있다. 여기서는 앞 덱을 끈다
+  assert.equal(w.s.decks!.find((d) => d.id === first.id)!.on, true);
+  save(w, setDeck(w.s, first.id, { on: false }, at(DAY + 1)));
   w.s.feed = { [second.id]: [] };
   w.s.counts = { [second.id]: { total: 0, unseen: 0 } };
   assert.equal(freshIn(w, DAY + 1).length, 20, '하루 20개까지 나온다');

@@ -1,10 +1,14 @@
-import type { Clock, DayEvent, DayState, Grade, Sentence } from './types.ts';
+import type { Clock, DayEvent, DayState, Grade, Item, Pack, PackProgress, Range, Sentence } from './types.ts';
 import { REVIEW_STEP_MAX_SECS, STEP_MAX_SECS } from './constants.ts';
 import { cardKey, keyOf, lastByKey, lineRef, must } from './util.ts';
 import { lineSentence } from './sentences.ts';
 import { gloss } from './candidates.ts';
 import { evidence, putCard, reviewGrade, saidOtherwise, tryoutOk, tryoutOther } from './grading.ts';
-import { completeStage, current, hasWork, liveTargets, ownLines, settle } from './lesson.ts';
+import { completeStage, current, hasWork, isReadStage, liveTargets, ownLines, settle, wordsIn } from './lesson.ts';
+import { TEXT } from './reading.ts';
+import { wordsOf } from './forms.ts';
+import { libKey } from './libkeys.ts';
+import { promote } from './decks.ts';
 import { emptyChanges } from './plan.ts';
 import { checkEvent } from './deckday.ts';
 import { isLib } from './decks.ts';
@@ -151,6 +155,7 @@ function lesson(d: DayState, e: DayEvent, c: Clock): boolean {
     return true;
   };
 
+  if (isReadStage(st)) return reading(d, e, c, pack, p, finish);
   if (st.sec === 'text') {
     if (e.type === 'lookup') {
       if (st.kind !== 'D2' || st.replay || e.line !== d.pos) return false;
@@ -175,6 +180,7 @@ function lesson(d: DayState, e: DayEvent, c: Clock): boolean {
     if (st.kind === 'D2' || st.kind === 'D3') return step(st.replay ? 0 : pack.lines.length - 1);
     return finish();
   }
+  if (st.kind === 'again') return false;
 
   if (st.kind === 'role') {
     if (e.type !== 'role') return false;
@@ -194,7 +200,7 @@ function lesson(d: DayState, e: DayEvent, c: Clock): boolean {
     return step(mine.length - 1);
   }
 
-  if (e.type !== 'tryout') return false;
+  if (e.type !== 'tryout' || st.kind !== 'tryout') return false;
   const t = (pack.tryouts ?? []).find((x) => x.id === st.tryout)!;
   p.tryouts[t.id] = { day: d.day, result: e.result };
   d.tally[e.result]++;
@@ -209,6 +215,99 @@ function lesson(d: DayState, e: DayEvent, c: Clock): boolean {
       if (has || line) evidence(d, c, id, 'produce', 1, line ? lineRef(pack.id, line.id) : undefined, 'tryout');
     }
   }
+  return finish();
+}
+
+/** 누른 곳에 항목을 걸고 그 문장과 함께 읽기 후보로 한다(5.18) */
+function hang(d: DayState, c: Clock, pack: Pack, p: PackProgress, lineAt: number, item: Item, r: Range[], first: boolean): void {
+  const line = must(pack.lines[lineAt]);
+  if (!line.spans.some((sp) => sp.item === item.id && sp.r.join() === r.join())) line.spans.push({ item: item.id, r });
+  if (!pack.items.some((it) => it.id === item.id)) pack.items.push(item);
+  (d.changes.packs ??= []).push(pack);
+  const met = d.items[item.id] !== undefined && d.met.includes(item.id);
+  d.items[item.id] ??= item;
+  const fresh = !d.looked.includes(item.id);
+  if (fresh) {
+    d.looked.push(item.id);
+    p.lookups++;
+    if (met) p.relookups++;
+    if (!first) p.notFirst = (p.notFirst ?? 0) + 1;
+  }
+  if (!item.name) evidence(d, c, item.id, 'read', 3, lineRef(pack.id, line.id), 'lookup');
+  d.changes.progress.push(p);
+}
+
+/** 읽기 단계의 사건: 뜻 선택, 뜻 입력, 다 읽음, 끊어 읽기의 다음 */
+function reading(d: DayState, e: DayEvent, c: Clock, pack: Pack, p: PackProgress, finish: () => true): boolean {
+  const { st } = current(d);
+  if (e.type === 'pick') {
+    const line = pack.lines[e.line];
+    const sense = e.sense;
+    if (!line || !sense.r.length || sense.r.some(([a, b]) => a < 0 || b > line.text.length || a >= b)) return false;
+    let item: Item | undefined = (sense.itemId ? d.items[sense.itemId] : undefined) ?? sense.item;
+    if (!item && sense.entry) {
+      // 자료실의 행: 올라와 만난 항목이 되고 예문은 교체 문장이 된다
+      const up = promote(sense.entry, '', d.day);
+      item = d.items[up.item.id] ?? up.item;
+      if (!d.items[up.item.id]) {
+        (d.changes.items ??= []).push(up.item);
+        (d.changes.variants ??= []).push(...up.variants);
+      }
+    }
+    if (!item && sense.newId && sense.ko.trim()) {
+      item = { id: sense.newId, rev: 1, kind: sense.kind, lemma: sense.lemma, ko: sense.ko, by: 'dict', lang: pack.lang, met: d.day };
+      if (sense.band !== undefined) item.attrs = { level: { v: String(sense.band), by: 'source', src: '사전' } };
+    }
+    if (!item) return false;
+    hang(d, c, pack, p, e.line, item, sense.r, (e.rank ?? 0) === 0);
+    d.seq++;
+    return true;
+  }
+  if (e.type === 'gloss') {
+    const line = pack.lines[e.line];
+    const tok = line ? wordsOf(line.text).find((t) => t.at === e.r[0] && t.end === e.r[1]) : undefined;
+    if (!line || !tok) return false;
+    const ko = e.ko.trim();
+    const marks = (p.unknown ??= []);
+    const at = marks.findIndex((u) => u.line === line.id && u.r[0] === e.r[0]);
+    if (!ko) {
+      // 뜻 없이 표시만: 뜻이 생길 때까지 후보가 아니다
+      if (at >= 0) return false;
+      marks.push({ line: line.id, r: e.r, word: tok.text });
+      d.changes.progress.push(p);
+      d.seq++;
+      return true;
+    }
+    if (at >= 0) marks.splice(at, 1);
+    const lemma = e.lemma.trim() || tok.text;
+    const item: Item = { id: `${pack.lang}:${libKey(pack.lang, lemma)}:m${c.ms.toString(36)}`, rev: 1, kind: /\s/.test(lemma) ? 'expr' : 'word', lemma, ko, by: 'user', lang: pack.lang, met: d.day };
+    hang(d, c, pack, p, e.line, item, [e.r], true);
+    d.seq++;
+    return true;
+  }
+  if (st.sec === 'text' && st.kind === 'CHUNK') {
+    if (e.type !== 'next') return false;
+    if (d.pos >= (p.chunks?.length ?? 0) - 1) return finish();
+    d.pos++;
+    d.seq++;
+    return true;
+  }
+  if (e.type !== 'read') return false;
+  const again = st.sec === 'tryout';
+  const from = again ? 1 : p.para ?? 1;
+  const last = Math.max(1, ...pack.lines.map((l) => l.para ?? 1));
+  const upTo = again || e.upTo === undefined ? last : Math.min(last, Math.max(from, e.upTo));
+  const words = wordsIn(pack, from, upTo);
+  const wpm = e.activeMs > 0 ? Math.round(words / (e.activeMs / 60000)) : 0;
+  const timed = wpm >= TEXT.minWpm && wpm <= TEXT.maxWpm ? wpm : null;
+  const before = p.wpm.at(-1) ?? null;
+  // 글을 끝까지 읽은 것만 속도로 남긴다. 나누어 읽은 글은 마지막 토막의 속도다
+  if (timed !== null && upTo === last) p.wpm.push(timed);
+  if (!again) {
+    if (upTo < last) p.para = upTo + 1;
+    else delete p.para;
+  }
+  (d.read ??= []).push({ packId: pack.id, again, words, wpm: timed, lastWpm: before, lookups: p.lookups });
   return finish();
 }
 

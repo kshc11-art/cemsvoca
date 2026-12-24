@@ -40,11 +40,15 @@ export function buildReview(inp: ReviewInput): PlannedScreen[] {
   const carried = (c: Card) => c.status === 'active' && c.dir === 'produce' && (nextDay(c) ?? Infinity) < today;
   const queue = inp.queue ? listed : [...listed.filter(carried), ...listed.filter((c) => !carried(c))];
   const dueRecognise = new Set(queue.filter((c) => c.status === 'active' && c.dir !== 'produce').map((c) => c.itemId));
-  // 꺼내 쓰기가 더 오래 밀렸으면 그날은 꺼내 쓰기 차례다. 알아듣기가 날마다 틀려 돌아오면 꺼내 쓰기가 끝내 나오지 못한다
-  const waited = (c: Card) => nextDay(c) ?? Infinity;
+  // 한 표현은 하루에 한 방향만 묻는다. 둘 다 기한이면 더 오래전에 물은 방향의 차례다(5.4): 말하기가 듣기 뒤에서 하루 넘게 밀리지 않는다
+  const asked = (c: Card) => c.lastDay ?? -Infinity;
+  const due = (c: Card) => nextDay(c) ?? Infinity;
+  // 물은 날이 같으면(둘 다 물은 적이 없을 때도) 기한이 더 밀린 쪽
+  const first = (c: Card, o: Card) => asked(c) < asked(o) || (asked(c) === asked(o) && due(c) < due(o));
   const produceFirst = new Set(
-    queue.filter((c) => c.status === 'active' && c.dir === 'produce' && queue.some((o) => o.itemId === c.itemId && o.dir !== 'produce' && o.status === 'active' && waited(c) < waited(o))).map((c) => c.itemId),
+    queue.filter((c) => c.status === 'active' && c.dir === 'produce' && queue.some((o) => o.itemId === c.itemId && o.dir !== 'produce' && o.status === 'active' && first(c, o))).map((c) => c.itemId),
   );
+
   const placed = new Set<string>();
   const usedRefs = new Set<string>(inp.usedRefs ?? []);
   const produced = new Set<string>();

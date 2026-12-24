@@ -1,14 +1,15 @@
-import type { Clock, DaySummary, DayState, Pack, ReviewScreen, Snapshot, Stage, Step, TryoutTarget } from './types.ts';
+import type { Clock, DaySummary, DayState, Pack, ReadStep, ReviewScreen, Snapshot, Stage, Step, TryoutTarget } from './types.ts';
 import { FORECAST_DAYS } from './constants.ts';
 import { dueAfter, isDue, nextDay } from './memory.ts';
 import { cardKey, keyOf, must, stageLabel, stepLabel } from './util.ts';
-import { current, liveTargets, ownLines, settle } from './lesson.ts';
+import { current, isReadStage, liveTargets, ownLines, settle, wordsIn } from './lesson.ts';
+import { TEXT, cutsOf } from './reading.ts';
 import { canMore } from './session.ts';
 import { holdsOnMiss } from './grading.ts';
 import { cardsOn, returnDay, startDay, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
 import { notebookCounts } from './notebook.ts';
-import { WORDS, deckReviewSecs, finishOf, lateOf, libTally, wordsDeck } from './decks.ts';
+import { WORDS, deckOfDay, deckReviewSecs, finishOf, lateOf, libTally } from './decks.ts';
 
 /** 지금 보여 줄 화면 */
 export function stepOf(d: DayState): Step {
@@ -17,6 +18,8 @@ export function stepOf(d: DayState): Step {
   // 낱말 확인은 Step에 없다. 화면은 checkOf()를 먼저 본다
   if (d.phase === 'check') throw new Error('낱말 확인 단계: checkOf를 쓸 것');
   const { st, pack } = current(d);
+  // 읽기 단계도 Step에 없다. 화면은 readOf()를 먼저 본다
+  if (isReadStage(st)) throw new Error('읽기 단계: readOf를 쓸 것');
   if (st.sec === 'text') {
     switch (st.kind) {
       case 'D1': return d.pos === 0 ? { kind: 'listen', pack, again: false, replays: 1 } : { kind: 'questions', pack };
@@ -24,10 +27,13 @@ export function stepOf(d: DayState): Step {
       case 'D3': return { kind: 'shadow', pack, line: d.pos };
       case 'D4': return { kind: 'listen', pack, again: true, replays: 1 };
       case 'D5': return { kind: 'shadow', pack, line: 'all' };
+      default: throw new Error('읽기 단계');
     }
   }
+  if (st.kind === 'again') throw new Error('읽기 단계');
   if (st.kind === 'role') return { kind: 'role', pack, speaker: st.speaker, line: must(ownLines(pack, st.speaker)[d.pos]) };
-  const tryout = (pack.tryouts ?? []).find((t) => t.id === st.tryout)!;
+  const tid = st.tryout;
+  const tryout = (pack.tryouts ?? []).find((t) => t.id === tid)!;
   const targets: TryoutTarget[] = [];
   for (const id of tryout.items) {
     const item = d.items[id];
@@ -39,6 +45,21 @@ export function stepOf(d: DayState): Step {
     targets.push({ item, card, ifOk: live ? dueAfter(card, 3, d.day) : null, ifStuck: stuck });
   }
   return { kind: 'tryout', pack, tryout, targets };
+}
+
+/** 읽기 단계의 화면(5.18). 읽기 단계가 아니면 null. 화면은 checkOf, readOf, stepOf의 순서로 본다 */
+export function readOf(d: DayState): ReadStep | null {
+  if (d.phase !== 'lesson' || d.stageAt < 0) return null;
+  const { st, pack, p } = current(d);
+  if (!isReadStage(st)) return null;
+  if (st.sec === 'text' && st.kind === 'CHUNK') {
+    const lines = p.chunks ?? [];
+    const line = must(lines[d.pos]);
+    return { kind: 'chunk', pack, line, cuts: cutsOf(pack.lang, must(pack.lines[line]).text), index: d.pos, total: lines.length };
+  }
+  const again = st.sec === 'tryout';
+  const para = again ? 1 : p.para ?? 1;
+  return { kind: 'read', pack, again, para, words: wordsIn(pack, para), lastWpm: p.wpm.at(-1) ?? null };
 }
 
 function screenOf(d: DayState, i: number): ReviewScreen {
@@ -76,9 +97,13 @@ function summaryOf(d: DayState): DaySummary {
     tryouts: { ok: d.tally.ok, other: d.tally.other, stuck: d.tally.stuck },
     forecast: counts.map((count, i) => ({ day: d.day + i + 1, count })),
     held: (d.heldToday ?? []).flatMap((id) => (d.items[id] ? [d.items[id]] : [])),
-    tomorrowStep: active ? stepLabel(active.step === 'R2' && !active.short ? 'D4' : active.step) : d.packLeft > 0 ? '새 대화' : null,
+    tomorrowStep: active ? stepLabel(active.step === 'R2' && !active.short ? 'D4' : active.step) : d.packLeft > 0 ? (d.course?.endsWith('.reading') ? '새 글' : '새 대화') : null,
     noNewPack: d.course !== null && !active && d.packLeft === 0,
     canMore: canMore(d),
+    ...(d.read?.length
+      ? { reading: d.read.map((r) => ({ packId: r.packId, title: must(d.packs[r.packId]).title, again: r.again, words: r.words, wpm: r.wpm, lastWpm: r.lastWpm, per100: r.again || !r.words ? null : Math.round((r.lookups / r.words) * 1000) / 10 })) }
+      : {}),
+    ...(d.fellOut ? { fellOut: d.fellOut } : {}),
   };
 }
 
@@ -86,7 +111,12 @@ const lineSecs = { D1: 8, D2: 20, D3: 17, D4: 6, D5: 12 };
 const baseSecs = { D1: 40, D2: 0, D3: 20, D4: 10, D5: 10 };
 
 function stageSecs(st: Stage, pack: Pack): number {
-  if (st.sec === 'text') return pack.lines.length * lineSecs[st.kind] + baseSecs[st.kind];
+  if (st.sec === 'tryout' && st.kind === 'again') return wordsIn(pack) * TEXT.secsPerWord;
+  if (st.sec === 'text') {
+    if (st.kind === 'READ') return wordsIn(pack) * TEXT.secsPerWord + 30;
+    if (st.kind === 'CHUNK') return TEXT.chunkSentences * TEXT.chunkSecs;
+  }
+  if (st.sec === 'text' && st.kind !== 'READ' && st.kind !== 'CHUNK') return pack.lines.length * lineSecs[st.kind] + baseSecs[st.kind];
   return st.kind === 'role' ? ownLines(pack, st.speaker).length * 15 : 30;
 }
 
@@ -129,7 +159,7 @@ export function homeSummary(s: Snapshot, c: Clock): {
   tryouts: number;
   doneToday: boolean;
   /** 표현장의 표현 수와 오늘 기한인 표현 수 */
-  notebook: { all: number; due: number };
+  notebook: { all: number; due: number; lost: number };
   /** 오늘의 글·대화 덱과 켜진 낱말 덱(5.17). met은 만난 낱말 수 */
   deck: { id: string; name: string } | null;
   words: { id: string; name: string; met: number; total: number; targetDay?: number; lateDays: number } | null;
@@ -145,9 +175,10 @@ export function homeSummary(s: Snapshot, c: Clock): {
   }
   // 오늘 차례가 될 수 있는 단계만 센다: 새 상황은 다시 듣는 날이나 줄여 가는 묶음에서만 나온다
   const reachable = (st: Stage) => {
-    if (st.sec === 'text' || st.kind === 'role') return true;
+    if (st.sec === 'text' || st.kind === 'role' || st.kind === 'again') return true;
     const p = must(plan.progress[st.pack]);
-    const t = (must(plan.packs[st.pack]).tryouts ?? []).find((x) => x.id === st.tryout);
+    const tid = st.tryout;
+    const t = (must(plan.packs[st.pack]).tryouts ?? []).find((x) => x.id === tid);
     return t?.when !== 'now' || p.short === true || ['D4', 'D5', 'R1', 'NOW'].includes(p.step);
   };
   const stages = plan.stages.filter(reachable);
@@ -157,7 +188,7 @@ export function homeSummary(s: Snapshot, c: Clock): {
   const p = pack ? must(plan.progress[pack.id]) : null;
   const reviewSecs = d.screens.reduce((n, sc) => n + sc.est * d.scale, 0);
   const textDeck = (s.decks ?? []).find((x) => x.id === d.record.deck);
-  const wd = wordsDeck(s);
+  const wd = (s.decks ?? []).find((x) => x.id === d.record.words && x.on) ?? deckOfDay(s, d.course);
   let words: { id: string; name: string; met: number; total: number; targetDay?: number; lateDays: number } | null = null;
   let checkSecs = 0;
   if (wd?.query) {
