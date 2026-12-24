@@ -1,5 +1,5 @@
 // 내 글 읽기의 규칙(0.4.0): 글을 나누고, 누른 자리의 기본형과 표현을 찾고, 뜻의 순서를 정하고, 긴 문장을 끊는다. 순수 함수다
-import type { Changes, Clock, DictEntry, Found, Item, Lang, LibEntry, Line, Lookup, Pack, Range, Sense, Snapshot, TextPlan, Variant } from './types.ts';
+import type { Changes, Clock, DictEntry, Found, Item, Lang, LibEntry, Lookup, Pack, Range, Sense, Snapshot, Variant } from './types.ts';
 import { buildIndex } from './sentences.ts';
 import { libKey } from './libkeys.ts';
 import { GAP, countWords, lemmaKeys, phraseFits, phraseKeys, posHint, wordsOf } from './forms.ts';
@@ -29,73 +29,9 @@ export const TEXT = {
 };
 
 
-// ── 글 넣기 ────────────────────────────────────────────────
+export { planText, sentencesOf, titleOf, isWrapped } from './textin.ts';
 
-const ABBR = new Set(['mr', 'mrs', 'ms', 'dr', 'prof', 'st', 'vs', 'etc', 'e.g', 'i.e', 'no', 'inc', 'ltd', 'jr', 'sr', 'mt', 'u.s', 'u.k', 'a.m', 'p.m', 'fig', 'gen', 'col', 'sen', 'rep', 'gov', 'approx']);
-
-/** 문단 하나를 문장으로. 마침표·물음표·느낌표 다음에 빈칸과 대문자·따옴표·숫자가 오면 끊는다. 약어와 머리글자는 예외 */
-export function sentencesOf(para: string): string[] {
-  const out: string[] = [];
-  let from = 0;
-  const re = /[.!?]+["'\u2019\u201d)\]]*\s+(?=["'\u2018\u201c(\[]?[A-Z0-9])/g;
-  for (let m = re.exec(para); m; m = re.exec(para)) {
-    const head = para.slice(from, m.index);
-    const last = /([A-Za-z.]+)$/.exec(head)?.[1]?.toLowerCase() ?? '';
-    if (m[0].startsWith('.') && m[0][1] !== '.' && (ABBR.has(last) || /^[a-z]$/.test(last))) continue;
-    const end = m.index + m[0].length;
-    out.push(para.slice(from, end).trim());
-    from = end;
-  }
-  const rest = para.slice(from).trim();
-  if (rest) out.push(rest);
-  return out;
-}
-
-/** 붙여 넣은 글을 문단과 문장으로 나누고 600단어 이하의 초안 묶음으로. 줄을 문단마다 빈칸으로 이으면 정리한 원문이다 */
-export function planText(text: string, title: string, s: Snapshot, c: Clock): TextPlan {
-  const clean = text.normalize('NFC').replace(/\r\n?/g, '\n').replace(/[\t\u00a0 ]+/g, ' ').replace(/ *\n */g, '\n').trim();
-  const words = countWords(clean);
-  if (!clean) return { packs: [], words: 0, problem: 'empty' };
-  const letters = clean.replace(/\s/g, '');
-  if ((letters.match(/[A-Za-z]/g)?.length ?? 0) < letters.length * 0.6) return { packs: [], words, problem: 'not-english' };
-  if (words < TEXT.minWords) return { packs: [], words, problem: 'short' };
-  if (words > TEXT.maxWords) return { packs: [], words, problem: 'long' };
-  // 빈 줄이 있으면 빈 줄이 문단의 경계이고 그 안의 줄바꿈은 이어 붙인다. 없으면 줄마다 문단이다
-  const paras = (/\n\s*\n/.test(clean) ? clean.split(/\n\s*\n/).map((p) => p.replace(/\n/g, ' ')) : clean.split('\n')).map((p) => p.trim()).filter(Boolean);
-  const units = paras.map((p) => sentencesOf(p));
-  // 문단 경계에서 나눈다. 한 문단이 600단어를 넘으면 문장 경계에서 나눈다
-  const groups: { para: number; text: string }[][] = [[]];
-  let size = 0;
-  units.forEach((sentences, pi) => {
-    const n = sentences.reduce((a, x) => a + countWords(x), 0);
-    if (size > 0 && size + n > TEXT.packWords) {
-      groups.push([]);
-      size = 0;
-    }
-    for (const sentence of sentences) {
-      const k = countWords(sentence);
-      if (size > 0 && size + k > TEXT.packWords) {
-        groups.push([]);
-        size = 0;
-      }
-      groups.at(-1)!.push({ para: pi + 1, text: sentence });
-      size += k;
-    }
-  });
-  const base = `en.r.pasted-${c.ms.toString(36)}`;
-  const taken = new Set(s.packs.map((p) => p.id));
-  const name = title.trim() || (units[0]?.[0] ?? '').slice(0, 60);
-  const packs = groups.filter((g) => g.length).map((g, i, all): Pack => {
-    let id = `${base}-${i + 1}`;
-    while (taken.has(id)) id += 'x';
-    return {
-      format: 'cems-pack-1', id, rev: 1, lang: 'en', kind: 'reading', title: all.length > 1 ? `${name} (${i + 1}/${all.length})` : name,
-      level: s.settings.levels['en.reading'] ?? 1, order: c.ms + i, source: { type: 'pasted', private: true }, draft: true, coverage: 'selected',
-      lines: g.map((x, k): Line => ({ id: `L${k + 1}`, para: x.para, text: x.text, ko: '', spans: [] })), items: [],
-    };
-  });
-  return { packs, words };
-}
+// ── 글에서 찾기 ────────────────────────────────────────────
 
 const overlap = (a: Range[], b: Range[]) => a.some((x) => b.some((y) => x[0] < y[1] && y[0] < x[1]));
 const within = (inner: Range[], outer: Range[]) => inner.every((x) => outer.some((y) => x[0] >= y[0] && x[1] <= y[1]));
@@ -342,7 +278,9 @@ export function removeText(s: Snapshot, packId: string, _c: Clock): Changes {
   const pack = s.packs.find((p) => p.id === packId);
   if (!pack || pack.source.type !== 'pasted') return emptyChanges();
   const others = s.packs.filter((p) => p.id !== packId);
-  const elsewhere = new Set([...others.flatMap((p) => p.items.map((it) => it.id)), ...s.items.map((it) => it.id)]);
+  // 아직 시작하지 않은 글이 같은 항목을 들고 있어도 그 글은 표현장에 나오지 않는다: 시작한 글만 '다른 곳'으로 센다
+  const started = startedPacks(s);
+  const elsewhere = new Set([...others.filter((p) => started.has(p.id)).flatMap((p) => p.items.map((it) => it.id)), ...s.items.map((it) => it.id)]);
   const kept = new Set([...s.cards.map((c) => c.itemId), ...s.marks.map((m) => m.itemId)]);
   const rest = buildIndex(others, s.variants, startedPacks(s), s.flags, s.items);
   const items: Item[] = [];

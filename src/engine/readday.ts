@@ -80,11 +80,15 @@ function takeBack(d: DayState, pack: Pack, line: Line, r: Range[], keep?: string
       any = true;
       continue;
     }
-    // 오늘 같은 글의 다른 곳에서도 선택했으면 카드는 남고 처음 묻는 문장이 그곳으로 옮겨 간다
-    const other = pack.lines.find((l) => l !== line && l.spans.some((x) => x.item === sp.item && d.looked.includes(pickedKey(pack, l, x.item, x.r))));
+    // 오늘 같은 글의 다른 곳(같은 줄의 다른 자리도)에서도 선택했으면 카드는 남고, 다른 줄이면 처음 묻는 문장이 그곳으로 옮겨 간다
+    const other = pack.lines.find((l) => l.spans.some((x) => x !== sp && x.item === sp.item && d.looked.includes(pickedKey(pack, l, x.item, x.r))));
+    // 이 자리의 표시를 없애는 때: 오늘 선택해 건 것, 또는 이 줄에서 지난날 선택해 생긴 것. 넣을 때 찾아 건 표시는 남는다
+    // 북마크나 메모를 남긴 사전·직접 넣은 뜻은 글이 그 항목을 들고 있으므로 자리도 남긴다
+    const pinnedHere = noted && (item?.by === 'dict' || item?.by === 'user');
+    const mine = !pinnedHere && (hung || (made && card.evidenceAt[0] !== d.day));
     if (other) {
-      if (made) drop(sp);
-      putCard(d, { ...card, srcRef: lineRef(pack.id, other.id) });
+      if (mine) drop(sp);
+      if (other !== line) putCard(d, { ...card, srcRef: lineRef(pack.id, other.id) });
       any = true;
       continue;
     }
@@ -93,7 +97,7 @@ function takeBack(d: DayState, pack: Pack, line: Line, r: Range[], keep?: string
     d.changes.removedCards.push({ itemId: sp.item, dir: 'read' });
     if (card.evidenceAt[0] === d.day) d.tally.added = Math.max(0, d.tally.added - 1);
     d.looked = d.looked.filter((x) => x !== sp.item);
-    if (made) drop(sp);
+    if (mine || raised) drop(sp);
     if (raised) {
       // 오늘 이 글에서 올라온 자료실의 행은 항목과 예문까지 거둔다: 남으면 덱이 만난 말로 센다(8.1)
       delete d.raised![sp.item];

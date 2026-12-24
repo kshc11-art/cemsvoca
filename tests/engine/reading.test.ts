@@ -6,7 +6,7 @@ import { applyToDay, checkOf, deckOfDay, dispatch, homeSummary, makeDeck, markIt
 import { TEXT, applyFound, chunkLines, cutsOf, findInText, lookup, lookupKeys, planText, sentencesOf } from '../../src/engine/reading.ts';
 import { countWords, lemmaKeys, phraseKeys, phraseKeysOf } from '../../src/engine/forms.ts';
 import { ZH, ace, at, beginner, builtin, rng, runDay, save, world } from './helpers.ts';
-import { adopt, cardKey } from '../../src/engine/index.ts';
+import { adopt, cardKey, dueOn, titleOf } from '../../src/engine/index.ts';
 import { sameMeaning } from '../../src/engine/decks.ts';
 import { buildIndex } from '../../src/engine/sentences.ts';
 import { buildReview } from '../../src/engine/review.ts';
@@ -1201,4 +1201,157 @@ test('뜻이 겹치는지: 조각 하나가 같거나 한쪽이 다른 쪽을 �
   const same = (x: string, y: string) => sameMeaning(x, y);
   assert.deepEqual([same('돈', '돈; 금전'), same('마시다', '(음료를) 마시다'), same('원하다, 바라다', '바라다'), same('주소', '주소지')], [true, true, true, true]);
   assert.deepEqual([same('주소', '연설하다'), same('원하다', '~해야 한다'), same('', '돈'), same('가', '가다')], [false, false, false, false]);
+});
+
+test('같은 줄의 두 자리에서 같은 말을 선택하고 한 자리를 거두면 카드는 남는다', () => {
+  const w = world([]);
+  w.s.settings.courses = [EN];
+  w.s.packs.push(...planText('The harbour was grey at dawn and the harbour was gold by noon, and nobody on the quay could say which of the two they liked better.', '', w.s, at(DAY - 1)).packs);
+  let d = startDay(w.s, at(DAY));
+  const text = w.s.packs[0]!.lines[0]!.text;
+  const [a, b] = [text.indexOf('harbour'), text.lastIndexOf('harbour')];
+  const send = (e: object) => { d = dispatch(d, { ...e, at: d.seq } as Parameters<typeof dispatch>[1], at(DAY, d.seq + 1)); save(w, d.changes); };
+  send({ type: 'pick', line: 0, sense: { from: 'dict', lemma: 'harbour', ko: '항구', kind: 'word', r: [[a, a + 7]], newId: 'en:harbour:d1' }, rank: 0 });
+  send({ type: 'pick', line: 0, sense: { from: 'mine', lemma: 'harbour', ko: '항구', kind: 'word', r: [[b, b + 7]], itemId: 'en:harbour:d1' }, rank: 0 });
+  send({ type: 'unpick', line: 0, word: [b, b + 7] });
+  assert.deepEqual([w.s.cards.map((c) => c.itemId), w.s.packs[0]!.lines[0]!.spans.length], [['en:harbour:d1'], 1]);
+  send({ type: 'unpick', line: 0, word: [a, a + 7] });
+  assert.deepEqual([w.s.cards, w.s.packs[0]!.lines[0]!.spans], [[], []]);
+});
+
+// ── 검토에서 나온 것 4~9 ────────────────────────────────────
+
+test('하루가 열려 있는 동안 아직 시작하지 않은 글을 지우면 그 하루는 그 글을 내지 않고, 읽던 글을 지우면 다음 단계로 간다', () => {
+  const w = readingWorld(2);
+  const [a, b] = w.s.packs.map((p) => p.id) as [string, string];
+  w.s.packs[1]!.lines[0]!.spans.push({ item: 'x', r: [[0, 3]] });
+  let d = startDay(w.s, at(DAY));
+  save(w, d.changes);
+  assert.equal(d.nextPack ?? readOf(d)?.pack.id, a);
+  // 오늘 읽을 글(아직 시작 전이거나 막 시작한 것)을 지운다
+  const gone = removeText(w.s, a, at(DAY, 1));
+  save(w, gone);
+  d = applyToDay(d, gone);
+  assert.deepEqual([d.packs[a], d.progress[a], d.nextPack === a, d.stages.some((st, i) => st.pack === a && !d.doneStages.includes(i) && readOf(d)?.pack.id === a)], [undefined, undefined, false, false]);
+  assert.equal(d.phase, 'done', '오늘 낼 글이 없다');
+  assert.ok(stepOf(d).kind === 'done');
+  assert.deepEqual(w.s.packs.map((p) => p.id), [b]);
+  // 다음 날은 남은 글을 읽는다
+  const r = runDay(w, DAY + 1, ace);
+  assert.deepEqual(r.reads.filter((x) => x.kind === 'read').map((x) => x.pack.id), [b]);
+  // 다시 읽기로 나올 글을 복습 화면에 있는 동안 지워도 같다
+  const w2 = readingWorld(1);
+  runDay(w2, DAY, ace, { read: (x) => (x.kind === 'chunk' ? { e: { type: 'next' }, secs: 5 } : { before: [{ type: 'pick', line: 0, sense: dictSense(x.pack, 0, 'harbour', '항구'), rank: 0 }], e: { type: 'read', activeMs: 60_000 }, secs: 60 }) });
+  let d2 = startDay(w2.s, at(DAY + 1));
+  save(w2, d2.changes);
+  assert.equal(d2.phase, 'review');
+  const gone2 = removeText(w2.s, w2.s.packs[0]!.id, at(DAY + 1, 1));
+  save(w2, gone2);
+  d2 = applyToDay(d2, gone2);
+  d2 = dispatch(d2, { type: 'review', missed: [], replayed: false, at: d2.seq }, at(DAY + 1, 9));
+  save(w2, d2.changes);
+  assert.equal(d2.phase, 'done');
+  assert.deepEqual([w2.s.packs, w2.s.cards.map((c) => [c.status, c.srcRef!.startsWith('v:')])], [[], [['active', true]]]);
+  assert.ok(stepOf(d2).kind === 'done');
+});
+
+test('글을 지운 뒤: 그 말이 아직 시작하지 않은 다른 글에도 있어도 카드는 표현장에 보인다', () => {
+  const w = readingWorld(2);
+  const [a] = w.s.packs.map((p) => p.id) as [string];
+  runDay(w, DAY, ace, { read: (x) => (x.kind === 'chunk' ? { e: { type: 'next' }, secs: 5 } : { before: [{ type: 'pick', line: 0, sense: dictSense(x.pack, 0, 'harbour', '항구'), rank: 0 }], e: { type: 'read', activeMs: 60_000 }, secs: 60 }) });
+  // 둘째 글(아직 시작 전)에도 그 말이 걸려 있다: 넣을 때 찾은 것과 같다
+  const second = w.s.packs[1]!;
+  w.s.packs[1] = applyFound(second, findInText(second, w.s, []), w.s);
+  assert.ok(w.s.packs[1]!.items.some((it) => it.id === 'en:harbour:d1'));
+  save(w, removeText(w.s, a, at(DAY, 500)));
+  const rows = notebook(w.s, [], {}, 'recent', at(DAY + 1)).rows.map((r) => r.item.id);
+  assert.deepEqual([rows, homeSummary(w.s, at(DAY + 1)).notebook.all], [['en:harbour:d1'], 1]);
+  assert.equal(dueOn(w.s, at(DAY + 1)) + dueOn(w.s, at(DAY + 1), 1) >= 0, true);
+});
+
+test('빠진 것의 수와 [모두 되돌리기]: 쓸 문장이 없는 것(문장 제외)은 세지 않는다', () => {
+  const w = readingWorld(1);
+  const id = w.s.packs[0]!.id;
+  runDay(w, DAY, ace, { read: (x) => (x.kind === 'chunk' ? { e: { type: 'next' }, secs: 5 } : { before: [{ type: 'pick', line: 0, sense: dictSense(x.pack, 0, 'harbour', '항구') }, { type: 'pick', line: 2, sense: dictSense(x.pack, 2, 'shed', '헛간') }], e: { type: 'read', activeMs: 60_000 }, secs: 60 }) });
+  for (let i = 1; i <= 14; i++) w.s.days.push({ ...w.s.days[0]!, day: DAY + i, done: true });
+  save(w, startDay(w.s, at(DAY + 15)).changes);
+  w.s.flags.push({ sentenceRef: `${id}/L3`, at: 1, kind: 'odd', resolved: false });
+  const nb = notebook(w.s, [], { lost: true }, 'recent', at(DAY + 15));
+  assert.deepEqual([nb.counts.lost, nb.rows.map((r) => r.item.id), notebookCounts(w.s, DAY + 15).lost], [1, ['en:harbour:d1'], 1]);
+  save(w, restoreLost(w.s, at(DAY + 15)));
+  assert.deepEqual([w.s.cards.map((c) => c.itemId), notebookCounts(w.s, DAY + 15).lost], [['en:harbour:d1'], 0]);
+});
+
+test('전에 만난 사전의 말이 같은 글의 다른 곳에 걸려 있어도, 오늘 선택한 자리를 거두면 그 후보는 없어진다', () => {
+  const w = readingWorld(0);
+  w.s.items.push({ id: 'en:harbour:d1', rev: 1, kind: 'word', lemma: 'harbour', ko: '항구', by: 'dict', lang: 'en', met: DAY - 9 });
+  paste(w, 'The old harbour was quiet that morning, and nobody on the long grey quay had anything to say about the weather. By noon the harbour was full of boats again.');
+  assert.deepEqual(w.s.packs[0]!.lines.map((l) => l.spans.length), [1, 1]);
+  let d = startDay(w.s, at(DAY));
+  const a = w.s.packs[0]!.lines[0]!.text.indexOf('harbour');
+  const send = (e: object) => { const n = dispatch(d, { ...e, at: d.seq } as Parameters<typeof dispatch>[1], at(DAY, d.seq + 1)); const moved = n !== d; d = n; save(w, d.changes); return moved; };
+  send({ type: 'pick', line: 0, sense: lookup(d.packs[w.s.packs[0]!.id]!, 0, a, w.s, [], []).senses[0]!, rank: 0 });
+  assert.equal(w.s.cards.length, 1);
+  assert.ok(send({ type: 'unpick', line: 0, word: [a, a + 7] }));
+  assert.deepEqual([w.s.cards, w.s.items.length, w.s.packs[0]!.lines.map((l) => l.spans.length)], [[], 1, [1, 1]], '후보만 없어지고 넣을 때 걸린 표시와 항목은 남는다');
+});
+
+test('줄마다 꺾인 글(PDF, 메일): 이어 붙여 문장으로 나누고, 붙임표로 꺾인 낱말을 잇고, 첫 줄을 제목으로 떼지 않는다. 낱말은 하나도 잃지 않는다', () => {
+  const s = empty();
+  const wrapped = 'The ferry had been out of service since\nMarch, and most people in the village\ngave up waiting for it. They bought a\nsecond boat instead, a small grey one\nthat smelled of diesel and oranges.\nNobody asked where the money came\nfrom, and nobody wanted to know.';
+  assert.deepEqual(titleOf(wrapped), { title: '', body: wrapped });
+  const plan = planText(wrapped, '', s, at(DAY));
+  assert.deepEqual(plan.packs[0]!.lines.map((l) => [l.para, l.text]), [
+    [1, 'The ferry had been out of service since March, and most people in the village gave up waiting for it.'],
+    [1, 'They bought a second boat instead, a small grey one that smelled of diesel and oranges.'],
+    [1, 'Nobody asked where the money came from, and nobody wanted to know.'],
+  ]);
+  assert.equal(plan.words, countWords(wrapped));
+  // 붙임표로 꺾인 낱말
+  const hyph = planText('The commit-\ntee will scru-\ntinize every proposal before the vote on Friday and the members\nwill then travel home by train or by boat to the small grey town.', '', s, at(DAY)).packs[0]!;
+  assert.equal(hyph.lines[0]!.text, 'The committee will scrutinize every proposal before the vote on Friday and the members will then travel home by train or by boat to the small grey town.');
+  // 빈 줄로 나뉜 꺾인 글: 문단은 빈 줄, 제목은 빈 줄 앞의 짧은 첫 줄
+  const mixed = 'Title Here\n\nThe ferry had been out of service since\nMarch, and most people gave up waiting.\n\nThey bought a second boat instead, a small grey one\nthat smelled of diesel and of oranges every single day.';
+  const t = titleOf(mixed);
+  assert.equal(t.title, 'Title Here');
+  assert.deepEqual(planText(t.body, t.title, s, at(DAY)).packs[0]!.lines.map((l) => [l.para, l.text]), [[1, 'The ferry had been out of service since March, and most people gave up waiting.'], [2, 'They bought a second boat instead, a small grey one that smelled of diesel and of oranges every single day.']]);
+  // 꺾이지 않은 글: 짧은 첫 줄은 제목, 줄마다 문단(전과 같다)
+  const plain = 'A Day at the Harbour\nThe ferry had been out of service since March, and most people in the village gave up waiting for it.\nThey bought a second boat instead.';
+  assert.deepEqual([titleOf(plain).title, planText(titleOf(plain).body, '', s, at(DAY)).packs[0]!.lines.map((l) => l.para)], ['A Day at the Harbour', [1, 2]]);
+  // 어느 경우에도 제목과 줄을 합치면 붙여 넣은 낱말이 모두 있다
+  for (const text of [wrapped, mixed, plain, SAMPLE]) {
+    const x = titleOf(text);
+    const lines = planText(x.body, x.title, s, at(DAY)).packs.flatMap((p) => p.lines.map((l) => l.text)).join(' ');
+    assert.equal(countWords(`${x.title} ${lines}`), countWords(text), text.slice(0, 20));
+  }
+});
+
+test('문장 나누기: 달의 약어 뒤의 날짜와 번호 매긴 목록의 번호에서 끊지 않는다', () => {
+  assert.deepEqual(sentencesOf('He arrived on Jan. 3 and left on Oct. 12. The report came in Dec. The team read it.'), ['He arrived on Jan. 3 and left on Oct. 12.', 'The report came in Dec.', 'The team read it.']);
+  assert.deepEqual(sentencesOf('1. Pack early.'), ['1. Pack early.']);
+  const list = planText('Things to bring on the long walk north\n\n1. Pack early and check the weather twice.\n2. Sleep well.\n3. Leave before sunrise and carry enough water for two days.', '', empty(), at(DAY)).packs[0]!;
+  assert.deepEqual(list.lines.map((l) => [l.para, l.text]), [[1, 'Things to bring on the long walk north'], [2, '1. Pack early and check the weather twice.'], [3, '2. Sleep well.'], [4, '3. Leave before sunrise and carry enough water for two days.']]);
+});
+
+test('문장 색인: 시작하지 않은 묶음의 교체 문장은 쓰지 않는다. 내장 대화에서는 어떤 순서로 시작해도 문장을 모두 잃는 항목이 없다', () => {
+  const packs = builtin();
+  const [a, b] = packs as [Pack, Pack];
+  // 둘째 묶음의 교체 문장이 첫째 묶음의 항목도 싣고 있다(more): 둘째 묶음을 시작하기 전에는 나오지 않는다
+  const shared = a.items.find((it) => it.kind === 'word')!;
+  b.variants![0] = { ...b.variants![0]!, more: [{ item: shared.id, r: [[0, 1]] }] };
+  const refs = (started: string[]) => (buildIndex(packs, [], new Set(started), []).byItem[shared.id] ?? []).map((s) => s.ref);
+  assert.equal(refs([a.id]).includes(b.variants![0]!.id), false);
+  assert.equal(refs([a.id, b.id]).includes(b.variants![0]!.id), true);
+  assert.deepEqual(buildIndex(packs, [], new Set(), []).byRef, {});
+  // 내장 대화 4편의 모든 조합: 시작한 묶음의 항목은 문장이 하나는 있고, 상황 문구가 있던 항목은 그것도 남는다
+  const fresh = builtin();
+  for (let mask = 1; mask < 16; mask++) {
+    const started = fresh.filter((_, i) => mask & (1 << i));
+    const idx = buildIndex(fresh, [], new Set(started.map((p) => p.id)), []);
+    for (const p of started) for (const it of p.items) {
+      assert.ok((idx.byItem[it.id] ?? []).length > 0, `${mask} ${it.id}`);
+      const cue = p.lines.some((l) => l.spans.some((sp) => sp.item === it.id && sp.cue));
+      if (cue) assert.ok(idx.byItem[it.id]!.some((s) => s.spans.some((sp) => sp.item === it.id && sp.cue)), `${mask} ${it.id} 상황 문구`);
+    }
+  }
 });

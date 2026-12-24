@@ -21,4 +21,4 @@ export { libKey, libId, tagsOf, matchTags, findForm, tonelessRead, isSure } from
 export { recognize, planUpload, checkLibFile, sumOf } from './upload.ts';
 export { attrsOf } from './notebook.ts';
 export { countWords, wordsOf, lemmaKeys, phraseKeys, phraseKeysOf } from './forms.ts';
-export { TEXT, planText, sentencesOf, findInText, applyFound, lookupKeys, lookup, cutsOf, chunkLines, removeText } from './reading.ts';
+export { TEXT, planText, titleOf, isWrapped, sentencesOf, findInText, applyFound, lookupKeys, lookup, cutsOf, chunkLines, removeText } from './reading.ts';

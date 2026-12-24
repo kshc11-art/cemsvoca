@@ -78,9 +78,39 @@ function withNoted(d: DayState, ch: Changes): DayState {
 }
 
 /** 진행 중인 하루에 접는다. seq와 화면 순서는 바뀌지 않는다. 북마크와 메모는 하루와 관계없다 */
+/**
+ * 하루 도중에 글을 지움(4.6): 그 글의 단계와 '다음 글'을 하루에서 뺀다. 빼지 않으면 지운 글을 읽게 되고 뜻을 선택하는 순간 글이 다시 저장된다.
+ * 읽고 있던 글이면 다음 단계로 넘어간다. 그날의 다음 글은 다시 정하지 않는다(다음 학습일에 나온다)
+ */
+function withoutPacks(d: DayState, ch: Changes): DayState {
+  const gone = (ch.removedPacks ?? []).filter((id) => d.packs[id] || d.nextPack === id || d.stages.some((st) => st.pack === id));
+  if (!gone.length) return d;
+  const next = structuredClone(d);
+  const here = next.phase === 'lesson' && next.stageAt >= 0 && gone.includes(next.stages[next.stageAt]!.pack);
+  for (const id of gone) {
+    delete next.packs[id];
+    delete next.progress[id];
+    delete next.doneBy?.[id];
+    if (next.nextPack === id) {
+      next.nextPack = null;
+      next.packLeft = Math.max(0, next.packLeft - 1);
+    }
+  }
+  next.touched = next.touched.filter((id) => !gone.includes(id));
+  if (next.read) next.read = next.read.filter((r) => !gone.includes(r.packId));
+  next.changes.progress = next.changes.progress.filter((p) => !gone.includes(p.packId));
+  if (next.changes.packs) next.changes.packs = next.changes.packs.filter((p) => !gone.includes(p.id));
+  if (here) {
+    next.stageAt = -1;
+    next.seq++;
+    settle(next);
+  }
+  return next;
+}
+
 export function applyToDay(d: DayState, ch: Changes): DayState {
   // 복습이 닫힌 후에는 남은 화면이 '더 하기'로만 나온다. 그때도 앞의 화면만 고친다
-  const folded = withNoted(fold(d, ch, d.phase === 'review' ? d.screenAt : d.screenAt - 1)?.next ?? d, ch);
+  const folded = withoutPacks(withNoted(fold(d, ch, d.phase === 'review' ? d.screenAt : d.screenAt - 1)?.next ?? d, ch), ch);
   // 하루 도중에 낱말 덱을 끄거나 지우면 남은 낱말 확인을 내지 않는다. 이미 모른다고 한 낱말은 그대로 복습에 들어온다
   const id = folded.check?.deck.id;
   const off = id !== undefined && ((ch.decks ?? []).some((x) => x.id === id && !x.on) || (ch.removedDecks ?? []).includes(id));

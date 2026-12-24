@@ -130,7 +130,8 @@ function rowsOf(s: Snapshot, recent: LogEntry[], today: number): Ctx[] {
       item: met.item, status, cards: list, nextDay: days.length ? Math.min(...days) : undefined,
       star: mark?.star === true, note: mark?.note || undefined, metDay: met.metDay, missedDay: missed.get(met.item.id), hideKo: status === 'due',
     };
-    if (mark?.lost?.length && !own.length) row.lost = true;
+    // 되돌릴 수 있는 것만 빠진 것으로 센다: 쓸 문장이 없으면(문장 제외) [모두 되돌리기]가 할 일이 없다
+    if (mark?.lost?.length && !own.length && index.byItem[met.item.id]?.length) row.lost = true;
     return { row, met, attrs: attrsOf(met.item, mark) };
   });
 }
@@ -192,9 +193,9 @@ export function notebook(s: Snapshot, recent: LogEntry[], f: Filter, sort: 'due'
 
 export function notebookCounts(s: Snapshot, today: number): { all: number; due: number; lost: number } {
   const met = metItems(s);
-  const carded = new Set(s.cards.map((c) => c.itemId));
-  const lost = s.marks.filter((m) => m.lost?.length && met.has(m.itemId) && !carded.has(m.itemId)).length;
   const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags, s.items);
+  const carded = new Set(s.cards.map((c) => c.itemId));
+  const lost = s.marks.filter((m) => m.lost?.length && met.has(m.itemId) && !carded.has(m.itemId) && index.byItem[m.itemId]?.length).length;
   return { all: met.size, due: new Set(cardsOn(s, today).filter((c) => isDue(c, today) && met.has(c.itemId) && hasSentence(c, index)).map((c) => c.itemId)).size, lost };
 }
 
