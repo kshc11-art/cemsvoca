@@ -540,6 +540,38 @@ test('잘못 넣은 글을 지우고 다시 넣으면 그 글이 오늘의 글�
   await page.locator('.stamp').waitFor();
 });
 
+test('하루 도중에 넣어 오늘의 글이 된 글에도 전에 찾아본 말의 표시와 다음 날짜가 있다', { timeout: 90_000 }, async () => {
+  const phone = await kit.phone();
+  let page = await phone.open();
+  await begin(page, english());
+  await newDeck(page, { preset: '자주 쓰는 단어' });
+  await closeSheet(page);
+  await addText(page, { title: 'No Such Word', text: ARTICLE.text.replace(ARTICLE.title, 'No Such Word').replaceAll('harbour', 'landing') });
+  await onlyReading(page);
+  // harbour를 모른다고 하고, 다음 날 한 번 맞힌다
+  await press(page, '오늘 시작');
+  await settled(page);
+  await press(page, '답 보기');
+  await settled(page);
+  await page.locator('.results-row button').first().tap();
+  await goOn(page);
+  await press(page, '닫기');
+  page = await nextDay(phone, page, 25);
+  await goOn(page);
+  await press(page, '닫기');
+  // 셋째 날: 다시 읽기만 있는 하루를 열어 둔 채 글을 넣는다
+  page = await nextDay(phone, page, 26);
+  await press(page, '홈으로');
+  await settled(page);
+  await addText(page, { title: 'Added Today', text: ARTICLE.text.replace(ARTICLE.title, 'Added Today') });
+  page = await goBack(phone, page);
+  for (let i = 0; i < 40 && !((await settled(page), await where(page)) === 'read' && await page.locator('.read-title').textContent() === 'Added Today'); i++) { await step(page); await page.waitForTimeout(40); }
+  assert.equal(await page.locator('.read-title').textContent(), 'Added Today');
+  assert.deepEqual(await page.locator('.mark[data-look="met"]').allTextContents(), ['harbour']);
+  await tapWord(page, 'harbour');
+  assert.match(await slip(page).locator('.sense', { hasText: '항구' }).first().textContent(), /다시/, '다음에 나오는 날');
+});
+
 test('읽을 글이 없고 기다리는 표현만 있는 날도 시작할 수 있다', LIMIT, async () => {
   const phone = await kit.phone();
   let page = await phone.open();

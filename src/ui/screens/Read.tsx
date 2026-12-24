@@ -99,10 +99,15 @@ function Passage({ day, pack, rows, send, children, onLook }: PassageProps) {
 
   // 전에 찾아봤지만 복습에 오지 못한 것도 '전에 찾아본 말'이다.
   const lost = useMemo(() => new Set(snapshot.marks.filter((m) => m.lost?.length).map((m) => m.itemId)), [snapshot.marks]);
+  /** 오늘 넣어 오늘의 글이 된 글의 말은 카드가 하루에 실려 있지 않다. 그것은 저장된 카드로 본다 */
+  const cards = useMemo(() => {
+    const out = new Set(day.elsewhere);
+    return out.size ? { ...Object.fromEntries(snapshot.cards.filter((c) => out.has(cardKey(c))).map((c) => [cardKey(c), c])), ...day.cards } : day.cards;
+  }, [day.elsewhere, day.cards, snapshot.cards]);
   const marks = useMemo(() => {
     const kinds = new Map(pack.items.map((it) => [it.id, it.kind]));
     const lookOf = (id: string): Look | null => {
-      const card = day.cards[cardKey({ itemId: id, dir: 'read' })];
+      const card = cards[cardKey({ itemId: id, dir: 'read' })];
       if (day.acts?.some((a) => a.key === cardKey({ itemId: id, dir: 'read' }) && a.ref.startsWith(`${pack.id}/`)) || card?.srcRef?.startsWith(`${pack.id}/`)) return 'picked';
       return card || lost.has(id) ? 'met' : kinds.get(id) === 'expr' ? 'found' : null;
     };
@@ -111,7 +116,7 @@ function Passage({ day, pack, rows, send, children, onLook }: PassageProps) {
       ...line.spans.flatMap((sp): LineMark[] => { const look = lookOf(sp.item); return look ? [{ key: sp.item, r: sp.r, look }] : []; }),
       ...unknown.filter((u) => u.line === line.id).map((u): LineMark => ({ key: `?${u.r[0]}`, r: [u.r], look: 'unknown' })),
     ]);
-  }, [pack, day.acts, day.cards, day.progress, lost]);
+  }, [pack, day.acts, cards, day.progress, lost]);
 
   const open = async (line: number, r: Range) => {
     if (opened && opened.line === line && opened.r.some(([a, b]) => a <= r[0] && r[1] <= b)) return close();
@@ -178,7 +183,7 @@ function Passage({ day, pack, rows, send, children, onLook }: PassageProps) {
       {opened?.look && (
         <Slip
           key={`${opened.line}:${opened.at}`} box={box} line={opened.line} r={opened.r} word={wordRange(pack, opened)} look={opened.look} chosen={chosenAt(day, pack, opened)} isRefused={isRefused}
-          noteOf={(s) => senseNote(s, day)} onPick={pick} onUndo={undo} onWrite={write} onClose={close}
+          noteOf={(s) => senseNote(s, day, cards)} onPick={pick} onUndo={undo} onWrite={write} onClose={close}
         />
       )}
     </div>
@@ -203,10 +208,10 @@ function chosenAt(day: DayState, pack: Pack, opened: Opened): Chosen {
 }
 
 /** 이미 복습에 있는 뜻이면 다음에 나오는 때, 사전의 뜻이면 '사전' */
-function senseNote(sense: Sense, day: DayState): string | null {
+function senseNote(sense: Sense, day: DayState, cards: DayState['cards']): string | null {
   const id = sense.itemId ?? sense.entry?.id ?? sense.newId;
   const item = id ? day.items[id] : undefined;
-  const when = item && nextNote(item, 'read', day.cards, day.day);
+  const when = item && nextNote(item, 'read', cards, day.day);
   return when || (sense.from === 'dict' || sense.from === 'dict-base' ? '사전' : null);
 }
 
