@@ -2,7 +2,7 @@
 const NAME = 'cems';
 export const DB_VERSION = 1;
 
-type Layout = { key?: string | string[]; auto?: boolean; index?: Record<string, string | string[]>; unique?: string[] };
+type Layout = { key?: string | string[]; auto?: boolean; index?: Record<string, string | string[]>; unique?: string[]; multi?: string[] };
 
 export const STORES = {
   packs: { key: 'id', index: { 'lang+kind+level': ['lang', 'kind', 'level'] } },
@@ -16,6 +16,10 @@ export const STORES = {
   marks: { key: 'itemId' },
   // id는 엔진이 붙인 기록의 이름이다. 같은 기록이 두 번 들어가지 않게 색인으로 막는다.
   log: { auto: true, index: { itemId: 'itemId', day: 'day', id: 'id' }, unique: ['id'] },
+  // 자료실, 올린 파일, 덱. 0.3.0에서 쓴다.
+  library: { key: 'id', index: { 'lang+key': ['lang', 'key'], tags: 'tags', upload: 'upload' }, multi: ['tags'] },
+  uploads: { key: 'id' },
+  decks: { key: 'id' },
   settings: { key: 'name' },
   aijobs: { key: 'id', auto: true },
   // 진행 중인 하루와 연습, 저장할 때마다 느는 번호.
@@ -67,7 +71,9 @@ function open(idb: IDBFactory): Promise<IDBDatabase> {
     request.onupgradeneeded = () => {
       for (const [name, layout] of Object.entries<Layout>(STORES)) {
         const store = request.result.createObjectStore(name, { keyPath: layout.key ?? null, autoIncrement: layout.auto ?? false });
-        for (const [index, path] of Object.entries(layout.index ?? {})) store.createIndex(index, path, { unique: layout.unique?.includes(index) ?? false });
+        for (const [index, path] of Object.entries(layout.index ?? {})) {
+          store.createIndex(index, path, { unique: layout.unique?.includes(index) ?? false, multiEntry: layout.multi?.includes(index) ?? false });
+        }
       }
     };
     request.onsuccess = () => {

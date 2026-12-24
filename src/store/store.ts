@@ -38,6 +38,12 @@ async function putChanges(tx: IDBTransaction, changes: Changes): Promise<void> {
   if (changes.day) put('days', [changes.day]);
   put('flags', changes.flags);
   put('marks', changes.marks);
+  put('variants', changes.variants ?? []);
+  put('decks', changes.decks ?? []);
+  for (const item of changes.items ?? []) {
+    const old = await ask<ItemRow | undefined>(tx.objectStore('items').get(item.id));
+    put('items', [{ ...item, ...(old && { lang: old.lang }) }]);
+  }
   if (changes.settings) put('settings', [{ ...(await readSettings(tx)), ...changes.settings, name: MAIN }]);
   const log = tx.objectStore('log');
   for (const entry of changes.log) {
@@ -64,7 +70,7 @@ export function createStore({ builtins = [], app = '', idb }: StoreOptions = {})
 
   const run = <T>(mode: IDBTransactionMode, names: StoreName[], work: (tx: IDBTransaction) => Promise<T>, limitMs?: number) => transact(mode, names, work, limitMs, idb);
 
-  const readAll = () => run('readonly', ['packs', 'variants', 'items', 'cards', 'progress', 'days', 'flags', 'marks', 'settings', 'running'], async (tx) => {
+  const readAll = () => run('readonly', ['packs', 'variants', 'items', 'cards', 'progress', 'days', 'flags', 'marks', 'decks', 'settings', 'running'], async (tx) => {
     const snapshot: Snapshot = {
       packs: await read(tx, 'packs'),
       variants: await read(tx, 'variants'),
@@ -74,6 +80,7 @@ export function createStore({ builtins = [], app = '', idb }: StoreOptions = {})
       days: await read(tx, 'days'),
       flags: await read(tx, 'flags'),
       marks: await read(tx, 'marks'),
+      decks: await read(tx, 'decks'),
       settings: await readSettings(tx),
     };
     const state = async <T>(name: keyof Running) => (await ask<{ state: T } | undefined>(tx.objectStore('running').get(name)))?.state ?? null;
@@ -84,7 +91,7 @@ export function createStore({ builtins = [], app = '', idb }: StoreOptions = {})
     const given = Object.fromEntries(Object.entries(running).filter(([, state]) => state !== undefined));
     const batch = { changes: [...(unsaved?.changes ?? []), changes], running: { ...unsaved?.running, ...given } };
     try {
-      seen = await run('readwrite', ['cards', 'progress', 'days', 'log', 'flags', 'marks', 'settings', 'running'], async (tx) => {
+      seen = await run('readwrite', ['items', 'variants', 'cards', 'progress', 'days', 'log', 'flags', 'marks', 'decks', 'settings', 'running'], async (tx) => {
         const rev = await readRev(tx);
         if (rev !== seen) throw new StoreError('stale');
         for (const each of batch.changes) await putChanges(tx, each);

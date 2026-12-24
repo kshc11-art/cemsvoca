@@ -30,6 +30,9 @@ async function used(): Promise<{ idb: IDBFactory; app: Store }> {
   await rows(idb, 'readwrite', (tx) => {
     tx.objectStore('checks').put({ day: DAY, course: ZH, packId: p1.id, listen: 1 });
     tx.objectStore('variants').put({ id: 'v:zh:杯:o1:d1', item: 'zh:杯:o1', text: '兩杯', seg: ['兩', '杯'], read: ['liǎng', 'bēi'], ko: '두 잔', r: [[1, 2]] });
+    tx.objectStore('library').put({ id: 'en:bank1:uw', rev: 1, lang: 'en', key: 'bank', tags: ['toefl:High'], upload: 'u1' });
+    tx.objectStore('uploads').put({ id: 'u1', name: 'a.xlsx' });
+    tx.objectStore('decks').put({ id: 'd1', name: '시험', kind: 'packs', on: true, order: 0, createdDay: DAY });
     tx.objectStore('aijobs').add({ type: 'B', input: 'x', status: 'wait' });
   });
   return { idb, app };
@@ -165,7 +168,8 @@ test('백업 → 새 기기에 복원: 모든 것이 같고, 열쇠와 대기열
   const [from, to] = [await everything(idb), await everything(other, [])];
   delete from.loaded.snapshot.settings.ai!.key;
   assert.deepEqual(to, from);
-  assert.deepEqual([await count(other, 'checks'), await count(other, 'variants'), await count(other, 'aijobs')], [1, 1, 0]);
+  const counts = await Promise.all(['checks', 'variants', 'library', 'uploads', 'decks', 'aijobs'].map((s) => count(other, s)));
+  assert.deepEqual(counts, [1, 1, 1, 1, 1, 0]);
   assert.equal(to.loaded.snapshot.marks[0]!.note, '#헷갈림 或者와 구분', '카드가 없는 항목의 메모도');
   assert.ok(to.loaded.day, '하던 하루도 이어진다');
 });

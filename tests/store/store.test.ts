@@ -28,7 +28,7 @@ test('처음 실행: 내장 묶음이 들어 있고 과정은 비어 있다', as
   assert.deepEqual([day, practice, snapshot.cards, snapshot.marks], [null, null, [], []]);
 });
 
-test('저장소의 이름, 키, 색인은 설계서 6.6과 같다', async () => {
+test('저장소의 이름, 키, 색인은 설계서 6.6과 자료실 계획 17.1과 같다', async () => {
   const idb = newDevice();
   await openApp(idb).loadSnapshot();
   const db = await new Promise<IDBDatabase>((resolve) => { const r = idb.open('cems'); r.onsuccess = () => resolve(r.result); });
@@ -36,7 +36,7 @@ test('저장소의 이름, 키, 색인은 설계서 6.6과 같다', async () => 
   const tx = db.transaction([...db.objectStoreNames]);
   const layout = Object.fromEntries([...db.objectStoreNames].map((name) => {
     const s = tx.objectStore(name);
-    return [name, [s.keyPath, s.autoIncrement, [...s.indexNames].sort()]];
+    return [name, [s.keyPath, s.autoIncrement, [...s.indexNames].sort().map((i) => (s.index(i).multiEntry ? `${i}*` : i))]];
   }));
   db.close();
   assert.deepEqual(layout, {
@@ -44,6 +44,7 @@ test('저장소의 이름, 키, 색인은 설계서 6.6과 같다', async () => 
     cards: [['itemId', 'dir'], false, ['status+dueDay']], progress: ['packId', false, ['status']],
     days: ['day', false, []], checks: [['day', 'course'], false, []], flags: ['sentenceRef', false, []], marks: ['itemId', false, []],
     log: [null, true, ['day', 'id', 'itemId']], settings: ['name', false, []], aijobs: ['id', true, []],
+    library: ['id', false, ['lang+key', 'tags*', 'upload']], uploads: ['id', false, []], decks: ['id', false, []],
     running: ['name', false, []],
   });
 });
