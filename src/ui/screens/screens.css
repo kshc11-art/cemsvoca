@@ -225,6 +225,8 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 
 /* ── 읽기 ───────────────────────────────────────── */
 
+/* 아이폰은 누를 수 있어 보이지 않는 곳의 누름을 알리지 않는다. 여백을 눌러 쪽지를 닫는 데 필요하다 */
+.frame-read .frame-main, .frame-chunk .frame-main { cursor: pointer; }
 .read { display: grid; padding-block: 4px 24px; }
 .read-title { font-size: var(--font-size-2xl); line-height: 1.28; }
 .read-meta { margin-block: 6px 20px; font-size: var(--font-size-sm); color: var(--color-text-secondary); }
@@ -347,6 +349,8 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .set-list { border-radius: 16px; background: var(--color-background-surface); overflow: hidden; }
 .set-report:empty { display: none; }
 .packs { display: grid; gap: 8px; }
+.set-report .facts { padding: 4px 16px; border-radius: 12px; background: var(--color-background-surface); }
+.packs + .facts { margin-block-start: 8px; }
 .packs li { padding: 12px 16px; border-radius: 12px; background: var(--color-background-surface); }
 .packs p:first-child { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .packs-title { font-size: var(--font-size-zh-md); }

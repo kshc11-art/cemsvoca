@@ -21,7 +21,7 @@ type Send = (e: DayMove) => void;
 // ── 글과 뜻 쪽지 ─────────────────────────────────────
 
 /** 문단이나 덩어리 하나: 줄의 토막들 */
-type Row = { key: string; className?: string; para?: number; parts: { line: number; from: number; to: number }[] };
+type Row = { key: string; className?: string; /** 아직 열지 않은 덩어리 */ isWaiting?: boolean; para?: number; parts: { line: number; from: number; to: number }[] };
 type Opened = { line: number; at: number; r: Range[]; look: Lookup | null };
 
 const GAP = 10;
@@ -77,7 +77,16 @@ function Passage({ day, pack, rows, send, children, onLook }: PassageProps) {
   const announce = useAnnounce();
   const turn = useRef(0);
   const close = useCallback(() => { turn.current++; setOpened(null); }, []);
-  useEffect(() => { onLook?.(opened !== null); }, [opened !== null, onLook]);
+  const isOpened = opened !== null;
+  useEffect(() => { onLook?.(isOpened); }, [isOpened, onLook]);
+  // 글의 바깥(여백, 제목)을 눌러도 닫힌다.
+  useEffect(() => {
+    if (!isOpened) return;
+    // 누른 단추가 이미 화면에서 사라졌을 수 있어 지나온 길로 본다.
+    const onOut = (e: Event) => { if (!e.composedPath().includes(box.current!)) close(); };
+    document.addEventListener('click', onOut);
+    return () => document.removeEventListener('click', onOut);
+  }, [isOpened, close]);
 
   const marks = useMemo(() => {
     const kinds = new Map(pack.items.map((it) => [it.id, it.kind]));
@@ -126,7 +135,7 @@ function Passage({ day, pack, rows, send, children, onLook }: PassageProps) {
   return (
     <div className="passage" ref={box} onClick={onTap} onKeyDown={onKey}>
       {rows.map((row) => (
-        <p key={row.key} className={row.className} lang={langTag(pack.lang)} data-para={row.para} data-learn>
+        <p key={row.key} className={row.className} lang={langTag(pack.lang)} data-para={row.para} aria-hidden={row.isWaiting || undefined} data-learn>
           {row.parts.map(({ line, from, to }, i) => (
             <span key={`${line}:${from}`} data-line={line} data-from={from}>
               {markedPieces(pack.lines[line]!.text, marks[line]!, opened?.line === line ? opened.r : [], from, to).map((p) => (
@@ -355,7 +364,7 @@ export function Chunk({ day, step, send, onLeave }: ChunkProps) {
   const trouble = soundTrouble(now, langName(pack.lang));
   const last = useRef<HTMLDivElement>(null);
   useEffect(() => { void last.current?.querySelector(`.chunk:nth-child(${shown})`)?.scrollIntoView({ block: 'nearest' }); }, [shown]);
-  const rows = stops.slice(1).map((to, i): Row => ({ key: `c${i}`, className: i < shown ? 'chunk' : 'chunk chunk-wait', parts: [{ line, from: stops[i]!, to: to - (text.slice(stops[i], to).length - text.slice(stops[i], to).trimEnd().length) }] }));
+  const rows = stops.slice(1).map((to, i): Row => ({ key: `c${i}`, className: i < shown ? 'chunk' : 'chunk chunk-wait', isWaiting: i >= shown, parts: [{ line, from: stops[i]!, to: to - (text.slice(stops[i], to).length - text.slice(stops[i], to).trimEnd().length) }] }));
   return (
     <Frame
       step={key} className="frame-chunk" top={<StepTop pack={pack} name="끊어 읽기" at={[index + 1, total]} onLeave={onLeave} />}

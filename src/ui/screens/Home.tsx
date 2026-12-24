@@ -53,7 +53,9 @@ export function Home() {
   const headText = course ? `${courseName(course)} ${nth}일째` : words?.name ?? (snapshot.settings.courses[0] ? courseName(snapshot.settings.courses[0]) : '켠 덱 없음');
   const deckDays = snapshot.days.filter((r) => r.words === words?.id && r.day < today).length + 1;
   const stepName = !step || step.kind === 'review' || step.kind === 'check' ? home.pack?.stepLabel ?? null : step.kind === 'read' ? (step.again ? '다시 읽기' : '읽기') : STEP[step.kind];
-  const also = did.filter((p) => p.id !== pack?.id).map((p) => p.title);
+  // 한 편을 마치고 오늘 이어서 시작한 것과, 시간이 남으면 이어서 시작할 것
+  const startedToday = (p: Pack) => snapshot.progress.some((x) => x.packId === p.id && x.startedDay === today);
+  const also = [...did.filter((p) => p.id !== pack?.id && (startedToday(p) || (pack !== undefined && startedToday(pack) && did[0] === p))).map((p) => p.title), ...(!isDone && home.then ? [home.then.title] : [])];
   const label = pack ? { lang: titleTag(pack.title), title: pack.title, titleKo: pack.titleKo ?? null, left: isDone ? doneDays(snapshot, pack.id) : home.pack ? `${home.pack.studyDay}일째` : null, right: isDone ? null : stepName, also }
     : words ? { lang: 'ko', title: words.name, titleKo: null, left: `${deckDays}일째`, right: words.targetDay === undefined ? null : `목표 ${farText(words.targetDay, today)}` } : null;
   const progress = pack && snapshot.progress.find((p) => p.packId === pack.id);

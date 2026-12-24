@@ -1,4 +1,6 @@
-// 서비스 워커 등록과 새 판 적용.
+// 서비스 워커 등록과 새 버전 적용, 새 자료에 필요한 글꼴 조각.
+import { kaiCharacters, readSlices, slicesFor } from '../tools/fontSlices.ts';
+
 let allowed = true;
 let ready = false;
 
@@ -34,4 +36,34 @@ export async function startOffline() {
   } catch {
     // 저장이 막힌 창에서는 통신이 있을 때만 쓴다.
   }
+}
+
+// ── 중국어 글꼴 조각 ──
+
+/** 굵기마다 쓰일 글자 */
+export type Glyphs = { 400: string; 700: string };
+
+/**
+ * 새로 들어온 자료의 글자에 필요한 글꼴 조각을 미리 받는다. 받은 조각은 서비스 워커가 저장해 통신이 없을 때도 쓴다.
+ * 글꼴로 읽어 들이지는 않는다(자료실 하나에 200조각). 돌려주는 값은 받지 못한 조각의 수
+ */
+export async function fetchGlyphs(needs: Glyphs): Promise<number> {
+  const urls = new Set<string>();
+  for (const sheet of document.styleSheets) {
+    let rules: CSSRuleList;
+    try { rules = sheet.cssRules; } catch { continue; }
+    for (const rule of rules) {
+      if (!(rule instanceof CSSFontFaceRule)) continue;
+      const weight = rule.style.getPropertyValue('font-weight') === '700' ? 700 : 400;
+      const slices = readSlices(`@font-face{src:${rule.style.getPropertyValue('src')};unicode-range:${rule.style.getPropertyValue('unicode-range')};}`);
+      for (const url of slicesFor(kaiCharacters(needs[weight]), slices)) urls.add(new URL(url, sheet.href ?? location.href).href);
+    }
+  }
+  const list = [...urls];
+  let missing = 0;
+  // 한 번에 여섯씩
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    for (let url = list.pop(); url; url = list.pop()) missing += await fetch(url).then((r) => (r.ok ? 0 : 1), () => 1);
+  }));
+  return missing;
 }

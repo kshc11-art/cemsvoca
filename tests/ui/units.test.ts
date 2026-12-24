@@ -9,7 +9,7 @@ import { groupsOf as attrGroups, partsOf, registerParts } from '../../src/ui/att
 import { presetsOf, queryLabel, queryText, sortsOf } from '../../src/ui/decks.ts';
 import { chipsOf, isPlain, sameFilter, tidy, toggle, toggleAttr } from '../../src/ui/filters.ts';
 import { courseName, dateText, dayOfIso, dayText, examName, farText, isoOf, itemLang, posName, titleTag, weekdayText } from '../../src/ui/format.ts';
-import { previewOf } from '../../src/ui/imports.ts';
+import { groupPacks, previewOf } from '../../src/ui/imports.ts';
 import { findRanges, groupsOf, piecesOf } from '../../src/ui/parts/pieces.ts';
 import { lastRead, markedPieces, readMinutes, splitTitle } from '../../src/ui/reading.ts';
 import { ace, runDay, save, world, type World } from '../engine/helpers.ts';
@@ -56,6 +56,15 @@ test('붙여 넣은 글의 제목: 짧고 마침표 없는 첫 줄만 떼어 낸
 test('여기까지 읽음: 기준선 위에서 끝난 마지막 문단', () => {
   const paras = [{ para: 2, bottom: -200 }, { para: 3, bottom: 300 }, { para: 4, bottom: 900 }];
   assert.deepEqual([lastRead(paras, 500), lastRead(paras, -900), lastRead([], 500), readMinutes(412), readMinutes(20, 180)], [3, 2, 1, 3, 1]);
+});
+
+test('넣은 대화가 많으면 권마다 모으고, 문제가 있는 것만 하나씩 앞에 둔다', () => {
+  const packs = Array.from({ length: 9 }, (_, i) => ({ ...builtinPacks[0]!, id: `zh.d.t-${i}`, title: `題${i}`, source: { type: 'textbook' as const, name: `책 ${i < 6 ? 1 : 2}권 ${1 + (i % 6)}과`, private: true } }));
+  const reports = packs.map((p, i) => ({ id: p.id, title: p.title, result: i === 8 ? 'failed' as const : 'added' as const, errors: [] }));
+  const { bad, groups } = groupPacks(reports, packs);
+  assert.deepEqual(bad.map((r) => r.title), ['題8']);
+  assert.deepEqual(groups.map((g) => [g.name, g.lessons, g.list.length]), [['책 1권', '1~6과', 6], ['책 2권', '1~2과', 2]]);
+  assert.deepEqual(groupPacks([{ id: 'x', title: '題', result: 'same', errors: [] }], []).groups.map((g) => [g.name, g.lessons]), [['대화', null]]);
 });
 
 test('조각을 이으면 문장이 되고, 문장 부호는 앞 조각에 붙는다', () => {

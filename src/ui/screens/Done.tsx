@@ -18,7 +18,7 @@ export function Done({ day, summary, onMore, onImport, onClose }: Props) {
   const checked = day.record.checked ?? 0;
   const steps = stepLabels.filter((name) => name !== '낱말 확인' && !READ_STEPS.has(name));
   // 하루에 대화 둘을 할 수 있다. 읽은 글은 속도와 함께 제 줄이 있다.
-  const talks = day.touched.flatMap((id) => (day.packs[id]?.kind === 'dialogue' ? [day.packs[id]] : []));
+  const talks = (summary.packs ?? []).filter((p) => day.packs[p.id]?.kind === 'dialogue').map((p) => ({ ...p, steps: p.stepLabels.length ? p.stepLabels : steps }));
   const isReading = day.course === READING;
   // 마친 후의 연습과 표현장에서 바뀐 것까지 지금의 자료로 센다. 04시를 넘겨 마쳤어도 이 영수증의 날에서 센다.
   const { snapshot } = useAppState();
@@ -42,9 +42,7 @@ export function Done({ day, summary, onMore, onImport, onClose }: Props) {
           <HeldEntry items={held} />
           <Entry name="새로 넣은 표현" value={added} />
           {checked > 0 && <Entry name={<><span data-learn>{day.check?.deck.name ?? '단어'}</span> <span className="entry-steps">단어 확인</span></>} value={checked} />}
-          {talks.length > 0 && steps.length > 0 && (
-            <Entry name={<>{talks.map((p, i) => <span key={p.id} lang={titleTag(p.title)} data-learn>{i > 0 && ' · '}{p.title}</span>)} <span className="entry-steps">{steps.join(', ')}</span></>} value="완료" />
-          )}
+          {talks.map((p) => p.steps.length > 0 && <Entry key={p.id} name={<><span lang={titleTag(p.title)} data-learn>{p.title}</span> <span className="entry-steps">{p.steps.join(', ')}</span></>} value="완료" />)}
           {reading.map((r) => <ReadEntry key={`${r.packId}:${r.again}`} {...r} />)}
           {tried > 0 && <Entry name="새 상황에서 된 말" value={`${tryouts.ok + tryouts.other} / ${tried}`} />}
         </dl>
