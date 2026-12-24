@@ -20,3 +20,4 @@ export { WORDS, promote, nextUnseen, deckStatus, deckQuery, makeDeck, setDeck, r
 export { libKey, libId, tagsOf, matchTags, findForm, tonelessRead, isSure } from './libkeys.ts';
 export { recognize, planUpload, checkLibFile, sumOf } from './upload.ts';
 export { attrsOf } from './notebook.ts';
+export { TEXT, planText, sentencesOf, countWords, wordsOf, lemmaKeys, phraseKeys, phraseKeysOf, findInText, applyFound, lookupKeys, lookup, cutsOf, chunkLines } from './reading.ts';
