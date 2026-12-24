@@ -19,7 +19,7 @@ async function choose(page, tap, name, text) {
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), tap()]);
   await chooser.setFiles({ name, mimeType: 'application/json', buffer: Buffer.from(text) });
 }
-const importFile = (page, text) => choose(page, () => page.getByRole('button', { name: /^가져오기/ }).tap(), 'pack.json', typeof text === 'string' ? text : JSON.stringify(text));
+const importFile = (page, text) => choose(page, () => page.getByRole('button', { name: /^파일에서 가져오기/ }).tap(), 'pack.json', typeof text === 'string' ? text : JSON.stringify(text));
 
 test('백업하고 기기를 비운 후 복원하면 그대로다', LIMIT, async () => {
   const phone = await kit.phone({ acceptDownloads: true });
