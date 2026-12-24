@@ -4,7 +4,7 @@ import {
 } from './constants.ts';
 import { studyDay } from './day.ts';
 import { nextDay } from './memory.ts';
-import { cardKey, courseOf, must, newProgress } from './util.ts';
+import { cardKey, courseOf, must, newProgress, notedIn } from './util.ts';
 import { buildIndex, hasSentence, usableSentences } from './sentences.ts';
 import { expired, reviewQueue } from './candidates.ts';
 import { buildReview } from './review.ts';
@@ -330,7 +330,7 @@ export function startDay(s: Snapshot, c: Clock): DayState {
     stages, stageAt: -1, doneStages: [], extra: false, pos: 0,
     nextPack: nextPack?.id ?? null, packLeft: waiting.length, cand0, holdOver: streak >= HOLD_DAYS,
     packs, items, cards: working, noSentence, sole, progress,
-    met: Object.keys(items).filter((id) => metAll.has(id)), looked: [], touched: [], doneLabels: [],
+    met: Object.keys(items).filter((id) => metAll.has(id)), looked: [], touched: [], doneLabels: [], noted: notedIn(s.marks),
     tally: { known: 0, missed: 0, added: 0, ok: 0, other: 0, stuck: 0 },
     others, logBase: c.ms, logN: 0,
     record: structuredClone(record), changes,

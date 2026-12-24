@@ -1,6 +1,6 @@
 import type { Card, Changes, DayState, PracticeState } from './types.ts';
 import { settle } from './lesson.ts';
-import { cardKey } from './util.ts';
+import { cardKey, keyOf, notedIn } from './util.ts';
 
 type Host = Pick<DayState, 'cards' | 'items' | 'screens' | 'changes'>;
 
@@ -53,10 +53,18 @@ function fold<T extends Host>(h0: T, ch: Changes, at: number, ghosts: string[] =
   return { next: h, ghosts };
 }
 
+/** 하루 도중에 남기거나 지운 북마크와 메모. 뜻을 거둘 수 있는 읽기 후보만 적는다(나머지는 하루와 상관없다) */
+function withNoted(d: DayState, ch: Changes): DayState {
+  const marks = ch.marks.filter((m) => d.cards[keyOf(m.itemId, 'read')]?.status === 'candidate');
+  if (!marks.length) return d;
+  const changed = new Set(marks.map((m) => m.itemId));
+  return { ...d, noted: [...(d.noted ?? []).filter((id) => !changed.has(id)), ...notedIn(marks)] };
+}
+
 /** 진행 중인 하루에 접는다. seq와 화면 순서는 바뀌지 않는다. 북마크와 메모는 하루와 관계없다 */
 export function applyToDay(d: DayState, ch: Changes): DayState {
   // 복습이 닫힌 후에는 남은 화면이 '더 하기'로만 나온다. 그때도 앞의 화면만 고친다
-  const folded = fold(d, ch, d.phase === 'review' ? d.screenAt : d.screenAt - 1)?.next ?? d;
+  const folded = withNoted(fold(d, ch, d.phase === 'review' ? d.screenAt : d.screenAt - 1)?.next ?? d, ch);
   // 하루 도중에 낱말 덱을 끄거나 지우면 남은 낱말 확인을 내지 않는다. 이미 모른다고 한 낱말은 그대로 복습에 들어온다
   const id = folded.check?.deck.id;
   const off = id !== undefined && ((ch.decks ?? []).some((x) => x.id === id && !x.on) || (ch.removedDecks ?? []).includes(id));

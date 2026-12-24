@@ -1,4 +1,4 @@
-import type { CardKey, Pack, PackProgress, Stage } from './types.ts';
+import type { CardKey, Mark, Pack, PackProgress, Stage } from './types.ts';
 
 /** 엔진이 스스로 만든 상태에서 꺼내는 값. 없으면 상태가 깨진 것이다 */
 export function must<T>(v: T | undefined | null): T {
@@ -8,6 +8,8 @@ export function must<T>(v: T | undefined | null): T {
 
 export const cardKey = (k: CardKey): string => `${k.itemId}|${k.dir}`;
 export const keyOf = (itemId: string, dir: CardKey['dir']): string => `${itemId}|${dir}`;
+/** 북마크나 메모가 있는 항목 */
+export const notedIn = (marks: Mark[]): string[] => marks.filter((m) => m.star || m.note).map((m) => m.itemId);
 export const lineRef = (packId: string, lineId: string): string => `${packId}/${lineId}`;
 
 /** 과정: 언어와 묶음 종류의 조합 */

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, DictEntry, LibEntry, Pack, ReadStep, Sense, Snapshot } from '../../src/engine/index.ts';
-import { checkOf, deckOfDay, dispatch, homeSummary, makeDeck, markItem, promote, notebook, notebookCounts, readOf, removeText, restoreLost, setDeck, startDay, stepOf, tagsOf } from '../../src/engine/index.ts';
+import { applyToDay, checkOf, deckOfDay, dispatch, homeSummary, makeDeck, markItem, promote, notebook, notebookCounts, readOf, removeText, restoreLost, setDeck, startDay, stepOf, tagsOf } from '../../src/engine/index.ts';
 import { TEXT, applyFound, chunkLines, cutsOf, findInText, lookup, lookupKeys, planText, sentencesOf } from '../../src/engine/reading.ts';
 import { countWords, lemmaKeys, phraseKeys, phraseKeysOf } from '../../src/engine/forms.ts';
 import { ZH, ace, at, beginner, builtin, runDay, save, world } from './helpers.ts';
@@ -696,6 +696,32 @@ test('자료실에서 온 뜻을 거두면 올라온 항목과 그 예문도 없
   step({ type: 'pick', line: 0, sense: { from: 'mine', lemma: 'harbour', ko: '항구', kind: 'word', r: [place(0, 'harbour')], itemId: 'en:harbour:uw1', item: w2.s.items[0]! }, rank: 0 });
   step({ type: 'unpick', line: 0, word: place(0, 'harbour') });
   assert.deepEqual([w2.s.items.map((it) => it.id), w2.s.cards], [['en:harbour:uw1'], []]);
+});
+
+test('북마크나 메모를 남긴 말은 뜻을 거두어도 항목이 남는다', () => {
+  const entry: LibEntry = { ...phrase('harbour', '항구'), id: 'en:harbour:uw1', kind: 'word' };
+  const library = { from: 'library', lemma: 'harbour', ko: '항구', kind: 'word', entry };
+  const dict = { from: 'dict', lemma: 'harbour', ko: '항구', kind: 'word', newId: 'en:harbour:d1' };
+  for (const [sense, id] of [[library, 'en:harbour:uw1'], [dict, 'en:harbour:d1']] as const) {
+    for (const patch of [{ note: '배가 서는 곳' }, { star: true }, { star: true, off: true }]) {
+      const w = readingWorld(1);
+      let d = startDay(w.s, at(DAY));
+      let n = 0;
+      const send = (e: object) => { d = dispatch(d, { ...e, at: d.seq } as Parameters<typeof dispatch>[1], at(DAY, ++n)); save(w, d.changes); };
+      const mark = (o: { star?: boolean; note?: string }) => { const ch = markItem(w.s, id, o, at(DAY, ++n)); d = applyToDay(d, ch); save(w, ch); };
+      const a = w.s.packs[0]!.lines[0]!.text.indexOf('harbour');
+      send({ type: 'pick', line: 0, sense: { ...sense, r: [[a, a + 7]] }, rank: 0 });
+      mark({ ...('note' in patch ? { note: patch.note } : { star: true }) });
+      if ('off' in patch) mark({ star: false });
+      send({ type: 'unpick', line: 0, word: [a, a + 7] });
+      assert.deepEqual(w.s.cards, [], '복습에는 나오지 않는다');
+      assert.equal(notebook(w.s, [], {}, 'recent', at(DAY, ++n)).rows.some((r) => r.item.id === id), !('off' in patch), `${id} ${JSON.stringify(patch)}`);
+    }
+  }
+  // 전에 남긴 북마크도 같다
+  const w = readingWorld(1);
+  w.s.marks.push({ itemId: 'en:harbour:uw1', at: 1, star: true });
+  assert.deepEqual(startDay(w.s, at(DAY)).noted, ['en:harbour:uw1']);
 });
 
 test('같은 말을 한 글의 두 곳에서 선택하고 한 곳을 거두면 카드는 남아 다른 곳의 문장으로 옮겨 간다', () => {

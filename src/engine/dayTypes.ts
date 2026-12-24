@@ -257,6 +257,8 @@ export type DayState = {
   fellOut?: number;
   /** 오늘 읽다가 뜻을 선택해 올라온 자료실의 행과 그 예문의 id. 거두면 함께 지운다 */
   raised?: Record<string, string[]>;
+  /** 북마크나 메모를 남긴 항목. 뜻을 거두어도 항목은 지우지 않는다 */
+  noted?: string[];
   /** 복습 후 남은 시간 가운데 글·대화의 몫. 없으면 2/3 */
   textPart?: number;
 };

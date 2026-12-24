@@ -50,7 +50,9 @@ function takeBack(d: DayState, pack: Pack, line: Line, r: Range[], keep?: string
     const item = d.items[sp.item];
     const raised = d.raised?.[sp.item];
     // 이 자리에서 생긴 것: 사전과 직접 넣은 뜻, 오늘 여기서 올라온 자료실의 행, 전에 만난 적 없는 단어
-    const made = item?.by === 'dict' || item?.by === 'user' || raised !== undefined || (item?.kind === 'word' && !d.met.includes(sp.item));
+    // 북마크나 메모를 남긴 말은 항목을 남긴다(사전과 직접 넣은 뜻은 글이 항목을 들고 있어 자리도 남는다)
+    const noted = d.noted?.includes(sp.item) === true;
+    const made = raised !== undefined || (!noted && (item?.by === 'dict' || item?.by === 'user' || (item?.kind === 'word' && !d.met.includes(sp.item))));
     if (card?.status !== 'candidate') continue;
     const here = card.srcRef === lineRef(pack.id, line.id);
     const other = pack.lines.find((l) => l.spans.some((x) => x.item === sp.item && x !== sp));
@@ -70,10 +72,12 @@ function takeBack(d: DayState, pack: Pack, line: Line, r: Range[], keep?: string
     if (made) drop(sp);
     if (raised) {
       // 오늘 이 글에서 올라온 자료실의 행은 항목과 예문까지 거둔다: 남으면 덱이 만난 말로 센다(8.1)
-      (d.changes.removedItems ??= []).push(sp.item);
-      (d.changes.removedVariants ??= []).push(...raised);
       delete d.raised![sp.item];
-      delete d.items[sp.item];
+      if (!noted) {
+        (d.changes.removedItems ??= []).push(sp.item);
+        (d.changes.removedVariants ??= []).push(...raised);
+        delete d.items[sp.item];
+      }
     }
     any = true;
   }
