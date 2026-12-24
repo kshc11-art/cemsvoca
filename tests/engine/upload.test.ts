@@ -132,6 +132,25 @@ test('중국어: 예문과 번역이 짝이고, 같은 글자라도 읽기가 �
   assert.equal(planUpload(recognize(t), t, opts()).entries.length, 0, '영어로 올리면 중국어 시트는 들이지 않는다');
 });
 
+test('ID 열이 있으면 그 뜻 번호를 쓴다: 번호가 비어 있어도 있는 행과 겹치지 않고, ID 없는 새 줄은 남은 번호를 받는다', () => {
+  const head = ['Traditional_CH\n(번체)', 'Pinyin', 'Meaning_KO\n(뜻)', 'Example_CHT', 'ID\n(바꾸지 않음)'];
+  const t: Table[] = [{ name: 'Chinese', rows: [head,
+    ['塊', 'kuài', '원', '這杯紅茶三十塊。', 'zh:塊:uw1'],
+    ['塊', 'kuài', '새로 넣은 뜻', '請給我一塊蛋糕。', ''],
+    ['塊', 'kuài', '덩이, 조각', '桌上有一塊蛋糕。', 'zh:塊:uw3'],
+    ['糕', 'gāo', '떡', '這塊糕很好吃。', 'zh:塊:uw9']] }];
+  const known = { 'zh:塊:uw1': { rev: 1, clean: true }, 'zh:塊:uw3': { rev: 1, clean: true } };
+  const p = planUpload(recognize(t), t, { ...opts(known), lang: 'zh-TW' });
+  assert.deepEqual(p.entries.map((e) => [e.id, e.ko]), [['zh:塊:uw2', '새로 넣은 뜻'], ['zh:糕:uw1', '떡']], '있는 두 행은 건너뛰고, 새 줄은 비어 있는 번호를 받고, 다른 단어의 ID는 믿지 않는다');
+  assert.deepEqual(p.problems.map((x) => x.kind), ['in-clean', 'in-clean']);
+});
+
+test('ID 열: 구동사 시트의 줄이 단어로 합쳐져 있으면(uw) 그 ID를 그대로 쓴다', () => {
+  const t: Table[] = [{ name: 'Phrasal_Verbs', rows: [['Phrasal_Verb', 'Meaning', 'Example1', 'ID'], ['figure out', '해결하다', 'We could not figure out the last question.', 'en:figure out:uw2']] }];
+  const p = planUpload(recognize(t), t, opts({ 'en:figure out:uw2': { rev: 1, clean: true } }));
+  assert.deepEqual([p.entries.length, p.problems.map((x) => x.kind)], [0, ['in-clean']]);
+});
+
 const file = (): LibFile => ({
   format: 'cems-lib-1', lang: 'en', name: '영어', madeAt: '2026-12-24', attrs: { cefr: { label: 'CEFR', values: ['A1', 'A2'] } },
   entries: [{ id: 'en:apple:uw1', rev: 1, lang: 'en', kind: 'word', lemma: 'apple', key: 'apple', ko: '사과', attrs: { cefr: 'A1' }, by: { cefr: 'source' }, ex: [{ text: 'She ate an apple after lunch.', ai: true }], tags: ['lang:en', 'kind:word', 'cefr:A1', 'cefr!:A1', 'use:deck'] }],

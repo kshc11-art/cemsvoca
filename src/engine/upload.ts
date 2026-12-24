@@ -22,6 +22,7 @@ const COLUMNS: Record<string, Use & { kind?: Recognized['kind'] }> = {
   phrasalverb: lemmaCol('phrase'), idiom: lemmaCol('phrase'), collocation: lemmaCol('phrase'), expression: lemmaCol('phrase'),
   form: lemmaCol('pattern'),
   traditionalch: lemmaCol('zh'),
+  id: { to: 'id' },
   pinyin: { to: 'read' },
   meaning1ko: { to: 'ko' }, meaningko: { to: 'ko' }, meaning: { to: 'ko' },
   example1: { to: 'ex' }, example2: { to: 'ex' }, example: { to: 'ex' }, examplecorrect1: { to: 'ex' }, examplecorrect2: { to: 'ex' },
@@ -101,6 +102,21 @@ export function planUpload(rec: Recognized[], tables: Table[], opts: UploadOptio
   const sheets: Upload['sheets'] = [];
   /** 같은 열쇠의 행: 뜻 번호를 나온 순서로 주고, 같은 뜻의 되풀이를 가린다 */
   const seen = new Map<string, { sense: number; read: string; ko: string }[]>();
+  // 개선본 엑셀은 줄마다 ID가 있다. 같은 단어의 ID만 믿고, 그 번호는 ID 없는 줄에 주지 않는다
+  const idIn = (value: string, key: string) => {
+    const at = value.lastIndexOf(':u');
+    const m = /^([wpg])([1-9]\d*)$/.exec(value.slice(at + 2));
+    return at > 0 && m && value === libId(lang, m[1] as LibClass, key, Number(m[2])) ? { id: value, cls: m[1] as LibClass, sense: Number(m[2]) } : undefined;
+  };
+  const taken = new Set<string>();
+  rec.forEach((r, ti) => {
+    const [lemma, id] = (['lemma', 'id'] as const).map((to) => r.cols.findIndex((c) => c.to === to));
+    if (r.kind === 'skip' || id! < 0) return;
+    for (const row of tables[ti]!.rows.slice(r.headerRow + 1)) {
+      const own = idIn(String(row[id!] ?? '').trim(), libKey(lang, String(row[lemma!] ?? '').trim()));
+      if (own) taken.add(own.id);
+    }
+  });
   let n = 0;
 
   rec.forEach((r, ti) => {
@@ -114,6 +130,7 @@ export function planUpload(rec: Recognized[], tables: Table[], opts: UploadOptio
     // 여러 낱말 표현은 기본형 열의 이름(phrasalverb, idiom, collocation, expression)까지 가린다. 정리본도 같은 이름을 쓴다
     const sheetTag = `sheet:${r.kind === 'phrase' ? columnName(r.cols[lemmaAt!]!.name) : r.kind}`;
     const readAt = col('read')[0];
+    const idAt = col('id')[0];
     const exAt = col('ex');
     const exKoAt = col('exKo');
     const colBy: Record<string, AttrBy> = {};
@@ -159,12 +176,14 @@ export function planUpload(rec: Recognized[], tables: Table[], opts: UploadOptio
       if (!rawKo) { skip('no-meaning'); continue; }
       const read = cell(row, readAt) || undefined;
 
-      const cls = CLASS[r.kind as Exclude<Recognized['kind'], 'skip'>];
+      const own = idIn(cell(row, idAt), key);
+      const cls = own?.cls ?? CLASS[r.kind as Exclude<Recognized['kind'], 'skip'>];
       const mapKey = `${cls}:${key}`;
       const list = seen.get(mapKey) ?? [];
       if (list.some((x) => x.ko === rawKo && x.read === tonelessRead(read))) { skip('duplicate-key'); continue; }
-      const given = senseIn(rawLemma);
-      const sense = given !== undefined && !list.some((x) => x.sense === given) ? given : Math.max(0, ...list.map((x) => x.sense)) + 1;
+      const given = own?.sense ?? senseIn(rawLemma);
+      let sense = given !== undefined && !list.some((x) => x.sense === given) ? given : Math.max(0, ...list.map((x) => x.sense)) + 1;
+      while (sense !== own?.sense && taken.has(libId(lang, cls, key, sense))) sense++;
       list.push({ sense, read: tonelessRead(read), ko: rawKo });
       seen.set(mapKey, list);
       const id = libId(lang, cls, key, sense);

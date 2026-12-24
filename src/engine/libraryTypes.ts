@@ -93,7 +93,7 @@ export type Upload = {
 
 export type Table = { name: string; rows: string[][] };
 
-export type ColumnUse = 'lemma' | 'read' | 'ko' | 'ex' | 'exKo' | 'attr' | 'extra' | 'star' | 'tags' | 'ignore';
+export type ColumnUse = 'id' | 'lemma' | 'read' | 'ko' | 'ex' | 'exKo' | 'attr' | 'extra' | 'star' | 'tags' | 'ignore';
 
 export type Recognized = {
   sheet: string;
