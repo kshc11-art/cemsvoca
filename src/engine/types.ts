@@ -66,6 +66,8 @@ export type Variant = {
   /** 올린 파일의 예문에는 번역이 없을 수 있다('') */
   ko: string;
   r: Range[];
+  /** 이 문장에 함께 든 다른 항목과 그 자리(0.4.0). 있으면 그 항목들의 문장으로도 센다. 없는 옛 자료는 전과 같다 */
+  more?: Span[];
   cueKo?: string;
   give?: Give[];
   origin?: 'maker' | 'ai' | 'user';

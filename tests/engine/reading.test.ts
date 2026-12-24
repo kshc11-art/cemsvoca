@@ -1,11 +1,13 @@
 // 내 글 읽기의 규칙(0.4.0). 글은 이 시험을 위해 새로 지은 것이다
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { DictEntry, LibEntry, ReadStep, Sense, Snapshot } from '../../src/engine/index.ts';
-import { dispatch, markItem, notebook, notebookCounts, readOf, removeText, restoreLost, startDay, stepOf, tagsOf } from '../../src/engine/index.ts';
+import type { Card, DictEntry, LibEntry, Pack, ReadStep, Sense, Snapshot } from '../../src/engine/index.ts';
+import { checkOf, deckOfDay, dispatch, homeSummary, makeDeck, markItem, notebook, notebookCounts, readOf, removeText, restoreLost, setDeck, startDay, stepOf, tagsOf } from '../../src/engine/index.ts';
 import { TEXT, applyFound, chunkLines, cutsOf, findInText, lookup, lookupKeys, planText, sentencesOf } from '../../src/engine/reading.ts';
 import { countWords, lemmaKeys, phraseKeys, phraseKeysOf } from '../../src/engine/forms.ts';
-import { ZH, ace, at, builtin, runDay, save, world } from './helpers.ts';
+import { ZH, ace, at, beginner, builtin, runDay, save, world } from './helpers.ts';
+import { buildIndex } from '../../src/engine/sentences.ts';
+import { buildReview } from '../../src/engine/review.ts';
 
 const DAY = 24_000;
 const SAMPLE = `When the bakery on Mill Street changed hands last spring, most of the neighbors took it for granted that the new owner, a quiet man who had spent twenty years fixing ship engines, would give up within a month. He did not.
@@ -361,4 +363,185 @@ test('글 지우기: 글은 지워지고 항목, 카드, 처음 만난 문장, �
   const r = runDay(w, due, ace);
   assert.ok(r.steps.some((s) => s.kind === 'review' && s.screen.sentence.ref === card.srcRef));
   assert.ok(notebook(w.s, [], {}, 'recent', at(due)).rows.some((x) => x.item.id === 'en:harbour:d1'));
+});
+
+test('자료실의 뜻을 선택하면 그 행이 올라와 만난 항목이 되고 예문은 교체 문장이 된다', () => {
+  const w = readingWorld(1);
+  const entry: LibEntry = { ...phrase('harbour', '항구'), id: 'en:harbour:uw1', kind: 'word' };
+  runDay(w, DAY, ace, { read: (r) => (r.kind === 'chunk' ? { e: { type: 'next' }, secs: 5 } : { before: [{ type: 'pick', line: 0, sense: { ...dictSense(r.pack, 0, 'harbour', '항구'), from: 'library', entry, newId: undefined } }], e: { type: 'read', activeMs: 60_000 }, secs: 60 }) });
+  assert.deepEqual(w.s.items.map((it) => [it.id, it.by, it.met, it.lang]), [['en:harbour:uw1', 'library', DAY, 'en']]);
+  assert.equal(w.s.variants.length, 1);
+  assert.deepEqual(w.s.cards.map((c) => [c.itemId, c.dir, c.srcRef]), [['en:harbour:uw1', 'read', `${w.s.packs[0]!.id}/L1`]]);
+});
+
+test('홈의 요약: 읽는 날은 읽을 글과 그 시간, 다시 읽기의 수가 보인다', () => {
+  const w = readingWorld(2);
+  const h = homeSummary(w.s, at(DAY));
+  assert.deepEqual([h.course, h.pack?.title, h.pack?.stepLabel, h.minutes.text, h.tryouts], [EN, '글 0', '읽기', 2, 0]);
+  runDay(w, DAY, ace);
+  const h2 = homeSummary(w.s, at(DAY + 1));
+  assert.deepEqual([h2.pack?.title, h2.pack?.stepLabel, h2.tryouts, h2.minutes.tryout], ['글 1', '읽기', 1, 0]);
+});
+
+// ── 0.4.0의 나머지 규칙 ────────────────────────────────────
+
+const libWord = (lang: 'en' | 'zh-TW', lemma: string, n: number): LibEntry => {
+  const zh = lang !== 'en';
+  const e: LibEntry = { id: `${zh ? 'zh' : 'en'}:${lemma}:uw1`, rev: 1, lang, kind: 'word', lemma, key: lemma, ko: `뜻${n}`, attrs: {}, upload: 'u', n, tags: [], ex: [{ text: zh ? `這個${lemma}是我的東西。` : `Nobody expected a ${lemma} to appear beside the old bridge.`, ko: '번역' }], ...(zh ? { read: 'x' } : {}) };
+  return { ...e, tags: tagsOf(e) };
+};
+const enWord = (i: number) => libWord('en', `zeb${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`, i);
+const zhWord = (i: number) => libWord('zh-TW', `${'甲乙丙丁戊己庚辛壬癸'[i % 10]}${'子丑寅卯辰巳午未申酉'[Math.floor(i / 10) % 10]}`, i);
+
+test('낱말 덱은 언어마다 하나: 그날의 글·대화와 같은 언어의 덱만 낱말 확인과 새 낱말을 낸다', () => {
+  const w = world(builtin(), 30);
+  w.s.settings.courses = [ZH, EN];
+  for (let i = 0; i < 6; i++) w.s.packs.push(...planText(story(i), `글 ${i}`, w.s, at(DAY - 1, i)).packs);
+  save(w, makeDeck(w.s, { name: '영어', kind: 'words', on: true, query: { lang: 'en' } }, at(DAY)));
+  save(w, makeDeck(w.s, { name: '중국어', kind: 'words', on: true, query: { lang: 'zh-TW' } }, at(DAY, 1)));
+  save(w, makeDeck(w.s, { name: '영어 둘', kind: 'words', on: true, query: { lang: 'en' } }, at(DAY, 2)));
+  assert.deepEqual(w.s.decks!.map((d) => [d.name, d.on]), [['영어', false], ['중국어', true], ['영어 둘', true]], '같은 언어의 덱만 꺼진다');
+  const [, zhDeck, enDeck] = w.s.decks!;
+  assert.equal(deckOfDay(w.s, ZH)!.id, zhDeck!.id);
+  assert.equal(deckOfDay(w.s, EN)!.id, enDeck!.id);
+  assert.equal(deckOfDay({ ...w.s, decks: [zhDeck!] }, EN)!.id, zhDeck!.id, '그날의 언어에 덱이 없으면 다른 덱');
+  w.s.feed = { [enDeck!.id]: Array.from({ length: 40 }, (_, i) => enWord(i)), [zhDeck!.id]: Array.from({ length: 40 }, (_, i) => zhWord(i)) };
+  w.s.counts = { [enDeck!.id]: { total: 40, unseen: 40 }, [zhDeck!.id]: { total: 40, unseen: 40 } };
+  const seen: [string | null, string | undefined, string[]][] = [];
+  for (let i = 0; i < 4; i++) {
+    const checked: string[] = [];
+    const day = startDay(w.s, at(DAY + i));
+    const fresh = day.screens.flatMap((sc) => sc.targets).filter((k) => day.cards[k]?.status === 'candidate' && day.items[k.split('|')[0]!]?.by === 'library').map((k) => day.items[k.split('|')[0]!]!.lang!);
+    if (i >= 2) assert.deepEqual([...new Set(fresh)], [i % 2 ? 'en' : 'zh-TW'], `${i + 1}일째: 새 낱말은 그날의 언어만`);
+    const r = runDay(w, DAY + i, ace, { check: (k) => { checked.push(k.entry.lang); return false; }, checkSecs: 3 });
+    seen.push([r.d.course, r.d.record.words, [...new Set(checked)]]);
+    for (const id of Object.keys(w.s.feed!)) w.s.feed![id] = w.s.feed![id]!.filter((e) => !w.s.items.some((it) => it.id === e.id));
+  }
+  assert.deepEqual(seen, [[ZH, zhDeck!.id, ['zh-TW']], [EN, enDeck!.id, ['en']], [ZH, zhDeck!.id, ['zh-TW']], [EN, enDeck!.id, ['en']]]);
+  // 글·대화가 없는 날에는 두 덱을 학습일마다 번갈아 낸다
+  w.s.settings.courses = [];
+  const alone = [4, 5, 6].map((i) => runDay(w, DAY + i, ace, { check: () => true }).d.record.words);
+  assert.deepEqual(alone, [zhDeck!.id, enDeck!.id, zhDeck!.id]);
+  save(w, setDeck(w.s, zhDeck!.id, { on: false }, at(DAY + 7)));
+  assert.equal(runDay(w, DAY + 7, ace).d.record.words, enDeck!.id);
+});
+
+test('듣기와 말하기가 둘 다 기한이면 더 오래전에 물은 방향을 낸다: 말하기가 하루 넘게 밀리지 않는다', () => {
+  const pack = builtin()[0]!;
+  const index = buildIndex([pack], [], new Set([pack.id]), []);
+  const item = pack.items.find((it) => it.kind !== 'word' && pack.lines.some((l) => l.spans.some((sp) => sp.item === it.id && sp.cue)))!;
+  const items = Object.fromEntries(pack.items.map((it) => [it.id, it]));
+  const card = (dir: 'listen' | 'produce', lastDay: number, dueDay: number): Card => ({ itemId: item.id, dir, status: 'active', evidenceAt: [DAY - 30], s: 3, d: 5, dueDay, lastDay, reps: 2, lapses: 0, shown: {} });
+  const dirs = (cards: Card[]) => buildReview({ cards, items, index, today: DAY, cap: 10_000, scale: 1, newLeft: 20, idPrefix: 'r' }).map((s) => s.dir);
+  // 듣기를 날마다 틀려 어제도 물었다. 말하기는 닷새 전에 물었다
+  assert.deepEqual(dirs([card('listen', DAY - 1, DAY), card('produce', DAY - 5, DAY)]), ['produce']);
+  // 다음 날: 말하기를 어제 물었으므로 듣기 차례
+  assert.deepEqual(dirs([card('listen', DAY - 2, DAY - 1), card('produce', DAY - 1, DAY)]), ['listen']);
+  // 말하기의 기한이 더 일러도 듣기를 더 오래전에 물었으면 듣기
+  assert.deepEqual(dirs([card('listen', DAY - 9, DAY), card('produce', DAY - 3, DAY - 2)]), ['listen']);
+});
+
+test('느리게 듣기: 듣기 카드의 답을 열기 전에 다시 들으면 겨우(2), 읽기 카드는 등급이 그대로다', () => {
+  const grade = (w: ReturnType<typeof world>, replayed: boolean) => {
+    let d = startDay(w.s, at(DAY + 1));
+    const dir = d.screens[0]!.dir;
+    d = dispatch(d, { type: 'review', missed: [], replayed, at: d.seq }, at(DAY + 1, 10));
+    return [dir, d.changes.cards[0]!.lastGrade];
+  };
+  const zh = world(builtin());
+  runDay(zh, DAY, ace, {});
+  zh.s.cards.push({ itemId: zh.s.packs[0]!.items[0]!.id, dir: 'listen', status: 'candidate', evidenceAt: [DAY], srcRef: `${zh.s.packs[0]!.id}/${zh.s.packs[0]!.lines.find((l) => l.spans.some((sp) => sp.item === zh.s.packs[0]!.items[0]!.id))!.id}`, reps: 0, lapses: 0, shown: {} });
+  assert.deepEqual(grade(zh, true), ['listen', 2]);
+  assert.deepEqual(grade(zh, false), ['listen', 3]);
+  const en = readingWorld(1);
+  runDay(en, DAY, ace, { read: (r) => (r.kind === 'chunk' ? { e: { type: 'next' }, secs: 5 } : { before: [{ type: 'pick', line: 0, sense: dictSense(r.pack, 0, 'harbour', '항구') }], e: { type: 'read', activeMs: 60_000 }, secs: 60 }) });
+  assert.deepEqual(grade(en, true), ['read', 3]);
+});
+
+test('질문도 새 상황도 상황 문구도 없는 대화 묶음(기계로 바꾼 교재)은 처음 듣기부터 역할 말하기까지 마친다', () => {
+  const bare: Pack = structuredClone(builtin()[0]!);
+  delete bare.questions;
+  delete bare.tryouts;
+  for (const l of bare.lines) {
+    delete l.cueKo;
+    l.spans = l.spans.map(({ cue: _, ...sp }) => sp);
+  }
+  const w = world([bare]);
+  const kinds: string[] = [];
+  let last = DAY;
+  const opens = beginner(new Set());
+  for (let i = 0; i < 4 && w.s.progress[0]?.status !== 'done'; i++) {
+    last = DAY + i;
+    kinds.push(...runDay(w, last, opens).steps.map((s) => s.kind));
+  }
+  assert.deepEqual([...new Set(kinds)].filter((k) => k !== 'review'), ['listen', 'lines', 'shadow', 'role', 'done']);
+  assert.deepEqual([w.s.progress[0]!.status, w.s.progress[0]!.step, w.s.progress[0]!.firstListen, w.s.progress[0]!.short], ['done', 'END', undefined, undefined]);
+  // 뜻을 연 것은 듣기 카드가 되고, 말하기 카드는 생기지 않는다(상황 문구가 없어 물을 수 없다)
+  assert.ok(w.s.cards.length > 0 && w.s.cards.every((c) => c.dir !== 'produce'));
+  assert.equal(last, DAY + 1, '이틀에 마친다');
+  // 뜻을 하나도 열지 않으면 아는 대화로 보고 따라 말하기를 건너뛰어 하루에 마친다
+  const w2 = world([structuredClone(bare)]);
+  const one = runDay(w2, DAY, ace);
+  assert.deepEqual([...new Set(one.steps.map((s) => s.kind))], ['listen', 'lines', 'role', 'done']);
+  assert.deepEqual([w2.s.progress[0]!.status, w2.s.progress[0]!.short], ['done', true]);
+});
+
+test('하루에 한 묶음을 마치고 다음 묶음을 시작하면 영수증이 묶음마다 제목과 단계를 따로 보인다', () => {
+  const short = (n: number): Pack => {
+    const p: Pack = structuredClone(builtin()[0]!);
+    delete p.questions;
+    delete p.tryouts;
+    return { ...p, id: `zh.d.test-${n}`, title: `짧은 대화 ${n}`, order: n, lines: p.lines.slice(0, 4) };
+  };
+  const w = world([short(1), short(2)], 30);
+  // 첫날 뜻을 열어 이틀짜리가 된 대화를 둘째 날 마치고, 같은 날 다음 대화를 시작한다
+  runDay(w, DAY, beginner(new Set()));
+  const home = homeSummary(w.s, at(DAY + 1));
+  assert.deepEqual([home.pack?.title, home.then?.title], ['짧은 대화 1', '짧은 대화 2']);
+  const r = runDay(w, DAY + 1, ace);
+  const sum = r.steps.at(-1)!;
+  assert.ok(sum.kind === 'done');
+  assert.deepEqual(sum.summary.packs!.map((p) => [p.title, p.stepLabels[0]]), [['짧은 대화 1', '다시 듣기'], ['짧은 대화 2', '처음 듣기']]);
+  assert.equal(sum.summary.packTitle, '짧은 대화 1');
+});
+
+test('교체 문장에 함께 든 다른 항목(more)은 그 항목들의 문장으로도 센다. 없는 옛 자료는 전과 같다', () => {
+  const pack = builtin()[0]!;
+  const [a, b] = pack.items.filter((it) => it.kind === 'word');
+  const v = { id: 'v:x:01', item: a!.id, text: '這是一個新的句子。', ko: '새 문장', r: [[0, 1]] as [number, number][] };
+  const count = (more?: { item: string; r: [number, number][] }[]) => {
+    const idx = buildIndex([pack], [{ ...v, ...(more ? { more } : {}) }], new Set(), []);
+    return [idx.byItem[a!.id]?.length ?? 0, idx.byItem[b!.id]?.length ?? 0];
+  };
+  assert.deepEqual(count(), [1, 0]);
+  assert.deepEqual(count([{ item: b!.id, r: [[2, 3]] }]), [1, 1]);
+});
+
+test('0.3.0의 기록: 새 칸이 없는 진행, 표시, 하루 기록으로도 하루가 열리고 읽기가 돌아간다', () => {
+  const w = world(builtin());
+  save(w, makeDeck(w.s, { name: '영어', kind: 'words', on: true, query: { lang: 'en' } }, at(DAY)));
+  w.s.feed = { [w.s.decks![0]!.id]: Array.from({ length: 10 }, (_, i) => enWord(i)) };
+  runDay(w, DAY, ace, { check: (k) => k.index % 2 === 0 });
+  // 0.3.0이 저장한 모습: 그때 없던 칸을 지운다
+  const old: Snapshot = JSON.parse(JSON.stringify(w.s));
+  for (const p of old.progress) for (const k of ['unknown', 'notFirst', 'words', 'para', 'chunks'] as const) delete p[k];
+  for (const m of old.marks) delete m.lost;
+  const running = JSON.parse(JSON.stringify(startDay(old, at(DAY + 1))));
+  delete running.read;
+  delete running.fellOut;
+  let d = running;
+  for (let i = 0; i < 400 && d.phase !== 'done'; i++) {
+    const k = checkOf(d);
+    const s = k ? null : stepOf(d);
+    const e = k ? { type: 'check', known: true } : s!.kind === 'review' ? (s!.screen.dir === 'produce' ? { type: 'produce', result: 'known' } : { type: 'review', missed: [], replayed: false }) : s!.kind === 'questions' ? { type: 'answers', picked: [] } : s!.kind === 'role' ? { type: 'role', ok: true } : s!.kind === 'tryout' ? { type: 'tryout', result: 'ok' } : { type: 'next' };
+    d = dispatch(d, { ...e, at: d.seq } as never, at(DAY + 1, i * 10));
+  }
+  assert.equal(d.phase, 'done', '0.3.0에서 시작해 둔 하루가 끝까지 간다');
+  // 그 기록에 읽기를 켜고 글을 넣으면 다음 날 읽는다
+  const w2 = { s: old, log: [] };
+  old.settings.courses = [ZH, EN];
+  old.packs.push(...planText(story(0), '', old, at(DAY + 1)).packs);
+  const courses = [1, 2].map((i) => runDay(w2, DAY + i, ace, { check: () => true }).d.course);
+  assert.deepEqual(courses.sort(), [EN, ZH].sort());
+  assert.equal(old.progress.find((p) => p.packId === old.packs.at(-1)!.id)!.status, 'done');
 });

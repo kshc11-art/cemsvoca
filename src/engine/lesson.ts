@@ -92,6 +92,8 @@ export function completeStage(d: DayState): void {
   d.doneStages.push(d.stageAt);
   const label = stageLabel(st, pack);
   if (!d.doneLabels.includes(label)) d.doneLabels.push(label);
+  const mine = ((d.doneBy ??= {})[pack.id] ??= []);
+  if (!mine.includes(label)) mine.push(label);
   if (!d.touched.includes(pack.id)) d.touched.push(pack.id);
   const replay = (st.sec === 'text' && st.replay) || (st.sec === 'tryout' && st.kind === 'again');
   if (replay) p.heardDay = d.day;
@@ -114,7 +116,8 @@ export function completeStage(d: DayState): void {
       const met = new Set(d.met);
       p.tokens = pack.lines.reduce((n, l) => n + (lang?.countTokens(l) ?? 0), 0);
       p.metTokens = pack.lines.reduce((n, l) => n + l.spans.filter((sp) => met.has(sp.item)).length, 0);
-      const allRight = p.firstListen !== undefined && p.firstListen.right === p.firstListen.of;
+      // 질문이 없는 묶음(기계로 바꾼 교재)은 뜻을 하나도 열지 않은 것만으로 본다
+      const allRight = p.firstListen !== undefined ? p.firstListen.right === p.firstListen.of : (pack.questions ?? []).length === 0;
       // 질문을 모두 맞히고 아무 뜻도 열어 보지 않았으면 D3~D5를 건너뛴다(5.7)
       if (allRight && p.lookups === 0) p.short = true;
       p.step = p.short ? 'R2' : 'D3';
