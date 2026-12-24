@@ -3,8 +3,10 @@ import type { StoreName } from './db.ts';
 import { DB_VERSION } from './db.ts';
 
 const FORMAT = 'cems-backup-1';
-const CONTENT = ['packs', 'items', 'variants'] as const satisfies StoreName[];
-const STATE = ['cards', 'progress', 'days', 'checks', 'flags', 'marks', 'running'] as const satisfies StoreName[];
+const CONTENT = ['packs', 'items', 'variants', 'library'] as const satisfies StoreName[];
+const STATE = ['cards', 'progress', 'days', 'checks', 'flags', 'marks', 'decks', 'uploads', 'running'] as const satisfies StoreName[];
+/** 이 자리가 생기기 전에 만든 백업에는 없다 */
+const LATER = ['library', 'decks', 'uploads', 'running'] as const;
 
 /** 저장소마다의 줄. 대기열(aijobs)과 AI 열쇠는 들어 있지 않다 */
 export type Rows = Record<(typeof CONTENT)[number] | (typeof STATE)[number] | 'log', object[]> & { settings: Record<string, unknown> };
@@ -49,7 +51,7 @@ export async function unpack(text: string): Promise<{ rows: Rows; exportedAt: st
   if (file.sha256 !== sum) return 'checksum';
   if (!isObject(content) || !isObject(state) || !isObject(settings)) return 'broken';
   const rows = { ...pick(content as Rows, CONTENT), ...pick(state as Rows, STATE), log, settings } as Rows;
-  rows.running ??= [];
+  for (const name of LATER) rows[name] ??= [];
   if (![...CONTENT, ...STATE, 'log' as const].every((name) => isRows(rows[name]))) return 'broken';
   return { rows, exportedAt: String(file.exportedAt) };
 }

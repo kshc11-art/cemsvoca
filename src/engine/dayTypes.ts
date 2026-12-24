@@ -1,5 +1,6 @@
 // 엔진 창구의 형: 하루의 상태와 화면, 표현장과 연습
 import type { Card, CardKey, DayRecord, Dir, Flag, Give, Item, Lang, LogEntry, Mark, Pack, PackProgress, Secs, Settings, Span, Tryout, Variant } from './types.ts';
+import type { Deck, LibEntry } from './libraryTypes.ts';
 
 // ── 엔진 창구 ────────────────────────────────────────────
 
@@ -13,6 +14,10 @@ export type Snapshot = {
   flags: Flag[];
   marks: Mark[];
   settings: Settings;
+  decks?: Deck[];
+  /** 켜진 낱말 덱마다 다음에 확인할 행과 수. 저장 층이 자료실에서 읽어 준다 */
+  feed?: Record<string, LibEntry[]>;
+  counts?: Record<string, { total: number; unseen: number }>;
 };
 
 /** tz: 분, 동쪽이 양수 */
@@ -108,6 +113,10 @@ export type Changes = {
   flags: Flag[];
   marks: Mark[];
   settings: Partial<Settings> | null;
+  /** 자료실에서 올라온 항목과 예문, 덱의 변경 */
+  items?: Item[];
+  variants?: Variant[];
+  decks?: Deck[];
 };
 
 export type PlannedScreen = {
@@ -200,6 +209,11 @@ export type Filter = {
   star?: boolean;
   noted?: boolean;
   recent?: 'met' | 'missed';
+  /** 속성 이름 → 값. 0.2.0의 notebook()은 아래 셋을 보지 않는다 */
+  attrs?: Record<string, string[]>;
+  /** AI가 추정한 속성도 포함 */
+  aiToo?: boolean;
+  deck?: string;
 };
 
 export type Row = {
