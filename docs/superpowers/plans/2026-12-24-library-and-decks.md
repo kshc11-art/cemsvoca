@@ -58,7 +58,7 @@
 | 3 | CEFR이 공개 목록과 같고 B2 이하이면 한 단계 올림(P1이 끝) |
 | 4 | 같은 단계 안의 순서: Zipf 큰 순 → CEFR 낮은 순 → 기본형 가나다순 |
 
-- 결과 [측정]: P1 2,591 / P2 2,584 / P3 1,073(첫 뜻 6,248개). 원래 P1 4,285개는 새 P1 1,939, P2 1,622, P3 724로 갈린다.
+- 결과 [측정]: P1 2,591 / P2 2,584 / P3 1,073(첫 뜻 6,248개). 첫 뜻은 '둘째 뜻' 표시가 없는 행이며, 혼동어 묶음에서 낱말별로 나뉜 17행(정리 자료의 열쇠가 `#2`, `#3`으로 끝나지만 서로 다른 낱말)을 포함한다. 열쇠가 `#1`인 행만 세면 6,231개이고 2,581 / 2,579 / 1,071이다. 원래 P1 4,285개는 새 P1 1,939, P2 1,622, P3 724로 갈린다.
 - 둘째 뜻(930개)과 여러 낱말 표현(구동사, 숙어, 표현, 연어 2,317행)에는 우선순위를 두지 않는다. 뜻별 빈도와 표현의 빈도를 주는 공개 자료가 없다. 표현 덱의 순서는 파일 순이다.
 - 값은 `priority`, 출처 `calc`, 출처 이름 `빈도와 CEFR`. Zipf 값은 `LibEntry.z`.
 
@@ -120,7 +120,7 @@
 - 정리본을 만드는 도구와 자료는 저장소 밖에 둔다. 도구는 원래 엑셀을 고치지 않고 고치거나 뺀 값을 `orig`에 남긴다 [결정].
 - 원래 워크북을 엑셀 가져오기로 그대로 올리는 것도 된다. 그때의 처리:
   - 같은 ID의 정리본 행이 있으면 그 행은 건너뛰고 미리 보기에 `정리본에 있음 n`으로 보인다. 정리본이 이긴다.
-  - 틀 문장: 예문에서 기본형(활용형 포함)을 빈자리로 바꾼 틀이 같은 시트의 3행 이상에서 같으면 그 예문들을 쓰지 않는다. 실제 워크북의 낱말 시트에서 1,642행을 찾았고, 점검이 찾은 1,690행 가운데 1,639행과 같았으며(97%) 잘못 잡은 것은 3행이다 [측정].
+  - 틀 문장(영어만): 예문에서 기본형(활용형 포함)을 빈자리로 바꾼 틀이 같은 시트의 3행 이상에서 같으면 그 예문들을 쓰지 않는다. 중국어는 실제 자료로 재지 않아 적용하지 않는다. 실제 워크북의 낱말 시트에서 1,642행을 찾았고, 점검이 찾은 1,690행 가운데 1,639행과 같았으며(97%) 잘못 잡은 것은 3행이다 [측정].
   - 자리 표시(`TEMPLATE`), 3낱말 이하 조각, 기본형이 없는 예문도 쓰지 않는다. 쓸 예문이 남지 않은 행은 자료실에 들어가되 덱에는 들어가지 않는다.
   - 옛 앱이 빈 칸에 넣던 기본값(CEFR B1, 빈도 K3, 우선순위 P2, 격식 Neutral)을 넣지 않는다. 숨긴 행도 읽는다. 속성은 모두 `guess`로 들어온다.
 
@@ -133,11 +133,11 @@
 
 ### 1.8 겹치는 자료: 표현 하나에 카드 하나 [판단]
 
-- 열쇠: 영어는 소문자, 앞뒤 공백 제거, 공백 하나로. 중국어는 NFC의 번체 글자. 중국어의 같은 글자는 성조를 뺀 병음까지 같아야 같은 말이다.
+- 열쇠: 영어는 소문자, 앞뒤 공백 제거, 공백 하나로. 중국어는 NFC의 번체 글자. 끝의 뜻 번호(`bank1`, `行¹`)는 뗀다. 중국어의 같은 글자는 성조를 뺀 병음이 다르면 다른 뜻 번호를 받는다.
 - ID: `<언어>:<열쇠>:u<갈래><뜻 번호>`. 갈래는 `w`(낱말), `p`(여러 낱말 표현: 구동사, 숙어, 표현, 연어가 한 갈래), `g`(문형). 뜻 번호는 1부터이고 같은 열쇠의 행이 여럿이면 파일에 나온 순서다. 정리 도구와 엑셀 가져오기가 같은 규칙을 쓴다.
 - 자료 안의 겹침은 정리본에서 합친다: 영어에서 두 시트 이상에 있는 표현 66개, 같은 낱말의 두 행 33개, 옛 올리기 형식 40행 가운데 본 자료에 있는 8개 [측정]. 같은 갈래면 한 행으로 합치고 예문을 모은다. 뜻은 사용자가 승인해 고친 값, 본 자료, 옛 올리기 형식의 순서로 이긴다.
-- 묶음과의 겹침: 덱은 열쇠로 센다. 만난 항목 가운데 같은 열쇠(중국어는 병음까지)의 것이 있으면 그 행은 `만남`으로 세고 낱말 확인에 내지 않는다. 뜻은 묶음의 것이 이긴다. 내장 대화 4편의 항목 78개 가운데 문형 7개를 뺀 71개에서 54개가 중국어 자료실에 있고 17개는 없다 [측정].
-- 덱으로 카드가 된 낱말이 나중에 시작한 묶음에 나오면: 그 묶음을 시작할 때 양쪽 다 뜻이 하나뿐인 같은 열쇠의 항목은 자료실 항목에 `aliasOf`를 붙여 묶음 항목으로 합친다. 묶음 항목에 그 방향의 카드가 없으면 카드를 옮기고, 있으면 묶음 쪽 카드를 남긴다. 뜻이 여럿이면 합치지 않는다.
+- 묶음과의 겹침: 덱은 열쇠로 센다. 시작한 묶음의 낱말·표현 가운데 같은 열쇠의 것이 있으면 그 행은 `만남`으로 세고 낱말 확인에 내지 않는다(중국어도 글자만 본다. 덱의 목록에는 읽기가 없고, 글자가 같은 다른 말을 놓치는 쪽이 카드가 둘 생기는 쪽보다 낫다). 뜻은 묶음의 것이 이긴다. 내장 대화 4편의 항목 78개 가운데 문형 7개를 뺀 71개에서 54개가 중국어 자료실에 있고 17개는 없다 [측정].
+- 덱으로 카드가 된 낱말이 나중에 시작한 묶음에 나오면: 그 묶음을 시작한 다음 학습일을 시작할 때 양쪽 다 뜻이 하나뿐인 같은 열쇠의 항목(중국어는 성조 뺀 읽기까지 같은 것)은 자료실 항목에 `aliasOf`를 붙여 묶음 항목으로 합친다. 묶음 항목에 그 방향의 카드가 없으면 카드를 옮기고, 있으면 묶음 쪽 카드를 남긴다. 뜻이 여럿이면 합치지 않는다.
 
 ### 1.9 덱 [결정: 목적별 덱. 규칙은 판단]
 
@@ -150,7 +150,7 @@
 낱말 덱의 하루
 
 1. 낱말 확인: 덱의 순서대로, 아직 만나지 않은 행의 첫 예문을 보여 준다(영어는 글자와 밑줄, 중국어는 소리). [답 보기] 후 [알았음] 또는 [몰랐음]. 둘 다 항목으로 올라오고, 몰랐음만 후보(우선순위 2, 방향은 덱의 방향, `srcRef`는 그 예문)가 된다. FSRS 판정이 아니며 첫 복습은 다음 학습일이다.
-2. 멈추는 때: 기다리는 후보가 하루 몫의 2배, 글·대화 구간의 시간, 덱의 낱말 소진. 예상 시간은 낱말 하나에 6초.
+2. 멈추는 때: 기다리는 후보가 하루 몫의 2배, 확인에 쓸 시간(낱말 덱만 켠 날은 하루 시간의 30%, 글·대화 덱과 함께인 날은 10%), 덱의 낱말 소진. 예상 시간은 낱말 하나에 6초. 확인의 시간은 글·대화 구간에 센다.
 3. 하루 몫: `올림(남은 추정 ÷ 목표일까지 남은 학습일)`, 최대 20. 남은 추정 = 기다리는 후보 + 확인 전 수 × 몰랐음 비율(확인 30개 전에는 1). 목표일이 없으면 덱의 복습 몫(초) ÷ 70.
 4. 새 카드 하루 20개는 모든 덱이 함께 쓴다. 순서: 써 보기에서 막힌 것 → 낱말 덱의 몫 → 나머지.
 5. 배분: 낱말 덱만 켜면 복습 70, 글·대화 30(낱말 확인), 써 보기 0. 글·대화 덱과 함께면 60, 30, 10이고 낱말 덱의 카드는 복습 상한의 절반까지 쓴다(남으면 다른 카드가 씀). 낱말 덱이 켜진 날은 5.11의 조정을 하지 않는다.
@@ -184,47 +184,56 @@
 
 형은 `src/engine/libraryTypes.ts`에 있다: `AttrBy`, `AttrValue`, `LibExample`, `LibEntry`, `Upload`, `Deck`, `DeckQuery`, `Table`, `Recognized`, `UploadPlan`, `UploadProblem`, `LibFile`, `DeckStatus`, `LibraryStore`.
 
-엔진이 내보내는 함수(E가 만들고 S, U가 쓴다)
+엔진이 내보내는 함수(`src/engine/index.ts`. 만들어져 있다)
 
 ```ts
-// src/engine/libkeys.ts
-keyOf(lang: Lang, lemma: string): string;                         // 1.8의 열쇠
+// libkeys.ts
+libKey(lang: Lang, lemma: string): string;                        // 1.8의 열쇠
 libId(lang: Lang, cls: 'w' | 'p' | 'g', key: string, sense: number): string;
-tagsOf(e: Pick<LibEntry, 'lang' | 'kind' | 'attrs' | 'by' | 'ex' | 'sense'>, colBy: Record<string, AttrBy>, extra?: string[]): string[];
-findForm(lang: Lang, lemma: string, text: string): [number, number][] | null;   // 예문 속 기본형의 자리(영어는 활용 꼬리 허용)
-// src/engine/upload.ts
+tagsOf(e: Pick<LibEntry, 'lang' | 'kind' | 'attrs' | 'by' | 'ex' | 'sense'>, colBy?: Record<string, AttrBy>, extra?: string[]): string[];
+matchTags(tags: string[], q: DeckQuery): boolean;                 // 저장 층의 members가 조건을 가릴 때 쓴다
+findForm(lang: Lang, lemma: string, text: string): [number, number][] | null;
+tonelessRead(read?: string): string;   isSure(by?: AttrBy): boolean;
+// upload.ts
 recognize(tables: Table[]): Recognized[];
 planUpload(rec: Recognized[], tables: Table[], opts: { lang: Lang; name: string; bytes: number; sha256: string; at: number;
-  region?: 'TW' | 'CN'; known: Record<string, { rev: number; clean: boolean }> }): UploadPlan;
+  region?: 'TW' | 'CN'; known: Record<string, Known> }): UploadPlan;
 checkLibFile(file: unknown): { ok: true; file: LibFile } | { ok: false; errors: string[] };
-// src/engine/decks.ts
-promote(e: LibEntry, src: string): { item: Item; variants: Variant[] };
-nextUnseen(s: Snapshot, deck: Deck, m: { ids: string[]; keys: string[] }, n: number): string[];   // 확인할 행의 id
+sumOf(entry): string;                                             // 내용의 확인값. 정리본의 행에는 저장 층이 붙인다
+// decks.ts
+promote(e: LibEntry, src: string, day?: number): { item: Item; variants: Variant[] };
+nextUnseen(s: Snapshot, deck: Deck, m: { ids: string[]; keys: string[] }, n: number): string[];
 deckStatus(s: Snapshot, deck: Deck, m: { ids: string[]; keys: string[]; noExample: number }, c: Clock): DeckStatus;
 makeDeck(s: Snapshot, d: Omit<Deck, 'id' | 'order' | 'createdDay'>, c: Clock): Changes;
 setDeck(s: Snapshot, id: string, patch: Partial<Pick<Deck, 'name' | 'on' | 'targetDay' | 'order'>>, c: Clock): Changes;
-adopt(s: Snapshot, e: LibEntry, c: Clock): Changes;               // 검색에서 '복습에 넣기': 올라오고 후보가 됨
+adopt(s: Snapshot, e: LibEntry, c: Clock): Changes;               // 검색에서 '복습에 넣기'
+wordsDeck(s: Snapshot): Deck | undefined;   WORDS;                // 켜진 낱말 덱, 배분과 어림값(feed 60 등)
+// deckday.ts
+checkOf(d: DayState): CheckStep | null;
+// notebook.ts
+attrsOf(item: Item, mark?: Mark): Record<string, AttrValue>;      // 묶음의 급수, 올라올 때의 속성, 붙인 속성을 합친 것
 ```
 
-하루 흐름에 더하는 형(E가 `dayTypes.ts`에)
+하루 흐름
 
-```ts
-// Step
-| { kind: 'check'; deck: Deck; entry: LibEntry; sentence: Sentence; index: number; total: number }
-// DayEvent
-| { type: 'check'; known: boolean }
-// Stage
-| { sec: 'text'; kind: 'CHECK'; deck: string }
-// homeSummary 반환에 추가
-deck: { id: string; name: string } | null;
-words: { id: string; name: string; met: number; total: number; targetDay?: number; lateDays: number } | null;
-minutes: { review: number; words: number; text: number; tryout: number };
-// Filter: aiToo 를 없애고 sure?: boolean.  Facets: attrs: Record<string, Record<string, number>>
-```
+- 낱말 확인은 `DayState.phase`의 새 값 `'check'`다(복습 다음, 글·대화 앞). `Step`과 `Stage`는 바꾸지 않았다.
+- 화면은 `checkOf(day)`를 먼저 본다. `CheckStep`(`kind: 'check'`, `deck`, `entry`, `item`, `sentence`, `index`, `total`, `ifMissed`)이 오면 낱말 확인 화면을 그리고 `{ type: 'check', known }`을 보낸다. `phase`가 `'check'`인 동안 `stepOf`는 오류를 던진다.
+- `homeSummary`에 `deck`(오늘의 글·대화 덱), `words`(`id`, `name`, `met`, `total`, `targetDay`, `lateDays`), `minutes.words`가 더해졌다.
+- `Filter.sure`(확인된 값만), `Filter.attrs`의 값 `'none'`(미지정), `Filter.deck`. `Filter.aiToo`는 형에 남아 있으나 쓰지 않는다. `Facets.attrs`는 이름 → 값 → `{ all, sure }`.
+- `Changes.items`, `variants`, `decks`를 저장해야 한다(올라온 항목, 합쳐진 항목의 `aliasOf`, 덱의 변경). 하루를 시작할 때의 `changes`에도 들어올 수 있다.
+- 형에 더한 선택 필드: `Item.lang`, `met`, `tags`, `check`. `DayRecord.words`, `deckNew`, `checked`. `Snapshot.uploads`(출처 이름을 읽는 데 씀). `LibEntry.sum`, `LibExample.at`. `Known`(`rev`, `clean`, `sum`, `upload`). `Upload.sheets[].cols[].by`는 `AttrBy`.
 
-- `tags`의 규칙: `lang:<언어>`, `kind:<word|expr|pattern>`, `sheet:<시트 종류>`, 속성마다 `<이름>:<값>`과 확인된 값이면 `<이름>!:<값>`도, 쓸 예문이 있으면 `use:deck`, 그 밖에 정리본이 준 토막(`tw:other`).
+저장 층이 지킬 것
+
+- `known(lang)`은 행마다 `sum`과 `upload`를 함께 준다. `save(plan)`은 `plan.entries`를 넣고 `plan.removed`를 지운다. 올린 파일의 id는 `up:<언어>:<파일 이름>`이다.
+- 정리본의 행은 속성 값마다 `by`를 가져야 한다(없는 값은 올라올 때 추정으로 본다). `tags`는 `tagsOf`의 규칙으로 만들고 `sheet:<종류>`와 `tw:other`를 더한다. 여러 값인 속성(`list`)은 `toefl|awl`처럼 `|`로 잇는다. 예문에 `at`을 주면 엔진이 자리를 찾지 않는다.
+- `members`는 `use:deck` 토막이 있는 행만 돌려주고, 조건에는 맞지만 그 토막이 없는 수를 `noExample`로 준다.
+
 - 덱의 순서는 저장 층이 정한다: `priority`는 P1, P2, P3, 없음의 순서 다음 `z` 큰 순 다음 `n`. 급수 속성 이름이면 값의 순서(LibFile.attrs의 `values`) 다음 `z`. `file`은 올린 순서와 `n`.
-- 화면의 접착(`src/ui/app.ts`): 하루를 시작하기 전에 켜진 낱말 덱에 대해 `members` → `nextUnseen(…, 60)` → `entries`로 `Snapshot.feed`를, `deckStatus`의 수로 `Snapshot.counts`를 채운다.
+
+화면의 접착(`src/ui/app.ts`)
+
+- 하루를 시작하기 전과 홈을 그리기 전에, 켜진 낱말 덱(`wordsDeck(s)`)에 대해 `members(deck)` → `nextUnseen(s, deck, m, WORDS.feed)` → `entries(ids)`를 `Snapshot.feed[deck.id]`에, `deckStatus`의 `total`과 `unseen`을 `Snapshot.counts[deck.id]`에 싣는다. `Snapshot.uploads`도 싣는다.
 
 ## 4. 작업
 
