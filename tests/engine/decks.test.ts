@@ -161,7 +161,7 @@ test('새 카드: 낱말 덱의 몫만큼만 오늘 카드가 되고 하루 20�
   assert.equal(eased.screens.flatMap((sc) => sc.targets).filter((k) => eased.cards[k]?.status === 'candidate').length, 4);
 });
 
-test('글·대화 덱과 함께: 복습 60%, 남은 시간은 글·대화 3 대 써 보기 1, 낱말 덱의 카드는 복습 상한의 절반까지', () => {
+test('글·대화 덱과 함께: 복습 60%, 남은 시간은 글·대화 3 대 써 보기 1, 낱말 덱의 새 카드는 덱의 카드가 복습 상한의 절반을 넘지 않을 때만', () => {
   const all = lib(200);
   const w = wordsWorld(all, { packs: true });
   const d0 = startDay(w.s, at(DAY));
@@ -175,8 +175,19 @@ test('글·대화 덱과 함께: 복습 60%, 남은 시간은 글·대화 3 대 
   w.s.cards.push(...due);
   feedOf(w, all);
   const d = startDay(w.s, at(DAY));
+  // 기한이 된 카드는 절반에 묶이지 않고 급한 순서로 상한까지 나온다. 새 카드는 없다
   const libSecs = d.screens.filter((sc) => sc.targets.every((k) => k.startsWith('en:'))).reduce((n, sc) => n + sc.est, 0);
-  assert.ok(libSecs <= 360 && libSecs > 360 - 12, `낱말 덱의 복습 예상 시간 ${libSecs}초`);
+  assert.ok(libSecs > 360 && libSecs <= 720, `낱말 덱의 복습 예상 시간 ${libSecs}초`);
+  assert.equal(d.screens.flatMap((sc) => sc.targets).filter((k) => d.cards[k]?.status === 'candidate').length, 0);
+  // 기한이 된 것이 절반에 못 미치면 남은 만큼만 새 카드가 든다: 기한 25장 275초, 새 카드 14초씩 6장이면 359초
+  w.s.cards = w.s.cards.slice(0, 25);
+  for (const e of all.slice(100, 130)) save(w, adopt(w.s, e, at(DAY - 1)));
+  const part = startDay(w.s, at(DAY));
+  const fresh = part.screens.flatMap((sc) => sc.targets).filter((k) => part.cards[k]?.status === 'candidate').length;
+  assert.equal(fresh, 5, '몫 5와 절반 상한 가운데 작은 쪽');
+  w.s.decks = w.s.decks!.map((x) => ({ ...x, targetDay: DAY + 2 }));
+  const pushed = startDay(w.s, at(DAY));
+  assert.equal(pushed.screens.flatMap((sc) => sc.targets).filter((k) => pushed.cards[k]?.status === 'candidate').length, 6, '몫이 20이어도 절반 상한까지');
   assert.equal(homeSummary(w.s, at(DAY)).words!.total, 200);
 });
 
@@ -421,7 +432,8 @@ test('모의 실행: 글·대화와 낱말 덱을 함께 켠 25일', () => {
       assert.ok(rec.newCards <= 20, `${i + 1}일째: 새 카드 ${rec.newCards}개`);
       assert.equal(new Set(r.refs).size, r.refs.length, `${i + 1}일째: 같은 문장이 하루에 두 번`);
       const libSecs = r.d.screens.filter((sc) => sc.targets[0]!.startsWith('en:')).reduce((n, sc) => n + sc.est * r.d.scale, 0);
-      if (r.d.course !== null) assert.ok(libSecs <= r.d.cap * WORDS.deckPart + 1, `${i + 1}일째: 낱말 덱의 복습 ${Math.round(libSecs)}초, 상한 ${r.d.cap}초`);
+      const libNew = r.d.screens.filter((sc) => sc.targets[0]!.startsWith('en:') && sc.est >= 14).length;
+      if (r.d.course !== null && libNew > 0) assert.ok(libSecs <= r.d.cap * WORDS.deckPart + 1, `${i + 1}일째: 새 낱말이 든 날 낱말 덱의 복습 ${Math.round(libSecs)}초, 상한 ${r.d.cap}초`);
       assert.ok(rec.secs.review + rec.secs.text + rec.secs.tryout <= minutes * 60 + 150, `${i + 1}일째: 하루 시간`);
       deckNew += rec.deckNew ?? 0;
       textNew += rec.newCards - (rec.deckNew ?? 0);
