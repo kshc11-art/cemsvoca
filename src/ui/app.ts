@@ -351,7 +351,7 @@ export function createApp(store: Store) {
     },
     /** 홈에서 '오늘은 여기까지': 멈추고 영수증을 보인다 */
     endDay(at: number): void {
-      if (isYesterdaysTap()) return;
+      if (state.isOutdated || isYesterdaysTap()) return;
       if (state.day && stopped(state.day, clock()) === null) return commit(NO_CHANGES, { day: null });
       this.move(at, { type: 'stop' });
       set({ view: 'day', now: clock() });

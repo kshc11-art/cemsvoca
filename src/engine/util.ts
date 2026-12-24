@@ -2,7 +2,7 @@ import type { Card, CardKey, Changes, Item, Mark, Pack, PackProgress, Stage } fr
 
 /** 엔진이 스스로 만든 상태에서 꺼내는 값. 없으면 상태가 깨진 것이다 */
 export function must<T>(v: T | undefined | null): T {
-  if (v === undefined || v === null) throw new Error('엔진 상태가 맞지 않음');
+  if (v === undefined || v === null) throw new Error('하던 자리의 내용이 맞지 않음');
   return v;
 }
 
