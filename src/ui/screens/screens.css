@@ -375,6 +375,12 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 [data-text='large'] .timebar i { grid-column: 1 / -1; }
 [data-text='large'] .group { grid-template-columns: minmax(0, 1fr); }
 [data-text='large'] :is(.group-chips, .deck-late) > button { block-size: auto; min-block-size: 44px; max-inline-size: 100%; white-space: normal; }
+/* 단추의 이름은 줄임표로 자르지 않고 줄을 바꾼다 */
+[data-text='large'] .astryx-button { block-size: auto; min-block-size: 44px; max-inline-size: 100%; }
+[data-text='large'] :is(.astryx-button > span, .astryx-button > span > span, .set-list button span) { white-space: normal; }
+[data-text='large'] .home-deck { text-align: start; }
+/* 나란한 세 칸은 줄을 바꿀 수 없어 글자의 크기에 끝을 둔다 */
+[data-text='large'] .astryx-segmented-control-item { padding-inline: 2px; font-size: min(var(--font-size-base), 40px); }
 [data-text='large'] .stamp { inset: auto -4px -10px auto; inline-size: 104px; }
 [data-text='large'] .first-scene { flex: 1 0 260px; }
 [data-text='large'] .nb-row:has(> button + button) { flex-wrap: wrap; padding-block-end: 12px; }
