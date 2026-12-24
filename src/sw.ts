@@ -3,7 +3,8 @@
 declare const PRECACHE: { version: string; app: [url: string, integrity: string][]; fonts: string[]; fontSet: string };
 
 const worker = self as unknown as ServiceWorkerGlobalScope;
-const PREFIX = 'cemsvoca-app:';
+// 'cems'로 시작하면 안 된다: 같은 주소의 옛 중국어 앱이 그 이름의 저장소를 모두 지운다.
+const PREFIX = 'voca-app:';
 const APP = `${PREFIX}${PRECACHE.version}`;
 const FONTS = `${PREFIX}fonts-${PRECACHE.fontSet}`; // 판이 바뀌어도 글꼴은 다시 받지 않는다.
 
