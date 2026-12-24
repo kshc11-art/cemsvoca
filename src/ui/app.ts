@@ -36,6 +36,8 @@ export const clock = (): Clock => ({ ms: Date.now(), tz: -new Date().getTimezone
 
 const EMPTY: Snapshot = { packs: [], variants: [], items: [], cards: [], progress: [], days: [], flags: [], marks: [], settings: { courses: [], minutes: 20, levels: {} } };
 const RECENT_DAYS = 7;
+/** 이만큼 누르지 않았으면 쉬다 온 것이다. 그 사이에 04시를 넘겼으면 지난 날을 이어 가지 않는다 */
+const BREAK_MS = 2 * 3_600_000;
 
 /** 오늘의 학습일. 기기 시계가 뒤로 가면 기록된 마지막 날(엔진과 같은 규칙) */
 export const todayIn = (s: Snapshot, c: Clock): number => Math.max(studyDay(c), ...s.days.map((r) => r.day));
@@ -75,6 +77,8 @@ export function partnerLines(step: Extract<Step, { kind: 'role' }>) {
 
 export function createApp(store: Store) {
   let state: AppState = { phase: 'loading', trouble: null, view: 'home', snapshot: EMPTY, recent: [], day: null, practice: null, now: clock() };
+  /** 하루나 연습의 화면을 마지막으로 누른 시각 */
+  let touchedAt = 0;
   const listeners = new Set<() => void>();
   const set = (part: Partial<AppState>) => {
     state = { ...state, ...part };
@@ -121,6 +125,28 @@ export function createApp(store: Store) {
     if (practice && (practice.day !== today || practiceStep(practice).kind === 'done')) commit(NO_CHANGES, { practice: null });
   }
 
+  /**
+   * 켜 둔 화면이 지난 날의 것이면 홈으로 간다. 마친 화면이거나 쉬다 왔을 때만이며, 쉬지 않고 04시를 넘기면 시작한 날로 이어 간다.
+   * 화면이 다시 보일 때와, 화면이 꺼지지 않은 채 다음 날이 되었을 수 있으므로 누를 때마다 본다.
+   */
+  function leaveOldDay(): boolean {
+    const { view, day, practice, snapshot } = state;
+    const c = clock();
+    const on = view === 'day' && day ? { day: day.day, isOver: day.phase === 'done' }
+      : view === 'practice' && practice ? { day: practice.day, isOver: practiceStep(practice).kind === 'done' }
+        : null;
+    if (!on || on.day === todayIn(snapshot, c) || (!on.isOver && c.ms - touchedAt < BREAK_MS)) return false;
+    show('home');
+    return true;
+  }
+
+  /** 켜 둔 홈이나 표현장의 단추가 어제의 것이면 오늘의 홈을 먼저 보인다 */
+  function isYesterdaysTap(): boolean {
+    if (todayIn(state.snapshot, clock()) === todayIn(state.snapshot, state.now)) return false;
+    show('home');
+    return true;
+  }
+
   function show(view: View): void {
     sound.reset();
     const now = clock();
@@ -153,6 +179,7 @@ export function createApp(store: Store) {
     /** 앱이 다시 보일 때 */
     wake(): void {
       if (state.phase !== 'ready') return;
+      if (leaveOldDay()) return;
       set({ now: clock() });
       if (state.view !== 'day' && state.view !== 'practice') closeOldDay();
     },
@@ -168,8 +195,9 @@ export function createApp(store: Store) {
 
     // ── 하루 ──
     openDay(): void {
-      closeOldDay();
+      if (isYesterdaysTap()) return;
       const now = clock();
+      touchedAt = now.ms;
       let day = state.day ?? startDay(state.snapshot, now);
       // 복습 도중에 멈춘 날은 멈춘 자리부터 이어 간다.
       if (day === state.day && day.phase === 'done' && isUnderway({ ...state, now })) day = dispatch(day, { type: 'more', at: day.seq }, now);
@@ -180,11 +208,14 @@ export function createApp(store: Store) {
     },
     /** 홈에서 '오늘은 여기까지': 멈추고 영수증을 보인다 */
     endDay(at: number): void {
+      if (isYesterdaysTap()) return;
       this.move(at, { type: 'stop' });
       set({ view: 'day', now: clock() });
     },
     /** at: 누른 화면의 seq. 같은 화면을 두 번 눌러도 한 번만 반영된다. 화면이 바뀌면 그 화면의 소리를 낸다 */
     move(at: number, e: DayMove): DayState | null {
+      if (leaveOldDay()) return null;
+      touchedAt = Date.now();
       const day = state.day;
       if (!day) return null;
       const next = dispatch(day, { ...e, at } as DayEvent, clock());
@@ -215,11 +246,14 @@ export function createApp(store: Store) {
     },
     openPractice(): void {
       if (!state.practice) return;
-      set({ view: 'practice' });
+      set({ view: 'practice', now: clock() });
+      touchedAt = state.now.ms;
       allowReload(false);
       playPractice(state.practice);
     },
     movePractice(at: number, e: PracticeMove): PracticeState | null {
+      if (leaveOldDay()) return null;
+      touchedAt = Date.now();
       const { practice, day } = state;
       if (!practice) return null;
       const next = practiceDispatch(practice, { ...e, at } as PracticeEvent, clock());
