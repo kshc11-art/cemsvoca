@@ -5,8 +5,10 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after, afterEach, before, beforeEach } from 'node:test';
+import { gzipSync } from 'node:zlib';
 import { build } from 'vite';
 import { ROOT, openPhone, startSite } from '../ui/lib/harness.mjs';
+import { DIR, KEY, REPO, startGithub, useGithub } from './github.ts';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const LIMIT = { timeout: 30_000 };
@@ -336,4 +338,66 @@ test('카드 5,000장: 복습 하나, 후보 열, 후보 서른의 지움, 옮�
   const slow = process.env.CI ? 3 : 1;
   assert.ok(time['복습'] < 50 * slow && time['후보 10'] < 50 * slow && time['후보 30 지움'] < 100 * slow && time['5장 옮김'] < 50 * slow, JSON.stringify(time));
   assert.deepEqual(phone.errors, []);
+});
+
+test('바로 받기: 실제 브라우저의 사전 요청을 지나 목록과 파일을 받고, 허용되지 않은 머리는 막힌다', LIMIT, async () => {
+  const words = Uint8Array.from({ length: 1_200_000 }, (_, i) => (i * 7919) % 251);
+  const github = await startGithub({ 'index.json': '{}', 'words-en.cemslib': words });
+  github.expires = '2028-03-14 05:12:34 UTC';
+  try {
+    const page = await open();
+    const got = await page.evaluate(async ([api, repo, dir, key]) => {
+      const feed = window.cems.device.githubFeed({ api });
+      const list = await feed.list({ repo, dir }, key);
+      const file = await feed.get({ repo, dir }, list.files[0], key);
+      const wrong = await feed.list({ repo, dir }, 'github_pat_wrong');
+      // GitHub이 브라우저에 허용하지 않은 머리를 붙이면 요청 전체가 막힌다: 대역이 진짜 사전 요청을 거친다는 확인
+      const extra = await fetch(`${api}/repos/${repo}/contents/${dir}`, { headers: { Authorization: `Bearer ${key}`, 'X-GitHub-Api-Version': '2022-11-28' } }).then(() => 'open', () => 'blocked');
+      return { names: list.files.map((f) => f.name), expires: list.keyExpires, size: file.bytes.length, wrong, extra };
+    }, [github.api, REPO, DIR, KEY]);
+    assert.deepEqual(got, { names: ['words-en.cemslib'], expires: '2028-03-14', size: 1_200_000, wrong: { ok: false, problem: 'bad-key', detail: '401' }, extra: 'blocked' });
+    assert.ok(github.seen.some((r) => r.method === 'OPTIONS'));
+    // GitHub은 60초 동안 저장해도 된다고 답한다. 방금 올린 파일이 바로 보여야 하므로 브라우저도 저장하지 않는다
+    github.files['words-en.cemslib'] = 'changed';
+    assert.equal(await page.evaluate(async ([api, repo, dir, key]) => (await window.cems.device.githubFeed({ api }).list({ repo, dir }, key)).files[0].size, [github.api, REPO, DIR, KEY]), 7);
+  } finally { await github.close(); }
+});
+
+test('바로 받기: 앱의 저장소에 이어진 길로 열쇠를 넣고, 목록을 보고, 받아 넣는다', LIMIT, async () => {
+  const github = await startGithub();
+  await useGithub(phone.context, github);
+  try {
+    let page = await open();
+    github.files['words-en.cemslib'] = gzipSync(await page.evaluate(() => JSON.stringify(window.cems.file(window.cems.manyEntries(300)))));
+    const got = await page.evaluate(async ([place, key]) => {
+      const { feed, secrets, loadSnapshot } = window.cems.store;
+      await loadSnapshot();
+      await secrets.set('github', key);
+      const list = await feed.look(place);
+      const { counts } = await feed.receive(place, list.feed.files[0]);
+      return { counts, got: (await loadSnapshot()).snapshot.settings.feed.got };
+    }, [{ repo: REPO, dir: DIR }, KEY]);
+    assert.deepEqual([got.counts, Object.keys(got.got)], [{ added: 300, changed: 0, same: 0 }, [`${DIR}/words-en.cemslib`]]);
+    await github.close();
+    page = await open();
+    assert.deepEqual(await page.evaluate((place) => window.cems.store.feed.look(place), { repo: REPO, dir: DIR }), { ok: false, problem: 'offline', detail: '' });
+  } finally { await github.close().catch(() => {}); }
+});
+
+test('바로 받기: 서비스 워커는 그 주소를 저장하지 않고 그대로 보낸다', LIMIT, async () => {
+  const github = await startGithub({ 'words-en.cemslib': 'made up' });
+  site.appDir = path.join(ROOT, 'app');
+  try {
+    const page = await phone.open();
+    await page.waitForFunction(() => navigator.serviceWorker.controller);
+    const ask = () => page.evaluate(async ([url, key]) => (await fetch(url, { cache: 'no-store', headers: { Authorization: `Bearer ${key}`, Accept: 'application/vnd.github.raw+json' } })).text(), [`${github.api}/repos/${REPO}/contents/${DIR}/words-en.cemslib`, KEY]);
+    assert.equal(await ask(), 'made up');
+    github.files['words-en.cemslib'] = 'changed';
+    assert.equal(await page.evaluate(async (api) => {
+      for (const name of await caches.keys()) for (const request of await (await caches.open(name)).keys()) if (request.url.startsWith(api)) return request.url;
+      return null;
+    }, github.api), null);
+    await github.close();
+    await assert.rejects(ask(), /Failed to fetch/, '저장해 둔 것으로 답하지 않는다');
+  } finally { await github.close().catch(() => {}); }
 });

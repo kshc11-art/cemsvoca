@@ -238,6 +238,9 @@ export type Settings = {
   lastBackupAt?: number;
   notebook?: { filter: Filter; sort: 'due' | 'recent' };
   ai?: { provider?: string; model?: string; key?: string };
+  /** 자료 바로 받기(0.5.0)에서 받은 것과 마지막 목록, 열쇠들. 형은 feedTypes.ts. 아직 쓰는 코드가 없다: secrets를 쓰기 전에 백업이 빼야 한다 */
+  feed?: FeedState;
+  secrets?: Secrets;
 };
 
 export type LogEntry = {
@@ -282,3 +285,5 @@ export type LogEntry = {
 export type * from './dayTypes.ts';
 export type * from './libraryTypes.ts';
 export type * from './readingTypes.ts';
+export type * from './feedTypes.ts';
+import type { FeedState, Secrets } from './feedTypes.ts';
