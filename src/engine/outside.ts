@@ -1,0 +1,54 @@
+import type { Card, Changes, DayState, PracticeState } from './types.ts';
+import { cardKey } from './util.ts';
+
+type Host = Pick<DayState, 'cards' | 'items' | 'screens' | 'changes'>;
+
+/**
+ * 하루나 연습 밖에서 생긴 변경(빼기, 다시 복습, 복습에 넣기, 뜻을 봄, 신고)을 진행 중인 상태에 접는다.
+ * 지금 화면과 지난 화면은 그대로 두고, 앞으로 나올 화면에서만 보류된 대상과 신고된 문장을 뺀다.
+ * 바뀐 것이 없으면 넘겨받은 상태를 그대로 돌려준다.
+ */
+function fold<T extends Host>(h0: T, ch: Changes, at: number, ghosts: string[] = []): { next: T; ghosts: string[] } | null {
+  const h = structuredClone(h0);
+  let touched = false;
+  const same = (a: Card | undefined, b: Card) => a !== undefined && JSON.stringify(a) === JSON.stringify(b);
+  for (const card of ch.cards) {
+    const key = cardKey(card);
+    if (!h.items[card.itemId] || same(h.cards[key], card)) continue;
+    h.cards[key] = card;
+    ghosts = ghosts.filter((k) => k !== key);
+    touched = true;
+  }
+  for (const k of ch.removedCards) {
+    if (!h.cards[cardKey(k)]) continue;
+    delete h.cards[cardKey(k)];
+    touched = true;
+  }
+  // 직전 사건의 changes를 다시 써도 옛 사본이 덮지 않게 한다
+  const fresh = new Map(ch.cards.map((c) => [cardKey(c), c]));
+  const gone = new Set(ch.removedCards.map(cardKey));
+  h.changes.cards = h.changes.cards.filter((c) => !gone.has(cardKey(c))).map((c) => fresh.get(cardKey(c)) ?? c);
+  const flagged = new Set(ch.flags.filter((f) => !f.resolved).map((f) => f.sentenceRef));
+  const live = (key: string) => h.cards[key] !== undefined && h.cards[key].status !== 'suspended';
+  const before = JSON.stringify(h.screens);
+  h.screens = h.screens.flatMap((s, i) => {
+    if (i <= at) return [s];
+    const targets = s.targets.filter(live);
+    return targets.length && !flagged.has(s.sentence.ref) ? [{ ...s, targets }] : [];
+  });
+  if (!touched && JSON.stringify(h.screens) === before && JSON.stringify(h.changes.cards) === JSON.stringify(h0.changes.cards)) return null;
+  return { next: h, ghosts };
+}
+
+/** 진행 중인 하루에 접는다. seq와 화면 순서는 바뀌지 않는다. 북마크와 메모는 하루와 관계없다 */
+export function applyToDay(d: DayState, ch: Changes): DayState {
+  // 복습이 닫힌 후에는 남은 화면이 '더 하기'로만 나온다. 그때도 앞의 화면만 고친다
+  return fold(d, ch, d.phase === 'review' ? d.screenAt : d.screenAt - 1)?.next ?? d;
+}
+
+/** 진행 중인 연습에 접는다 */
+export function applyToPractice(p: PracticeState, ch: Changes): PracticeState {
+  const r = fold(p, ch, p.at, p.outside);
+  if (!r) return p;
+  return { ...r.next, outside: r.ghosts, limit: Math.min(r.next.limit, r.next.screens.length) };
+}

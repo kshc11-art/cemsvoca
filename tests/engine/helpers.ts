@@ -134,6 +134,8 @@ export function open(w: World, day: number, from = 0) {
   const api = {
     get d() { return d; },
     get step() { return stepOf(d); },
+    /** 밖에서 고친 상태로 바꾼다 */
+    replace(next: DayState) { d = next; },
     /** 사건을 보낸다. 반영되었으면 참 */
     send(e: Bare, secs = 5): boolean {
       t += secs;

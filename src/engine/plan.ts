@@ -5,7 +5,7 @@ import {
 import { studyDay } from './day.ts';
 import { nextDay } from './memory.ts';
 import { cardKey, courseOf, must, newProgress } from './util.ts';
-import { buildIndex } from './sentences.ts';
+import { buildIndex, hasSentence } from './sentences.ts';
 import { expired } from './candidates.ts';
 import { buildReview } from './review.ts';
 import { settle, stagesFor } from './lesson.ts';
@@ -153,9 +153,13 @@ export function startDay(s: Snapshot, c: Clock): DayState {
   for (const sc of screens) for (const sp of sc.sentence.spans) take(sp.item);
   const working: Record<string, Card> = {};
   const others = new Array<number>(FORECAST_DAYS).fill(0);
+  const noSentence: string[] = [];
   for (const card of cards) {
-    if (items[card.itemId]) working[cardKey(card)] = card;
-    else if (card.status === 'active' && nextDay(card) !== undefined) {
+    const usable = hasSentence(card, index);
+    if (items[card.itemId]) {
+      working[cardKey(card)] = card;
+      if (!usable) noSentence.push(cardKey(card));
+    } else if (usable && card.status === 'active' && nextDay(card) !== undefined) {
       const n = Math.max(1, nextDay(card)! - day);
       if (n <= FORECAST_DAYS) others[n - 1] = (others[n - 1] ?? 0) + 1;
     }
@@ -170,7 +174,7 @@ export function startDay(s: Snapshot, c: Clock): DayState {
     total, cap, scale, screens, screenAt: 0, reviewClosed: false,
     stages, stageAt: -1, doneStages: [], extra: false, pos: 0,
     nextPack: nextPack?.id ?? null, packLeft: waiting.length, cand0, holdOver: streak >= HOLD_DAYS,
-    packs, items, cards: working, progress,
+    packs, items, cards: working, noSentence, progress,
     met: Object.keys(items).filter((id) => metAll.has(id)), looked: [], touched: [], doneLabels: [],
     tally: { known: 0, missed: 0, added: 0, ok: 0, other: 0, stuck: 0 },
     others, logBase: c.ms, logN: 0,

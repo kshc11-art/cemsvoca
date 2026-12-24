@@ -1,10 +1,11 @@
 import type { Clock, DaySummary, DayState, Pack, ReviewScreen, Snapshot, Stage, Step, TryoutTarget } from './types.ts';
 import { FORECAST_DAYS } from './constants.ts';
 import { dueAfter, isDue, nextDay } from './memory.ts';
-import { keyOf, must, stageLabel, stepLabel } from './util.ts';
+import { cardKey, keyOf, must, stageLabel, stepLabel } from './util.ts';
 import { current, liveTargets, ownLines } from './lesson.ts';
 import { canMore } from './session.ts';
-import { startDay, todayOf } from './plan.ts';
+import { startDay, startedPacks, todayOf } from './plan.ts';
+import { buildIndex, hasSentence } from './sentences.ts';
 import { notebookCounts } from './notebook.ts';
 
 /** 지금 보여 줄 화면 */
@@ -50,7 +51,7 @@ function summaryOf(d: DayState): DaySummary {
   const counts = [...d.others];
   for (const card of Object.values(d.cards)) {
     const next = nextDay(card);
-    if (card.status !== 'active' || next === undefined) continue;
+    if (card.status !== 'active' || next === undefined || d.noSentence.includes(cardKey(card))) continue;
     const n = Math.max(1, next - d.day);
     if (n <= FORECAST_DAYS) counts[n - 1] = (counts[n - 1] ?? 0) + 1;
   }
@@ -91,6 +92,7 @@ export function homeSummary(s: Snapshot, c: Clock): {
 } {
   const d = startDay(s, c);
   const day = todayOf(s, c);
+  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags);
   // 오늘 차례가 될 수 있는 단계만 센다: 새 상황은 다시 듣는 날이나 줄여 가는 묶음에서만 나온다
   const reachable = (st: Stage) => {
     if (st.sec === 'text' || st.kind === 'role') return true;
@@ -107,7 +109,7 @@ export function homeSummary(s: Snapshot, c: Clock): {
   return {
     course: d.course,
     minutes: { review: Math.round(reviewSecs / 60), text: mins('text'), tryout: mins('tryout') },
-    dueItems: s.cards.filter((x) => isDue(x, day)).length,
+    dueItems: s.cards.filter((x) => isDue(x, day) && !d.noSentence.includes(cardKey(x)) && (d.cards[cardKey(x)] !== undefined || hasSentence(x, index))).length,
     pack: pack && p && first
       ? { id: pack.id, title: pack.title, titleKo: pack.titleKo ?? null, studyDay: p.days + (p.lastDay === day ? 0 : 1), stepLabel: stageLabel(first, pack) }
       : null,

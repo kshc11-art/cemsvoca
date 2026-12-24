@@ -164,6 +164,8 @@ export type DayState = {
   packs: Record<string, Pack>;
   items: Record<string, Item>;
   cards: Record<string, Card>;
+  /** 쓸 문장이 남지 않아 예정에 세지 않는 카드(6.4) */
+  noSentence: string[];
   progress: Record<string, PackProgress>;
   /** 이전 묶음에서 이미 만난 항목(재조회율) */
   met: string[];

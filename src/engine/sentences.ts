@@ -42,6 +42,11 @@ export function buildIndex(packs: Pack[], variants: Variant[], started: Set<stri
   return idx;
 }
 
+/** 쓸 문장이 하나라도 있는 카드인지(6.4). 없으면 기한으로 세지 않는다 */
+export function hasSentence(card: Card, index: SentenceIndex): boolean {
+  return (index.byItem[card.itemId] ?? []).some((s) => card.dir !== 'produce' || cueOf(s, card.itemId));
+}
+
 export function cueOf(s: Sentence, itemId: string): string | undefined {
   return s.spans.find((sp) => sp.item === itemId && sp.cue)?.cue;
 }

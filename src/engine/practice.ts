@@ -3,7 +3,7 @@ import type {
 } from './types.ts';
 import { dueAfter, isDue, nextDay, retrievability } from './memory.ts';
 import { blankRecord, emptyChanges, startedPacks, todayOf } from './plan.ts';
-import { buildIndex } from './sentences.ts';
+import { buildIndex, hasSentence } from './sentences.ts';
 import { buildReview } from './review.ts';
 import { log, reviewGrade, saidOtherwise } from './grading.ts';
 import { selection, statusOf } from './notebook.ts';
@@ -21,14 +21,16 @@ function plan(s: Snapshot, recent: LogEntry[], f: Filter, c: Clock): Plan {
   const today = todayOf(s, c);
   const rec = s.days.find((r) => r.day === today);
   const { rows, packOf } = selection(s, recent, f, today);
+  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags);
   const queue: Card[] = [];
   const outside: string[] = [];
   const itemMap: Record<string, Item> = {};
   for (const row of rows) {
     itemMap[row.item.id] = row.item;
-    const own = s.cards.filter((k) => k.itemId === row.item.id && k.status !== 'suspended');
+    const own = s.cards.filter((k) => k.itemId === row.item.id && k.status !== 'suspended' && hasSentence(k, index));
     // 상태나 방향으로 걸렀으면 그 카드만 묻는다
     const picked = own.filter((k) => (!f.dir?.length || f.dir.includes(k.dir)) && (!f.status?.length || f.status.includes(statusOf(k, today))));
+    // 보류되었거나 쓸 문장이 없는 카드는 묻지 않는다
     queue.push(...picked);
     if (s.cards.some((k) => k.itemId === row.item.id)) continue;
     const dir = packOf.get(row.item.id)?.kind === 'reading' ? 'read' : 'listen';
@@ -40,7 +42,7 @@ function plan(s: Snapshot, recent: LogEntry[], f: Filter, c: Clock): Plan {
   const rank = (k: Card) => ORDER.indexOf(outside.includes(cardKey(k)) ? 'none' : statusOf(k, today));
   queue.sort((a, b) => rank(a) - rank(b) || retrievability(a, today) - retrievability(b, today) || (cardKey(a) < cardKey(b) ? -1 : 1));
   const screens = buildReview({
-    cards: [], queue, items: itemMap, index: buildIndex(s.packs, s.variants, startedPacks(s), s.flags), today,
+    cards: [], queue, items: itemMap, index, today,
     cap: Infinity, scale: 1, newLeft: Infinity, idPrefix: `p${today}-${c.ms}-`, usedRefs: rec?.usedRefs, maxScreens: PLAN_MAX,
   });
   return { items: rows.length, screens, cards: Object.fromEntries(queue.map((k) => [cardKey(k), k])), outside, itemMap, blocked: rec?.started === true && !rec.done };
@@ -74,6 +76,9 @@ export function startPractice(s: Snapshot, recent: LogEntry[], f: Filter, c: Clo
   };
 }
 
+/** 도중에 보류되거나 지워진 카드는 판정하지 않는다 */
+const live = (p: PracticeState, s: PlannedScreen) => s.targets.filter((k) => p.cards[k] !== undefined && p.cards[k].status !== 'suspended');
+
 const over = (p: PracticeState) => p.stopped || p.at >= p.limit;
 
 export function practiceStep(p: PracticeState): PracticeStep {
@@ -89,7 +94,7 @@ export function practiceStep(p: PracticeState): PracticeStep {
   const s = must(p.screens[p.at]);
   const screen: ReviewScreen = {
     id: s.id, dir: s.dir, sentence: s.sentence, cue: s.cue, hinted: s.hinted,
-    targets: s.targets.map((key) => {
+    targets: live(p, s).map((key) => {
       const card = must(p.cards[key]);
       const item = must(p.items[card.itemId]);
       // 후보와 복습 밖 항목은 연습으로 카드가 되지 않는다
@@ -124,7 +129,7 @@ export function practiceDispatch(p0: PracticeState, e: PracticeEvent, c: Clock):
     extra.screens++;
     p.record.usedRefs = [...new Set([...(p.record.usedRefs ?? []), screen.sentence.ref])];
     if (e.type === 'flag') p.changes.flags.push({ sentenceRef: screen.sentence.ref, at: c.ms, kind: 'odd', resolved: false });
-    else for (const key of screen.targets) judge(p, e, c, key, screen, stay);
+    else for (const key of live(p, screen)) judge(p, e, c, key, screen, stay);
     p.at++;
   }
   p.seq++;
