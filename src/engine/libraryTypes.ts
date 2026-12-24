@@ -73,6 +73,9 @@ export type LibEntry = {
   n: number;
 };
 
+/** 속성 이름 → 화면 이름과 값의 순서, 출처 이름 */
+export type AttrLabels = Record<string, { label: string; values: string[]; src?: string }>;
+
 export type Upload = {
   id: string;
   name: string;
@@ -81,6 +84,8 @@ export type Upload = {
   at: number;
   lang: Lang;
   region?: 'TW' | 'CN';
+  /** 정리본이 준 속성의 화면 이름과 값의 순서. 덱의 순서와 필터의 표시에 쓴다 */
+  attrs?: AttrLabels;
   sheets: { name: string; kind: string; rows: number; cols: Record<string, { to: string; by: AttrBy; src?: string }> }[];
 };
 
@@ -115,8 +120,7 @@ export type LibFile = {
   lang: Lang;
   name: string;
   madeAt: string;
-  /** 속성 이름 → 화면 이름과 값의 순서 */
-  attrs: Record<string, { label: string; values: string[]; src?: string }>;
+  attrs: AttrLabels;
   entries: Omit<LibEntry, 'upload' | 'n' | 'clean' | 'sum'>[];
 };
 
