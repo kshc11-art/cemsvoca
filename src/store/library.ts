@@ -115,19 +115,29 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
   const rowsOf = (tx: IDBTransaction, lang: Lang) => ask<LibEntry[]>(tx.objectStore('library').index('tags').getAll(IDBKeyRange.only(`lang:${lang}`)));
 
   /**
-   * 이미 올라온 항목의 뜻과 예문도 바뀐 행을 따라간다. 카드와 기록은 그대로다.
+   * 이미 올라온 항목의 뜻과 예문도 자료의 행을 따라간다. 카드와 기록은 그대로다. 행이 바뀌었는지가 아니라 항목이 행과 다른지를 본다:
+   * 자료를 지웠다 받거나, 빠졌던 행이 돌아오거나, 도중에 어긋난 것도 다시 받으면 맞는다.
+   * 바꾸는 문장은 그 행의 예문(`v:<행>:<번호>`)뿐이다. 지운 글에서 남긴 문장(`v:<글>/<줄>:<항목>`)은 카드의 하나뿐인 문장일 수 있고 되살릴 수 없다.
    * '문장 제외'는 글에 붙은 것이다: 고치거나 뺀 예문은 풀고, 그대로인 예문은 자리(ID)가 바뀌어도 제외된 채 둔다.
    */
-  async function follow(tx: IDBTransaction, changed: LibEntry[], src: string): Promise<void> {
+  async function follow(tx: IDBTransaction, rows: LibEntry[], src: string): Promise<void> {
     const [items, variants, flags] = [tx.objectStore('items'), tx.objectStore('variants'), tx.objectStore('flags')];
-    const have = new Set(changed.length ? await ask(items.getAllKeys()) : []);
-    for (const entry of changed.filter((e) => have.has(e.id))) {
-      const old = await ask<Item>(items.get(entry.id));
-      if (old.by !== 'library') continue;
+    // 한 번에 읽는다. 만난 말마다 물으면 1,500개에 0.6초가 걸리고 그동안 답을 저장하지 못한다
+    const met = new Map((await ask<Item[]>(items.getAll())).filter((it) => it.by === 'library').map((it) => [it.id, it]));
+    const sentences = new Map<string, Variant[]>();
+    for (const v of await ask<Variant[]>(variants.getAll())) if (met.has(v.item)) sentences.set(v.item, [...(sentences.get(v.item) ?? []), v]);
+    for (const entry of rows) {
+      const old = met.get(entry.id);
+      if (!old) continue;
       const next = promote(entry, src, old.met);
-      items.put({ ...next.item, ...(old.aliasOf && { aliasOf: old.aliasOf }) });
+      const item = { ...next.item, ...(old.aliasOf && { aliasOf: old.aliasOf }) };
+      if (!same(item, old)) items.put(item);
+      const all = sentences.get(entry.id) ?? [];
+      const own = all.filter(({ id }) => id.startsWith(`v:${entry.id}:`));
+      // 새 판에 예문이 없고 남긴 문장도 없으면 앞의 예문을 둔다: 문장이 없는 카드는 다시 나오지 않는다(행이 통째로 빠졌을 때와 같다)
+      if (same(own, next.variants) || (!next.variants.length && own.length === all.length)) continue;
       const left = new Map<string, Flag>();
-      for (const { id, text } of await ask<Variant[]>(variants.index('item').getAll(IDBKeyRange.only(entry.id)))) {
+      for (const { id, text } of own) {
         const flag = await ask<Flag | undefined>(flags.get(id));
         if (flag && !flag.resolved) left.set(text, flag);
         variants.delete(id);
@@ -168,7 +178,7 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
         // 미리 보기를 만든 뒤에 다른 창이 정리본을 넣었어도 정리본이 이긴다.
         const own = entries.filter((entry) => !rows.get(entry.id)?.clean);
         for (const entry of own) store.put(entry);
-        await follow(tx, own.filter((entry) => rows.has(entry.id) && rows.get(entry.id)!.sum !== entry.sum), upload.name);
+        await follow(tx, own, upload.name);
         for (const id of removed) if (rows.get(id)?.upload === upload.id && !rows.get(id)?.clean) store.delete(id);
         tx.objectStore('uploads').put(upload);
       }
@@ -179,18 +189,18 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
       const upload = `lib:${file.lang}:${file.name}`;
       const rows = new Map((await rowsOf(tx, file.lang)).map((e) => [e.id, e]));
       const counts = { added: 0, changed: 0, same: 0 };
-      const changed: LibEntry[] = [];
+      const now: LibEntry[] = [];
       file.entries.forEach((entry, n) => {
         const old = rows.get(entry.id);
         const sum = sumOf(entry);
-        const same = old?.clean === true && old.sum === sum;
-        counts[!old ? 'added' : same ? 'same' : 'changed'] += 1;
-        const row: LibEntry = { ...entry, rev: !old ? entry.rev : same ? old.rev : Math.max(old.rev + 1, entry.rev), sum, upload, n, clean: true };
-        if (!same || old.n !== n || old.upload !== upload) store.put(row);
-        if (old && !same) changed.push(row);
+        const isSame = old?.clean === true && old.sum === sum;
+        counts[!old ? 'added' : isSame ? 'same' : 'changed'] += 1;
+        const row: LibEntry = { ...entry, rev: !old ? entry.rev : isSame ? old.rev : Math.max(old.rev + 1, entry.rev), sum, upload, n, clean: true };
+        if (!isSame || old.n !== n || old.upload !== upload) store.put(row);
+        now.push(row);
         rows.delete(entry.id);
       });
-      await follow(tx, changed, file.name);
+      await follow(tx, now, file.name);
       // 같은 이름의 정리본에 이제 없는 행. 이미 올라온 항목은 items에 남는다.
       for (const [id, row] of rows) if (row.upload === upload) store.delete(id);
       const cols = Object.fromEntries(Object.entries(file.attrs).map(([name, a]) => [name, { to: `attr:${name}`, by: a.src ? 'source' as const : 'guess' as const, ...(a.src && { src: a.src }) }]));
@@ -272,6 +282,9 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     }),
   };
 }
+
+/** 저장한 것과 같은지. 칸의 차례만 다르면 다르다고 보고 한 번 더 쓴다 */
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 const compareText = (a: string, b: string) => (a === b ? 0 : a < b ? -1 : 1);
 
