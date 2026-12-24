@@ -5,7 +5,7 @@ import type { Card, DictEntry, LibEntry, Pack, ReadStep, Sense, Snapshot } from 
 import { checkOf, deckOfDay, dispatch, homeSummary, makeDeck, markItem, notebook, notebookCounts, readOf, removeText, restoreLost, setDeck, startDay, stepOf, tagsOf } from '../../src/engine/index.ts';
 import { TEXT, applyFound, chunkLines, cutsOf, findInText, lookup, lookupKeys, planText, sentencesOf } from '../../src/engine/reading.ts';
 import { countWords, lemmaKeys, phraseKeys, phraseKeysOf } from '../../src/engine/forms.ts';
-import { ZH, ace, at, builtin, runDay, save, world } from './helpers.ts';
+import { ZH, ace, at, beginner, builtin, runDay, save, world } from './helpers.ts';
 import { buildIndex } from '../../src/engine/sentences.ts';
 import { buildReview } from '../../src/engine/review.ts';
 
@@ -469,15 +469,52 @@ test('질문도 새 상황도 상황 문구도 없는 대화 묶음(기계로 �
   const w = world([bare]);
   const kinds: string[] = [];
   let last = DAY;
+  const opens = beginner(new Set());
   for (let i = 0; i < 4 && w.s.progress[0]?.status !== 'done'; i++) {
     last = DAY + i;
-    kinds.push(...runDay(w, last, ace).steps.map((s) => s.kind));
+    kinds.push(...runDay(w, last, opens).steps.map((s) => s.kind));
   }
-  assert.deepEqual([...new Set(kinds)], ['listen', 'lines', 'shadow', 'role', 'done']);
-  assert.deepEqual([w.s.progress[0]!.status, w.s.progress[0]!.step, w.s.progress[0]!.firstListen], ['done', 'END', undefined]);
+  assert.deepEqual([...new Set(kinds)].filter((k) => k !== 'review'), ['listen', 'lines', 'shadow', 'role', 'done']);
+  assert.deepEqual([w.s.progress[0]!.status, w.s.progress[0]!.step, w.s.progress[0]!.firstListen, w.s.progress[0]!.short], ['done', 'END', undefined, undefined]);
   // 뜻을 연 것은 듣기 카드가 되고, 말하기 카드는 생기지 않는다(상황 문구가 없어 물을 수 없다)
-  assert.ok(w.s.cards.every((c) => c.dir !== 'produce'));
-  assert.ok(last <= DAY + 2);
+  assert.ok(w.s.cards.length > 0 && w.s.cards.every((c) => c.dir !== 'produce'));
+  assert.equal(last, DAY + 1, '이틀에 마친다');
+  // 뜻을 하나도 열지 않으면 아는 대화로 보고 따라 말하기를 건너뛰어 하루에 마친다
+  const w2 = world([structuredClone(bare)]);
+  const one = runDay(w2, DAY, ace);
+  assert.deepEqual([...new Set(one.steps.map((s) => s.kind))], ['listen', 'lines', 'role', 'done']);
+  assert.deepEqual([w2.s.progress[0]!.status, w2.s.progress[0]!.short], ['done', true]);
+});
+
+test('하루에 한 묶음을 마치고 다음 묶음을 시작하면 영수증이 묶음마다 제목과 단계를 따로 보인다', () => {
+  const short = (n: number): Pack => {
+    const p: Pack = structuredClone(builtin()[0]!);
+    delete p.questions;
+    delete p.tryouts;
+    return { ...p, id: `zh.d.test-${n}`, title: `짧은 대화 ${n}`, order: n, lines: p.lines.slice(0, 4) };
+  };
+  const w = world([short(1), short(2)], 30);
+  // 첫날 뜻을 열어 이틀짜리가 된 대화를 둘째 날 마치고, 같은 날 다음 대화를 시작한다
+  runDay(w, DAY, beginner(new Set()));
+  const home = homeSummary(w.s, at(DAY + 1));
+  assert.deepEqual([home.pack?.title, home.then?.title], ['짧은 대화 1', '짧은 대화 2']);
+  const r = runDay(w, DAY + 1, ace);
+  const sum = r.steps.at(-1)!;
+  assert.ok(sum.kind === 'done');
+  assert.deepEqual(sum.summary.packs!.map((p) => [p.title, p.stepLabels[0]]), [['짧은 대화 1', '다시 듣기'], ['짧은 대화 2', '처음 듣기']]);
+  assert.equal(sum.summary.packTitle, '짧은 대화 1');
+});
+
+test('교체 문장에 함께 든 다른 항목(more)은 그 항목들의 문장으로도 센다. 없는 옛 자료는 전과 같다', () => {
+  const pack = builtin()[0]!;
+  const [a, b] = pack.items.filter((it) => it.kind === 'word');
+  const v = { id: 'v:x:01', item: a!.id, text: '這是一個新的句子。', ko: '새 문장', r: [[0, 1]] as [number, number][] };
+  const count = (more?: { item: string; r: [number, number][] }[]) => {
+    const idx = buildIndex([pack], [{ ...v, ...(more ? { more } : {}) }], new Set(), []);
+    return [idx.byItem[a!.id]?.length ?? 0, idx.byItem[b!.id]?.length ?? 0];
+  };
+  assert.deepEqual(count(), [1, 0]);
+  assert.deepEqual(count([{ item: b!.id, r: [[2, 3]] }]), [1, 1]);
 });
 
 test('0.3.0의 기록: 새 칸이 없는 진행, 표시, 하루 기록으로도 하루가 열리고 읽기가 돌아간다', () => {

@@ -123,6 +123,8 @@ export type DaySummary = {
   newCards: number;
   packTitle: string | null;
   stepLabels: string[];
+  /** 오늘 다룬 묶음마다의 제목과 단계. 한 묶음을 마치고 다음 묶음을 시작한 날은 둘이다 */
+  packs?: { id: string; title: string; stepLabels: string[] }[];
   minutes: number;
   secs: Secs;
   tryouts: { ok: number; other: number; stuck: number };
@@ -240,6 +242,8 @@ export type DayState = {
   changes: Changes;
   /** 낱말 덱의 낱말 확인(5.17). 켜진 낱말 덱이 없으면 없다 */
   check?: DayCheck;
+  /** 오늘 한 단계의 이름을 묶음마다(하루에 한 묶음을 마치고 다음 묶음을 시작할 수 있다) */
+  doneBy?: Record<string, string[]>;
   /** 오늘 읽은 것(영수증). lookups는 그 글에서 지금까지 뜻을 연 수 */
   read?: { packId: string; again: boolean; words: number; wpm: number | null; lastWpm: number | null; lookups: number }[];
   /** 오늘 아침 14학습일이 지나 빠진 후보의 수 */

@@ -92,6 +92,7 @@ function summaryOf(d: DayState): DaySummary {
     known: d.tally.known, missed: d.tally.missed, added: d.tally.added, newCards: d.record.newCards,
     packTitle: d.touched[0] ? must(d.packs[d.touched[0]]).title : d.record.checked ? d.check?.deck.name ?? null : null,
     stepLabels: d.doneLabels,
+    packs: d.touched.map((id) => ({ id, title: must(d.packs[id]).title, stepLabels: d.doneBy?.[id] ?? [] })),
     minutes: Math.round((review + text + tryout) / 60),
     secs: d.record.secs,
     tryouts: { ok: d.tally.ok, other: d.tally.other, stuck: d.tally.stuck },
@@ -156,6 +157,8 @@ export function homeSummary(s: Snapshot, c: Clock): {
   minutes: { review: number; text: number; tryout: number; words: number };
   dueItems: number;
   pack: { id: string; title: string; titleKo: string | null; studyDay: number; stepLabel: string } | null;
+  /** 오늘 그 묶음을 마치면 이어서 시작할 수 있는 다음 묶음(시간이 남을 때) */
+  then: { id: string; title: string } | null;
   tryouts: number;
   doneToday: boolean;
   /** 표현장의 표현 수와 오늘 기한인 표현 수 */
@@ -186,6 +189,9 @@ export function homeSummary(s: Snapshot, c: Clock): {
   const first = stages.find((st) => st.sec === 'text') ?? stages.find((st) => plan.progress[st.pack]?.status === 'active') ?? stages[0];
   const pack = first ? must(plan.packs[first.pack]) : null;
   const p = pack ? must(plan.progress[pack.id]) : null;
+  // 오늘 마지막 날인 묶음(다시 듣는 날, 줄여 가는 묶음, 읽던 글) 다음에는 새 묶음이 이어질 수 있다
+  const ends = p?.status === 'active' && (p.short === true || ['D4', 'D5', 'R1', 'NOW', 'READ', 'CHUNK'].includes(p.step));
+  const then = ends && plan.nextPack && plan.nextPack !== pack?.id ? plan.packs[plan.nextPack] ?? null : null;
   const reviewSecs = d.screens.reduce((n, sc) => n + sc.est * d.scale, 0);
   const textDeck = (s.decks ?? []).find((x) => x.id === d.record.deck);
   const wd = (s.decks ?? []).find((x) => x.id === d.record.words && x.on) ?? deckOfDay(s, d.course);
@@ -215,6 +221,7 @@ export function homeSummary(s: Snapshot, c: Clock): {
     pack: pack && p && first
       ? { id: pack.id, title: pack.title, titleKo: pack.titleKo ?? null, studyDay: p.days + (p.lastDay === day ? 0 : 1), stepLabel: stageLabel(first, pack) }
       : null,
+    then: then ? { id: then.id, title: then.title } : null,
     tryouts: stages.filter((st) => st.sec === 'tryout').length,
     doneToday: s.days.some((r) => r.day === day && r.done),
     notebook: notebookCounts(s, day),
