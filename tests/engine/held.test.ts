@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, Dir } from '../../src/engine/index.ts';
-import { practiceDispatch, practiceStep, startDay, startPractice } from '../../src/engine/index.ts';
+import { dueOn, homeSummary, memoryOf, notebook, peekItem, practiceDispatch, practiceStep, startDay, startPractice } from '../../src/engine/index.ts';
 import { ace, at, blankProgress, cardOf, dayRec, fixture, open, runDay, save, world, type World } from './helpers.ts';
 
 const T = 900;
@@ -87,4 +87,26 @@ test('0.2.0에서 저장한 하루(heldToday 없음)를 이어 가도 완료 요
   const end = day.finish();
   assert.ok(end.kind === 'done' && end.summary.held.length === 0);
   void runDay;
+});
+
+test('5.9 돌아올 날이 된 표현은 하루를 시작하기 전에도 어디서나 기한으로 보임: 홈, 표현장, 자세히, 연습', () => {
+  const held = card(ID, 'L5', { status: 'suspended', heldBy: 'misses', heldDay: T - 14, lapses: 4, dueDay: T - 13, lastDay: T - 14, lastGrade: 1 });
+  const w = met([held, card('zh:喝:o1', 'L1')]);
+  const nb = notebook(w.s, [], {}, 'due', at(T));
+  const row = nb.rows.find((r) => r.item.id === ID)!;
+  assert.deepEqual([row.status, row.nextDay, row.hideKo, row.cards], ['due', T, true, [{ dir: 'listen', status: 'due', dueDay: T }]]);
+  assert.deepEqual([nb.counts.due, nb.counts.held, dueOn(w.s, at(T)), homeSummary(w.s, at(T)).dueItems, homeSummary(w.s, at(T)).notebook.due], [2, 0, 2, 2, 2]);
+  assert.deepEqual(notebook(w.s, [], { status: ['held'] }, 'due', at(T)).rows, []);
+  assert.equal(notebook(w.s, [], {}, 'due', at(T - 1)).rows.find((r) => r.item.id === ID)!.status, 'held', '하루 전에는 아직 쉬는 중');
+  const m = memoryOf(ID, w.s, [], at(T))!;
+  assert.deepEqual([m.status, m.heldBy, m.dirs], ['active', undefined, [{ dir: 'listen', status: 'due', dueDay: T }]]);
+  assert.deepEqual(peekItem(w.s, ID, at(T)).cards.map((c) => [c.status, c.peekDay]), [['active', T]]);
+  let p = startPractice(w.s, [], { q: '六十' }, at(T))!;
+  const s = practiceStep(p);
+  assert.ok(s.kind === 'review' && p.dueIncluded === 1);
+  assert.deepEqual([s.screen.targets[0]!.ifMissed, s.screen.targets[0]!.heldIfMissed, s.screen.targets[0]!.ifKnown !== null], [T + 1, false, true]);
+  p = practiceDispatch(p, { type: 'review', missed: [ID], replayed: false, at: p.seq }, at(T, 5));
+  save(w, p.changes);
+  const c = cardOf(w, ID, 'listen')!;
+  assert.deepEqual([c.status, c.lapses, c.dueDay, c.heldBy, c.lastDay], ['active', 1, T + 1, undefined, T]);
 });

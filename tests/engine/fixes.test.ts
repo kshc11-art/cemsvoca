@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, Dir } from '../../src/engine/index.ts';
-import { applyToDay, dueOn, homeSummary, peekItem, practiceDispatch, practiceStep, startPractice } from '../../src/engine/index.ts';
+import { applyToDay, dueOn, forecastOf, homeSummary, peekItem, practiceDispatch, practiceStep, startPractice } from '../../src/engine/index.ts';
 import { ace, at, blankProgress, cardOf, dayRec, fixture, open, runDay, save, world, type Learner, type World } from './helpers.ts';
 import { synthPacks } from './synth.ts';
 
@@ -165,4 +165,30 @@ test('완료 후 연습에서 낸 문장은 더 하기에서 다시 나오지 �
   const rec = w.s.days.find((r) => r.day === T)!;
   assert.equal(rec.extra?.screens, 2);
   assert.ok(used.every((r) => rec.usedRefs!.includes(r)));
+});
+
+test('7.4 하나뿐인 문장이 오늘 신고된 카드는 완료 화면의 예정에서도 빠짐', () => {
+  const w = met([card('zh:六十:o1', 'L5'), card('zh:喝:o1', 'L1')]);
+  const day = open(w, T);
+  day.send({ type: 'flag' });
+  const end = day.finish();
+  assert.ok(end.kind === 'done');
+  assert.equal(end.summary.forecast.reduce((n, f) => n + f.count, 0), 1, '六十의 문장은 L5뿐');
+  assert.equal(dueOn(w.s, at(T, 900), 1), 0);
+});
+
+test('앞으로 14일의 예정을 지금의 자료로 셈: 완료 요약과 같고, 그 후의 연습과 돌아올 표현이 들어감', () => {
+  const w = met([
+    card('zh:喝:o1', 'L1'), card('zh:錢:o1', 'L4', { dueDay: T + 2 }), card('zh:六十:o1', 'L5', { dueDay: T + 30 }),
+    card('zh:大:o1', 'L3', { status: 'suspended', heldBy: 'misses', heldDay: T - 9, dueDay: T - 8 }),
+  ]);
+  const end = runDay(w, T, ace).steps.at(-1)!;
+  assert.ok(end.kind === 'done');
+  const now = forecastOf(w.s, at(T, 9000));
+  assert.deepEqual(now.map((f) => f.count), [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1], '錢 2일 후, 大는 5일 후 돌아옴, 喝 14일 후');
+  assert.deepEqual(now.filter((_, i) => i !== 4), end.summary.forecast.filter((_, i) => i !== 4));
+  let p = startPractice(w.s, [], { q: '錢', kind: ['word'] }, at(T, 9100))!;
+  p = practiceDispatch(p, { type: 'review', missed: ['zh:錢:o1'], replayed: false, at: p.seq }, at(T, 9110));
+  save(w, p.changes);
+  assert.deepEqual(forecastOf(w.s, at(T, 9200)).slice(0, 3).map((f) => f.count), [1, 0, 0]);
 });

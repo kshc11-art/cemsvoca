@@ -7,7 +7,7 @@ export { studyDay, ymd, dayOfYmd, dateOf } from './day.ts';
 export { cardKey, courseOf } from './util.ts';
 export { startDay } from './plan.ts';
 export { dispatch } from './session.ts';
-export { stepOf, homeSummary, dueOn } from './view.ts';
+export { stepOf, homeSummary, dueOn, forecastOf } from './view.ts';
 export { memoryOf } from './curve.ts';
 export { gloss } from './candidates.ts';
 export { lineSentence } from './sentences.ts';

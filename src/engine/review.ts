@@ -1,6 +1,7 @@
 import type { Card, Item, PlannedScreen, Sentence } from './types.ts';
 import { EST, TARGETS_PER_SCREEN } from './constants.ts';
 import { cardKey } from './util.ts';
+import { nextDay } from './memory.ts';
 import { cueOf, rankSentences, type SentenceIndex } from './sentences.ts';
 import { reviewQueue } from './candidates.ts';
 
@@ -32,8 +33,16 @@ export function screenEst(dir: Card['dir'], targets: Card[]): number {
 /** 복습 구간의 문장 화면 구성(5.4) */
 export function buildReview(inp: ReviewInput): PlannedScreen[] {
   const { items, index, today } = inp;
-  const queue = inp.queue ?? reviewQueue(inp.cards, items, today);
+  const listed = inp.queue ?? reviewQueue(inp.cards, items, today);
+  // 어제 넘긴 꺼내 쓰기는 쓸 문장이 적으므로 먼저 자리를 잡는다. 뒤에 두면 그 문장을 알아듣기 화면이 날마다 먼저 쓴다
+  const carried = (c: Card) => c.status === 'active' && c.dir === 'produce' && (nextDay(c) ?? Infinity) < today;
+  const queue = inp.queue ? listed : [...listed.filter(carried), ...listed.filter((c) => !carried(c))];
   const dueRecognise = new Set(queue.filter((c) => c.status === 'active' && c.dir !== 'produce').map((c) => c.itemId));
+  // 꺼내 쓰기가 더 오래 밀렸으면 그날은 꺼내 쓰기 차례다. 알아듣기가 날마다 틀려 돌아오면 꺼내 쓰기가 끝내 나오지 못한다
+  const waited = (c: Card) => nextDay(c) ?? Infinity;
+  const produceFirst = new Set(
+    queue.filter((c) => c.status === 'active' && c.dir === 'produce' && queue.some((o) => o.itemId === c.itemId && o.dir !== 'produce' && o.status === 'active' && waited(c) < waited(o))).map((c) => c.itemId),
+  );
   const placed = new Set<string>();
   const usedRefs = new Set<string>(inp.usedRefs ?? []);
   const produced = new Set<string>();
@@ -52,10 +61,10 @@ export function buildReview(inp: ReviewInput): PlannedScreen[] {
 
     if (card.dir === 'produce') {
       // 같은 항목의 알아보기 카드가 오늘 대상이면 꺼내 쓰기는 다음 날로 넘긴다
-      if (recognised.has(card.itemId) || dueRecognise.has(card.itemId)) continue;
+      if (recognised.has(card.itemId) || (dueRecognise.has(card.itemId) && !produceFirst.has(card.itemId))) continue;
       sentence = rankSentences(card, index).find(free);
     } else {
-      if (produced.has(card.itemId)) continue;
+      if (produced.has(card.itemId) || produceFirst.has(card.itemId)) continue;
       sentence = rankSentences(card, index).find(free);
       if (sentence) {
         const inSentence = new Set(sentence.spans.map((sp) => sp.item));
@@ -63,7 +72,7 @@ export function buildReview(inp: ReviewInput): PlannedScreen[] {
         for (const other of queue) {
           if (targets.length >= TARGETS_PER_SCREEN) break;
           if (other === card || other.dir !== card.dir || placed.has(cardKey(other))) continue;
-          if (!inSentence.has(other.itemId) || produced.has(other.itemId)) continue;
+          if (!inSentence.has(other.itemId) || produced.has(other.itemId) || produceFirst.has(other.itemId)) continue;
           if (other.status === 'candidate') {
             if (fresh >= newLeft) continue;
             fresh++;
