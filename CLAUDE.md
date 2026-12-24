@@ -30,7 +30,7 @@
 - `app/`: 빌드 결과. GitHub Pages가 `main`의 파일을 그대로 내보내므로 함께 커밋한다
 - `check/`: 아이폰의 소리, 녹음, 저장을 확인하는 화면
 - `index.html`, `cj.html`, `Downloads.zip`: 옛 CEMS. 참고용이며 고치지 않는다
-- `tools/`: 자료를 만드는 도구. `node tools/library.ts <비공개 저장소 폴더>`(단어 자료), `node tools/textbook.ts <같은 폴더>`(교재 대화). 앱이 받는 `for-app/`과 목록까지 만든다
+- `tools/`: 자료를 만드는 도구(먼저 `npm ci --ignore-scripts`). `node tools/library.ts <비공개 저장소 폴더>`(단어 자료), `node tools/textbook.ts <같은 폴더>`(교재 대화). 앱이 받는 `for-app/`과 목록까지 만든다
 - 비공개 저장소 `kshc11-art/cemszh`: 자료만 둔다(2026.12.24. 사용자의 결정)
   - `for-app/`: 앱이 바로 받는 파일과 목록 `index.json`. 여기에 올리면 앱에 '새 자료'로 나온다. 앱은 기본 가지(`main`)를 읽는다
   - `library/`: 단어 자료의 원본(영어·중국어 엑셀)과 도구의 입력 `설정.json`. 고치는 방법은 그 안의 `README.md`
