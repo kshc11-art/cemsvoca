@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { audit } from './lib/audit.mjs';
 import { LIMIT, reopen, use } from './lib/day.mjs';
-import { overflowX, rowsIn, setTextSize, setTime } from './lib/harness.mjs';
+import { overflowX, rowsIn, setTextSize, setTime, waitForOffline } from './lib/harness.mjs';
 import { finishDay, firstRun, press, settled, where } from './lib/learner.mjs';
 import { begin, bring, chinese, deckSheet, english, newDeck } from './lib/library.mjs';
 import { closeSheet, notebook, sheet } from './lib/notebook.mjs';
@@ -328,6 +328,25 @@ test('언어마다 단어 덱 하나: 읽는 날은 영어 덱, 대화하는 날
   await press(page, '오늘 시작');
   await settled(page);
   assert.equal(await page.locator('.words[data-script="latin"]').count(), 1);
+});
+
+test('비행기 모드: 글을 넣고, 읽고, 사전에서 처음 찾고, 영수증까지 간다', LIMIT, async () => {
+  const phone = await kit.phone();
+  kit.site.cache = 'no-store';
+  let page = await phone.open();
+  await firstRun(page);
+  await waitForOffline(page);
+  kit.site.online = false;
+  page = await reopen(phone, page);
+  await page.locator('.home-date').waitFor();
+  await addText(page, ARTICLE);
+  await onlyReading(page);
+  await press(page, '오늘 시작');
+  await settled(page);
+  await tapWord(page, 'ladder');
+  await slip(page).locator('.sense', { hasText: '사다리' }).tap();
+  await readTo(page, 'done');
+  assert.match(await page.locator('.receipt').innerText(), /새로 넣은 표현\s+1/);
 });
 
 for (const [name, prepare] of [['글자 200%', (p) => p.context.addInitScript(() => addEventListener('DOMContentLoaded', () => { document.documentElement.style.fontSize = '200%'; }))], ['손쉬운 사용의 가장 큰 글자', (p) => setTextSize(p, 53)]]) {

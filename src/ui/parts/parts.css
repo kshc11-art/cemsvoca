@@ -129,7 +129,8 @@ button.word:active { background: var(--color-accent-muted); }
 
 /* 소리 단추와 [느리게]. 배우는 글자 곁에서는 글자보다 옅게 둔다 */
 .slow { color: var(--color-text-secondary); font-weight: 500; }
-.speak { display: flex; align-items: center; color: var(--color-icon-accent); }
+.speak { display: flex; align-items: center; }
+.speak > button:not(.slow) { color: var(--color-icon-accent); }
 .speak[data-down] { flex-direction: column; align-items: flex-end; }
 @keyframes pulse {
   50% { box-shadow: inset 0 0 0 1px var(--color-error), 0 0 0 10px var(--color-error-muted); }
