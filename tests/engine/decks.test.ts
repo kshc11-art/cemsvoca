@@ -108,6 +108,17 @@ test('낱말 확인: 알았음은 항목만, 몰랐음은 후보가 되어 다�
   assert.ok(d3.refs.includes(`v:${id(1)}:2`), '3회째는 둘째 예문');
 });
 
+test('홈의 요약: 새 대화를 시작할 날에는 복습과 낱말 확인이 앞에 있어도 그 대화와 시간이 보인다', () => {
+  const w = wordsWorld(lib(40), { packs: true });
+  const alone = world(builtin());
+  const [with_, without] = [homeSummary(w.s, at(DAY)), homeSummary(alone.s, at(DAY))];
+  assert.ok(without.pack && without.minutes.text > 0);
+  assert.deepEqual([with_.pack, with_.minutes.text, with_.minutes.tryout], [without.pack, without.minutes.text, without.minutes.tryout]);
+  assert.equal(startDay(w.s, at(DAY)).phase, 'check');
+  const r = runDay(w, DAY, ace);
+  assert.equal(r.d.touched[0], with_.pack!.id);
+});
+
 test('확인을 멈추는 때: 기다리는 후보가 하루 몫의 2배, 시간, 낱말 소진', () => {
   const all = lib(200);
   const w = wordsWorld(all, { targetDays: 100 });

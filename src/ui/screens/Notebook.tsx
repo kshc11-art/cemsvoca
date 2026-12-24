@@ -3,9 +3,10 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { ToggleButton } from '@astryxdesign/core/ToggleButton';
+import { Spinner } from '@astryxdesign/core/Spinner';
 import { useAnnounce } from '@astryxdesign/core/hooks';
-import type { Filter, Row } from '../../engine/index.ts';
-import { notebook, peekItem, resumeItem } from '../../engine/index.ts';
+import type { Filter, LibEntry, Row } from '../../engine/index.ts';
+import { libKey, notebook, peekItem, resumeItem } from '../../engine/index.ts';
 import { isUnderway, todayIn, useApp, useAppState } from '../app.ts';
 import { dateText, langTag, STATUS } from '../format.ts';
 import { chipsOf, isPlain, sameFilter, tidy, type Sort } from '../filters.ts';
@@ -28,16 +29,19 @@ export function Notebook() {
   const typed = useDeferredValue(q.trim());
   const [sheet, setSheet] = useState<'filter' | 'practice' | null>(null);
   const [item, setItem] = useState<string | null>(null);
+  const [entry, setEntry] = useState<LibEntry | null>(null);
+  const uploads = snapshot.uploads ?? [];
   const announce = useAnnounce({ hasReplace: true });
 
   const full: Filter = useMemo(() => tidy({ ...filter, q: typed }), [filter, typed]);
   const { rows, counts, facets } = useMemo(() => notebook(snapshot, recent, full, sort, now), [snapshot, recent, full, sort, now]);
   const missed = useMemo(() => notebook(snapshot, recent, { recent: 'missed' }, 'due', now).rows.length, [snapshot, recent, now]);
+  const found = useLibrary(uploads.length > 0 ? typed : '', rows);
   const langs = useMemo(() => new Map(snapshot.packs.flatMap((p) => p.items.map((it) => [it.id, p.lang] as const))), [snapshot.packs]);
   const save = (next: Filter, nextSort: Sort = sort) => app.saveSettings({ notebook: { filter: tidy({ ...next, q: undefined }), sort: nextSort } });
   const chipRow = useRef<HTMLDivElement>(null);
   useEffect(() => { void chipRow.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, []);
-  useEffect(() => { if (typed) announce(`표현 ${rows.length}개`); }, [typed, rows.length, announce]);
+  useEffect(() => { if (typed) announce(`표현 ${rows.length}개${found.list?.length ? `, 자료실 ${found.text}개` : ''}`); }, [typed, rows.length, found.list, found.text, announce]);
 
   const quick: { label: string; n: number; filter: Filter; isStar?: boolean }[] = [
     { label: '전체', n: counts.all, filter: {} },
@@ -48,7 +52,7 @@ export function Notebook() {
     ...(counts.held > 0 || sameFilter(filter, HELD) ? [{ label: '보류', n: counts.held, filter: HELD }] : []),
     { label: '북마크', n: counts.star, filter: { star: true }, isStar: true },
   ];
-  const chips = quick.some((c) => sameFilter(c.filter, filter)) ? [] : chipsOf(filter, facets);
+  const chips = quick.some((c) => sameFilter(c.filter, filter)) ? [] : chipsOf(filter, facets, uploads);
   const isGoing = isUnderway({ day, snapshot, now });
   const clear = () => {
     setQ('');
@@ -71,7 +75,7 @@ export function Notebook() {
   return (
     <>
       <Frame step="notebook" className="frame-notebook" top={<TopBar leave={{ label: '홈으로', icon: 'back', onPress: () => app.show('home') }}><Title className="step-title">표현장</Title></TopBar>} foot={foot}>
-        {counts.all === 0 ? <div className="empty"><h2>만난 표현 없음</h2><p>오늘 학습 후 표시</p></div> : (
+        {counts.all === 0 && !uploads.length ? <div className="empty"><h2>만난 표현 없음</h2><p>오늘 학습 후 표시</p></div> : (
           <>
             <div className="nb-tools">
               <TextInput type="search" label="검색" isLabelHidden placeholder="검색" value={q} onChange={setQ} hasClear startIcon="search" size="md" width="100%" enterKeyHint="search" autoCapitalize="off" hasAutoCorrect={false} />
@@ -93,14 +97,21 @@ export function Notebook() {
                 </div>
               )}
             </div>
-            {rows.length ? <Rows rows={rows} langs={langs} today={today} onOpen={(row) => { if (row.hideKo) app.outside((s, c) => peekItem(s, row.item.id, c)); setItem(row.item.id); }} isHeldView={filter.status?.includes('held') ?? false} onResume={resume} />
+            {rows.length === 0 && (found.list?.length || found.isSlow) ? null : rows.length ? <Rows rows={rows} langs={langs} today={today} onOpen={(row) => { if (row.hideKo) app.outside((s, c) => peekItem(s, row.item.id, c)); setItem(row.item.id); }} isHeldView={filter.status?.includes('held') ?? false} onResume={resume} />
               : <div className="empty"><h2>해당 표현 없음</h2><Button label={isPlain(filter) ? '전체 보기' : '필터 지우기'} variant="secondary" size="md" onClick={clear} /></div>}
+            {found.isSlow && <p className="import-wait" role="status"><Spinner size="sm" /> 자료실 찾는 중</p>}
+            {found.list && found.list.length > 0 && (
+              <section className="nb-lib">
+                <h2 className="label">자료실 <span className="num">{found.text}</span></h2>
+                <ul className="nb-list">{found.list.map((e) => <LibRow key={e.id} entry={e} onOpen={setEntry} />)}</ul>
+              </section>
+            )}
           </>
         )}
       </Frame>
-      <FilterSheet isOpen={sheet === 'filter'} filter={filter} sort={sort} facets={facets} count={(f) => notebook(snapshot, recent, tidy({ ...f, q: typed }), sort, now).rows.length} onDone={(f, s) => { save(f, s); setSheet(null); }} onClose={() => setSheet(null)} />
-      <PracticeSheet isOpen={sheet === 'practice'} filter={full} count={askable} name={chipsOf(full, facets).map((c) => c.label).concat(typed ? [`검색 ${typed}`] : []).join(' · ') || '전체'} onClose={() => setSheet(null)} />
-      <ItemSheet itemId={item} onClose={() => setItem(null)} />
+      <FilterSheet isOpen={sheet === 'filter'} filter={filter} sort={sort} facets={facets} uploads={uploads} count={(f) => notebook(snapshot, recent, tidy({ ...f, q: typed }), sort, now).rows.length} onDone={(f, s) => { save(f, s); setSheet(null); }} onClose={() => setSheet(null)} />
+      <PracticeSheet isOpen={sheet === 'practice'} filter={full} count={askable} name={chipsOf(full, facets, uploads).map((c) => c.label).concat(typed ? [`검색 ${typed}`] : []).join(' · ') || '전체'} onClose={() => setSheet(null)} />
+      <ItemSheet itemId={item} entry={entry} onClose={() => { setItem(null); setEntry(null); }} />
     </>
   );
 }
@@ -138,7 +149,7 @@ function Rows({ rows, langs, today, onOpen, isHeldView, onResume }: RowsProps) {
   const shown = isLong ? rows.slice(view.from, view.to) : rows;
   return (
     <ul className="nb-list" data-long={isLong || undefined} ref={list} style={isLong ? { paddingBlockStart: view.from * view.height, paddingBlockEnd: Math.max(0, rows.length - view.to) * view.height } : undefined}>
-      {shown.map((row, i) => <NotebookRow key={row.item.id} row={row} lang={langs.get(row.item.id) ?? 'zh-TW'} today={today} onOpen={onOpen} canResume={row.status === 'held' || (isHeldView && row.cards.some((c) => c.status === 'held'))} onResume={onResume} place={isLong ? [view.from + i + 1, rows.length] : undefined} />)}
+      {shown.map((row, i) => <NotebookRow key={row.item.id} row={row} lang={langs.get(row.item.id) ?? row.item.lang ?? 'zh-TW'} today={today} onOpen={onOpen} canResume={row.status === 'held' || (isHeldView && row.cards.some((c) => c.status === 'held'))} onResume={onResume} place={isLong ? [view.from + i + 1, rows.length] : undefined} />)}
     </ul>
   );
 }
@@ -159,6 +170,50 @@ function NotebookRow({ row, lang, today, onOpen, canResume, onResume, place }: R
         <span className="nb-mark">{status === 'weak' && '약함'}{star && <><span className="vh">북마크</span><Icon name="star" size={14} filled /></>}</span>
       </button>
       {canResume && <Button label={`${item.lemma} 다시 복습`} variant="secondary" size="sm" onClick={() => onResume(row)}>다시 복습</Button>}
+    </li>
+  );
+}
+
+const LIB_SHOWN = 20;
+const SLOW_MS = 200;
+
+/** 자료실에서 찾은 단어. 표현장에 이미 나온 말은 뺀다. 첫 검색은 자료실을 모두 읽어 0.3초를 넘을 수 있다 */
+function useLibrary(q: string, met: Row[]): { list: LibEntry[] | null; text: string; isSlow: boolean } {
+  const app = useApp();
+  const { snapshot } = useAppState();
+  const [found, setFound] = useState<{ q: string; list: LibEntry[] } | null>(null);
+  const [isSlow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!q) return setFound(null);
+    let here = true;
+    const timer = setTimeout(setSlow, SLOW_MS, true);
+    const done = (list: LibEntry[]) => {
+      clearTimeout(timer);
+      if (!here) return;
+      setSlow(false);
+      setFound({ q, list });
+    };
+    app.library.search(null, q, LIB_SHOWN * 2 + 1).then(done, () => done([]));
+    return () => { here = false; clearTimeout(timer); setSlow(false); };
+  }, [app, q, snapshot.uploads]);
+  return useMemo(() => {
+    if (!found) return { list: null, text: '', isSlow };
+    const ids = new Set(snapshot.items.map((it) => it.id));
+    const words = new Set(met.map((r) => libKey(r.item.lang ?? 'zh-TW', r.item.lemma)));
+    const list = found.list.filter((e) => !ids.has(e.id) && !words.has(e.key));
+    return { list: list.slice(0, LIB_SHOWN), text: list.length > LIB_SHOWN ? `${LIB_SHOWN}+` : String(list.length), isSlow };
+  }, [found, snapshot.items, met, isSlow]);
+}
+
+function LibRow({ entry, onOpen }: { entry: LibEntry; onOpen: (entry: LibEntry) => void }) {
+  return (
+    <li className="nb-row">
+      <button type="button" onClick={() => onOpen(entry)}>
+        <span className="nb-word" data-learn><span lang={langTag(entry.lang)}>{entry.lemma}</span> <span className="nb-read">{entry.read}</span></span>
+        <i className="dots" aria-hidden="true" />
+        <span className="nb-when" data-status="none">{entry.ex.length ? '' : '예문 없음'}</span>
+        <span className="nb-ko" data-learn>{entry.ko}</span>
+      </button>
     </li>
   );
 }

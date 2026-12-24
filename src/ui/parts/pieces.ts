@@ -7,9 +7,18 @@ export type Piece = { text: string; read: string; from: number; to: number; head
 
 const TOKENS = /[\p{L}\p{N}][\p{L}\p{N}'’-]*|[^\s\p{L}\p{N}]+/gu;
 
-export function piecesOf({ lang, text, seg, read }: Words): Piece[] {
+/** 자료실의 중국어 예문에는 낱말의 경계가 없다. 기기의 사전으로 나누고, 표시할 자리(cuts)에서는 늘 끊는다 */
+function wordsIn(text: string, cuts: Range[]): string[] {
+  const stops = [...new Set([0, ...cuts.flat(), text.length])].sort((a, b) => a - b);
+  const parts = stops.slice(1).map((to, i) => text.slice(stops[i], to));
+  const marked = new Set(cuts.map(([from]) => from));
+  const split = typeof Intl.Segmenter === 'function' ? (() => { const s = new Intl.Segmenter('zh-Hant-TW', { granularity: 'word' }); return (part: string) => [...s.segment(part)].map((x) => x.segment); })() : (part: string) => [...part];
+  return parts.flatMap((part, i) => (marked.has(stops[i]!) ? [part] : split(part)));
+}
+
+export function piecesOf({ lang, text, seg, read }: Words, cuts: Range[] = []): Piece[] {
   const isPunct = langOf(lang)?.isPunct ?? (() => false);
-  const tokens = seg ?? text.match(TOKENS) ?? [text];
+  const tokens = seg ?? (lang.startsWith('zh') ? wordsIn(text, cuts) : text.match(TOKENS)) ?? [text];
   const out: Piece[] = [];
   let at = 0;
   let head = '';

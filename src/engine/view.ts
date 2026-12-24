@@ -2,7 +2,7 @@ import type { Clock, DaySummary, DayState, Pack, ReviewScreen, Snapshot, Stage, 
 import { FORECAST_DAYS } from './constants.ts';
 import { dueAfter, isDue, nextDay } from './memory.ts';
 import { cardKey, keyOf, must, stageLabel, stepLabel } from './util.ts';
-import { current, liveTargets, ownLines } from './lesson.ts';
+import { current, liveTargets, ownLines, settle } from './lesson.ts';
 import { canMore } from './session.ts';
 import { holdsOnMiss } from './grading.ts';
 import { cardsOn, returnDay, startDay, startedPacks, todayOf } from './plan.ts';
@@ -136,18 +136,25 @@ export function homeSummary(s: Snapshot, c: Clock): {
 } {
   const d = startDay(s, c);
   const day = todayOf(s, c);
+  // 새 묶음은 복습과 낱말 확인 후에 시작하므로 아직 계획에 없다. 그 앞을 마친 것으로 보고 정한다
+  const plan = d.phase === 'review' || d.phase === 'check' ? structuredClone(d) : d;
+  if (plan !== d && !Object.values(plan.progress).some((p) => p.status === 'active')) {
+    delete plan.check;
+    Object.assign(plan, { phase: 'review', reviewClosed: true });
+    settle(plan);
+  }
   // 오늘 차례가 될 수 있는 단계만 센다: 새 상황은 다시 듣는 날이나 줄여 가는 묶음에서만 나온다
   const reachable = (st: Stage) => {
     if (st.sec === 'text' || st.kind === 'role') return true;
-    const p = must(d.progress[st.pack]);
-    const t = (must(d.packs[st.pack]).tryouts ?? []).find((x) => x.id === st.tryout);
+    const p = must(plan.progress[st.pack]);
+    const t = (must(plan.packs[st.pack]).tryouts ?? []).find((x) => x.id === st.tryout);
     return t?.when !== 'now' || p.short === true || ['D4', 'D5', 'R1', 'NOW'].includes(p.step);
   };
-  const stages = d.stages.filter(reachable);
-  const mins = (sec: 'text' | 'tryout') => Math.round(stages.filter((st) => st.sec === sec).reduce((n, st) => n + stageSecs(st, must(d.packs[st.pack])), 0) / 60);
-  const first = stages.find((st) => st.sec === 'text') ?? stages.find((st) => d.progress[st.pack]?.status === 'active') ?? stages[0];
-  const pack = first ? must(d.packs[first.pack]) : null;
-  const p = pack ? must(d.progress[pack.id]) : null;
+  const stages = plan.stages.filter(reachable);
+  const mins = (sec: 'text' | 'tryout') => Math.round(stages.filter((st) => st.sec === sec).reduce((n, st) => n + stageSecs(st, must(plan.packs[st.pack])), 0) / 60);
+  const first = stages.find((st) => st.sec === 'text') ?? stages.find((st) => plan.progress[st.pack]?.status === 'active') ?? stages[0];
+  const pack = first ? must(plan.packs[first.pack]) : null;
+  const p = pack ? must(plan.progress[pack.id]) : null;
   const reviewSecs = d.screens.reduce((n, sc) => n + sc.est * d.scale, 0);
   const textDeck = (s.decks ?? []).find((x) => x.id === d.record.deck);
   const wd = wordsDeck(s);

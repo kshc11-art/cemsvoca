@@ -1,12 +1,17 @@
 // 화면에 쓰는 날짜와 이름.
 import type { Clock, Dir, Item, Status } from '../engine/index.ts';
-import { dateOf } from '../engine/index.ts';
+import type { ISODateString } from '@astryxdesign/core/Calendar';
+import { dateOf, dayOfYmd, ymd } from '../engine/index.ts';
 
 /** 12.24. */
 export function dateText(day: number): string {
   const { m, d } = dateOf(day);
   return `${m}.${d}.`;
 }
+
+/** 날짜 칸의 값 `2026-12-24`와 학습일 */
+export const isoOf = (day: number): ISODateString => String(ymd(day)).replace(/^(....)(..)(..)$/, '$1-$2-$3') as ISODateString;
+export const dayOfIso = (iso: string): number => dayOfYmd(Number(iso.replaceAll('-', '')));
 
 /** 그 학습일의 한낮. 엔진에 그날의 시각으로 넘긴다 */
 export const noonOf = (day: number): Clock => ({ ms: (day + 0.5) * 86_400_000, tz: 0 });
@@ -38,16 +43,19 @@ export const KIND_NAME: Record<Item['kind'], string> = { word: '단어', expr: '
 const POS: Record<string, string> = {
   N: '명사', V: '동사', Vs: '상태 동사', Vaux: '조동사', Vst: '상태 동사', Vp: '동사', Adv: '부사', Conj: '접속사', Prep: '전치사', M: '양사', Num: '수사', Ptc: '조사', Det: '지시사',
 };
-/** 품사가 없거나 모르는 품사면 종류 */
-export const posName = (item: Item): string => (item.pos && POS[item.pos]) || KIND_NAME[item.kind];
+/** 자료실의 품사는 한국어로 적혀 있다. 품사가 없거나 모르는 품사면 종류 */
+export const posName = ({ pos, kind }: Pick<Item, 'pos' | 'kind'>): string => (pos && (POS[pos] ?? (/^[가-힣 ]+$/.test(pos) ? pos : undefined))) || KIND_NAME[kind];
 
-const TOCFL: Record<string, string> = { N1: '準備一', N2: '準備二', L1: '入門', L2: '基礎', L3: '進階', L4: '高階', L5: '流利' };
+export const TOCFL: Record<string, string> = { N1: '準備一', N2: '準備二', L1: '入門', L2: '基礎', L3: '進階', L4: '高階', L5: '流利' };
 export function examName(tag: string): string {
   const [kind, value = ''] = tag.split(':');
   if (kind === 'none') return '미지정';
   if (kind === 'tocfl') return `TOCFL ${TOCFL[value] ?? value}`;
   return kind === 'hsk' ? `HSK ${value}` : `CEFR ${value}`;
 }
+
+/** 12,345 */
+export const num = (n: number): string => n.toLocaleString('ko-KR');
 
 /** 배우는 글자의 lang 속성 */
 export const langTag = (lang: string): string => (lang === 'zh-TW' ? 'zh-Hant-TW' : lang);

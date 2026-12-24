@@ -1,0 +1,79 @@
+// 속성(급수, 우선순위, 격식 등)의 화면 이름과 값의 순서. 필터, 덱의 조건, 자세히, 답 화면이 함께 쓴다.
+import type { AttrBy, AttrValue, Lang, Snapshot, Upload } from '../engine/index.ts';
+import { isSure } from '../engine/index.ts';
+import { TOCFL } from './format.ts';
+
+const NAMES: Record<string, string> = {
+  cefr: 'CEFR', hsk: 'HSK', tocfl: 'TOCFL', tbcl: 'TBCL', priority: '우선순위', list: '목록', register: '격식', topic: '주제',
+  formality: '격식 정도', freq: '빈도', toefl: 'TOEFL 관련도', medium: '매체', currency: '쓰는 시기', pos: '품사', category: '분류', function: '기능', style: '문체',
+  sheet: '종류', kind: '종류',
+};
+/** 필터와 조건에서 먼저 보이는 순서. 여기에 없는 것은 그 뒤에 이름순으로 */
+const ORDER = ['sheet', 'kind', 'priority', 'cefr', 'tocfl', 'hsk', 'list', 'tbcl', 'register', 'topic'];
+const EXAMS = new Set(['cefr', 'hsk', 'tocfl', 'tbcl']);
+const KINDS: Record<string, string> = { word: '단어', expr: '표현', pattern: '문형' };
+const SHEETS: Record<string, string> = { word: '단어', expression: '표현', idiom: '숙어', phrasalverb: '구동사', collocation: '연어', pattern: '문형' };
+/** 보이는 그룹의 값은 이만큼까지. 더 많으면 켜고 끄기로 다룰 수 없다 */
+const VALUES_MAX = 12;
+/** 처음에 보이는 그룹의 수 */
+export const GROUPS_FIRST = 6;
+
+export type Counts = Record<string, Record<string, { all: number; sure: number }>>;
+export type AttrGroup = { name: string; label: string; values: { v: string; label: string; all: number; sure: number }[] };
+
+export const attrName = (name: string, uploads: Upload[] = []): string => uploads.find((u) => u.attrs?.[name])?.attrs?.[name]?.label ?? NAMES[name] ?? name;
+
+/** 그룹 이름이 옆에 있을 때의 값 */
+export function valueName(name: string, v: string): string {
+  if (name === 'tocfl') return TOCFL[v] ?? v;
+  if (name === 'sheet') return SHEETS[v] ?? v;
+  if (name === 'kind') return KINDS[v] ?? v;
+  return v;
+}
+/** 값만 보일 때의 이름: 급수는 시험 이름과 함께 */
+export const fullName = (name: string, v: string): string => (EXAMS.has(name) ? `${NAMES[name]} ${valueName(name, v)}` : valueName(name, v));
+
+const place = (list: string[], v: string) => (list.includes(v) ? list.indexOf(v) : list.length);
+
+/** 켜고 끌 수 있는 속성 그룹. 값이 하나뿐이거나 너무 많은 것은 뺀다 */
+export function groupsOf(counts: Counts, uploads: Upload[], lang?: Lang): AttrGroup[] {
+  // 영어는 종류를 구동사, 숙어까지 나누고, 중국어의 자료는 한 종류라 단어와 굳은 표현으로 나눈다.
+  const skip = lang?.startsWith('zh') || Object.keys(counts.sheet ?? {}).length < 2 ? 'sheet' : 'kind';
+  return Object.entries(counts).filter(([name, values]) => name !== skip && Object.keys(values).length > 1 && Object.keys(values).length <= VALUES_MAX)
+    .sort(([a], [b]) => place(ORDER, a) - place(ORDER, b) || attrName(a, uploads).localeCompare(attrName(b, uploads), 'ko'))
+    .map(([name, values]) => {
+      const order = name === 'sheet' ? Object.keys(SHEETS) : uploads.flatMap((u) => u.attrs?.[name]?.values ?? []);
+      return {
+        name, label: attrName(name, uploads),
+        values: Object.entries(values).sort(([a], [b]) => place(order, a) - place(order, b) || a.localeCompare(b, 'ko', { numeric: true })).map(([v, n]) => ({ v, label: valueName(name, v), ...n })),
+      };
+    });
+}
+
+export type AttrPart = { name: string; text: string; isGuess: boolean; from: string };
+
+/** 값이 어디에서 왔는지. 자세히에서 값을 누르면 나온다 */
+function sourceOf(name: string, { by }: AttrValue, uploads: Upload[]): string {
+  const src = uploads.find((u) => u.attrs?.[name]?.src)?.attrs?.[name]?.src;
+  const from: Record<AttrBy, string> = { source: src ?? '공개 목록', calc: src ? `계산값 · ${src}` : '계산값', user: '직접 수정', guess: '추정 · 근거 목록 없음', ai: 'AI 추정' };
+  return from[by];
+}
+
+export function partsOf(attrs: Record<string, AttrValue>, uploads: Upload[]): AttrPart[] {
+  return Object.entries(attrs).filter(([name]) => name !== 'pos').sort(([a], [b]) => place(ORDER, a) - place(ORDER, b))
+    .flatMap(([name, a]) => a.v.split('|').map((v) => ({ name, text: fullName(name, v), isGuess: !isSure(a.by), from: `${attrName(name, uploads)} · ${sourceOf(name, a, uploads)}` })));
+}
+
+const PLAIN_REGISTER = new Set(['중립', 'Neutral', 'neutral']);
+
+/** 답 화면에는 중립이 아닌 격식만 보인다 */
+export const registerParts = (attrs: Record<string, AttrValue>): AttrPart[] => partsOf(attrs, []).filter(({ name, text }) => name === 'register' && !PLAIN_REGISTER.has(text));
+
+/** 단어 확인의 한 줄: 급수, 시험 목록, 중립이 아닌 격식 */
+export const answerParts = (attrs: Record<string, AttrValue>, uploads: Upload[]): AttrPart[] =>
+  [...partsOf(attrs, uploads).filter(({ name }) => ['cefr', 'hsk', 'tocfl', 'list'].includes(name)), ...registerParts(attrs)];
+
+/** 올린 파일의 화면 이름 */
+export const uploadName = (name: string): string => name.replace(/\s*정리본$/, ' 단어 자료');
+
+export const isAiSentence = (s: Snapshot, ref: string): boolean => s.variants.find((v) => v.id === ref)?.origin === 'ai';

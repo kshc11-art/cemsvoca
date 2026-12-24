@@ -15,6 +15,9 @@ export function Done({ day, summary, onMore, onImport, onClose }: Props) {
   const { known, missed, held, added, stepLabels, tryouts, tomorrowStep, noNewPack, canMore } = summary;
   const tried = tryouts.ok + tryouts.other + tryouts.stuck;
   const lang = Object.values(day.packs)[0]?.lang ?? 'zh-TW';
+  // 단어 확인은 수가 있는 줄로 보인다. 엔진이 준 단계 이름에서는 뺀다.
+  const checked = day.record.checked ?? 0;
+  const steps = stepLabels.filter((name) => name !== '낱말 확인');
   // 마친 후의 연습과 표현장에서 바뀐 것까지 지금의 자료로 센다. 04시를 넘겨 마쳤어도 이 영수증의 날에서 센다.
   const { snapshot } = useAppState();
   const forecast = useMemo(() => forecastOf(snapshot, noonOf(day.day)), [snapshot, day.day]);
@@ -36,8 +39,9 @@ export function Done({ day, summary, onMore, onImport, onClose }: Props) {
           {known + missed > 0 && <Entry name="내일 다시 볼 표현" value={missed - held.length} />}
           <HeldEntry items={held} lang={lang} />
           <Entry name="새로 넣은 표현" value={added} />
-          {summary.packTitle && (
-            <Entry name={<><span lang={langTag(lang)} data-learn>{summary.packTitle}</span> <span className="entry-steps">{stepLabels.join(', ')}</span></>} value="완료" />
+          {checked > 0 && <Entry name={<><span data-learn>{day.check?.deck.name ?? '단어'}</span> <span className="entry-steps">단어 확인</span></>} value={checked} />}
+          {summary.packTitle && steps.length > 0 && (
+            <Entry name={<><span lang={langTag(lang)} data-learn>{summary.packTitle}</span> <span className="entry-steps">{steps.join(', ')}</span></>} value="완료" />
           )}
           {tried > 0 && <Entry name="새 상황에서 된 말" value={`${tryouts.ok + tryouts.other} / ${tried}`} />}
         </dl>

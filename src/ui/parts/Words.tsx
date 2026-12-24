@@ -26,10 +26,10 @@ function spread(groups: Group[]): { cells: number; gaps: number } {
 
 export function Words({ sentence, marks = [], hasRead = true, size = 'hero', press }: Props) {
   const lang = langTag(sentence.lang);
-  const groups = groupsOf(piecesOf(sentence), marks);
+  const groups = groupsOf(piecesOf(sentence, marks.flatMap((m) => m.ranges)), marks);
   const { cells, gaps } = spread(groups);
   return (
-    <div className="words" data-size={size} style={{ ['--cells' as string]: cells, ['--gaps' as string]: `${gaps}px` }} data-learn>
+    <div className="words" data-size={size} data-script={sentence.lang.startsWith('zh') ? 'zh' : 'latin'} style={{ ['--cells' as string]: cells, ['--gaps' as string]: `${gaps}px` }} data-learn>
       <p className="vh" lang={lang}>{sentence.text}</p>
       {groups.map((group) => {
         const first = group.pieces[0]!;

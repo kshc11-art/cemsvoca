@@ -4,6 +4,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { addToReview, practiceStep, type PracticeState, type PracticeStep } from '../../engine/index.ts';
 import { keepAwake } from '../../device/index.ts';
 import { type PracticeMove, useApp, useAppState } from '../app.ts';
+import { isAiSentence } from '../attrs.ts';
 import { dateText, langTag } from '../format.ts';
 import { Frame, Title } from '../parts/Frame.tsx';
 import { Cut, Entry, HeldEntry, Receipt } from '../parts/Receipt.tsx';
@@ -24,7 +25,7 @@ export function Practice() {
   return (
     <>
       <Review
-        key={`${practice.logBase}:${practice.seq}`} mode="practice" screen={step.screen} index={step.index} total={step.total} today={practice.day} items={items}
+        key={`${practice.logBase}:${practice.seq}`} mode="practice" screen={step.screen} index={step.index} total={step.total} today={practice.day} items={items} isAi={isAiSentence(snapshot, step.screen.sentence.ref)}
         onRecognise={(missed, replayed, t) => send({ type: 'review', missed, replayed, ...t })}
         onProduce={(result, t) => send({ type: 'produce', result, ...t })}
         onFlag={() => send({ type: 'flag' })} onMore={setMore}
