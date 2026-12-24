@@ -87,6 +87,12 @@ function Body({ item, lang, packs, isOpen, dir, snapshot, onClose }: Found & { i
       {item.note && <p className="item-note" data-learn>{item.note}</p>}
 
       <h3 className="item-when">{headline(shown?.status ?? 'none', shown?.day, today)}</h3>
+      {held.length > 0 && (
+        <div className="item-held">
+          <p className="note">{held.some((c) => c.heldBy === 'misses') ? '자주 틀려 보류' : '직접 뺌'}</p>
+          <Button label="다시 복습" variant="secondary" size="sm" onClick={() => app.outside((s, c) => resumeItem(s, item.id, c))} />
+        </div>
+      )}
       {memory && memory.curve.length > 0 && shown?.status !== 'held' && <p className="note">{(memory.dueDay ?? 0) >= today ? '기억 확률 90% 지점' : '기한 지남'}</p>}
       {memory && memory.curve.length > 0 ? <Curve memory={memory} today={today} /> : <p className="note">{hasActive ? '첫 복습 후 기억 곡선 표시' : ''}</p>}
 
@@ -122,12 +128,6 @@ function Body({ item, lang, packs, isOpen, dir, snapshot, onClose }: Found & { i
       <div className="item-acts">
         {!cards.length && <Button label="복습에 넣기" variant="secondary" size="lg" width="100%" onClick={() => { app.outside((s, c) => addToReview(s, [item.id], c)); setAdded(true); }} />}
         {isAdded && cards.some((c) => c.status === 'candidate') && <p className="note" role="status">내일부터 복습</p>}
-        {held.length > 0 && (
-          <>
-            <p className="note">{held.some((c) => c.heldBy === 'misses') ? '자주 틀려 보류' : '직접 뺌'}</p>
-            <Button label="다시 복습" variant="secondary" size="lg" width="100%" onClick={() => app.outside((s, c) => resumeItem(s, item.id, c))} />
-          </>
-        )}
         {hasActive && <Button label="복습에서 빼기" variant="ghost" size="lg" width="100%" onClick={() => app.outside((s, c) => holdItem(s, item.id, c))} />}
       </div>
     </Sheet>

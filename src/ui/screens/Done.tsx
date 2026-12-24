@@ -6,12 +6,12 @@ import { useAppState } from '../app.ts';
 import { backupOverdue, useBackup } from '../backup.ts';
 import { dateText, langTag } from '../format.ts';
 import { Frame, Title } from '../parts/Frame.tsx';
-import { Cut, Entry, Forecast, Receipt } from '../parts/Receipt.tsx';
+import { Cut, Entry, Forecast, HeldEntry, Receipt } from '../parts/Receipt.tsx';
 
 type Props = { day: DayState; summary: DaySummary; onMore: () => void; onImport: () => void; onClose: () => void };
 
 export function Done({ day, summary, onMore, onImport, onClose }: Props) {
-  const { known, missed, added, stepLabels, tryouts, forecast, tomorrowStep, noNewPack, canMore } = summary;
+  const { known, missed, held, added, stepLabels, tryouts, forecast, tomorrowStep, noNewPack, canMore } = summary;
   const tried = tryouts.ok + tryouts.other + tryouts.stuck;
   const lang = Object.values(day.packs)[0]?.lang ?? 'zh-TW';
   return (
@@ -29,7 +29,8 @@ export function Done({ day, summary, onMore, onImport, onClose }: Props) {
         <Cut />
         <dl className="entries">
           {known + missed > 0 && <Entry name="기억한 표현" value={known} />}
-          {known + missed > 0 && <Entry name="내일 다시 볼 표현" value={missed} />}
+          {known + missed > 0 && <Entry name="내일 다시 볼 표현" value={missed - held.length} />}
+          <HeldEntry items={held} lang={lang} />
           <Entry name="새로 넣은 표현" value={added} />
           {summary.packTitle && (
             <Entry name={<><span lang={langTag(lang)} data-learn>{summary.packTitle}</span> <span className="entry-steps">{stepLabels.join(', ')}</span></>} value="완료" />

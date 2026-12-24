@@ -182,7 +182,7 @@ function Produce({ screen, today, mode, onProduce, onFlag, onMore, top, isOpen, 
   const when = (grade: Exclude<Produced, 'other'>) => {
     if (!target) return undefined;
     const note = dueNote(target, grade, today, mode);
-    return note.tone === 'quiet' ? note.label : note.day ? dayText(dayOf(target, grade) ?? today, today) : undefined;
+    return note.tone !== 'quiet' && note.day ? dayText(dayOf(target, grade) ?? today, today) : note.label;
   };
   const otherwise = mode === 'day' || (target && statusOf(target.card, today) === 'due') ? '내일' : target?.card.status === 'active' ? '기한 그대로' : '기록만';
   const marks: Mark[] = target ? sentence.spans.filter((sp) => sp.item === target.item.id).map((sp) => ({ key: target.item.id, ranges: sp.r, state: 'key' })) : [];
@@ -257,6 +257,8 @@ function dayOf(t: ReviewTarget, grade: Exclude<Produced, 'other'>): number | nul
 /** 판정에 따른 다음 날짜. 연습에서는 기한이 된 표현만 오늘 복습으로 기록된다 */
 export function dueNote(t: ReviewTarget, grade: Exclude<Produced, 'other'>, today: number, mode: 'day' | 'practice'): DueNote {
   const day = dayOf(t, grade);
+  // '몰랐음'이 이어지면 날짜 없이 쉬어 간다(5.9)
+  if (grade === 'missed' && t.heldIfMissed) return { label: '보류', day: null, tone: 'missed' };
   if (day === null) return { label: t.card.evidenceAt.length ? '대기' : '복습 밖', day: null, tone: grade === 'missed' ? 'missed' : 'quiet' };
   if (grade === 'missed') return { label: '내일 다시', day: dateText(day), tone: 'missed' };
   if (mode === 'day') return { label: '다음 기한', day: dateText(day), tone: 'plain' };

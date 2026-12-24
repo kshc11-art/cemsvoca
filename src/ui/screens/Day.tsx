@@ -51,7 +51,7 @@ export function Day() {
         ? <Listen key={key} pack={step.pack} kind="shadow" next="다음 단계" onNext={next} onLeave={onLeave} />
         : <Shadow key={key} pack={step.pack} at={step.line} onNext={next} onLeave={onLeave} />;
     case 'role':
-      return <Role key={key} step={step} onResult={(ok) => send({ type: 'role', ok })} onLeave={onLeave} />;
+      return <Role key={key} step={step} cards={day.cards} onResult={(ok) => send({ type: 'role', ok })} onLeave={onLeave} />;
     case 'tryout':
       return <Tryout key={key} step={step} today={day.day} onResult={(result) => send({ type: 'tryout', result })} onLeave={onLeave} />;
     case 'done':
