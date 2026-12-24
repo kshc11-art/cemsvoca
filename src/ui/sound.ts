@@ -21,6 +21,7 @@ const IDLE: SoundState = { key: null, playing: false, line: null, read: 0, end: 
 
 let state = IDLE;
 let run: AbortController | null = null;
+let startedAt = 0;
 const listeners = new Set<() => void>();
 const set = (next: SoundState) => {
   state = next;
@@ -31,6 +32,7 @@ function play(key: string, lines: string | string[], lang: string, options: { ga
   run?.abort();
   const mine = new AbortController();
   run = mine;
+  startedAt = performance.now();
   set({ key, playing: true, line: null, read: 0, end: null, heard: state.key === key ? state.heard : 0 });
   const total = typeof lines === 'string' ? 1 : lines.length;
   void speak(lines, langOf(lang)?.ttsLang ?? lang, {
@@ -52,13 +54,21 @@ function stop(): void {
   if (state.playing) set({ ...state, playing: false, line: null });
 }
 
+const TWICE_MS = 500;
+
+/** 듣기와 멈춤이 같은 자리에 있는 단추. 두 번 누름이 방금 시작한 소리를 멈추지 않는다 */
+function toggle(...what: Parameters<typeof play>): void {
+  if (!state.playing || state.key !== what[0]) play(...what);
+  else if (performance.now() - startedAt > TWICE_MS) stop();
+}
+
 /** 다른 화면으로 옮길 때 */
 function reset(): void {
   stop();
   if (state !== IDLE) set(IDLE);
 }
 
-export const sound = { play, stop, reset, now: () => state };
+export const sound = { play, toggle, stop, reset, now: () => state };
 
 const subscribe = (tell: () => void) => {
   listeners.add(tell);

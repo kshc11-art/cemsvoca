@@ -3,7 +3,6 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { ToggleButton } from '@astryxdesign/core/ToggleButton';
-import { Token } from '@astryxdesign/core/Token';
 import { useAnnounce } from '@astryxdesign/core/hooks';
 import type { Filter, Row } from '../../engine/index.ts';
 import { notebook, peekItem } from '../../engine/index.ts';
@@ -75,7 +74,11 @@ export function Notebook() {
               </div>
               {chips.length > 0 && (
                 <div className="nb-chips" role="group" aria-label="켠 필터">
-                  {chips.map((c) => <Token key={c.key} label={c.label} size="lg" color="green" onRemove={() => save(c.without)} {...(c.isLearn && { 'data-learn': true, lang: 'zh-Hant-TW' })} />)}
+                  {chips.map((c) => (
+                    <Button key={c.key} label={`${c.label} 지우기`} size="sm" variant="filter-on" endContent={<Icon name="close" size={16} />} onClick={() => save(c.without)} {...(c.isLearn && { 'data-learn': true })}>
+                      <span lang={c.isLearn ? 'zh-Hant-TW' : undefined}>{c.label}</span>
+                    </Button>
+                  ))}
                 </div>
               )}
             </div>

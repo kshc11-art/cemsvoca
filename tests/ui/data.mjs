@@ -1,0 +1,163 @@
+// 기록과 자료: 백업, 기기 비우기, 복원, 묶음 가져오기, 저장 실패.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import test from 'node:test';
+import { LIMIT, reopen, use } from './lib/day.mjs';
+import { ROOT, rowsIn } from './lib/harness.mjs';
+import { finishDay, firstRun, lookAll, press, step, where } from './lib/learner.mjs';
+import { restoreFile } from './lib/seed.mjs';
+
+const kit = use();
+const STORES = ['cards', 'progress', 'days', 'log', 'marks', 'flags', 'packs'];
+const everything = async (page) => Object.fromEntries(await Promise.all(STORES.map(async (name) => [name, (await rowsIn(page, name)).map((r) => JSON.stringify(r)).sort()])));
+const pack = async (n) => JSON.parse(await readFile(path.join(ROOT, `src/content/zh.d.orig-000${n}.json`), 'utf8'));
+
+async function choose(page, tap, name, text) {
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), tap()]);
+  await chooser.setFiles({ name, mimeType: 'application/json', buffer: Buffer.from(text) });
+}
+const importFile = (page, text) => choose(page, () => page.getByRole('button', { name: /묶음 가져오기/ }).tap(), 'pack.json', typeof text === 'string' ? text : JSON.stringify(text));
+
+test('백업하고 기기를 비운 후 복원하면 그대로다', LIMIT, async () => {
+  const phone = await kit.phone({ acceptDownloads: true });
+  let page = await phone.open();
+  await firstRun(page);
+  await press(page, '오늘 시작');
+  await finishDay(page, { look: lookAll });
+  await press(page, '닫기');
+  await page.getByRole('button', { name: /표현장/ }).tap();
+  await page.locator('.nb-row > button').first().tap();
+  await press(page, '북마크');
+  await press(page, '닫기');
+  await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+  await press(page, '홈으로');
+  const before = await everything(page);
+
+  await press(page, '설정');
+  await page.getByText('백업 없음').waitFor();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /백업 저장/ }).tap()]);
+  assert.equal(download.suggestedFilename(), 'cems-backup-20261224.json');
+  const text = await readFile(await download.path(), 'utf8');
+  await page.getByText(/백업 완료/).first().waitFor();
+
+  await page.close();
+  page = await phone.open(`${kit.site.origin}/cemsvoca/check/`);
+  await page.evaluate(() => new Promise((done, fail) => { const r = indexedDB.deleteDatabase('cems'); r.onsuccess = done; r.onerror = fail; }));
+  page = await reopen(phone, page);
+  await press(page, '시작');
+  assert.deepEqual(await rowsIn(page, 'cards'), []);
+  await press(page, '설정');
+  await restoreFile(page, text);
+  await page.getByText(/복원 완료 · 12\.24\. 백업/).first().waitFor();
+  assert.deepEqual(await everything(page), before);
+  await press(page, '홈으로');
+  await page.getByRole('img', { name: '12.24. 완료' }).waitFor();
+});
+
+test('틀린 백업과 취소는 지금 기록을 바꾸지 않는다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await firstRun(page);
+  await press(page, '오늘 시작');
+  await step(page);
+  await press(page, '홈으로');
+  await press(page, '설정');
+  const before = await everything(page);
+  await page.getByRole('button', { name: /백업 복원/ }).tap();
+  await press(page, '취소');
+  const good = await page.evaluate(() => 1) && JSON.stringify({ format: 'cems-backup-1', exportedAt: '2026-12-24T00:00:00Z', app: '0.2.0', db: 1, content: {}, state: {}, log: [], settings: {}, sha256: 'x' });
+  for (const [text, said] of [['글', '백업 파일 아님'], ['{}', '백업 파일 아님'], [good, '손상된 파일 · 기록 그대로'], [good.replace('"db":1', '"db":99'), '더 새 앱의 백업 · 앱을 다시 연 후 복원']]) {
+    await restoreFile(page, text);
+    await page.getByRole('button', { name: /백업 복원/ }).filter({ hasText: said }).waitFor();
+  }
+  assert.deepEqual(await everything(page), before);
+  await press(page, '홈으로');
+  await page.getByRole('button', { name: '이어 하기' }).waitFor();
+});
+
+test('틀린 묶음은 까닭을 보여 주고 넣지 않는다. 옳은 묶음은 넣고 기록은 그대로다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await firstRun(page);
+  await press(page, '설정');
+  const before = await everything(page);
+
+  await importFile(page, '글');
+  await page.getByText('묶음 파일 아님 · 자료 그대로').first().waitFor();
+
+  const wrong = await pack(2);
+  wrong.rev += 1;
+  wrong.title = '壞掉的檔';
+  wrong.lines[0].spans[0].item = 'zh:없음:o9';
+  await importFile(page, wrong);
+  const row = page.locator('.packs li');
+  assert.match(await row.textContent(), /壞掉的檔.*검사 미통과 · 넣지 않음.*K\d/);
+
+  await importFile(page, await pack(2));
+  await page.locator('.packs').getByText('이미 있음').waitFor();
+  assert.deepEqual(await everything(page), before);
+
+  const fresh = await pack(4);
+  fresh.id = 'zh.d.test-0009';
+  fresh.title = '買早餐';
+  fresh.titleKo = '아침 사기';
+  fresh.order = 0;
+  delete fresh.scene;
+  await importFile(page, fresh);
+  await page.locator('.packs').getByText('추가').waitFor();
+  await page.getByText('대화 5편').waitFor();
+  await press(page, '홈으로');
+  // 모르는 상황은 이름표만 보인다.
+  assert.match(await page.locator('.scene-plain').textContent(), /買早餐아침 사기/);
+});
+
+test('저장이 안 되면 알리고, 다시 저장하면 이어진다', LIMIT, async () => {
+  const phone = await kit.phone();
+  let page = await phone.open();
+  await firstRun(page);
+  const block = (name) => page.evaluate((error) => {
+    window.__put ??= IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = error ? function put() { throw new DOMException('', error); } : window.__put;
+  }, name);
+  await block('QuotaExceededError');
+  await press(page, '오늘 시작');
+  await page.getByRole('alert').getByText('저장 공간 부족').waitFor();
+  await step(page);
+  assert.equal(await where(page), 'questions', '화면은 이어진다');
+  await block(null);
+  await press(page, '다시 저장');
+  await page.getByRole('alert').waitFor({ state: 'detached' });
+  page = await reopen(phone, page);
+  await press(page, '이어 하기');
+  assert.equal(await where(page), 'questions');
+});
+
+test('다른 창에서 먼저 저장하면 그 기록으로 갱신한다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await firstRun(page);
+  const other = await phone.open();
+  await press(other, '오늘 시작');
+  await step(other);
+  await other.locator('.question').waitFor();
+  await press(page, '오늘 시작');
+  await page.getByRole('alert').getByText('다른 창에서 먼저 저장').waitFor();
+  await press(page, '확인');
+  await press(page, '이어 하기');
+  assert.equal(await where(page), 'questions');
+  assert.equal((await rowsIn(page, 'days')).length, 1);
+});
+
+test('저장소를 열 수 없으면 빈 화면이 아니라 다시 시도가 나온다', LIMIT, async () => {
+  const phone = await kit.phone();
+  await phone.context.addInitScript(() => {
+    const open = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function blocked(...args) { if (window.__open) return open.apply(this, args); throw new DOMException('', 'InvalidStateError'); };
+  });
+  const page = await phone.open();
+  await page.getByText('저장소 응답 없음').waitFor();
+  await page.evaluate(() => { window.__open = true; });
+  await press(page, '다시 시도');
+  await page.getByRole('button', { name: '시작', exact: true }).waitFor();
+});

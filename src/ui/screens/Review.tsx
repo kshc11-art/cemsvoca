@@ -187,7 +187,7 @@ function Produce({ screen, today, mode, onProduce, onFlag, onMore, top, isOpen, 
   const marks: Mark[] = target ? sentence.spans.filter((sp) => sp.item === target.item.id).map((sp) => ({ key: target.item.id, ranges: sp.r, state: 'key' })) : [];
   return (
     <Frame
-      step={screen.id} top={top}
+      step={screen.id} isOpen={isOpen} top={top}
       foot={!isOpen ? <Button label="답 보기" size="lg" variant="primary" width="100%" onClick={reveal} />
         : target ? (
           <Results

@@ -10,15 +10,17 @@ type FrameProps = {
   top?: ReactNode;
   foot?: ReactNode;
   children: ReactNode;
-  /** 바뀌면 가운데가 새로 나타나고, 두 번 누름이 다음 화면의 단추에 닿지 않게 잠깐 막는다 */
+  /** 바뀌면 가운데가 새로 나타나고 맨 위에서 시작한다 */
   step: string;
+  /** 같은 화면에서 답을 연 상태. step이나 이것이 바뀌면, 두 번 누름이 새로 나온 단추에 닿지 않게 잠깐 막는다 */
+  isOpen?: boolean;
   className?: string;
 };
 
-const REST_MS = 320;
+const REST_MS = 260;
 
-export function Frame({ tone = 'page', top, foot, children, step, className = '' }: FrameProps) {
-  const resting = useRest(step);
+export function Frame({ tone = 'page', top, foot, children, step, isOpen = false, className = '' }: FrameProps) {
+  const resting = useRest(`${step}:${isOpen}`);
   const main = useRef<HTMLElement>(null);
   useEffect(() => { setStatusBar(tone); }, [tone]);
   useEffect(() => { main.current?.scrollTo(0, 0); }, [step]);
@@ -31,14 +33,14 @@ export function Frame({ tone = 'page', top, foot, children, step, className = ''
   );
 }
 
-/** 화면이 막 바뀌었는지 */
-function useRest(step: string): boolean {
+/** 단추가 막 바뀌었는지 */
+function useRest(turn: string): boolean {
   const [ready, setReady] = useState<string | null>(null);
   useEffect(() => {
-    const timer = setTimeout(setReady, REST_MS, step);
+    const timer = setTimeout(setReady, REST_MS, turn);
     return () => clearTimeout(timer);
-  }, [step]);
-  return ready !== step;
+  }, [turn]);
+  return ready !== turn;
 }
 
 /** 새 화면의 제목. 화면이 바뀌면 초점이 여기로 온다 */

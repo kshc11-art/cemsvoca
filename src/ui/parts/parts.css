@@ -26,7 +26,7 @@
   border-block-end: 3px solid transparent;
   transition: color var(--duration-fast), border-color var(--duration-fast), background-color var(--duration-fast);
 }
-button.word { position: relative; min-inline-size: 36px; justify-content: center; border-radius: 6px 6px 0 0; border-block-end: 3px solid transparent; }
+button.word { position: relative; min-inline-size: 38px; justify-content: center; border-radius: 6px 6px 0 0; border-block-end: 3px solid transparent; }
 button.word::after { content: ''; position: absolute; inset: -2px -3px -5px; }
 button.word:active { background: var(--color-accent-muted); }
 .word[data-state='due'], .word[data-state='key'] { border-block-end-color: var(--color-accent); }

@@ -570,6 +570,14 @@
     color: var(--color-on-scene);
   }
 
+  .astryx-button[data-variant="filter-on"] {
+    border-radius: 999px;
+    background-color: var(--color-accent-muted);
+    color: var(--color-on-accent-muted);
+    font-size: var(--font-size-sm);
+    --_button-radius: 999px;
+  }
+
   .astryx-badge[data-variant="neutral"] {
     background-color: var(--color-background-gray);
     color: var(--color-text-gray);
@@ -765,22 +773,6 @@
     background-color: var(--color-accent);
     color: var(--color-on-accent);
     box-shadow: none;
-  }
-
-  .astryx-token {
-    border-radius: 999px;
-  }
-
-  .astryx-token[data-size="lg"] {
-    height: max(44px, 1lh);
-    padding-inline: var(--spacing-4) var(--spacing-2);
-    font-size: var(--font-size-sm);
-    font-weight: 600;
-  }
-
-  .astryx-token[data-color="green"] {
-    background-color: var(--color-accent-muted);
-    color: var(--color-on-accent-muted);
   }
 
   .astryx-progress-bar-track {

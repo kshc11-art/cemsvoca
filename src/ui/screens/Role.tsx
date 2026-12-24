@@ -33,7 +33,7 @@ export function Role({ step, onResult, onLeave }: Props) {
   const kept = line.spans.filter((sp) => sp.cue).map((sp) => pack.items.find((it) => it.id === sp.item)).filter((it) => it && it.kind !== 'word');
   return (
     <Frame
-      step={line.id} top={<StepTop pack={pack} name="역할 말하기" at={[mine.indexOf(step.line) + 1, mine.length]} onLeave={onLeave} />}
+      step={line.id} isOpen={isOpen} top={<StepTop pack={pack} name="역할 말하기" at={[mine.indexOf(step.line) + 1, mine.length]} onLeave={onLeave} />}
       foot={isOpen ? (
         <Results
           list={[

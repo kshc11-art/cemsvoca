@@ -1,5 +1,5 @@
 // 필터 시트: 그룹마다 이름표를 켜고 끈다. 아래 단추에 결과의 수가 보인다.
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { ToggleButton } from '@astryxdesign/core/ToggleButton';
@@ -29,7 +29,9 @@ export function FilterSheet(props: Props) {
 function Draft({ isOpen, filter: start, sort: startSort, facets, count, onDone, onClose }: Props) {
   const [f, setF] = useState(start);
   const [sort, setSort] = useState(startSort);
-  const n = count(f);
+  const kept = useRef(0);
+  if (isOpen) kept.current = count(f);
+  const n = kept.current;
   const chip = (label: string, isOn: boolean, next: Filter, isLearn = false) => (
     <ToggleButton key={label} label={label} size="sm" isPressed={isOn} onPressedChange={() => setF(tidy(next))} {...(isLearn && { 'data-learn': true, lang: 'zh-Hant-TW' })} />
   );

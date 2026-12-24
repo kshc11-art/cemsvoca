@@ -22,7 +22,7 @@ export function Questions({ pack, onDone, onLeave }: Props) {
   const pick = (i: number) => {
     if (mine !== undefined) return;
     setPicked([...picked, i]);
-    announce(i === question.answer ? '정답' : `오답. 정답 ${question.options[question.answer]}`);
+    announce(i === question.answer ? '정답' : `오답, 정답 ${question.options[question.answer]}`);
   };
   return (
     <Frame

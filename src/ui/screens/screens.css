@@ -309,6 +309,9 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 [data-text='large'] .scene-box { display: grid; justify-items: center; inline-size: 100%; block-size: auto; aspect-ratio: auto !important; container-type: normal; margin: 12px 0 0; }
 [data-text='large'] .scene-box .scene-art { position: static; grid-area: 1 / 1; block-size: 190px; }
 [data-text='large'] .scene-tag { position: relative; grid-area: 2 / 1; inset: auto !important; inline-size: 100% !important; margin-block-start: -28px; }
+[data-text='large'] .timebar { flex-direction: column; }
+[data-text='large'] .timebar li { grid-template-columns: 1fr auto; min-inline-size: 0; }
+[data-text='large'] .timebar i { grid-column: 1 / -1; }
 [data-text='large'] .first-scene { flex: 1 0 260px; }
 [data-text='large'] .nb-list:not([data-long]) :is(.nb-word, .nb-ko) { white-space: normal; }
 

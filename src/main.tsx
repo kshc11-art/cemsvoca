@@ -14,10 +14,12 @@ import { store } from './store/index.ts';
 import { cemsTheme } from './theme/built/cems.js';
 import { createApp } from './ui/app.ts';
 import { Root } from './ui/Root.tsx';
+import { APP_VERSION } from './version.ts';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('#root 없음');
 
+document.documentElement.dataset.version = APP_VERSION;
 const app = createApp(store);
 void app.load();
 

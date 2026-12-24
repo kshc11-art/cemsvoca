@@ -22,7 +22,7 @@ export function Listen({ pack, kind, next, onNext, onLeave }: Props) {
   const now = useSound(key);
   const isOver = now.end !== null;
   const trouble = soundTrouble(now, langName(pack.lang));
-  const play = () => (now.playing ? sound.stop() : sound.play(key, pack.lines.map((l) => l.text), pack.lang, kind === 'shadow' ? { gapMs: SHADOW_GAP_MS } : {}));
+  const play = () => sound.toggle(key, pack.lines.map((l) => l.text), pack.lang, kind === 'shadow' ? { gapMs: SHADOW_GAP_MS } : {});
   const stateOf = (i: number) => (now.line === i ? 'now' : isOver || i < now.read ? 'heard' : 'wait');
 
   // 듣기 전에는 듣기가, 들은 후에는 다음이 채운 단추다. 두 단추의 자리는 같다.

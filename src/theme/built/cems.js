@@ -488,6 +488,12 @@ export const cemsTheme = {
       "variant:on-scene-quiet": {
         "backgroundColor": "transparent",
         "color": "var(--color-on-scene)"
+      },
+      "variant:filter-on": {
+        "borderRadius": "999px",
+        "backgroundColor": "var(--color-accent-muted)",
+        "color": "var(--color-on-accent-muted)",
+        "fontSize": "var(--font-size-sm)"
       }
     },
     "badge": {
@@ -667,21 +673,6 @@ export const cemsTheme = {
         "backgroundColor": "var(--color-accent)",
         "color": "var(--color-on-accent)",
         "boxShadow": "none"
-      }
-    },
-    "token": {
-      "base": {
-        "borderRadius": "999px"
-      },
-      "size:lg": {
-        "height": "max(44px, 1lh)",
-        "paddingInline": "var(--spacing-4) var(--spacing-2)",
-        "fontSize": "var(--font-size-sm)",
-        "fontWeight": "600"
-      },
-      "color:green": {
-        "backgroundColor": "var(--color-accent-muted)",
-        "color": "var(--color-on-accent-muted)"
       }
     },
     "progress-bar-track": {

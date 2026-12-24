@@ -1,5 +1,7 @@
 // 화면을 실제로 눌러 하루를 하는 사람. tests/ui/*.mjs가 함께 쓴다.
 const button = (page, name, exact = true) => page.getByRole('button', { name, exact });
+/** 화면이 바뀌고 단추를 누를 수 있게 된 때 */
+export const settled = (page) => page.locator('.frame:not([data-resting])').waitFor();
 export const press = (page, name, exact) => button(page, name, exact).tap();
 
 /** 지금 보이는 화면의 이름 */
@@ -18,6 +20,7 @@ export async function firstRun(page, minutes = 20) {
   await page.getByRole('radio', { name: `${minutes}분` }).tap();
   await press(page, '시작');
   await button(page, '오늘 시작').waitFor();
+  await settled(page);
 }
 
 /**
@@ -25,6 +28,7 @@ export async function firstRun(page, minutes = 20) {
  * plan.look(page): 줄 보기에서 조각을 누름. plan.miss(page): 복습 답 화면에서 몰랐던 표현을 누름. plan.wrong: 질문을 틀림. plan.judge: 판정 단추의 순서(0부터).
  */
 export async function step(page, plan = {}) {
+  await settled(page);
   const at = await where(page);
   switch (at) {
     case 'front': await press(page, '답 보기'); return at;
@@ -43,6 +47,12 @@ export async function step(page, plan = {}) {
     case 'shadow': await page.locator('.foot-pair button').last().tap(); return at;
     default: return at;
   }
+}
+
+/** 조각을 하나씩 모두 누른다. 표현을 열면 조각이 묶여 수가 줄어든다 */
+export async function lookAll(page) {
+  const words = page.locator('.turn-now button.word');
+  for (let i = 0; i < await words.count(); i++) await words.nth(i).tap();
 }
 
 /** 하루를 완료 화면까지. 지나온 화면의 이름들을 돌려준다 */

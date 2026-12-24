@@ -34,7 +34,7 @@ export function Tryout({ step, today, onResult, onLeave }: Props) {
   const askable = targets.some(({ item }) => item.kind !== 'word');
   return (
     <Frame
-      step={tryout.id} top={<StepTop pack={pack} name={tryout.when === 'now' ? '새 상황' : '지연 확인'} onLeave={onLeave} />}
+      step={tryout.id} isOpen={isOpen} top={<StepTop pack={pack} name={tryout.when === 'now' ? '새 상황' : '지연 확인'} onLeave={onLeave} />}
       foot={isOpen ? (
         <Results
           list={[

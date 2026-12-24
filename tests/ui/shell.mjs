@@ -10,6 +10,7 @@ import { APP, ROOT, colorOf, launch, openPhone, overflowX, setSafeArea, setTextS
 const LIMIT = { timeout: 60_000 };
 const pkg = JSON.parse(await readFile(path.join(ROOT, 'package.json'), 'utf8'));
 const NEXT = '9.9.9';
+const version = (page, want) => page.waitForFunction((v) => document.documentElement.dataset.version === v, want);
 const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
 
 let site, browser, phone, scratch;
@@ -46,7 +47,7 @@ test('하위 경로에서 뜨고 바깥으로 나가는 요청과 오류가 없�
   phone = await openPhone(browser, site);
   const page = await phone.open();
   await page.getByRole('heading', { name: '언어 학습' }).waitFor();
-  await page.getByText(pkg.version, { exact: true }).waitFor();
+  await version(page, pkg.version);
   await waitForOffline(page);
   assert.equal(await page.title(), '언어 학습');
   assert.deepEqual(phone.external, []);
@@ -62,7 +63,7 @@ test('두 번째 실행은 통신이 없어도 해서체까지 그대로 뜬다'
   await first.close();
   site.online = false;
   const page = await phone.open();
-  await page.getByRole('button', { name: '오늘 시작' }).waitFor();
+  await page.getByRole('button', { name: '시작', exact: true }).waitFor();
   const loaded = await page.evaluate(async () => {
     const get = (weight, text) => document.fonts.load(`${weight} 40px 'LXGW WenKai TC'`, text).then((f) => f.length, () => 0);
     return { regular: await get(400, '要大杯還是小杯？30'), bold: await get(700, '買飲料'), other: await get(400, '龘') };
@@ -105,7 +106,7 @@ test('열어 둔 앱이 다시 보이면 새 판으로 바뀌고, 다른 앱의 
 
   site.appDir = path.join(scratch, 'next');
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await page.getByText(NEXT, { exact: true }).waitFor();
+  await version(page, NEXT);
 
   const keys = await page.evaluate(() => caches.keys());
   assert.ok(keys.includes('cemszh-v1'));
@@ -113,7 +114,29 @@ test('열어 둔 앱이 다시 보이면 새 판으로 바뀌고, 다른 앱의 
   assert.deepEqual(keys.filter((k) => !before.includes(k)).length, 1, '새 판의 저장소 하나');
   assert.equal(keys.length, before.length, '바로 앞 판 하나만 남음');
   site.online = false;
-  await (await phone.open()).getByText(NEXT, { exact: true }).waitFor();
+  await version(await phone.open(), NEXT);
+});
+
+test('학습 중에는 새 판으로 바꾸지 않고 홈으로 돌아오면 바꾼다', LIMIT, async () => {
+  await buildTo('later', NEXT);
+  phone = await openPhone(browser, site);
+  const page = await phone.open();
+  await waitForOffline(page);
+  await page.getByRole('button', { name: '시작', exact: true }).tap();
+  await page.getByRole('button', { name: '오늘 시작' }).tap();
+  await page.locator('.frame-listen').waitFor();
+  site.appDir = path.join(scratch, 'later');
+  await page.evaluate(() => {
+    window.__same = true;
+    window.__changed = new Promise((done) => navigator.serviceWorker.addEventListener('controllerchange', done));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.evaluate(() => window.__changed.then(() => true));
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => window.__same), true, '하던 화면이 그대로다');
+  await page.getByRole('button', { name: '홈으로' }).tap();
+  await version(page, NEXT);
+  await page.getByRole('button', { name: '이어 하기' }).waitFor();
 });
 
 test('배포 도중의 섞인 파일로는 바꾸지 않고, 다음 실행에서 새 판을 받는다', LIMIT, async () => {
@@ -126,7 +149,7 @@ test('배포 도중의 섞인 파일로는 바꾸지 않고, 다음 실행에서
   site.stale.set('app/index.html', await readFile(path.join(APP, 'index.html')));
   site.appDir = path.join(scratch, 'mixed');
   const second = await phone.open();
-  await second.getByText(pkg.version, { exact: true }).waitFor();
+  await version(second, pkg.version);
   const refused = await second.evaluate(async () => {
     const registration = await navigator.serviceWorker.ready;
     const worker = registration.installing ?? (await registration.update()).installing;
@@ -135,11 +158,11 @@ test('배포 도중의 섞인 파일로는 바꾸지 않고, 다음 실행에서
   });
   assert.ok(refused);
   await second.reload();
-  await second.getByText(pkg.version, { exact: true }).waitFor();
+  await version(second, pkg.version);
   await second.close();
 
   site.stale.clear();
-  await (await phone.open()).getByText(NEXT, { exact: true }).waitFor();
+  await version(await phone.open(), NEXT);
 });
 
 // 설계서 5.15와 계획서 Global Constraints의 값.
@@ -158,7 +181,7 @@ for (const [index, colorScheme] of ['light', 'dark'].entries()) {
   test(`테마 색은 표의 값이다(${colorScheme})`, LIMIT, async () => {
     phone = await openPhone(browser, site, { colorScheme });
     const page = await phone.open();
-    const start = page.getByRole('button', { name: '오늘 시작' });
+    const start = page.getByRole('button', { name: '시작', exact: true });
     await start.waitFor();
     for (const [name, pair] of Object.entries(TABLE)) assert.equal(await colorOf(page, `var(${name})`), rgb(pair[index]), name);
     if (colorScheme === 'light') for (const [name, hex] of Object.entries(LIGHT_ONLY)) assert.equal(await colorOf(page, `var(${name})`), rgb(hex), name);
@@ -167,17 +190,21 @@ for (const [index, colorScheme] of ['light', 'dark'].entries()) {
     assert.equal(await css(page.locator('body'), 'backgroundColor'), rgb(TABLE['--color-background-body'][index]));
     assert.equal(await css(start, 'backgroundColor'), rgb(TABLE['--color-accent'][index]));
     assert.equal(await css(start, 'color'), rgb(TABLE['--color-on-accent'][index]));
-    const bar = await page.evaluate((scheme) => [...document.querySelectorAll('meta[name="theme-color"]')].find((m) => m.media.includes(scheme)).content, colorScheme);
-    assert.equal(bar, TABLE['--color-background-body'][index]);
+    // 상태 표시줄: 초록이 맨 위까지 닿는 화면은 초록, 나머지는 바탕색
+    const bar = () => page.evaluate((scheme) => [...document.querySelectorAll('meta[name="theme-color"]')].find((m) => m.media.includes(scheme)).content, colorScheme);
+    assert.equal(await bar(), ['#0C5C45', '#0F4534'][index]);
+    await start.tap();
+    await page.getByRole('button', { name: '설정' }).tap();
+    await page.getByRole('heading', { name: '설정' }).waitFor();
+    assert.equal(await bar(), TABLE['--color-background-body'][index]);
   });
 }
 
 test('단추 높이와 모서리, 첫 화면 바탕색', LIMIT, async () => {
   phone = await openPhone(browser, site);
   const page = await phone.open();
-  const start = page.getByRole('button', { name: '오늘 시작' });
+  const start = page.getByRole('button', { name: '시작', exact: true });
   assert.equal((await start.boundingBox()).height, 56);
-  assert.ok((await page.getByRole('button', { name: '닫기' }).boundingBox()).height >= 44);
   assert.equal(await start.evaluate((el) => getComputedStyle(el).borderRadius), '14px');
   assert.equal(await start.evaluate((el) => getComputedStyle(el).fontSize), '18px');
   const radii = await page.evaluate(() => ['inner', 'element', 'container', 'page'].map((n) => getComputedStyle(document.documentElement).getPropertyValue(`--radius-${n}`)));
@@ -195,12 +222,12 @@ test('아이폰의 글자 크기 설정을 한 번만 따른다', LIMIT, async (
   phone = await openPhone(browser, site);
   await setTextSize(phone, 23);
   const page = await phone.open();
-  await page.locator('.sheet-line').first().waitFor();
+  await page.locator('.course-titles').waitFor();
   const size = (selector) => page.evaluate((s) => parseFloat(getComputedStyle(document.querySelector(s)).fontSize), selector);
   await page.waitForFunction(() => parseFloat(getComputedStyle(document.body).fontSize) > 17);
   assert.ok(Math.abs((await size('body')) - 23) < 0.1, `본문 ${await size('body')}`);
-  const zh = await size('.sheet-line');
-  assert.ok(zh > 44 && zh < 50, `중국어 ${zh}`);
+  const zh = await size('.course-titles');
+  assert.ok(zh > 23 && zh < 26, `중국어 ${zh}`); // 기본 18px
   assert.equal(await size('html'), 16);
 });
 
@@ -212,7 +239,7 @@ for (const [name, prepare] of [
     phone = await openPhone(browser, site);
     await prepare(phone);
     const page = await phone.open();
-    const start = page.getByRole('button', { name: '오늘 시작' });
+    const start = page.getByRole('button', { name: '시작', exact: true });
     await start.waitFor();
     await page.waitForFunction(() => parseFloat(getComputedStyle(document.body).fontSize) > 30);
     assert.equal(await overflowX(page), 0);
@@ -225,12 +252,14 @@ for (const [name, prepare] of [
 test('움직임 줄이기와 안전 영역', LIMIT, async () => {
   phone = await openPhone(browser, site, { reducedMotion: 'reduce' });
   const page = await phone.open();
-  await page.locator('.sheet').waitFor();
+  await page.locator('.home-scene').waitFor();
   const style = (name) => page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n), name);
   assert.equal(await style('--duration-fast'), '1ms');
   assert.equal(await style('--duration-medium'), '1ms');
   await setSafeArea(page, { top: 59, bottom: 34 });
-  assert.equal(await page.locator('.sheet').evaluate((el) => getComputedStyle(el).paddingTop), '83px');
+  assert.equal(await page.locator('.home-scene').evaluate((el) => getComputedStyle(el).paddingTop), '71px');
+  const start = await page.getByRole('button', { name: '시작', exact: true }).boundingBox();
+  assert.ok(page.viewportSize().height - start.y - start.height >= 34, '홈 막대를 피한다');
 });
 
 test('홈 화면 앱의 이름과 아이콘', LIMIT, async () => {

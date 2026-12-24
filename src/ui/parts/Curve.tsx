@@ -35,9 +35,9 @@ export function Curve({ memory, today }: { memory: Memory; today: number }) {
   if (due !== undefined) tick(due, dateText(due));
   tick(start, dateText(start));
 
-  const said = due !== undefined ? `${dayText(due, today)} 확인, 알았음이면 다음은 ${dateText(end)}` : `${dateText(start)}부터 ${dateText(end)}까지`;
+  const said = due !== undefined ? `${dayText(due, today)} 확인, 알았음이면 다음 ${dateText(end)}` : `${dateText(start)}부터 ${dateText(end)}까지`;
   return (
-    <svg className="curve" viewBox={`0 0 ${W} ${H + 28}`} role="img" aria-label={`기억 곡선. ${said}`}>
+    <svg className="curve" viewBox={`0 0 ${W} ${H + 28}`} role="img" aria-label={`기억 곡선: ${said}`}>
       <line className="curve-goal" x1="0" x2={W} y1={y(0.9)} y2={y(0.9)} />
       <text className="curve-text" x={W} y={y(0.9) + 18} textAnchor="end">90%</text>
       {runs.map((run, i) => {

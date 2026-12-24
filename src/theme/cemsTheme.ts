@@ -131,15 +131,12 @@ export const cemsTheme = defineTheme({
       // 초록 바탕(홈 위쪽, 영수증) 위의 단추
       'variant:on-scene': { backgroundColor: 'var(--color-on-scene)', color: 'var(--color-scene-ink)' },
       'variant:on-scene-quiet': { backgroundColor: 'transparent', color: 'var(--color-on-scene)' },
+      // 켠 필터의 이름표. 누르면 꺼진다
+      'variant:filter-on': { borderRadius: '999px', backgroundColor: 'var(--color-accent-muted)', color: 'var(--color-on-accent-muted)', fontSize: 'var(--font-size-sm)' },
     },
     'toggle-button': {
       base: { borderRadius: '999px', backgroundColor: 'var(--color-background-surface)', boxShadow: 'inset 0 0 0 1px var(--color-border)', paddingInline: 'var(--spacing-4)', fontSize: 'var(--font-size-sm)', fontWeight: '500' },
       'isPressed:true': { backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)', boxShadow: 'none' },
-    },
-    token: {
-      base: { borderRadius: '999px' },
-      'size:lg': { height: 'max(44px, 1lh)', paddingInline: 'var(--spacing-4) var(--spacing-2)', fontSize: 'var(--font-size-sm)', fontWeight: '600' },
-      'color:green': { backgroundColor: 'var(--color-accent-muted)', color: 'var(--color-on-accent-muted)' },
     },
     'segmented-control': { base: { borderRadius: 'var(--radius-element)' } },
     'segmented-control-item': {

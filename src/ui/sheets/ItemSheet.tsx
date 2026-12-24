@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { TextArea } from '@astryxdesign/core/TextArea';
-import type { Dir, Item, LogEntry, Sentence, Snapshot, Status } from '../../engine/index.ts';
+import type { Card, Dir, Item, LogEntry, Sentence, Snapshot, Status } from '../../engine/index.ts';
 import { addToReview, holdItem, lineSentence, markItem, memoryOf, resumeItem, statusOf } from '../../engine/index.ts';
 import { todayIn, useApp, useAppState } from '../app.ts';
 import { dateText, DIR, langName, langTag, posName, STATUS } from '../format.ts';
@@ -46,7 +46,7 @@ function Body({ item, lang, packs, isOpen, dir, snapshot, onClose }: Found & { i
   const cards = snapshot.cards.filter((c) => c.itemId === item.id);
   const mark = snapshot.marks.find((m) => m.itemId === item.id);
   const [log, setLog] = useState<LogEntry[]>([]);
-  const [side, setSide] = useState<Dir | undefined>(dir && cards.some((c) => c.dir === dir) ? dir : cards[0]?.dir);
+  const [side, setSide] = useState<Dir | undefined>(dir && cards.some((c) => c.dir === dir) ? dir : soonest(cards)?.dir);
   const [note, setNote] = useState(mark?.note ?? '');
   const [isAdded, setAdded] = useState(false);
   useEffect(() => {
@@ -134,6 +134,10 @@ function Body({ item, lang, packs, isOpen, dir, snapshot, onClose }: Found & { i
   );
 }
 
+const nextOf = (c: Card) => Math.min(c.dueDay ?? Infinity, c.checkDay ?? Infinity);
+/** 먼저 물을 카드의 곡선을 먼저 보인다 */
+const soonest = (cards: Card[]) => [...cards].sort((a, b) => nextOf(a) - nextOf(b))[0];
+
 function headline(status: Status, day: number | undefined, today: number): string {
   if (status === 'none') return '복습 밖';
   if (status === 'held') return '보류';
@@ -152,7 +156,7 @@ function Use({ sentence, from }: { sentence: Sentence; from: string | null }) {
         <p className="use-ko" data-learn>{sentence.ko}</p>
         <p className="use-from">{from ? <span lang={langTag(sentence.lang)} data-learn>{from}</span> : '바꾼 문장'}{trouble && ` · ${trouble}`}</p>
       </div>
-      <IconButton label={now.playing ? '멈춤' : '문장 듣기'} icon={<Icon name={now.playing ? 'stop' : 'sound'} />} variant="ghost" size="sm" onClick={() => (now.playing ? sound.stop() : sound.play(key, sentence.text, sentence.lang))} />
+      <IconButton label={now.playing ? '멈춤' : '문장 듣기'} icon={<Icon name={now.playing ? 'stop' : 'sound'} />} variant="ghost" size="sm" onClick={() => sound.toggle(key, sentence.text, sentence.lang)} />
     </li>
   );
 }

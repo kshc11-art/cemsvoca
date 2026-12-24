@@ -29,7 +29,7 @@ export function Shadow({ pack, at, onNext, onLeave }: Props) {
       step={line.id} top={<StepTop pack={pack} name="따라 말하기" at={[at + 1, pack.lines.length]} onLeave={onLeave} />}
       foot={
         <div className="foot-pair">
-          <IconButton label={now.playing ? '멈춤' : '줄 듣기'} icon={<PlayIcon isPlaying={now.playing} />} size="lg" variant="secondary" onClick={() => (now.playing ? sound.stop() : sound.play(key, line.text, pack.lang))} />
+          <IconButton label={now.playing ? '멈춤' : '줄 듣기'} icon={<PlayIcon isPlaying={now.playing} />} size="lg" variant="secondary" onClick={() => sound.toggle(key, line.text, pack.lang)} />
           <Button label={at === pack.lines.length - 1 ? '다음 단계' : '다음 줄'} size="lg" variant="primary" width="100%" onClick={onNext} />
         </div>
       }

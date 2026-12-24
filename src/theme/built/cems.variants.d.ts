@@ -13,6 +13,7 @@ declare module '@astryxdesign/core/Button' {
   interface ButtonVariantMap {
     'on-scene': true;
     'on-scene-quiet': true;
+    'filter-on': true;
   }
 }
 
