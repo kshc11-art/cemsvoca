@@ -55,11 +55,11 @@ export function Gloss({ opened, lang, note, undo }: Props) {
   if (!head) return null;
   const when = head.candidate ? note?.(head.item) : null;
   return (
-    <div className="gloss" role="status" ref={box} style={at === null ? undefined : { ['--at' as string]: `${at}px` }}>
+    <div className="gloss" role="status" ref={box} tabIndex={-1} style={at === null ? undefined : { ['--at' as string]: `${at}px` }}>
       <div className="gloss-head">
         <span className="gloss-ko" data-learn>{head.item.ko}</span>
         {when && <span className="gloss-when">{when}</span>}
-        {undoable.length > 0 && <Button label="취소" aria-label={`${head.item.lemma} 복습 취소`} size="sm" variant="on-scene-quiet" onClick={() => { undo!.run(undoable); announce('취소'); }} />}
+        {undoable.length > 0 && <Button label="취소" aria-label={`${head.item.lemma} 복습 취소`} size="sm" variant="on-scene-quiet" onClick={() => { undo!.run(undoable); announce('취소'); box.current?.focus({ preventScroll: true }); }} />}
       </div>
       <p className="gloss-word" data-learn><span lang={langTag(lang)}>{head.item.lemma}</span> {head.item.read}</p>
       {rest.length > 0 && (

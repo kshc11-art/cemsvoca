@@ -387,10 +387,12 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .key-form i { flex: none; inline-size: 14px; block-size: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--color-border-control); }
 .key-form [data-on] { font-weight: 600; color: var(--color-text-primary); }
 .key-form [data-on] i { box-shadow: inset 0 0 0 4.5px var(--color-accent); }
-.key-form .key-select { justify-content: space-between; margin-inline-start: 22px; padding: 6px 10px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--color-border-control); }
-.key-select u { font-weight: 600; text-decoration: none; color: var(--color-text-accent); }
+.key-form .key-select { flex-wrap: wrap; justify-content: space-between; margin-inline-start: 22px; padding: 6px 10px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--color-border-control); }
+.key-select u { white-space: nowrap; font-weight: 600; text-decoration: none; color: var(--color-text-accent); }
 .key-paste { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; gap: 8px; scroll-margin-block-end: 16px; }
 .key-paste > button { block-size: 100%; }
+.key-why { display: grid; gap: 8px; }
+.key-way { font-size: var(--font-size-sm); line-height: 1.5; }
 .key-why .why { padding: 10px 12px; border-radius: 12px; background: var(--color-error-muted); font-size: var(--font-size-base); }
 .key-right { display: inline-flex; align-items: center; gap: 8px; }
 .key-right .icon { color: var(--color-icon-accent); }
@@ -471,7 +473,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 [data-text='large'] .key-paste { grid-template-columns: minmax(0, 1fr); }
 [data-text='large'] .key-steps > li { padding-inline-start: 0; }
 [data-text='large'] .key-steps > li::before { position: static; }
-[data-text='large'] .key-form .key-select { flex-wrap: wrap; margin-inline-start: 0; }
+[data-text='large'] .key-form .key-select { margin-inline-start: 0; }
 [data-text='large'] .slip-more .sense { word-break: keep-all; overflow-wrap: break-word; min-inline-size: min-content; }
 /* 자세히의 큰 단어는 단추 아래 줄에서 너비를 다 쓴다 */
 [data-text='large'] .sheet-head:has(.item-word) { flex-direction: column-reverse; gap: 0; }
