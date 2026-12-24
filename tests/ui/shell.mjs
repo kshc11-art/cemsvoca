@@ -1,0 +1,249 @@
+// 빌드한 app/의 바탕 시험: 하위 경로, 오프라인, 새 판, 테마, 글자 크기. 실행: npm run test:ui
+import assert from 'node:assert/strict';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test, { after, afterEach, before, beforeEach } from 'node:test';
+import { build } from 'vite';
+import { APP, ROOT, colorOf, launch, openPhone, overflowX, setSafeArea, setTextSize, startSite, waitForOffline } from './lib/harness.mjs';
+
+const LIMIT = { timeout: 60_000 };
+const pkg = JSON.parse(await readFile(path.join(ROOT, 'package.json'), 'utf8'));
+const NEXT = '9.9.9';
+const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+
+let site, browser, phone, scratch;
+const buildTo = (name, version) => build({
+  configFile: path.join(ROOT, 'vite.config.ts'), logLevel: 'error', build: { outDir: path.join(scratch, name) },
+  ...(version && { define: { __APP_VERSION__: JSON.stringify(version) } }),
+});
+
+before(async () => {
+  scratch = await mkdtemp(path.join(tmpdir(), 'cems-shell-'));
+  browser = await launch();
+});
+after(async () => {
+  await browser?.close();
+  await rm(scratch, { recursive: true, force: true });
+});
+beforeEach(async () => { site = await startSite(); });
+afterEach(async () => {
+  await phone?.close();
+  phone = undefined;
+  await site.close();
+});
+
+test('app/은 소스의 최신 빌드와 같다', LIMIT, async () => {
+  await buildTo('same');
+  const list = async (dir) => (await readdir(dir, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => path.relative(dir, path.join(e.parentPath, e.name))).sort();
+  const files = await list(APP);
+  assert.deepEqual(await list(path.join(scratch, 'same')), files);
+  for (const file of files) assert.ok((await readFile(path.join(APP, file))).equals(await readFile(path.join(scratch, 'same', file))), file);
+  assert.deepEqual(files.filter((f) => /(^|\/)[_.]/.test(f)), [], 'GitHub Pages가 내보내지 않는 이름');
+});
+
+test('하위 경로에서 뜨고 바깥으로 나가는 요청과 오류가 없다', LIMIT, async () => {
+  phone = await openPhone(browser, site);
+  const page = await phone.open();
+  await page.getByRole('heading', { name: '언어 학습' }).waitFor();
+  await page.getByText(pkg.version, { exact: true }).waitFor();
+  await waitForOffline(page);
+  assert.equal(await page.title(), '언어 학습');
+  assert.deepEqual(phone.external, []);
+  assert.deepEqual(phone.errors, []);
+  assert.deepEqual(site.requests.filter((r) => !r.startsWith('/cemsvoca/app/')), []);
+});
+
+test('두 번째 실행은 통신이 없어도 해서체까지 그대로 뜬다', LIMIT, async () => {
+  site.cache = 'no-store';
+  phone = await openPhone(browser, site);
+  const first = await phone.open();
+  await waitForOffline(first);
+  await first.close();
+  site.online = false;
+  const page = await phone.open();
+  await page.getByRole('button', { name: '오늘 시작' }).waitFor();
+  const loaded = await page.evaluate(async () => {
+    const get = (weight, text) => document.fonts.load(`${weight} 40px 'LXGW WenKai TC'`, text).then((f) => f.length, () => 0);
+    return { regular: await get(400, '要大杯還是小杯？30'), bold: await get(700, '買飲料'), other: await get(400, '龘') };
+  });
+  assert.ok(loaded.regular > 0 && loaded.bold > 0, '화면에 쓰인 글자');
+  assert.equal(loaded.other, 0, '받은 적 없는 글자는 기기 글꼴');
+});
+
+test('처음 본 글자의 글꼴 조각은 쓸 때 저장된다', LIMIT, async () => {
+  site.cache = 'no-store';
+  phone = await openPhone(browser, site);
+  const first = await phone.open();
+  await waitForOffline(first);
+  const load = (page) => page.evaluate(() => document.fonts.load("400 40px 'LXGW WenKai TC'", '龘').then((f) => f.length, () => 0));
+  assert.ok((await load(first)) > 0);
+  await first.close();
+  site.online = false;
+  assert.ok((await load(await phone.open())) > 0);
+});
+
+test('서비스 워커는 app/ 밖을 맡지 않는다', LIMIT, async () => {
+  phone = await openPhone(browser, site);
+  const app = await phone.open();
+  await waitForOffline(app);
+  assert.equal(await app.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).map((r) => r.scope).join()), site.url);
+  const check = await phone.open(`${site.origin}/cemsvoca/check/`);
+  assert.equal(await check.evaluate(() => navigator.serviceWorker.controller), null);
+  assert.ok(site.requests.includes('/cemsvoca/check/'));
+});
+
+test('열어 둔 앱이 다시 보이면 새 판으로 바뀌고, 다른 앱의 저장소는 남는다', LIMIT, async () => {
+  await buildTo('next', NEXT);
+  phone = await openPhone(browser, site);
+  const other = await phone.open(`${site.origin}/cemsvoca/check/`);
+  await other.evaluate(async () => { for (const name of ['cemsvoca-app:older', 'cemszh-v1']) await caches.open(name); });
+  await other.close();
+  const page = await phone.open();
+  await waitForOffline(page);
+  const before = await page.evaluate(() => caches.keys());
+
+  site.appDir = path.join(scratch, 'next');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.getByText(NEXT, { exact: true }).waitFor();
+
+  const keys = await page.evaluate(() => caches.keys());
+  assert.ok(keys.includes('cemszh-v1'));
+  assert.ok(!keys.includes('cemsvoca-app:older'), '두 판 전의 저장소');
+  assert.deepEqual(keys.filter((k) => !before.includes(k)).length, 1, '새 판의 저장소 하나');
+  assert.equal(keys.length, before.length, '바로 앞 판 하나만 남음');
+  site.online = false;
+  await (await phone.open()).getByText(NEXT, { exact: true }).waitFor();
+});
+
+test('배포 도중의 섞인 파일로는 바꾸지 않고, 다음 실행에서 새 판을 받는다', LIMIT, async () => {
+  await buildTo('mixed', NEXT);
+  phone = await openPhone(browser, site);
+  const first = await phone.open();
+  await waitForOffline(first);
+  await first.close();
+
+  site.stale.set('app/index.html', await readFile(path.join(APP, 'index.html')));
+  site.appDir = path.join(scratch, 'mixed');
+  const second = await phone.open();
+  await second.getByText(pkg.version, { exact: true }).waitFor();
+  const refused = await second.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    const worker = registration.installing ?? (await registration.update()).installing;
+    if (worker && worker.state !== 'redundant') await new Promise((done) => { worker.onstatechange = () => worker.state === 'redundant' && done(); });
+    return registration.active.state === 'activated' && !registration.waiting;
+  });
+  assert.ok(refused);
+  await second.reload();
+  await second.getByText(pkg.version, { exact: true }).waitFor();
+  await second.close();
+
+  site.stale.clear();
+  await (await phone.open()).getByText(NEXT, { exact: true }).waitFor();
+});
+
+// 설계서 5.15와 계획서 Global Constraints의 값.
+const TABLE = {
+  '--color-background-body': ['#F4F6F5', '#0F1714'],
+  '--color-background-surface': ['#FFFFFF', '#18221E'],
+  '--color-text-primary': ['#15211C', '#E9F0EC'],
+  '--color-text-secondary': ['#4B5A54', '#A9B8B1'],
+  '--color-accent': ['#0C5C45', '#86CFAE'],
+  '--color-on-accent': ['#FFFFFF', '#0F1714'],
+  '--color-text-error': ['#B92D22', '#FF9C8F'],
+};
+const LIGHT_ONLY = { '--color-scene-deep': '#0A4A38', '--color-accent-muted': '#DCEBE4', '--color-error-muted': '#FBE9E6' };
+
+for (const [index, colorScheme] of ['light', 'dark'].entries()) {
+  test(`테마 색은 표의 값이다(${colorScheme})`, LIMIT, async () => {
+    phone = await openPhone(browser, site, { colorScheme });
+    const page = await phone.open();
+    const start = page.getByRole('button', { name: '오늘 시작' });
+    await start.waitFor();
+    for (const [name, pair] of Object.entries(TABLE)) assert.equal(await colorOf(page, `var(${name})`), rgb(pair[index]), name);
+    if (colorScheme === 'light') for (const [name, hex] of Object.entries(LIGHT_ONLY)) assert.equal(await colorOf(page, `var(${name})`), rgb(hex), name);
+
+    const css = (locator, key) => locator.evaluate((el, k) => getComputedStyle(el)[k], key);
+    assert.equal(await css(page.locator('body'), 'backgroundColor'), rgb(TABLE['--color-background-body'][index]));
+    assert.equal(await css(start, 'backgroundColor'), rgb(TABLE['--color-accent'][index]));
+    assert.equal(await css(start, 'color'), rgb(TABLE['--color-on-accent'][index]));
+    const bar = await page.evaluate((scheme) => [...document.querySelectorAll('meta[name="theme-color"]')].find((m) => m.media.includes(scheme)).content, colorScheme);
+    assert.equal(bar, TABLE['--color-background-body'][index]);
+  });
+}
+
+test('단추 높이와 모서리, 첫 화면 바탕색', LIMIT, async () => {
+  phone = await openPhone(browser, site);
+  const page = await phone.open();
+  const start = page.getByRole('button', { name: '오늘 시작' });
+  assert.equal((await start.boundingBox()).height, 56);
+  assert.ok((await page.getByRole('button', { name: '닫기' }).boundingBox()).height >= 44);
+  assert.equal(await start.evaluate((el) => getComputedStyle(el).borderRadius), '14px');
+  assert.equal(await start.evaluate((el) => getComputedStyle(el).fontSize), '18px');
+  const radii = await page.evaluate(() => ['inner', 'element', 'container', 'page'].map((n) => getComputedStyle(document.documentElement).getPropertyValue(`--radius-${n}`)));
+  assert.deepEqual(radii, ['6px', '14px', '16px', '24px']);
+});
+
+test('앱이 그려지기 전에도 어두운 바탕이다', LIMIT, async () => {
+  phone = await openPhone(browser, site, { colorScheme: 'dark' });
+  await phone.context.route('**/*.js', (route) => route.abort());
+  const page = await phone.open();
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), rgb('#0F1714'));
+});
+
+test('아이폰의 글자 크기 설정을 한 번만 따른다', LIMIT, async () => {
+  phone = await openPhone(browser, site);
+  await setTextSize(phone, 23);
+  const page = await phone.open();
+  await page.locator('.sheet-line').first().waitFor();
+  const size = (selector) => page.evaluate((s) => parseFloat(getComputedStyle(document.querySelector(s)).fontSize), selector);
+  await page.waitForFunction(() => parseFloat(getComputedStyle(document.body).fontSize) > 17);
+  assert.ok(Math.abs((await size('body')) - 23) < 0.1, `본문 ${await size('body')}`);
+  const zh = await size('.sheet-line');
+  assert.ok(zh > 44 && zh < 50, `중국어 ${zh}`);
+  assert.equal(await size('html'), 16);
+});
+
+for (const [name, prepare] of [
+  ['손쉬운 사용의 가장 큰 글자', (p) => setTextSize(p, 53)],
+  ['글자 200%', (p) => p.context.addInitScript(() => addEventListener('DOMContentLoaded', () => { document.documentElement.style.fontSize = '200%'; }))],
+]) {
+  test(`${name}에서도 넘치거나 잘리지 않는다`, LIMIT, async () => {
+    phone = await openPhone(browser, site);
+    await prepare(phone);
+    const page = await phone.open();
+    const start = page.getByRole('button', { name: '오늘 시작' });
+    await start.waitFor();
+    await page.waitForFunction(() => parseFloat(getComputedStyle(document.body).fontSize) > 30);
+    assert.equal(await overflowX(page), 0);
+    const clipped = await start.evaluate((el) => [el, ...el.querySelectorAll('*')].some((n) => n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).overflowX !== 'visible'));
+    assert.equal(clipped, false);
+    assert.ok((await start.boundingBox()).height >= 56);
+  });
+}
+
+test('움직임 줄이기와 안전 영역', LIMIT, async () => {
+  phone = await openPhone(browser, site, { reducedMotion: 'reduce' });
+  const page = await phone.open();
+  await page.locator('.sheet').waitFor();
+  const style = (name) => page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n), name);
+  assert.equal(await style('--duration-fast'), '1ms');
+  assert.equal(await style('--duration-medium'), '1ms');
+  await setSafeArea(page, { top: 59, bottom: 34 });
+  assert.equal(await page.locator('.sheet').evaluate((el) => getComputedStyle(el).paddingTop), '83px');
+});
+
+test('홈 화면 앱의 이름과 아이콘', LIMIT, async () => {
+  const html = await readFile(path.join(APP, 'index.html'), 'utf8');
+  assert.match(html, /viewport-fit=cover/);
+  assert.match(html, /rel="apple-touch-icon" href="\.\/icon-180\.png"/);
+  const manifest = JSON.parse(await readFile(path.join(APP, 'manifest.webmanifest'), 'utf8'));
+  assert.equal(manifest.name, '언어 학습');
+  assert.deepEqual([manifest.start_url, manifest.scope, manifest.display], ['./', './', 'standalone']);
+  assert.ok(manifest.icons.some((i) => i.purpose === 'maskable'));
+  for (const { src, sizes } of [...manifest.icons, { src: 'icon-180.png', sizes: '180x180' }]) {
+    const png = await readFile(path.join(APP, src));
+    assert.equal(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`, sizes, src);
+    assert.equal(png[25], 2, `${src}: 투명도 없는 PNG`);
+  }
+});
