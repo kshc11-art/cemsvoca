@@ -7,7 +7,7 @@ import { gunzipSync, gzipSync, inflateRawSync } from 'node:zlib';
 import type { Lang } from '../src/engine/index.ts';
 import { checkLibFile, findForm, libId, libKey, tagsOf } from '../src/engine/index.ts';
 import { readTable } from '../src/store/table.ts';
-import { offer, offeredPath } from './feed.ts';
+import { offer, offeredPath, wrongOffer } from './feed.ts';
 
 const root = process.argv[2] ?? '';
 const here = (name: string) => path.join(root, 'library', name);
@@ -32,6 +32,14 @@ type Config = {
   extra: Record<Lang, Record<string, string>>;
 };
 const { books, sheets: SHEETS, removed: REMOVED, attrs: ATTRS, attrOrder: ATTR_ORDER, extra: EXTRA }: Config = JSON.parse(readFileSync(here('설정.json'), 'utf8'));
+const wrong = books.flatMap(({ out, title }, i) => {
+  const why = wrongOffer('lib', out, title) ?? (books.findIndex((b) => b.out === out) < i ? '같은 이름이 둘' : null);
+  return why ? [`설정.json의 books '${out ?? ''}': ${why}`] : [];
+});
+if (wrong.length) {
+  console.error(wrong.join('\n'));
+  process.exit(1);
+}
 /** 근거 열의 말 → 앱의 출처 */
 const BY: Record<string, string> = { 목록: 'source', 추정: 'guess', 직접: 'user' };
 
