@@ -14,6 +14,7 @@ import { APP, ROOT, rowsIn, setTime, waitForOffline } from './lib/harness.mjs';
 import { finishDay, press, settled, step, where } from './lib/learner.mjs';
 import { begin, chinese, english, newDeck } from './lib/library.mjs';
 import { closeSheet, notebook, rows, sheet } from './lib/notebook.mjs';
+import { addText, ARTICLE, tapWord } from './lib/reading.mjs';
 
 const LIMIT = { timeout: 90_000 };
 const VERSION = '0.3.0';
@@ -58,7 +59,14 @@ test('기록 만들기', { ...LIMIT, skip: !process.env.RECORD }, async () => {
   await begin(page, english((list) => list.filter((e) => e.lemma !== 'run out of')), chinese());
   await newDeck(page, {});
   await closeSheet(page);
-  const plan = { wrong: true, look: async (p) => { await p.locator('.turn-now button.word').first().tap(); }, judge: 0, miss: async (p) => { await p.locator('.pick').first().tap(); } };
+  if (process.env.RECORD !== VERSION) await addText(page, ARTICLE); // 0.4.0부터: 글 하나, 뜻을 선택한 곳과 표시만 한 곳
+  const read = async (p) => {
+    await tapWord(p, 'gave');
+    await p.locator('.slip').getByRole('button', { name: /포기하다/ }).tap();
+    await tapWord(p, 'skerrils');
+    await press(p, '표시만');
+  };
+  const plan = { wrong: true, read, look: async (p) => { await p.locator('.turn-now button.word').first().tap(); }, judge: 0, miss: async (p) => { await p.locator('.pick').first().tap(); } };
   for (const day of ['24', '25']) {
     await setTime(phone, `2026-12-${day}T09:00`);
     page = await reopen(phone, page);
