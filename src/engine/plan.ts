@@ -129,7 +129,7 @@ export function startDay(s: Snapshot, c: Clock): DayState {
     }
   }
   stages.push(...own.filter((x) => x.sec === 'tryout'));
-  const nextPack = !active && waiting.length ? waiting[0] : null;
+  const nextPack = waiting[0] ?? null;
   if (nextPack) use(nextPack);
 
   // 오늘 다룰 수 있는 항목과 그 카드만 싣는다
@@ -160,7 +160,7 @@ export function startDay(s: Snapshot, c: Clock): DayState {
     v: 1, day, tz: c.tz, course, seq: 0, lastMs: c.ms, phase: 'review', more: false, hold, back,
     total, cap, scale, screens, screenAt: 0, reviewClosed: false,
     stages, stageAt: -1, doneStages: [], extra: false, pos: 0,
-    nextPack: nextPack?.id ?? null, packLeft: waiting.length, cand0,
+    nextPack: nextPack?.id ?? null, packLeft: waiting.length, cand0, holdOver: streak >= HOLD_DAYS,
     packs, items, cards: working, progress,
     met: Object.keys(items).filter((id) => metAll.has(id)), looked: [], touched: [], doneLabels: [],
     tally: { known: 0, missed: 0, added: 0, ok: 0, other: 0, stuck: 0 },

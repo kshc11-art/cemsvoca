@@ -105,7 +105,7 @@ function tryStartPack(d: DayState): boolean {
   const pack = d.nextPack ? d.packs[d.nextPack] : undefined;
   if (!pack || d.more || d.hold || d.back) return false;
   if (Object.values(d.progress).some((p) => p.status === 'active')) return false;
-  if (d.cand0 + d.tally.added - d.record.newCards >= HOLD_CANDIDATES) return false;
+  if (!d.holdOver && d.cand0 + d.tally.added - d.record.newCards >= HOLD_CANDIDATES) return false;
   const { review, text, tryout } = d.record.secs;
   // 오늘 글·대화와 써 보기를 아직 하지 않았으면 남은 시간을 보지 않는다. 10분 과정은 12줄 대화의 첫날 예상 시간(10분)을 채울 수 없어 영영 시작하지 못한다
   const worked = d.doneStages.length > 0;

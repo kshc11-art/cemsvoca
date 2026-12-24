@@ -122,3 +122,44 @@ export function beginner(seen: Set<string>): Learner {
 }
 
 export const cardOf = (w: World, itemId: string, dir: Card['dir']): Card | undefined => w.s.cards.find((c) => c.itemId === itemId && c.dir === dir);
+
+/** 한 화면씩 손으로 보내는 하루 */
+export function open(w: World, day: number, from = 0) {
+  let t = from;
+  let d = startDay(w.s, at(day, t));
+  save(w, d.changes);
+  const api = {
+    get d() { return d; },
+    get step() { return stepOf(d); },
+    /** 사건을 보낸다. 반영되었으면 참 */
+    send(e: Bare, secs = 5): boolean {
+      t += secs;
+      const n = dispatch(d, { ...e, at: d.seq } as DayEvent, at(day, t));
+      const changed = n !== d;
+      d = n;
+      if (changed) save(w, d.changes);
+      return changed;
+    },
+    /** 조건에 맞는 화면이 나올 때까지 learner로 진행 */
+    until(pred: (s: Step) => boolean, learner: Learner = ace): Step {
+      for (let i = 0; i < 2000; i++) {
+        const s = stepOf(d);
+        if (pred(s) || s.kind === 'done') return s;
+        const m = learner(s, d);
+        for (const l of m.lookups ?? []) api.send({ type: 'lookup', itemId: l.itemId, pos: l.pos, line: s.kind === 'lines' ? s.line : 0 }, 0);
+        api.send(m.e, m.secs);
+      }
+      throw new Error('화면이 나오지 않음');
+    },
+    finish(learner: Learner = ace): Step { return api.until((s) => s.kind === 'done', learner); },
+  };
+  return api;
+}
+
+export const blankProgress = (packId: string, o: Partial<Snapshot['progress'][number]> = {}): Snapshot['progress'][number] => ({
+  packId, status: 'new', step: 'D1', days: 0, lookups: 0, relookups: 0, metTokens: 0, tokens: 0, wpm: [], marked: [], tryouts: {}, roles: {}, ...o,
+});
+
+export const dayRec = (day: number, o: Partial<Snapshot['days'][number]> = {}): Snapshot['days'][number] => ({
+  day, course: ZH, secs: { review: 0, text: 0, tryout: 0 }, reviewed: 0, newCards: 0, done: true, screens: 0, est: 0, hold: false, ...o,
+});

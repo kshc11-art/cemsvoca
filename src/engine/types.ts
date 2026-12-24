@@ -377,6 +377,8 @@ export type DayState = {
   packLeft: number;
   /** 시작할 때의 과정 후보 수 */
   cand0: number;
+  /** 보류가 연속 2일을 채워 후보 수와 관계없이 새 묶음을 시작하는 날 */
+  holdOver: boolean;
   packs: Record<string, Pack>;
   items: Record<string, Item>;
   cards: Record<string, Card>;
