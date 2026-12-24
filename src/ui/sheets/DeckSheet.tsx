@@ -8,7 +8,7 @@ import { Switch } from '@astryxdesign/core/Switch';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import type { Changes, Clock, Deck, DeckStatus, Lang, Snapshot } from '../../engine/index.ts';
 import { deckQuery, deckStatus, notebook, removeDeck, resumeItem, setDeck } from '../../engine/index.ts';
-import { todayIn, useApp, useAppState } from '../app.ts';
+import { isDeckLater, todayIn, useApp, useAppState } from '../app.ts';
 import { NO_CHANGES } from '../changes.ts';
 import { queryText } from '../decks.ts';
 import type { Members } from '../feed.ts';
@@ -50,8 +50,6 @@ function Body({ isOpen, onClose, newIn, onImport }: Props) {
     await app.changeDecks((s, c) => setDeck(s, id, patch, c));
     setBusy(null);
   };
-  // 오늘 학습을 시작한 후에 켠 덱은 다음 학습일부터 나온다.
-  const isLater = (deck: Deck) => day?.day === today && day.check?.deck.id !== deck.id;
   const started = snapshot.days.find((r) => r.day === today && r.started);
   const courseNote = (id: string) => (!started || courses.length > 1 ? '' : chosen.includes(id) ? (started.course === id ? '' : ' · 내일부터') : started.course === id ? ' · 오늘까지' : '');
 
@@ -95,7 +93,7 @@ function Body({ isOpen, onClose, newIn, onImport }: Props) {
                     />
                     <IconButton label={`${deck.name} 수정`} icon={<Icon name="more" size={20} />} variant="ghost" size="sm" onClick={() => setEditing(deck.id)} />
                   </div>
-                  {deck.on && (status ? <Detail deck={deck} status={status} isLater={isLater(deck)} today={today} isBusy={busy !== null} onChange={(patch) => { void change(deck.id, patch); }} /> : <Spinner size="sm" />)}
+                  {deck.on && (status ? <Detail deck={deck} status={status} isLater={isDeckLater({ day, snapshot, now }, deck.id)} today={today} isBusy={busy !== null} onChange={(patch) => { void change(deck.id, patch); }} /> : <Spinner size="sm" />)}
                 </li>
               );
             })}
@@ -122,6 +120,7 @@ function Detail({ deck, status: st, isLater, today, isBusy, onChange }: DetailPr
         {st.cards > 0 && <Fact name="복습" value={num(st.cards)} />}
         {st.waiting > 0 && <Fact name="대기" value={num(st.waiting)} />}
         {st.held > 0 && <Fact name="보류" value={<span className="deck-held">{num(st.held)}<Button label="다시 복습" variant="secondary" size="sm" onClick={resume} /></span>} />}
+        {st.empty > 0 && <Fact name="쓸 문장 없음" value={num(st.empty)} />}
         {st.noExample > 0 && <Fact name="예문 없어 제외" value={num(st.noExample)} />}
         {st.quota > 0 && <Fact name="하루" value={`새 단어 ${st.quota}개 · 복습 ${Math.round(st.reviewSecs / 60)}분`} />}
       </Facts>

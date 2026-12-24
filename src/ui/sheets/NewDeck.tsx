@@ -93,7 +93,7 @@ export function NewDeck({ isOpen, lang: first, onBack, onClose }: Props) {
         <TextInput label="이름" value={shownName} onChange={setName} width="100%" autoCapitalize="off" hasAutoCorrect={false} data-learn />
         <DateField label="목표일" value={target} min={today + 1} today={today} onChange={setTarget} />
         <p className="deck-when" data-late={(status?.lateDays ?? 0) > 0 || undefined} role="status">
-          {status && total ? <>예상 {farText(status.finishDay!, today)} · 하루 {status.quota}개{status.lateDays > 0 && <b> {status.lateDays}일 늦음</b>}</> : '\u00a0'}
+          {status && total ? status.finishDay === null ? '모두 만난 단어' : <>예상 {farText(status.finishDay, today)} · 하루 {status.quota}개{status.lateDays > 0 && <b> {status.lateDays}일 늦음</b>}</> : '\u00a0'}
         </p>
         {failed && <p className="note" role="alert">덱 저장 안 됨</p>}
       </div>

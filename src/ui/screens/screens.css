@@ -236,7 +236,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .nb-when { font-size: var(--font-size-base); font-weight: 600; text-align: end; }
 .nb-when[data-status='due'] { color: var(--color-text-accent); }
 .nb-when[data-status='weak'] { color: var(--color-text-error); }
-.nb-when:is([data-status='waiting'], [data-status='none'], [data-status='held']) { font-size: var(--font-size-sm); font-weight: 500; color: var(--color-text-secondary); }
+.nb-when:is([data-status='waiting'], [data-status='none'], [data-status='held'], [data-status='empty']) { font-size: var(--font-size-sm); font-weight: 500; color: var(--color-text-secondary); }
 .nb-ko { grid-column: 1 / 3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-sm); line-height: 1.5; color: var(--color-text-secondary); }
 .nb-mark { display: inline-flex; justify-content: flex-end; align-items: center; gap: 6px; font-size: var(--font-size-2xs); color: var(--color-text-secondary); }
 .nb-mark .icon { color: var(--color-icon-accent); }

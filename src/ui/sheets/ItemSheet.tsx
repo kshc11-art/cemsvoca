@@ -4,7 +4,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import type { Card, Dir, Item, LibEntry, LogEntry, Sentence, Snapshot, Status, Variant } from '../../engine/index.ts';
-import { addToReview, adopt, attrsOf, holdItem, libKey, lineSentence, markItem, memoryOf, promote, resumeItem, returnDay } from '../../engine/index.ts';
+import { addToReview, adopt, attrsOf, holdItem, idsOf, libKey, lineSentence, markItem, memoryOf, promote, resumeItem, returnDay, unflag } from '../../engine/index.ts';
 import { todayIn, useApp, useAppState } from '../app.ts';
 import { partsOf } from '../attrs.ts';
 import { dateText, DIR, farText, langName, langTag, posName, STATUS } from '../format.ts';
@@ -35,7 +35,7 @@ function find(s: Snapshot, itemId: string): Found | null {
   const packs = s.packs.filter((p) => p.items.some((it) => it.id === itemId));
   const item = packs[0]?.items.find((it) => it.id === itemId) ?? s.items.find((it) => it.id === itemId);
   const started = packs.filter((p) => s.progress.some((x) => x.packId === p.id && x.status !== 'new'));
-  return item ? { item, lang: packs[0]?.lang ?? item.lang ?? 'zh-TW', packs: (started.length ? started : packs).map(({ id, title }) => ({ id, title })), variants: s.variants.filter((v) => v.item === itemId) } : null;
+  return item ? { item, lang: packs[0]?.lang ?? item.lang ?? 'zh-TW', packs: (started.length ? started : packs).map(({ id, title }) => ({ id, title })), variants: s.variants.filter((v) => idsOf(s, itemId).includes(v.item)) } : null;
 }
 
 function unmet(s: Snapshot, entry: LibEntry): Found {
@@ -106,8 +106,11 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
   const dirs = memory?.dirs ?? [];
   const shown = dirs.find((d) => d.dir === side) ?? dirs[0];
   const held = cards.filter((c) => dirs.some((d) => d.dir === c.dir && d.status === 'held'));
-  const hasActive = dirs.some((d) => d.status !== 'held');
-  const sentences = memory?.sentences.length ? memory.sentences : sentencesOf(snapshot, item.id, lang, variants);
+  const hasActive = dirs.some((d) => d.status !== 'held' && d.status !== 'empty');
+  const all = sentencesOf(snapshot, item.id, lang, variants);
+  const flagged = new Set(snapshot.flags.filter((f) => !f.resolved).map((f) => f.sentenceRef));
+  const sentences = memory?.sentences.length ? memory.sentences : all.filter((s) => !flagged.has(s.ref));
+  const excluded = all.filter((s) => flagged.has(s.ref));
   const back = held.flatMap((c) => returnDay(c, today) ?? [])[0];
   const others = useOthers(item, lang, isOpen);
   const extras = extrasOf(item);
@@ -138,7 +141,7 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
           <Button label="다시 복습" variant="secondary" size="sm" onClick={() => app.outside((s, c) => resumeItem(s, item.id, c))} />
         </div>
       )}
-      {memory && memory.curve.length > 0 && shown?.status !== 'held' && <p className="note">{(memory.dueDay ?? 0) >= today ? '기억 확률 90% 지점' : '기한 지남'}</p>}
+      {memory && memory.curve.length > 0 && hasActive && shown?.status !== 'held' && <p className="note">{(memory.dueDay ?? 0) >= today ? '기억 확률 90% 지점' : '기한 지남'}</p>}
       {memory && memory.curve.length > 0 ? <Curve memory={memory} today={today} /> : <p className="note">{hasActive ? '첫 복습 후 기억 곡선 표시' : ''}</p>}
 
       {dirs.length > 1 && (
@@ -171,6 +174,17 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
           <ul className="uses">{sentences.map((s) => <Use key={s.ref} sentence={s} from={packs.find((p) => s.ref.startsWith(`${p.id}/`))?.title ?? null} isExample={item.by === 'library'} isAi={variants.find((v) => v.id === s.ref)?.origin === 'ai'} />)}</ul>
         </section>
       )}
+      {excluded.length > 0 && (
+        <section className="item-part">
+          <h3>제외한 문장</h3>
+          <ul className="uses">{excluded.map((s) => (
+            <li key={s.ref}>
+              <div><p className="use-text" lang={langTag(s.lang)} data-learn>{s.text}</p>{s.ko && <p className="use-ko" data-learn>{s.ko}</p>}</div>
+              <Button label="되돌리기" variant="secondary" size="sm" onClick={() => app.outside((snap) => unflag(snap, s.ref))} />
+            </li>
+          ))}</ul>
+        </section>
+      )}
       {extras.length > 0 && (
         <section className="item-part">
           <h3>풀이</h3>
@@ -186,7 +200,7 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
 
       <div className="item-acts">
         {!cards.length && (sentences.length > 0 || item.by !== 'library') && <Button label="복습에 넣기" variant={entry ? 'primary' : 'secondary'} size="lg" width="100%" onClick={() => { app.outside((s, c) => (entry ? adopt(s, entry, c) : addToReview(s, [item.id], c))); setAdded(true); }} />}
-        {!cards.length && !sentences.length && item.by === 'library' && <p className="note">예문 없어 복습 제외</p>}
+        {!cards.length && !all.length && item.by === 'library' && <p className="note">예문 없어 복습 제외</p>}
         {isAdded && cards.some((c) => c.status === 'candidate') && <p className="note" role="status">내일부터 복습</p>}
         {hasActive && <Button label="복습에서 빼기" variant="ghost" size="lg" width="100%" onClick={() => app.outside((s, c) => holdItem(s, item.id, c))} />}
       </div>
@@ -200,7 +214,7 @@ const soonest = (cards: Card[]) => [...cards].sort((a, b) => nextOf(a) - nextOf(
 
 function headline(status: Status, day: number | undefined, today: number): string {
   if (status === 'none') return '복습 밖';
-  if (status === 'held') return '보류';
+  if (status === 'held' || status === 'empty') return STATUS[status];
   if (status === 'waiting') return '복습 대기';
   return day === undefined || day <= today ? '오늘 다시 확인' : `${farText(day, today)} 다시 확인`;
 }

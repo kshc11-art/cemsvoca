@@ -59,8 +59,8 @@ export function Notebook() {
     save({});
   };
 
-  // 보류한 표현은 연습에서 묻지 않는다.
-  const askable = rows.filter((row) => row.status !== 'held').length;
+  // 보류한 표현과 쓸 문장이 없는 표현은 연습에서 묻지 않는다.
+  const askable = rows.filter((row) => row.status !== 'held' && row.status !== 'empty').length;
   const resume = (row: Row) => {
     app.outside((s, c) => resumeItem(s, row.item.id, c));
     announce(`${row.item.lemma} 내일 다시`);

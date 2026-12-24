@@ -4,7 +4,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import type { Snapshot } from '../../engine/index.ts';
 import { courseOf, dueOn, homeSummary } from '../../engine/index.ts';
-import { isOpen, isUnderway, screenOf, todayIn, useApp, useAppState } from '../app.ts';
+import { isDeckLater, isOpen, isUnderway, screenOf, todayIn, useApp, useAppState } from '../app.ts';
 import { courseName, dateText, farText, num, weekdayText } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { Frame, Title } from '../parts/Frame.tsx';
@@ -28,8 +28,7 @@ export function Home() {
   const pack = snapshot.packs.find((p) => p.id === (isDone ? day?.touched[0] ?? home.pack?.id : home.pack?.id));
   const nth = snapshot.days.filter((r) => r.course === home.course && r.day < today).length + 1;
   const { course, words } = home;
-  // 오늘을 시작한 후에 켠 단어 덱은 다음 학습일부터 나온다.
-  const isWordsLater = words !== null && day?.day === today && day.check?.deck.id !== words.id;
+  const isWordsLater = words !== null && isDeckLater({ day, snapshot, now }, words.id);
   const hasWords = isDone && record ? (record.checked ?? 0) > 0 : words !== null && !isWordsLater;
   // 한 날에는 실제로 한 시간, 하기 전에는 계획한 시간. 단어 확인의 시간은 대화와 함께 적혀 있다.
   const minutes: Record<Part, number> = isDone && record

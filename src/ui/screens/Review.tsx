@@ -226,14 +226,14 @@ function Produce({ screen, today, mode, isAi, onProduce, onFlag, onMore, top, is
   );
 }
 
-/** 신고한 문장은 다시 나오지 않고 되돌리는 곳이 없으므로 한 번 확인한다 */
+/** 제외한 문장은 다시 나오지 않는다. 문장이 하나뿐인 표현은 복습에서 빠지므로 한 번 확인한다. 되돌리는 곳은 자세히다 */
 function FlagButton({ onFlag }: { onFlag: () => void }) {
   const [isAsking, setAsking] = useState(false);
   return (
     <>
       <Button label="문장 제외" variant="ghost" size="sm" onClick={() => setAsking(true)} />
       <AlertDialog
-        isOpen={isAsking} onOpenChange={(open) => { setAsking(open); }} title="문장 제외" description="복습에 다시 안 나옴 · 이번 판정은 기록 안 함"
+        isOpen={isAsking} onOpenChange={(open) => { setAsking(open); }} title="문장 제외" description="이번 판정은 기록 안 함 · 자세히에서 되돌리기"
         actionLabel="제외" cancelLabel="취소" onAction={() => { setAsking(false); onFlag(); }}
       />
     </>

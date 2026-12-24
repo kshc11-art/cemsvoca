@@ -33,6 +33,7 @@ function Draft({ isOpen, filter: start, sort: startSort, facets, uploads, count,
   const [sort, setSort] = useState(startSort);
   const [isAll, setAll] = useState(false);
   const groups = useMemo(() => groupsOf(facets.attrs ?? {}, uploads, f.attrs), [facets.attrs, uploads, f.attrs]);
+  const hasEmpty = useMemo(() => isOpen && count({ status: ['empty'] }) > 0, [isOpen]);
   const kept = useRef(0);
   if (isOpen) kept.current = count(f);
   const n = kept.current;
@@ -46,7 +47,7 @@ function Draft({ isOpen, filter: start, sort: startSort, facets, uploads, count,
       headEnd={<Button label="지우기" variant="ghost" size="sm" onClick={() => setF({})} />}
       foot={<Button label={n ? `표현 ${n}개 보기` : '해당 표현 없음'} size="lg" variant="primary" width="100%" isDisabled={!n} onClick={() => onDone(f.attrs ? f : tidy({ ...f, sure: false }), sort)} />}
     >
-      <Group name="상태">{(Object.keys(STATUS) as Status[]).map((v) => chip(STATUS[v], has(f.status, v), toggle(f, 'status', v)))}</Group>
+      <Group name="상태">{(Object.keys(STATUS) as Status[]).filter((v) => v !== 'empty' || has(f.status, v) || hasEmpty).map((v) => chip(STATUS[v], has(f.status, v), toggle(f, 'status', v)))}</Group>
       <Group name="종류">{(Object.keys(KIND_NAME) as Item['kind'][]).map((v) => chip(KIND_NAME[v], has(f.kind, v), toggle(f, 'kind', v)))}</Group>
       <Group name="방향">{(Object.keys(DIR) as Dir[]).map((v) => chip(DIR[v], has(f.dir, v), toggle(f, 'dir', v)))}</Group>
       {facets.courses.length > 1 && <Group name="과정">{facets.courses.map((v) => chip(courseName(v), has(f.course, v), toggle(f, 'course', v)))}</Group>}

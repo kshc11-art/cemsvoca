@@ -1,9 +1,9 @@
-// 덱 시트: 늦은 덱의 세 가지 방법, 단어 덱만 켠 날, 하나만 켜기, 보류 되돌리기, 가져온 직후의 덱, 이름 수정과 삭제.
+// 덱 시트: 늦은 덱의 세 가지 방법, 단어 덱만 켠 날, 하나만 켜기, 보류 되돌리기, 가져온 직후의 덱, 이름 수정과 삭제, 하루 도중에 끄기.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { LIMIT, reopen, use } from './lib/day.mjs';
 import { rowsIn, setTime } from './lib/harness.mjs';
-import { finishDay, firstRun, press, settled } from './lib/learner.mjs';
+import { finishDay, firstRun, press, settled, where } from './lib/learner.mjs';
 import { begin, chinese, deckSheet, english, fact, inSheet, newDeck, packed, pick, target } from './lib/library.mjs';
 import { closeSheet, sheet, sheetGone } from './lib/notebook.mjs';
 
@@ -140,7 +140,11 @@ test('덱 수정: 이름을 바꾸고, 지우면 끈 것과 같으며 복습은 
   await closeSheet(page);
   await page.getByRole('button', { name: /여행 표현.*1 \/ 10/ }).waitFor();
 
-  const kept = async () => Promise.all(['cards', 'log', 'days'].map((name) => rowsIn(page, name)).concat(rowsIn(page, 'items').then((list) => list.filter((it) => it.by === 'library'))));
+  // 하루의 줄에는 남은 확인을 하지 않는다는 표시만 는다.
+  const kept = async () => {
+    const [cards, log, days, items] = await Promise.all(['cards', 'log', 'days', 'items'].map((name) => rowsIn(page, name)));
+    return { cards, log, days: days.map(({ checkDone: _, ...day }) => day), items: items.filter((it) => it.by === 'library') };
+  };
   const before = await kept();
   await deckSheet(page);
   await inSheet(page, '여행 표현 수정').tap();
@@ -190,4 +194,34 @@ test('자료를 지운 후에도 남은 덱을 끄거나 지울 수 있다', LIM
   await inSheet(page, '영어 표현 수정').waitFor({ state: 'detached' });
   await closeSheet(page);
   assert.deepEqual(await rowsIn(page, 'decks'), []);
+});
+
+test('단어 확인 도중에 덱을 끄면 그날은 더 묻지 않는다. 다시 켜면 내일부터다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await begin(page, english());
+  await newDeck(page);
+  await closeSheet(page);
+  await press(page, '오늘 시작');
+  await settled(page);
+  await press(page, '답 보기');
+  await settled(page);
+  await page.getByRole('button', { name: /^몰랐음/ }).tap();
+  await settled(page);
+  await press(page, '홈으로');
+  assert.deepEqual(await page.locator('.timebar b').allTextContents(), ['복습', '단어', '대화', '써 보기']);
+  await deckSheet(page);
+  await sheet(page).getByRole('switch', { name: '영어 표현' }).tap();
+  await sheet(page).locator('.deck[data-on] .deck-more').waitFor({ state: 'detached' });
+  await closeSheet(page);
+  assert.deepEqual(await page.locator('.timebar b').allTextContents(), ['복습', '대화', '써 보기']);
+  await press(page, '이어 하기');
+  assert.equal(await where(page), 'listen', '남은 단어를 묻지 않고 대화로 간다');
+  await press(page, '홈으로');
+  await deckSheet(page);
+  await sheet(page).getByRole('switch', { name: '영어 표현' }).tap();
+  await sheet(page).getByText('표현 · 파일순 · 내일부터').waitFor();
+  await closeSheet(page);
+  await page.getByRole('button', { name: /영어 표현.*내일부터/ }).waitFor();
+  assert.deepEqual(await page.locator('.timebar b').allTextContents(), ['복습', '대화', '써 보기']);
 });

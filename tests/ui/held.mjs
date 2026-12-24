@@ -1,11 +1,12 @@
-// 보류: '몰랐음'이 이어져 쉬어 가는 표현을 날짜 대신 보류로 보이고, 따로 세고, 다시 복습으로 되돌린다. 막힘이 하는 일도 그대로 보인다.
+// 보류: '몰랐음'이 이어져 쉬어 가는 표현을 날짜 대신 보류로 보이고, 따로 세고, 다시 복습으로 되돌린다. 막힘이 하는 일도 그대로 보인다. 문장을 제외해 쓸 문장이 없는 표현은 보류와 나누어 보인다.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { audit } from './lib/audit.mjs';
-import { LIMIT, use } from './lib/day.mjs';
-import { rowsIn } from './lib/harness.mjs';
-import { press, settled, step, where } from './lib/learner.mjs';
-import { quick } from './lib/notebook.mjs';
+import { LIMIT, reopen, use } from './lib/day.mjs';
+import { rowsIn, setTime } from './lib/harness.mjs';
+import { finishDay, press, settled, step, where } from './lib/learner.mjs';
+import { begin as beginWith, deckSheet, english, fact, inSheet, newDeck } from './lib/library.mjs';
+import { closeSheet, notebook, quick, sheet } from './lib/notebook.mjs';
 import { dayOf, history, restore } from './lib/seed.mjs';
 
 const kit = use();
@@ -138,3 +139,60 @@ for (const [name, how] of [['보류한', { status: 'suspended', heldBy: 'misses'
     assert.match(await stuck(page).textContent(), /^막힘내일$/);
   });
 }
+
+test('문장 제외: 하나뿐인 문장을 빼면 쓸 문장 없음이고, 자세히에서 되돌리면 다시 묻는다', LIMIT, async () => {
+  const phone = await kit.phone();
+  let page = await phone.open();
+  await beginWith(page, english());
+  await newDeck(page);
+  await sheet(page).getByRole('switch', { name: '중국어 대화' }).tap();
+  await closeSheet(page);
+  await press(page, '오늘 시작');
+  await settled(page);
+  await press(page, '답 보기');
+  await settled(page);
+  await page.getByRole('button', { name: /^몰랐음/ }).tap();
+  await settled(page);
+  await finishDay(page);
+  const morning = async (date) => { await setTime(phone, `${date}T09:00`); page = await reopen(phone, page); await page.locator('.home-date').waitFor(); };
+  await morning('2026-12-25');
+  await press(page, '오늘 시작');
+  await settled(page);
+  await press(page, '답 보기');
+  await settled(page);
+  await press(page, '문장 제외');
+  await page.getByRole('alertdialog').getByText('이번 판정은 기록 안 함 · 자세히에서 되돌리기').waitFor();
+  await page.getByRole('alertdialog').getByRole('button', { name: '제외' }).tap();
+  await page.getByRole('heading', { name: '오늘 완료' }).waitFor();
+  await settled(page);
+  await press(page, '닫기');
+
+  const status = page.locator('.nb-row', { hasText: 'give up' }).locator('.nb-when');
+  await notebook(page);
+  assert.equal(await status.textContent(), '쓸 문장 없음');
+  assert.equal(await page.getByRole('button', { name: /다시 복습$/ }).count(), 0);
+  await page.locator('.nb-row > button', { hasText: 'give up' }).tap();
+  await sheet(page).getByRole('heading', { name: '쓸 문장 없음' }).waitFor();
+  for (const useless of ['다시 복습', '복습에서 빼기', '복습에 넣기']) assert.equal(await inSheet(page, useless).count(), 0, useless);
+  assert.equal(await sheet(page).getByText(/직접 뺌|자주 틀려/).count(), 0);
+  await sheet(page).getByRole('heading', { name: '제외한 문장' }).waitFor();
+  await audit(page, '제외한 문장이 있는 자세히');
+  await closeSheet(page);
+  await press(page, '홈으로');
+  await deckSheet(page);
+  assert.equal(await fact(sheet(page), '쓸 문장 없음').textContent(), '1');
+  assert.equal(await fact(sheet(page), '대기').count(), 0);
+  await closeSheet(page);
+
+  await notebook(page);
+  await page.locator('.nb-row > button', { hasText: 'give up' }).tap();
+  await inSheet(page, '되돌리기').tap();
+  await sheet(page).getByRole('heading', { name: '복습 대기' }).waitFor();
+  assert.equal(await sheet(page).getByRole('heading', { name: '제외한 문장' }).count(), 0);
+  await closeSheet(page);
+  assert.equal(await status.textContent(), '대기');
+  await morning('2026-12-26');
+  await press(page, '오늘 시작');
+  await settled(page);
+  assert.match(await page.locator('.words .vh').textContent(), /give up/);
+});

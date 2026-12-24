@@ -54,6 +54,15 @@ export function isUnderway({ day, snapshot, now }: Pick<AppState, 'day' | 'snaps
   return isOpen(day) || (record?.started === true && !record.done);
 }
 
+/** 오늘을 시작한 후에 켠 단어 덱인지. 그 덱의 확인은 다음 학습일부터 나온다 */
+export function isDeckLater({ day, snapshot, now }: Pick<AppState, 'day' | 'snapshot' | 'now'>, deckId: string): boolean {
+  const today = todayIn(snapshot, now);
+  const record = snapshot.days.find((r) => r.day === today && r.started);
+  if (!record) return false;
+  const isAsked = day?.day === today ? day.check?.deck.id === deckId : true;
+  return record.words !== deckId || (!isAsked && !record.done);
+}
+
 /** 지금 보일 화면. 단어 확인은 엔진의 Step에 없어 먼저 본다 */
 export const screenOf = (day: DayState): Step | CheckStep => checkOf(day) ?? stepOf(day);
 
