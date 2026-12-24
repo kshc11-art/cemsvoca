@@ -57,7 +57,7 @@ export type DictStore = {
 // ── 고치기 ────────────────────────────────────────────────
 
 /** 고친 값 하나. old는 고치기 전의 값(원본 엑셀로 돌려보낼 때 쓴다) */
-export type Fixed = { v: string; old: string; at: number };
+export type Fixed = { v: string; old: string; at: number; /** 새로 받은 원본이 고치기 전과도 고친 값과도 다르게 바뀌었다: 고친 값이 이기고 old는 새 원본 값이다 */ changed?: true; /** 그 항목이나 예문이 지금 자료에 없다 */ gone?: true };
 
 /** Mark.fix: 뜻, 읽기, 예문(교체 문장 id → 글, 번역, 읽기). 자료를 다시 가져와도 남는다 */
 export type Fix = { ko?: Fixed; read?: Fixed; ex?: Record<string, { text?: Fixed; ko?: Fixed; read?: Fixed }> };

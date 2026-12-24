@@ -257,6 +257,11 @@ export type DayState = {
   read?: { packId: string; again: boolean; words: number; wpm: number | null; lastWpm: number | null; lookups: number }[];
   /** 오늘 아침 14학습일이 지나 빠진 후보의 수 */
   fellOut?: number;
+  /**
+   * 잘못 선택한 뜻의 '몰랐음' 되돌리기(0.5.0, 아직 쓰는 코드가 없다): 오늘 뜻을 선택해 판정이 적히기 전의 카드.
+   * 그날 안에, 그 뒤에 다른 판정이 없을 때 [선택 취소]가 이것으로 되돌리고 기록에 되돌림 한 줄(src 'undo')을 더한다
+   */
+  undo?: Record<string, Card>;
   /** 저장되어 있지만 오늘의 하루가 싣지 않은 카드의 열쇠. 이 열쇠에는 카드를 가져오지 않고는 쓰지 않는다(putCard) */
   elsewhere?: string[];
   /** 복습한 카드를 지우려다 막힌 것(guardRemovals). 비어 있어야 한다: 시험은 이것이 생기면 실패한다 */
