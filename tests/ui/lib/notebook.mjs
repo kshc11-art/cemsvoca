@@ -1,0 +1,26 @@
+// 표현장과 연습의 시험이 함께 쓰는 손짓.
+import { rowsIn } from './harness.mjs';
+import { press, settled, where } from './learner.mjs';
+
+export const card = async (page, itemId, dir = 'listen') => (await rowsIn(page, 'cards')).find((c) => c.itemId === itemId && c.dir === dir);
+export const notebook = async (page) => { await page.getByRole('button', { name: /^표현장/ }).tap(); await settled(page); };
+export const quick = (page, name) => page.getByRole('group', { name: '빠른 필터' }).getByRole('button', { name: new RegExp(`^${name}`) });
+export const rows = (page) => page.locator('.nb-row');
+export const numberIn = async (locator) => Number((await locator.textContent()).match(/\d+/)[0]);
+export const allRows = async (page) => page.waitForFunction((n) => document.querySelectorAll('.nb-row').length === n, await numberIn(quick(page, '전체')));
+export const sheet = (page) => page.getByRole('dialog');
+/** 시트가 다 내려가 뒤의 화면을 다시 쓸 수 있는 때 */
+export const sheetGone = (page) => page.waitForFunction(() => !document.querySelector('dialog[open]'));
+export const closeSheet = async (page) => { await sheet(page).getByRole('button', { name: '닫기' }).tap(); await sheetGone(page); };
+
+/** 연습을 끝까지. miss: 답 화면마다 부름 */
+export async function practise(page, miss) {
+  for (let i = 0; i < 40; i++) {
+    await settled(page);
+    if (await page.getByRole('heading', { name: '연습 완료' }).isVisible()) return;
+    const at = await where(page);
+    if (at === 'front') await press(page, '답 보기');
+    else if (at === 'review') { await miss?.(page); await press(page, '다음'); } else await page.locator('.results-row button').last().tap();
+  }
+  throw new Error('연습 완료에 이르지 못함');
+}

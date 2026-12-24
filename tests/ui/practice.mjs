@@ -1,0 +1,107 @@
+// 표현장의 연습: 시작과 완료, 기록 규칙, 도중에 닫기, 하루가 진행 중일 때.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { LIMIT, reopen, use } from './lib/day.mjs';
+import { rowsIn } from './lib/harness.mjs';
+import { finishDay, press, settled, step } from './lib/learner.mjs';
+import { closeSheet, notebook, numberIn, practise, quick, rows, sheet, sheetGone } from './lib/notebook.mjs';
+import { dayOf, history, restore } from './lib/seed.mjs';
+
+const kit = use();
+const TODAY = dayOf('2026-12-24');
+const nine = await history({ days: 9 });
+const five = await history({ days: 5 });
+async function begin(text) {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await restore(page, text);
+  return { phone, page };
+}
+
+test('약함으로 걸러 연습하고 표현장으로 돌아온다', LIMIT, async () => {
+  const { page } = await begin(nine);
+  await notebook(page);
+  await quick(page, '약함').tap();
+  const n = await numberIn(quick(page, '약함'));
+  assert.equal(await rows(page).count(), n);
+  await page.getByRole('button', { name: `연습 ${n}` }).tap();
+  assert.match(await sheet(page).textContent(), new RegExp(`약함.*표현 ${n}개`));
+  await sheet(page).getByRole('button', { name: '시작' }).tap();
+  await practise(page);
+  await press(page, '닫기');
+  await rows(page).first().waitFor();
+  assert.equal(await quick(page, '약함').getAttribute('aria-pressed'), 'true', '필터를 기억한다');
+  assert.equal((await rowsIn(page, 'running')).some((r) => r.name === 'practice'), false);
+});
+
+test('기한 전 표현은 맞혀도 기한이 그대로이고, 틀리면 내일이 된다', LIMIT, async () => {
+  const { page } = await begin(five);
+  await notebook(page);
+  await press(page, '필터');
+  await sheet(page).getByRole('button', { name: '익히는 중' }).tap();
+  await sheet(page).getByRole('button', { name: '듣기' }).tap();
+  await sheet(page).getByRole('button', { name: /개 보기/ }).tap();
+  await sheetGone(page);
+  const before = new Map((await rowsIn(page, 'cards')).map((c) => [`${c.itemId}|${c.dir}`, c]));
+  await page.getByRole('button', { name: /^연습 / }).tap();
+  await sheet(page).getByRole('button', { name: '시작' }).tap();
+  let missed = null;
+  await practise(page, async (p) => {
+    for (const row of await p.locator('.due').all()) assert.match(await row.textContent(), /기한 그대로/);
+    if (missed) return;
+    missed = await p.locator('.due').first().locator('.due-lemma').textContent();
+    await p.locator('.due-main').first().tap();
+    assert.match(await p.locator('.due').first().textContent(), /내일 다시12\.25\./);
+  });
+  assert.match(await page.locator('.receipt').textContent(), /내일 다시 볼 표현1/);
+  const log = (await rowsIn(page, 'log')).filter((e) => e.src === 'practice');
+  assert.ok(log.length > 2);
+  for (const c of await rowsIn(page, 'cards')) {
+    const old = before.get(`${c.itemId}|${c.dir}`);
+    const mine = log.find((e) => e.itemId === c.itemId && e.dir === c.dir);
+    if (mine?.grade === 1) assert.equal(c.dueDay, TODAY + 1);
+    else assert.equal(c.dueDay, old.dueDay, c.itemId);
+  }
+});
+
+test('연습 도중에 닫으면 이어 하고, 그만두면 거기까지의 결과를 보여 준다', LIMIT, async () => {
+  const { phone, page: first } = await begin(nine);
+  let page = first;
+  await notebook(page);
+  await page.getByRole('button', { name: /^연습 / }).tap();
+  await sheet(page).getByRole('button', { name: '시작' }).tap();
+  await settled(page);
+  await step(page);
+  await settled(page);
+  await step(page);
+  await page.waitForFunction(() => document.querySelector('.count')?.textContent.startsWith('2'));
+  page = await reopen(phone, page);
+  await notebook(page);
+  await page.getByRole('button', { name: '연습 이어 하기 2 / 10' }).tap();
+  assert.equal(await page.locator('.count').textContent(), '2 / 10');
+  await settled(page);
+  await press(page, '연습 그만');
+  await page.getByRole('heading', { name: '연습 완료' }).waitFor();
+  await press(page, '닫기');
+  await rows(page).first().waitFor();
+});
+
+test('하루 진행 중에는 연습 대신 이어 하기가 나오고, 표현장에서 뺀 표현은 그날의 복습에서도 빠진다', LIMIT, async () => {
+  const { page } = await begin(nine);
+  await press(page, '오늘 시작');
+  await press(page, '답 보기').catch(() => {});
+  const name = await page.locator('.due-lemma').first().textContent();
+  await press(page, '홈으로');
+  await notebook(page);
+  assert.equal(await page.getByRole('button', { name: /^연습/ }).count(), 0);
+  await page.getByRole('searchbox', { name: '검색' }).fill(name.trim());
+  await rows(page).first().getByRole('button').tap();
+  await sheet(page).getByRole('button', { name: '복습에서 빼기' }).tap();
+  await closeSheet(page);
+  await press(page, '오늘 학습 이어 하기');
+  await press(page, '답 보기');
+  assert.ok(!(await page.locator('.due-lemma').allTextContents()).includes(name));
+  await finishDay(page);
+  const held = (await rowsIn(page, 'cards')).filter((c) => c.heldBy === 'user');
+  assert.ok(held.length > 0, '하루를 마친 후에도 보류로 남는다');
+});
