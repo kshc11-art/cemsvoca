@@ -7,7 +7,7 @@ import { applyChanges } from '../../src/ui/changes.ts';
 import { groupsOf as attrGroups, partsOf, registerParts, uploadName } from '../../src/ui/attrs.ts';
 import { presetsOf, queryText, sortsOf } from '../../src/ui/decks.ts';
 import { chipsOf, isPlain, sameFilter, tidy, toggle, toggleAttr } from '../../src/ui/filters.ts';
-import { courseName, dateText, dayOfIso, dayText, examName, isoOf, posName, weekdayText } from '../../src/ui/format.ts';
+import { courseName, dateText, dayOfIso, dayText, examName, farText, isoOf, posName, weekdayText } from '../../src/ui/format.ts';
 import { findRanges, groupsOf, piecesOf } from '../../src/ui/parts/pieces.ts';
 import { ace, runDay, save, world, type World } from '../engine/helpers.ts';
 import { newDevice, openApp, sorted } from '../store/device.ts';
@@ -20,6 +20,7 @@ test('날짜와 이름', () => {
   assert.equal(dateText(day(20270107)), '1.7.');
   assert.equal(weekdayText(day(20261224)), '목요일');
   assert.deepEqual([0, 1, 2].map((n) => dayText(day(20261224) + n, day(20261224))), ['오늘', '내일', '12.26.']);
+  assert.deepEqual([farText(day(20270301), day(20261224)), farText(day(20280301), day(20261224))], ['3.1.', '2028.3.1.'], '반년보다 멀면 연도까지');
   assert.equal(courseName('zh-TW.dialogue'), '중국어 대화');
   assert.equal(courseName('en.reading'), '영어 읽기');
   assert.deepEqual(['tocfl:L1', 'hsk:3', 'cefr:B1', 'none'].map(examName), ['TOCFL 入門', 'HSK 3', 'CEFR B1', '미지정']);

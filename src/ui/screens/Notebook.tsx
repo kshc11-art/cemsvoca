@@ -8,7 +8,7 @@ import { useAnnounce } from '@astryxdesign/core/hooks';
 import type { Filter, LibEntry, Row } from '../../engine/index.ts';
 import { libKey, notebook, peekItem, resumeItem } from '../../engine/index.ts';
 import { isUnderway, todayIn, useApp, useAppState } from '../app.ts';
-import { dateText, langTag, STATUS } from '../format.ts';
+import { farText, langTag, STATUS } from '../format.ts';
 import { chipsOf, isPlain, sameFilter, tidy, type Sort } from '../filters.ts';
 import { Icon } from '../icons.tsx';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
@@ -160,7 +160,7 @@ type RowProps = { row: Row; lang: string; today: number; onOpen: (row: Row) => v
 function NotebookRow({ row, lang, today, onOpen, canResume, onResume, place }: RowProps) {
   const { item, status, nextDay, star, hideKo } = row;
   // 오늘 기한이면 '오늘', 날짜가 있으면 날짜, 없으면 상태의 이름
-  const when = status === 'due' ? '오늘' : nextDay === undefined ? STATUS[status] : nextDay <= today ? '오늘' : dateText(nextDay);
+  const when = status === 'due' ? '오늘' : nextDay === undefined ? STATUS[status] : nextDay <= today ? '오늘' : farText(nextDay, today);
   return (
     <li className="nb-row" aria-posinset={place?.[0]} aria-setsize={place?.[1]}>
       <button type="button" onClick={() => onOpen(row)}>
@@ -211,8 +211,7 @@ function LibRow({ entry, onOpen }: { entry: LibEntry; onOpen: (entry: LibEntry) 
     <li className="nb-row">
       <button type="button" onClick={() => onOpen(entry)}>
         <span className="nb-word" data-learn><span lang={langTag(entry.lang)}>{entry.lemma}</span> <span className="nb-read">{entry.read}</span></span>
-        <i className="dots" aria-hidden="true" />
-        <span className="nb-when" data-status="none">{entry.ex.length ? '' : '예문 없음'}</span>
+        {!entry.ex.length && <><i className="dots" aria-hidden="true" /><span className="nb-when" data-status="none">예문 없음</span></>}
         <span className="nb-ko" data-learn>{entry.ko}</span>
       </button>
     </li>

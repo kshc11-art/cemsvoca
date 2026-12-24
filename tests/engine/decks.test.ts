@@ -119,6 +119,13 @@ test('홈의 요약: 새 대화를 시작할 날에는 복습과 낱말 확인�
   assert.equal(r.d.touched[0], with_.pack!.id);
 });
 
+test('낱말 확인에서 몰랐던 낱말이 20개여도 그날의 새 대화는 시작한다: 보류는 그 과정의 후보만 센다', () => {
+  const w = wordsWorld(lib(200), { packs: true, targetDays: 10 });
+  const r = runDay(w, DAY, ace, { check: () => false });
+  assert.equal(r.d.tally.added >= 20, true);
+  assert.deepEqual(r.d.touched, [homeSummary(world(builtin()).s, at(DAY)).pack!.id]);
+});
+
 test('확인을 멈추는 때: 기다리는 후보가 하루 몫의 2배, 시간, 낱말 소진', () => {
   const all = lib(200);
   const w = wordsWorld(all, { targetDays: 100 });

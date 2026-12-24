@@ -5,7 +5,7 @@ import { IconButton } from '@astryxdesign/core/IconButton';
 import type { Snapshot } from '../../engine/index.ts';
 import { courseOf, dueOn, homeSummary } from '../../engine/index.ts';
 import { isOpen, isUnderway, screenOf, todayIn, useApp, useAppState } from '../app.ts';
-import { courseName, dateText, num, weekdayText } from '../format.ts';
+import { courseName, dateText, farText, num, weekdayText } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { Frame, Title } from '../parts/Frame.tsx';
 import { Leader } from '../parts/Leader.tsx';
@@ -48,7 +48,7 @@ export function Home() {
   const headText = course ? `${courseName(course)} ${nth}일째` : words?.name ?? '켠 덱 없음';
   const deckDays = snapshot.days.filter((r) => r.words === words?.id && r.day < today).length + 1;
   const label = pack ? { lang: pack.lang, title: pack.title, titleKo: pack.titleKo ?? null, left: isDone ? doneDays(snapshot, pack.id) : home.pack ? `${home.pack.studyDay}일째` : null, right: isDone ? null : step && step.kind !== 'review' && step.kind !== 'check' ? STEP[step.kind] : home.pack?.stepLabel ?? null }
-    : words ? { lang: 'ko', title: words.name, titleKo: null, left: `${deckDays}일째`, right: words.targetDay === undefined ? null : `목표 ${dateText(words.targetDay)}` } : null;
+    : words ? { lang: 'ko', title: words.name, titleKo: null, left: `${deckDays}일째`, right: words.targetDay === undefined ? null : `목표 ${farText(words.targetDay, today)}` } : null;
 
   return (
     <>

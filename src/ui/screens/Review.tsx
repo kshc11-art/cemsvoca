@@ -6,7 +6,7 @@ import { IconButton } from '@astryxdesign/core/IconButton';
 import { useAnnounce } from '@astryxdesign/core/hooks';
 import type { Card, Item, ReviewScreen, ReviewTarget, Sentence } from '../../engine/index.ts';
 import { statusOf } from '../../engine/index.ts';
-import { dateText, dayText, langName } from '../format.ts';
+import { dayText, farText, langName } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { DueRow, type DueNote } from '../parts/Due.tsx';
 import { Frame, Progress, Title, TopBar } from '../parts/Frame.tsx';
@@ -269,7 +269,7 @@ export function dueNote(t: ReviewTarget, grade: Exclude<Produced, 'other'>, toda
   // '몰랐음'이 이어지면 날짜 없이 쉬어 간다(5.9)
   if (grade === 'missed' && t.heldIfMissed) return { label: '보류', day: null, tone: 'missed' };
   if (day === null) return { label: t.card.evidenceAt.length ? '대기' : '복습 밖', day: null, tone: grade === 'missed' ? 'missed' : 'quiet' };
-  if (grade === 'missed') return { label: '내일 다시', day: dateText(day), tone: 'missed' };
-  if (mode === 'day') return { label: '다음 기한', day: dateText(day), tone: 'plain' };
-  return statusOf(t.card, today) === 'due' ? { label: '오늘 복습', day: dateText(day), tone: 'plain' } : { label: '기한 그대로', day: dateText(day), tone: 'quiet' };
+  if (grade === 'missed') return { label: '내일 다시', day: farText(day, today), tone: 'missed' };
+  if (mode === 'day') return { label: '다음 기한', day: farText(day, today), tone: 'plain' };
+  return statusOf(t.card, today) === 'due' ? { label: '오늘 복습', day: farText(day, today), tone: 'plain' } : { label: '기한 그대로', day: farText(day, today), tone: 'quiet' };
 }

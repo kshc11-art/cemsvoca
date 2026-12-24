@@ -26,6 +26,8 @@
   border-block-end: 3px solid transparent;
   transition: color var(--duration-fast), border-color var(--duration-fast), background-color var(--duration-fast);
 }
+.words[data-script='latin'] { column-gap: 7px; }
+.words[data-script='latin'] .word { column-gap: 7px; }
 button.word { position: relative; min-inline-size: 38px; justify-content: center; border-radius: 6px 6px 0 0; border-block-end: 3px solid transparent; }
 button.word::after { content: ''; position: absolute; inset: -2px -3px -5px; }
 button.word:active { background: var(--color-accent-muted); }
@@ -224,9 +226,10 @@ button.word:active { background: var(--color-accent-muted); }
 
 .facts { display: grid; font-size: var(--font-size-base); }
 .facts > div { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 16px; min-block-size: 36px; padding-block: 5px; line-height: 1.5; }
-.facts dt { min-inline-size: 0; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.facts dt { flex: 0 0 auto; max-inline-size: 60%; color: var(--color-text-secondary); overflow-wrap: anywhere; }
 .facts dt small { margin-inline-start: 6px; font-size: var(--font-size-xs); }
-.facts dd { flex: 0 1 auto; font-weight: 600; text-align: end; }
+.facts dd { flex: 0 1 auto; min-inline-size: 0; font-weight: 600; text-align: end; overflow-wrap: anywhere; }
+.facts dd [lang] { font-weight: 400; }
 
 /* ── 속성 줄 ─────────────────────────────────────── */
 

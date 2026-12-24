@@ -5,12 +5,12 @@ import { IconButton } from '@astryxdesign/core/IconButton';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { Switch } from '@astryxdesign/core/Switch';
 import type { Deck, DeckStatus, Lang } from '../../engine/index.ts';
-import { deckStatus, notebook, resumeItem, setDeck } from '../../engine/index.ts';
+import { deckQuery, deckStatus, notebook, resumeItem, setDeck } from '../../engine/index.ts';
 import { todayIn, useApp, useAppState } from '../app.ts';
 import { NO_CHANGES } from '../changes.ts';
 import { queryText } from '../decks.ts';
 import type { Members } from '../feed.ts';
-import { courseName, dateText, num } from '../format.ts';
+import { courseName, farText, num } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { DateField } from '../parts/DateField.tsx';
 import { Fact, Facts } from '../parts/Facts.tsx';
@@ -40,6 +40,7 @@ function Body({ isOpen, onClose, newIn, onImport }: Props) {
   const courses = useMemo(() => coursesIn(snapshot.packs), [snapshot.packs]);
   const chosen = snapshot.settings.courses;
   const members = useMembers(isOpen ? decks : []);
+  useWarm(isOpen);
   const [busy, setBusy] = useState<string | null>(null);
   const change = async (id: string, patch: Parameters<typeof setDeck>[2]) => {
     setBusy(id);
@@ -115,17 +116,30 @@ function Detail({ deck, status: st, isLater, today, isBusy, onChange }: DetailPr
         {st.noExample > 0 && <Fact name="예문 없어 제외" value={num(st.noExample)} />}
         {st.quota > 0 && <Fact name="하루" value={`새 단어 ${st.quota}개 · 복습 ${Math.round(st.reviewSecs / 60)}분`} />}
       </Facts>
-      <DateField label="목표일" value={deck.targetDay} min={today + 1} isDisabled={isBusy} onChange={(targetDay) => onChange({ targetDay })} />
-      {st.finishDay !== null && st.unseen + st.waiting > 0 && <p className="deck-when" data-late={isLate || undefined} role="status">예상 {dateText(st.finishDay)}{isLate && <b> {st.lateDays}일 늦음</b>}</p>}
+      <DateField label="목표일" value={deck.targetDay} min={today + 1} today={today} isDisabled={isBusy} onChange={(targetDay) => onChange({ targetDay })} />
+      {st.finishDay !== null && st.unseen + st.waiting > 0 && <p className="deck-when" data-late={isLate || undefined} role="status">예상 {farText(st.finishDay, today)}{isLate && <b> {st.lateDays}일 늦음</b>}</p>}
       {isLate && (
         <div className="deck-late">
-          <Button label={`목표일 ${dateText(st.finishDay!)}로`} variant="secondary" size="sm" isDisabled={isBusy} onClick={() => onChange({ targetDay: st.finishDay! })} />
+          <Button label={`목표일 ${farText(st.finishDay!, today)}로`} variant="secondary" size="sm" isDisabled={isBusy} onClick={() => onChange({ targetDay: st.finishDay! })} />
           {minutes < 30 && <Button label="하루 30분으로" variant="secondary" size="sm" isDisabled={isBusy} onClick={() => app.saveSettings({ minutes: 30 })} />}
           {courses.length > 0 && <Button label="이 덱만 켜기" variant="secondary" size="sm" isDisabled={isBusy} onClick={() => app.saveSettings({ courses: [] })} />}
         </div>
       )}
     </div>
   );
+}
+
+/** 새 덱의 첫 화면이 쓸 수를 미리 센다. 자료실을 처음 셀 때는 1초쯤 든다 */
+function useWarm(isOpen: boolean): void {
+  const app = useApp();
+  const { snapshot } = useAppState();
+  const langs = [...new Set((snapshot.uploads ?? []).map((u) => u.lang))].sort().join();
+  useEffect(() => {
+    if (!isOpen || !langs) return;
+    let here = true;
+    void (async () => { for (const lang of langs.split(',') as Lang[]) if (here) await app.library.facets(deckQuery({ lang })).catch(() => null); })();
+    return () => { here = false; };
+  }, [app, isOpen, langs]);
 }
 
 /** 덱마다 조건에 맞는 단어. 다 읽은 덱부터 나온다 */

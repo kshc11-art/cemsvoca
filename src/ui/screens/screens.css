@@ -254,7 +254,8 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .sheet-title { min-inline-size: 0; padding-block-start: 6px; }
 .sheet-title h2 { font-size: var(--font-size-xl); font-weight: 700; line-height: 1.4; }
 .sheet-acts { flex: none; display: flex; align-items: center; margin-inline-end: -12px; }
-.sheet-foot { position: sticky; inset-block-end: 0; margin-block-start: 12px; padding-block: 12px 0; background: var(--color-background-surface); }
+.sheet:has(> .sheet-foot) { padding-block-end: 0; }
+.sheet-foot { position: sticky; inset-block-end: 0; margin-block-start: 12px; padding-block: 12px 16px; background: var(--color-background-surface); }
 
 .group { display: grid; gap: 8px; padding-block: 10px; }
 .group h3 { font-size: var(--font-size-sm); font-weight: 600; color: var(--color-text-secondary); }
@@ -272,6 +273,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 
 .sheet-title .item-word { line-height: 1.1; padding-block-start: 0; }
 .item-word [lang|="zh"] { font-size: var(--font-size-zh-2xl); font-weight: 700; line-height: 1.12; }
+.item-word [lang='en'] { font-size: var(--font-size-3xl); font-weight: 700; line-height: 1.2; }
 .item-read { font-size: var(--font-size-base); font-weight: 500; color: var(--color-text-secondary); margin-inline-start: 4px; }
 .item-ko { margin-block-start: 6px; font-size: var(--font-size-lg); line-height: 1.5; }
 .item-from { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
@@ -311,7 +313,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 /* ── 가져오기 ───────────────────────────────────── */
 
 .frame-import .frame-body { gap: 16px; }
-.import-name { overflow-wrap: anywhere; }
+.import-name { display: block; font-size: var(--font-size-xl); overflow-wrap: anywhere; }
 .import-wait { display: flex; align-items: center; gap: 10px; min-block-size: 44px; font-size: var(--font-size-base); color: var(--color-text-secondary); }
 .import-said { font-weight: 600; color: var(--color-text-error); }
 .import-said:empty { display: none; }

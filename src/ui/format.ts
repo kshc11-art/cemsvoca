@@ -8,6 +8,9 @@ export function dateText(day: number): string {
   return `${m}.${d}.`;
 }
 
+/** 앞날의 날짜: 반년보다 멀면 연도까지. 2028.3.1. */
+export const farText = (day: number, today: number): string => (day - today > 180 ? `${dateOf(day).y}.${dateText(day)}` : dateText(day));
+
 /** 날짜 칸의 값 `2026-12-24`와 학습일 */
 export const isoOf = (day: number): string => String(ymd(day)).replace(/^(....)(..)(..)$/, '$1-$2-$3');
 export const dayOfIso = (iso: string): number => dayOfYmd(Number(iso.replaceAll('-', '')));
@@ -17,7 +20,7 @@ export const noonOf = (day: number): Clock => ({ ms: (day + 0.5) * 86_400_000, t
 
 /** 판정 단추와 목록: 오늘과 내일은 말로, 그 뒤는 날짜로 */
 export function dayText(day: number, today: number): string {
-  return day <= today ? '오늘' : day === today + 1 ? '내일' : dateText(day);
+  return day <= today ? '오늘' : day === today + 1 ? '내일' : farText(day, today);
 }
 
 const WEEK = ['목', '금', '토', '일', '월', '화', '수'];

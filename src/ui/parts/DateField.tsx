@@ -3,17 +3,17 @@
 import { useId } from 'react';
 import { Field } from '@astryxdesign/core/Field';
 import { IconButton } from '@astryxdesign/core/IconButton';
-import { dateText, dayOfIso, isoOf } from '../format.ts';
+import { dayOfIso, farText, isoOf } from '../format.ts';
 import { Icon } from '../icons.tsx';
 
-type Props = { label: string; value: number | undefined; /** 이 학습일부터 */ min: number; isDisabled?: boolean; onChange: (day: number | undefined) => void };
+type Props = { label: string; value: number | undefined; /** 이 학습일부터 */ min: number; today: number; isDisabled?: boolean; onChange: (day: number | undefined) => void };
 
-export function DateField({ label, value, min, isDisabled, onChange }: Props) {
+export function DateField({ label, value, min, today, isDisabled, onChange }: Props) {
   const id = useId();
   return (
     <Field label={label} inputID={id} width="100%">
       <div className="date">
-        <span aria-hidden="true" data-empty={value === undefined || undefined}>{value === undefined ? '없음' : dateText(value)}</span>
+        <span aria-hidden="true" data-empty={value === undefined || undefined}>{value === undefined ? '없음' : farText(value, today)}</span>
         <input
           id={id} type="date" value={value === undefined ? '' : isoOf(value)} min={isoOf(min)} disabled={isDisabled}
           onClick={(e) => { try { e.currentTarget.showPicker?.(); } catch { /* 기기가 스스로 연다 */ } }}

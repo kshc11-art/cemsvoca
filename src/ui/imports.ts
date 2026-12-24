@@ -49,7 +49,8 @@ async function previewTable(library: LibraryStore, name: string, bytes: Uint8Arr
   const kept = new Map(plans.flatMap((p) => p.upload.sheets.map((s) => [s.name, s.rows] as const)));
   return {
     kind: 'table', langs, plans,
-    sheets: found.map((r) => ({ name: r.sheet, kind: r.kind, rows: kept.get(r.sheet) ?? 0 })),
+    // 쓰지 않는 시트는 뒤에
+    sheets: found.map((r) => ({ name: r.sheet, kind: r.kind, rows: kept.get(r.sheet) ?? 0 })).sort((a, b) => Number(a.kind === 'skip') - Number(b.kind === 'skip')),
     problems: [...problems].filter(([kind]) => kind !== 'in-clean').map(([kind, n]) => ({ kind, n })).sort((a, b) => b.n - a.n),
     attrs: [...tally(plans.flatMap((p) => p.entries.flatMap((e) => Object.keys(e.attrs))))].map(([key, n]) => ({ name: key, n })).sort((a, b) => b.n - a.n),
     rows: sum((p) => p.counts.rows), added: sum((p) => p.counts.added), changed: sum((p) => p.counts.changed), usable: sum((p) => p.counts.deckable),

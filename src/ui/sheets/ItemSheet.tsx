@@ -7,7 +7,7 @@ import type { Card, Dir, Item, LibEntry, LogEntry, Sentence, Snapshot, Status, V
 import { addToReview, adopt, attrsOf, holdItem, libKey, lineSentence, markItem, memoryOf, promote, resumeItem, returnDay } from '../../engine/index.ts';
 import { todayIn, useApp, useAppState } from '../app.ts';
 import { partsOf } from '../attrs.ts';
-import { dateText, DIR, langName, langTag, posName, STATUS } from '../format.ts';
+import { dateText, DIR, farText, langName, langTag, posName, STATUS } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { AiMark, AttrButtons, Cautions } from '../parts/Attrs.tsx';
 import { Curve, Intervals } from '../parts/Curve.tsx';
@@ -146,7 +146,7 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
           {dirs.map((d) => (
             <li key={d.dir}>
               <button type="button" aria-pressed={d.dir === shown?.dir} onClick={() => setSide(d.dir)}>
-                {DIR[d.dir]}<i className="dots" aria-hidden="true" /><b data-status={d.status}>{d.dueDay === undefined ? STATUS[d.status] : d.dueDay <= today ? '오늘' : dateText(d.dueDay)}</b>
+                {DIR[d.dir]}<i className="dots" aria-hidden="true" /><b data-status={d.status}>{d.dueDay === undefined ? STATUS[d.status] : d.dueDay <= today ? '오늘' : farText(d.dueDay, today)}</b>
               </button>
             </li>
           ))}
@@ -202,7 +202,7 @@ function headline(status: Status, day: number | undefined, today: number): strin
   if (status === 'none') return '복습 밖';
   if (status === 'held') return '보류';
   if (status === 'waiting') return '복습 대기';
-  return day === undefined || day <= today ? '오늘 다시 확인' : `${dateText(day)} 다시 확인`;
+  return day === undefined || day <= today ? '오늘 다시 확인' : `${farText(day, today)} 다시 확인`;
 }
 
 function Use({ sentence, from, isExample, isAi }: { sentence: Sentence; from: string | null; /** 자료실의 예문 */ isExample: boolean; isAi: boolean }) {

@@ -12,7 +12,7 @@ import { todayIn, useApp, useAppState } from '../app.ts';
 import { groupsOf, GROUPS_FIRST, type Counts } from '../attrs.ts';
 import { deckName, presetsOf, sortsOf, type Preset } from '../decks.ts';
 import type { Members } from '../feed.ts';
-import { dateText, langName, num } from '../format.ts';
+import { farText, langName, num } from '../format.ts';
 import { DateField } from '../parts/DateField.tsx';
 import { Leader } from '../parts/Leader.tsx';
 import { SheetTitle } from './DeckSheet.tsx';
@@ -81,6 +81,7 @@ export function NewDeck({ isOpen, lang: first, onBack, onClose }: Props) {
       )}
       <section className="group" role="group" aria-label="담을 것">
         <h3>담을 것</h3>
+        {!base && <p className="import-wait" role="status"><Spinner size="sm" /> 자료 읽는 중</p>}
         <div className="group-chips">
           {presets.map((p) => <ToggleButton key={p.key} label={p.label} size="sm" isPressed={draft?.key === p.key} onPressedChange={() => setPicked(draftOf(p))} />)}
           {draft?.key === null && <ToggleButton label="직접 정함" size="sm" isPressed onPressedChange={() => setMore(true)} />}
@@ -89,9 +90,9 @@ export function NewDeck({ isOpen, lang: first, onBack, onClose }: Props) {
       <Leader label={<span className="deck-count" role="status">{total === null ? '세는 중' : total ? `${num(total)}개` : '맞는 단어 없음'}{isSlow && <Spinner size="sm" />}</span>} value="조건과 순서" onPress={() => setMore(true)} />
       <div className="deck-form">
         <TextInput label="이름" value={shownName} onChange={setName} width="100%" autoCapitalize="off" hasAutoCorrect={false} data-learn />
-        <DateField label="목표일" value={target} min={today + 1} onChange={setTarget} />
+        <DateField label="목표일" value={target} min={today + 1} today={today} onChange={setTarget} />
         <p className="deck-when" data-late={(status?.lateDays ?? 0) > 0 || undefined} role="status">
-          {status && total ? <>예상 {dateText(status.finishDay!)} · 하루 {status.quota}개{status.lateDays > 0 && <b> {status.lateDays}일 늦음</b>}</> : '\u00a0'}
+          {status && total ? <>예상 {farText(status.finishDay!, today)} · 하루 {status.quota}개{status.lateDays > 0 && <b> {status.lateDays}일 늦음</b>}</> : '\u00a0'}
         </p>
         {failed && <p className="note" role="alert">덱 저장 안 됨</p>}
       </div>

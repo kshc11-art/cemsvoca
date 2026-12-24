@@ -3,6 +3,7 @@ import { HOLD_CANDIDATES, LINE_SECS, START_MIN_SECS } from './constants.ts';
 import { langOf } from '../lang/index.ts';
 import { must, newProgress, stageLabel } from './util.ts';
 import { checkOpen } from './deckday.ts';
+import { isLib } from './decks.ts';
 
 export const ownLines = (pack: Pack, speaker: string): number[] =>
   pack.lines.map((l, i) => (l.sp === speaker ? i : -1)).filter((i) => i >= 0);
@@ -107,12 +108,18 @@ export function completeStage(d: DayState): void {
   d.changes.progress.push(p);
 }
 
+/** 이 과정의 기다리는 후보 수. cand0처럼 낱말 덱에서 온 것은 세지 않는다: 덱의 양은 하루 몫이 따로 정한다(5.17) */
+function waitingOf(d: DayState): number {
+  const fromDeck = Object.values(d.cards).filter((c) => c.status === 'candidate' && c.evidenceAt.at(-1) === d.day && isLib(d.items[c.itemId])).length;
+  return d.cand0 + d.tally.added - fromDeck - (d.record.newCards - (d.record.deckNew ?? 0));
+}
+
 /** 다음 묶음 시작(5.3, 5.7): 진행 중인 묶음 없음, 남은 시간, 후보 20개 미만 */
 function tryStartPack(d: DayState): boolean {
   const pack = d.nextPack ? d.packs[d.nextPack] : undefined;
   if (!pack || d.more || d.hold || d.back) return false;
   if (Object.values(d.progress).some((p) => p.status === 'active')) return false;
-  if (!d.holdOver && d.cand0 + d.tally.added - d.record.newCards >= HOLD_CANDIDATES) return false;
+  if (!d.holdOver && waitingOf(d) >= HOLD_CANDIDATES) return false;
   const { review, text, tryout } = d.record.secs;
   // 오늘 글·대화와 써 보기를 아직 하지 않았으면 남은 시간을 보지 않는다. 10분 과정은 12줄 대화의 첫날 예상 시간(10분)을 채울 수 없어 영영 시작하지 못한다
   const worked = d.doneStages.length > 0;
