@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { builtinPacks } from '../../src/content/index.ts';
-import { adopt, checkOf, dayOfYmd, lineSentence, makeDeck, removeDeck, type Snapshot, type Upload } from '../../src/engine/index.ts';
-import { createApp } from '../../src/ui/app.ts';
-import { applyChanges } from '../../src/ui/changes.ts';
+import { adopt, checkOf, dayOfYmd, deckStatus, homeSummary, lineSentence, makeDeck, removeDeck, setDeck, wordsDeck, type Snapshot, type Upload } from '../../src/engine/index.ts';
+import { createApp, isUnderway, todayIn } from '../../src/ui/app.ts';
+import { applyChanges, NO_CHANGES } from '../../src/ui/changes.ts';
 import { groupsOf as attrGroups, partsOf, registerParts } from '../../src/ui/attrs.ts';
 import { presetsOf, queryLabel, queryText, sortsOf } from '../../src/ui/decks.ts';
 import { chipsOf, isPlain, sameFilter, tidy, toggle, toggleAttr } from '../../src/ui/filters.ts';
@@ -13,7 +13,7 @@ import { previewOf } from '../../src/ui/imports.ts';
 import { findRanges, groupsOf, piecesOf } from '../../src/ui/parts/pieces.ts';
 import { ace, runDay, save, world, type World } from '../engine/helpers.ts';
 import { failAt, newDevice, openApp, sorted } from '../store/device.ts';
-import { entry, file } from '../store/lib.ts';
+import { entry, file, manyEntries } from '../store/lib.ts';
 // @ts-expect-error 형 없는 시험 도구
 import { workbook } from './lib/library.mjs';
 
@@ -203,4 +203,72 @@ test('두 언어가 든 엑셀의 저장이 도중에 실패하면 화면의 말
   await assert.rejects(app.importRows(preview.plans), { code: 'full' });
   restore();
   assert.deepEqual([await app.library.known('en'), await app.library.known('zh-TW'), await app.library.uploads()], [{}, {}, []]);
+});
+
+test('덱의 하루 몫과 늦은 날은 한 수다: 덱 시트의 셈이 홈과 하루에 실리고, 하루 시간을 바꾸면 따라간다', async () => {
+  const app = await openState();
+  await app.importLib(file(manyEntries(400).filter((e) => e.ex.length)), 1, 'a');
+  const make = (name: string, attrs: Record<string, string[]>, days?: number) => app.changeDecks((s, c) => makeDeck(s, { name, kind: 'words', on: true, query: { lang: 'en', attrs }, sort: ['file'], ...(days && { targetDay: todayIn(s, c) + days }) }, c));
+  await make('앞', { priority: ['P1'] });
+  app.openDay();
+  for (let i = 0; i < 12; i++) app.move(app.get().day!.seq, { type: 'check', known: i % 4 !== 0 });
+  app.endDay(app.get().day!.seq);
+  await make('뒤', { priority: ['P2', 'P3'] }, 5);
+  const same = async () => {
+    const { snapshot, now } = app.get();
+    const deck = wordsDeck(snapshot)!;
+    const status = deckStatus(snapshot, deck, await app.members(deck), now);
+    assert.deepEqual(snapshot.status, { [deck.id]: status });
+    assert.equal(homeSummary(snapshot, now).words!.lateDays, status.lateDays);
+    return status;
+  };
+  const before = await same();
+  assert.ok(before.lateDays > 0);
+  app.saveSettings({ minutes: 30 });
+  await app.members(wordsDeck(app.get().snapshot)!);
+  await new Promise((done) => { setTimeout(done, 20); });
+  assert.ok((await same()).lateDays < before.lateDays);
+});
+
+test('단어 확인 도중에 덱을 끄면 남은 확인을 하지 않고, 다시 열어도 그대로다', async () => {
+  const store = openApp(newDevice());
+  let app = createApp(store);
+  await app.load();
+  app.saveSettings({ courses: ['zh-TW.dialogue'], minutes: 20, levels: {} });
+  await app.importLib(file(manyEntries(40)), 1, 'a');
+  await app.changeDecks((s, c) => makeDeck(s, { name: '덱', kind: 'words', on: true, query: { lang: 'en' }, sort: ['file'] }, c));
+  app.openDay();
+  app.move(app.get().day!.seq, { type: 'check', known: false });
+  app.show('home');
+  assert.equal(app.get().day!.phase, 'check');
+  await app.changeDecks((s, c) => setDeck(s, s.decks![0]!.id, { on: false }, c));
+  assert.equal(app.get().day!.phase, 'lesson');
+  await store.recentLog(1, app.get().now);
+  app = createApp(store);
+  await app.load();
+  const { day, snapshot } = app.get();
+  assert.deepEqual([day!.phase, day!.check, snapshot.days[0]!.checkDone, snapshot.cards.length], ['lesson', undefined, true, 1]);
+});
+
+test('단어 덱만 켠 날에 그 덱을 지우면 그날은 완료다', async () => {
+  const app = await openState();
+  await app.importLib(file(manyEntries(40)), 1, 'a');
+  await app.changeDecks((s, c) => makeDeck(s, { name: '덱', kind: 'words', on: true, query: { lang: 'en' }, sort: ['file'] }, c));
+  app.openDay();
+  app.move(app.get().day!.seq, { type: 'check', known: false });
+  app.show('home');
+  await app.changeDecks((s) => removeDeck(s, s.decks![0]!.id));
+  const { day, snapshot } = app.get();
+  assert.deepEqual([day!.phase, snapshot.days[0]!.done, isUnderway(app.get())], ['done', true, false]);
+});
+
+test('대화의 항목으로 합쳐진 단어의 기록은 옛 이름의 것까지 읽는다', async () => {
+  const store = openApp(newDevice());
+  const pack = builtinPacks[0]!.items[0]!;
+  const row = (id: string, itemId: string) => ({ id, itemId, ts: 1, day: 21_000, ymd: 20270701, tz: 540, dir: 'listen' as const, kind: 'word' as const, src: 'review' as const, grade: 3 as const, changed: true, first: true, app: '0.3.0', params: 'x' });
+  await store.loadSnapshot();
+  await store.saveChanges({ ...NO_CHANGES, items: [{ id: 'zh:말:uw1', rev: 1, kind: 'word', lemma: '말', ko: '뜻', by: 'library', lang: 'zh-TW', aliasOf: pack.id }], log: [row('a', 'zh:말:uw1'), row('b', pack.id), row('c', 'zh:다른:uw1')] });
+  const app = createApp(store);
+  await app.load();
+  assert.deepEqual((await app.itemLog(pack.id)).map((e) => e.id).sort(), ['a', 'b']);
 });

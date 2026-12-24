@@ -4,7 +4,7 @@ import type {
   Changes, CheckStep, Clock, DayEvent, DayState, Filter, LibFile, LogEntry, PracticeEvent, PracticeState, ReviewScreen, Settings, Snapshot, Step, UploadPlan,
 } from '../engine/index.ts';
 import {
-  addToReview, applyToDay, applyToPractice, checkOf, dispatch, holdItem, markItem, peekItem, practiceDispatch, practiceStep, resumeItem, startDay, startPractice, stepOf, studyDay,
+  addToReview, applyToDay, applyToPractice, checkOf, dispatch, holdItem, idsOf, markItem, peekItem, practiceDispatch, practiceStep, resumeItem, startDay, startPractice, stepOf, studyDay,
 } from '../engine/index.ts';
 import { requestPersistence } from '../device/index.ts';
 import type { ImportResult, RestoreResult, StoreErrorCode } from '../store/index.ts';
@@ -90,8 +90,8 @@ export function createApp(store: Store) {
   /** 하루나 연습의 화면을 마지막으로 누른 시각 */
   let touchedAt = 0;
   const feeder = createFeeder(store.library);
-  /** 단어 덱의 수와 다음 단어가 지금의 기록보다 오래됨 */
-  let isFeedOld = false;
+  /** 단어 덱의 수와 다음 단어를 읽은 학습일. 그 후에 기록이나 하루 시간이 바뀌었으면 null */
+  let feedDay: number | null = null;
   let feedTurn = 0;
   const listeners = new Set<() => void>();
   const set = (part: Partial<AppState>) => {
@@ -125,22 +125,24 @@ export function createApp(store: Store) {
     const loaded = await store.loadSnapshot();
     const recent = await store.recentLog(RECENT_DAYS, c);
     const words = await feeder.load(loaded.snapshot, c).catch(() => ({}));
-    isFeedOld = false;
+    feedDay = todayIn(loaded.snapshot, c);
     return { ...loaded, recent, snapshot: { ...loaded.snapshot, ...words } };
   }
 
-  /** 확인한 단어가 는 후: 단어 덱의 수와 다음 단어만 다시 읽는다 */
+  /** 기록, 하루 시간, 날짜가 바뀐 후: 단어 덱의 수와 다음 단어만 다시 읽는다 */
   async function freshen(): Promise<void> {
-    if (!isFeedOld) return;
-    isFeedOld = false;
+    const c = clock();
+    const today = todayIn(state.snapshot, c);
+    if (feedDay === today) return;
+    feedDay = today;
     const turn = ++feedTurn;
-    const words = await feeder.load(state.snapshot, clock()).catch(() => null);
+    const words = await feeder.load(state.snapshot, c).catch(() => null);
     if (words && turn === feedTurn) set({ snapshot: { ...state.snapshot, ...words } });
   }
 
   /** 엔진이 돌려준 변경 하나를 화면과 저장소에 함께 넣는다 */
   function commit(changes: Changes, running: { day?: DayState | null; practice?: PracticeState | null } = {}): void {
-    if (changes.items?.length || changes.decks?.length || changes.removedDecks?.length || changes.progress.length) isFeedOld = true;
+    if (changes !== NO_CHANGES) feedDay = null;
     set({ snapshot: applyChanges(state.snapshot, changes), recent: addLog(state.recent, changes), ...running });
     store.saveChanges(changes, running).then(saved, failed);
   }
@@ -196,10 +198,10 @@ export function createApp(store: Store) {
 
   function setDay(day: DayState): void {
     if (day.phase === 'done' && state.snapshot.days.every((r) => !r.done || r.day === day.day)) void requestPersistence();
-    const wasChecking = state.day?.phase === 'check';
+    const before = state.day?.phase;
     commit(day.changes, { day, ...(state.practice && { practice: null }) });
-    // 단어 확인을 마친 후에 읽어 두면 홈이 처음부터 새 수로 열린다.
-    if (wasChecking && day.phase !== 'check') void freshen();
+    // 복습이나 단어 확인을 마친 때와 하루를 마친 때 읽어 두면 홈이 처음부터 새 수로 열린다.
+    if (before !== day.phase) void freshen();
   }
 
   return {
@@ -217,6 +219,7 @@ export function createApp(store: Store) {
       if (state.phase !== 'ready') return;
       if (leaveOldDay()) return;
       set({ now: clock() });
+      void freshen();
       if (state.view !== 'day' && state.view !== 'practice') closeOldDay();
     },
 
@@ -269,19 +272,24 @@ export function createApp(store: Store) {
       const changes = make(state.snapshot, clock());
       const { day, practice } = state;
       commit(changes, { ...(day && { day: applyToDay(day, changes) }), ...(practice && { practice: applyToPractice(practice, changes) }) });
+      void freshen();
     },
-    saveSettings(settings: Partial<Settings>): void { commit({ ...NO_CHANGES, settings }); },
+    saveSettings(settings: Partial<Settings>): void {
+      commit({ ...NO_CHANGES, settings });
+      if (settings.minutes || settings.courses) void freshen();
+    },
 
     // ── 덱과 자료실 ──
     library: store.library,
     members: feeder.members,
-    /** 덱을 만들거나 켜고 끈다. 켜진 덱의 단어를 다 읽은 후에 화면이 바뀐다 */
+    /** 덱을 만들고, 켜고 끄고, 지운다. 켜진 덱의 단어를 다 읽은 후에 화면이 바뀐다. 하루 도중에 끄거나 지운 덱은 남은 확인을 하지 않는다 */
     async changeDecks(make: (s: Snapshot, c: Clock) => Changes): Promise<void> {
       const c = clock();
       const changes = make(state.snapshot, c);
       const words = await feeder.load(applyChanges(state.snapshot, changes), c).catch(() => ({}));
-      commit(changes);
-      isFeedOld = false;
+      const day = state.day && applyToDay(state.day, changes);
+      commit(day && day !== state.day ? { ...changes, day: day.record } : changes, { ...(day && { day }) });
+      feedDay = todayIn(state.snapshot, c);
       feedTurn++;
       set({ snapshot: { ...state.snapshot, ...words } });
     },
@@ -343,7 +351,8 @@ export function createApp(store: Store) {
       if (result.ok) await refresh();
       return result;
     },
-    itemLog: (itemId: string) => store.itemLog(itemId),
+    /** 대화의 항목으로 합쳐진 단어의 기록은 옛 ID로 남아 있어 함께 읽는다 */
+    itemLog: async (itemId: string) => (await Promise.all(idsOf(state.snapshot, itemId).map((id) => store.itemLog(id)))).flat(),
   };
 
   function playPractice(practice: PracticeState): void {

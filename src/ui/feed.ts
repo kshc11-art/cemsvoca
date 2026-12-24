@@ -1,9 +1,10 @@
-// 켜진 단어 덱의 다음 단어와 수. 자료실의 행은 Snapshot에 없으므로 홈을 그리고 하루를 시작하기 전에 읽어 싣는다.
+// 켜진 단어 덱의 다음 단어와 덱의 수. 자료실의 행은 Snapshot에 없으므로 홈을 그리고 하루를 시작하기 전에 읽어 싣는다.
+// 덱 시트, 홈, 하루가 모두 같은 deckStatus를 쓴다.
 import type { Clock, Deck, LibraryStore, Snapshot } from '../engine/index.ts';
 import { deckStatus, nextUnseen, WORDS, wordsDeck } from '../engine/index.ts';
 
 export type Members = Awaited<ReturnType<LibraryStore['members']>>;
-export type Feed = Pick<Snapshot, 'feed' | 'counts'>;
+export type Feed = Pick<Snapshot, 'feed' | 'status'>;
 
 /** 새 덱의 조건을 바꿔 보는 동안 들고 있을 것의 수 */
 const KEEP = 12;
@@ -27,10 +28,9 @@ export function createFeeder(library: LibraryStore) {
     forget: () => { held = new Map(); },
     async load(s: Snapshot, c: Clock): Promise<Feed> {
       const deck = wordsDeck(s);
-      if (!deck) return { feed: undefined, counts: undefined };
+      if (!deck) return { feed: undefined, status: undefined };
       const m = await members(deck);
-      const { total, unseen } = deckStatus(s, deck, m, c);
-      return { feed: { [deck.id]: await library.entries(nextUnseen(s, deck, m, WORDS.feed)) }, counts: { [deck.id]: { total, unseen } } };
+      return { feed: { [deck.id]: await library.entries(nextUnseen(s, deck, m, WORDS.feed)) }, status: { [deck.id]: deckStatus(s, deck, m, c) } };
     },
   };
 }
