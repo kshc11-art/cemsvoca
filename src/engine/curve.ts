@@ -1,6 +1,9 @@
-import type { Card, Clock, Dir, Grade, LogEntry, Snapshot } from './types.ts';
+import type { Card, Clock, Dir, Grade, LogEntry, Sentence, Snapshot, Status } from './types.ts';
 import { grade, recall } from './memory.ts';
-import { todayOf } from './plan.ts';
+import { startedPacks, todayOf } from './plan.ts';
+import { buildIndex } from './sentences.ts';
+import { statusOf } from './notebook.ts';
+import { nextDay } from './memory.ts';
 import { must } from './util.ts';
 
 export type CurvePoint = { day: number; r: number; seg: 'past' | 'now' | 'next' };
@@ -16,6 +19,11 @@ export type Memory = {
   intervals: number[];
   curve: CurvePoint[];
   reviews: { day: number; grade: Grade }[];
+  /** 방향별 상태와 다음에 묻는 날 */
+  dirs: { dir: Dir; status: Status; dueDay?: number }[];
+  /** 쓰인 문장: 시작한 묶음의 줄과 교체 문장 */
+  sentences: Sentence[];
+  heldBy?: Card['heldBy'];
 };
 
 const POINTS = 24;
@@ -62,5 +70,8 @@ export function memoryOf(itemId: string, s: Snapshot, log: LogEntry[], c: Clock,
     dir: card.dir, status: card.status, dueDay: card.dueDay ?? null,
     r: live ? recall(card.s!, today - card.lastDay!) : null, s: card.s ?? null,
     intervals, curve, reviews,
+    dirs: s.cards.filter((k) => k.itemId === itemId).map((k) => ({ dir: k.dir, status: statusOf(k, today), dueDay: k.status === 'active' ? nextDay(k) : undefined })),
+    sentences: buildIndex(s.packs, s.variants, startedPacks(s), s.flags).byItem[itemId] ?? [],
+    heldBy: card.heldBy,
   };
 }

@@ -1,10 +1,11 @@
 import type { Clock, DaySummary, DayState, Pack, ReviewScreen, Snapshot, Stage, Step, TryoutTarget } from './types.ts';
 import { FORECAST_DAYS } from './constants.ts';
-import { dueAfter } from './memory.ts';
+import { dueAfter, isDue, nextDay } from './memory.ts';
 import { keyOf, must, stageLabel, stepLabel } from './util.ts';
 import { current, liveTargets, ownLines } from './lesson.ts';
 import { canMore } from './session.ts';
 import { startDay, todayOf } from './plan.ts';
+import { notebookCounts } from './notebook.ts';
 
 /** 지금 보여 줄 화면 */
 export function stepOf(d: DayState): Step {
@@ -39,8 +40,8 @@ function screenOf(d: DayState, i: number): ReviewScreen {
     id: s.id, dir: s.dir, sentence: s.sentence, cue: s.cue, hinted: s.hinted,
     targets: liveTargets(d, i).map((key) => {
       const card = must(d.cards[key]);
-      const partly = dueAfter(card, 2, d.day);
-      return { item: must(d.items[card.itemId]), card, ifKnown: s.hinted ? partly : dueAfter(card, 3, d.day), ifPartly: partly, ifMissed: dueAfter(card, 1, d.day) };
+      const partly = dueAfter(card, 2, d.day, 'ignore');
+      return { item: must(d.items[card.itemId]), card, ifKnown: s.hinted ? partly : dueAfter(card, 3, d.day, 'ignore'), ifPartly: partly, ifMissed: dueAfter(card, 1, d.day, 'ignore') };
     }),
   };
 }
@@ -48,8 +49,9 @@ function screenOf(d: DayState, i: number): ReviewScreen {
 function summaryOf(d: DayState): DaySummary {
   const counts = [...d.others];
   for (const card of Object.values(d.cards)) {
-    if (card.status !== 'active' || card.dueDay === undefined) continue;
-    const n = Math.max(1, card.dueDay - d.day);
+    const next = nextDay(card);
+    if (card.status !== 'active' || next === undefined) continue;
+    const n = Math.max(1, next - d.day);
     if (n <= FORECAST_DAYS) counts[n - 1] = (counts[n - 1] ?? 0) + 1;
   }
   const active = Object.values(d.progress).find((p) => p.status === 'active');
@@ -84,6 +86,8 @@ export function homeSummary(s: Snapshot, c: Clock): {
   pack: { id: string; title: string; titleKo: string | null; studyDay: number; stepLabel: string } | null;
   tryouts: number;
   doneToday: boolean;
+  /** 표현장의 표현 수와 오늘 기한인 표현 수 */
+  notebook: { all: number; due: number };
 } {
   const d = startDay(s, c);
   const day = todayOf(s, c);
@@ -103,12 +107,13 @@ export function homeSummary(s: Snapshot, c: Clock): {
   return {
     course: d.course,
     minutes: { review: Math.round(reviewSecs / 60), text: mins('text'), tryout: mins('tryout') },
-    dueItems: s.cards.filter((x) => x.status === 'active' && x.dueDay !== undefined && x.dueDay <= day).length,
+    dueItems: s.cards.filter((x) => isDue(x, day)).length,
     pack: pack && p && first
       ? { id: pack.id, title: pack.title, titleKo: pack.titleKo ?? null, studyDay: p.days + (p.lastDay === day ? 0 : 1), stepLabel: stageLabel(first, pack) }
       : null,
     tryouts: stages.filter((st) => st.sec === 'tryout').length,
     doneToday: s.days.some((r) => r.day === day && r.done),
+    notebook: notebookCounts(s, day),
   };
 }
 

@@ -37,7 +37,7 @@ export type World = { s: Snapshot; log: LogEntry[] };
 
 export function world(packs: Pack[], minutes: 10 | 20 | 30 = 20): World {
   return {
-    s: { packs, variants: [], items: [], cards: [], progress: [], days: [], flags: [], settings: { courses: [ZH], minutes, levels: {} } },
+    s: { packs, variants: [], items: [], cards: [], progress: [], days: [], flags: [], marks: [], settings: { courses: [ZH], minutes, levels: {} } },
     log: [],
   };
 }
@@ -56,6 +56,9 @@ export function save(w: World, ch: Changes): void {
   const flags = new Map(s.flags.map((f) => [f.sentenceRef, f]));
   for (const f of ch.flags) flags.set(f.sentenceRef, f);
   s.flags = [...flags.values()];
+  const marks = new Map(s.marks.map((m) => [m.itemId, m]));
+  for (const m of ch.marks) marks.set(m.itemId, m);
+  s.marks = [...marks.values()];
   if (ch.settings) s.settings = { ...s.settings, ...ch.settings };
   const log = new Map(w.log.map((e) => [e.id, e]));
   for (const e of ch.log) log.set(e.id, e);

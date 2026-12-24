@@ -3,13 +3,16 @@ import {
   BACK_AFTER_DAYS, EST_SAMPLE, EST_SCALE, FORECAST_DAYS, HOLD_CANDIDATES, HOLD_DAYS, HOLD_REVIEW_SHARE, NEW_CARDS_PER_DAY, SHARE,
 } from './constants.ts';
 import { studyDay } from './day.ts';
+import { nextDay } from './memory.ts';
 import { cardKey, courseOf, must, newProgress } from './util.ts';
 import { buildIndex } from './sentences.ts';
 import { expired } from './candidates.ts';
 import { buildReview } from './review.ts';
 import { settle, stagesFor } from './lesson.ts';
 
-export const emptyChanges = (): DayState['changes'] => ({ cards: [], removedCards: [], progress: [], day: null, log: [], flags: [], settings: null });
+export const blankRecord = (day: number): DayRecord => ({ day, course: null, secs: { review: 0, text: 0, tryout: 0 }, reviewed: 0, newCards: 0, done: false, screens: 0, est: 0, hold: false });
+
+export const emptyChanges = (): DayState['changes'] => ({ cards: [], removedCards: [], progress: [], day: null, log: [], flags: [], marks: [], settings: null });
 
 /** 오늘의 학습일. 번호가 거꾸로 가면 기록된 마지막 날로 본다(8장) */
 export function todayOf(s: Snapshot, c: Clock): number {
@@ -25,7 +28,7 @@ export function pickCourse(s: Snapshot): string | null {
   return list[(at + 1) % list.length] ?? null;
 }
 
-/** 다음 묶음의 순서(5.7): 가져온 글, 과정 수준, 가까운 아래 수준, 위 수준 */
+/** 다음 묶음의 순서(5.7): 가져온 글, 과정 수준, 가까운 아래 수준, 위 수준. 다음 묶음을 정하는 곳은 여기 하나다 */
 export function unstarted(s: Snapshot, course: string): Pack[] {
   const level = s.settings.levels[course] ?? 1;
   const prog = new Map(s.progress.map((p) => [p.packId, p]));
@@ -33,6 +36,11 @@ export function unstarted(s: Snapshot, course: string): Pack[] {
   return s.packs
     .filter((p) => courseOf(p) === course && !p.heldOut && !p.draft && (prog.get(p.id)?.status ?? 'new') === 'new')
     .sort((a, b) => rank(a) - rank(b) || (a.order ?? 0) - (b.order ?? 0) || (a.id < b.id ? -1 : 1));
+}
+
+/** 문장을 낼 수 있는 묶음: 진행 중이거나 종료한 것 */
+export function startedPacks(s: Snapshot): Set<string> {
+  return new Set(s.progress.filter((p) => p.status === 'active' || p.status === 'done').map((p) => p.packId));
 }
 
 function estScale(days: DayRecord[]): number {
@@ -45,7 +53,9 @@ function estScale(days: DayRecord[]): number {
 
 export function startDay(s: Snapshot, c: Clock): DayState {
   const day = todayOf(s, c);
-  const existing = s.days.find((r) => r.day === day);
+  const record0 = s.days.find((r) => r.day === day);
+  // 연습이 먼저 만든 기록은 과정과 보류를 정하지 않았다
+  const existing = record0?.started ? record0 : undefined;
   const course = existing ? existing.course : pickCourse(s);
   const packById = new Map(s.packs.map((p) => [p.id, p]));
   const prog = new Map(s.progress.map((p) => [p.packId, p]));
@@ -78,11 +88,11 @@ export function startDay(s: Snapshot, c: Clock): DayState {
   const allItems: Record<string, Item> = {};
   for (const it of s.items) allItems[it.id] = it;
   for (const p of s.packs) for (const it of p.items) allItems[it.id] ??= it;
-  const started = new Set(s.progress.filter((p) => p.status === 'active' || p.status === 'done').map((p) => p.packId));
+  const started = startedPacks(s);
   const index = buildIndex(s.packs, s.variants, started, s.flags);
   const screens = buildReview({
     cards, items: allItems, index, today: day, cap: Math.max(0, cap - (existing?.secs.review ?? 0)), scale,
-    newLeft: NEW_CARDS_PER_DAY - (existing?.newCards ?? 0), idPrefix: `${day}-${existing?.screens ?? 0}-`,
+    newLeft: NEW_CARDS_PER_DAY - (existing?.newCards ?? 0), idPrefix: `${day}-${existing?.screens ?? 0}-`, usedRefs: record0?.usedRefs,
   });
 
   // 글·대화와 써 보기
@@ -145,8 +155,8 @@ export function startDay(s: Snapshot, c: Clock): DayState {
   const others = new Array<number>(FORECAST_DAYS).fill(0);
   for (const card of cards) {
     if (items[card.itemId]) working[cardKey(card)] = card;
-    else if (card.status === 'active' && card.dueDay !== undefined) {
-      const n = Math.max(1, card.dueDay - day);
+    else if (card.status === 'active' && nextDay(card) !== undefined) {
+      const n = Math.max(1, nextDay(card)! - day);
       if (n <= FORECAST_DAYS) others[n - 1] = (others[n - 1] ?? 0) + 1;
     }
   }
@@ -154,7 +164,7 @@ export function startDay(s: Snapshot, c: Clock): DayState {
   const metAll = new Set<string>();
   for (const p of s.packs) if (started.has(p.id) && !lessonIds.has(p.id)) for (const it of p.items) metAll.add(it.id);
 
-  const record: DayRecord = existing ?? { day, course, secs: { review: 0, text: 0, tryout: 0 }, reviewed: 0, newCards: 0, done: false, screens: 0, est: 0, hold };
+  const record: DayRecord = existing ?? { ...blankRecord(day), ...record0, course, hold, started: true };
   const d: DayState = {
     v: 1, day, tz: c.tz, course, seq: 0, lastMs: c.ms, phase: 'review', more: false, hold, back,
     total, cap, scale, screens, screenAt: 0, reviewClosed: false,

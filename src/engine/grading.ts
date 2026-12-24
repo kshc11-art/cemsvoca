@@ -4,14 +4,17 @@ import { ymd } from './day.ts';
 import { grade, retrievability } from './memory.ts';
 import { cardKey, keyOf, must } from './util.ts';
 
-type LogExtra = Pick<LogEntry, 'screen' | 'targets' | 'hinted' | 'sentenceRef' | 'sentenceShown' | 'revealMs' | 'totalMs' | 'plays'>;
+type LogExtra = Pick<LogEntry, 'screen' | 'targets' | 'hinted' | 'sentenceRef' | 'sentenceShown' | 'revealMs' | 'totalMs' | 'plays' | 'due' | 'peeked'>;
 
-export function putCard(d: DayState, card: Card): void {
+/** 판정을 받아 적는 곳: 하루(DayState)와 연습(PracticeState)이 함께 쓴다 */
+export type Board = Pick<DayState, 'day' | 'cards' | 'items' | 'changes' | 'logBase' | 'logN' | 'record'>;
+
+export function putCard(d: Board, card: Card): void {
   d.cards[cardKey(card)] = card;
   d.changes.cards.push(card);
 }
 
-function log(d: DayState, c: Clock, before: Card, after: Card, src: LogEntry['src'], g: Grade | undefined, changed: boolean, extra: LogExtra = {}): void {
+export function log(d: Board, c: Clock, before: Card, after: Card, src: LogEntry['src'], g: Grade | undefined, changed: boolean, extra: LogExtra = {}): void {
   const item = d.items[before.itemId];
   const hadState = before.s !== undefined;
   d.changes.log.push({
@@ -34,47 +37,57 @@ function blank(itemId: string, dir: Dir): Card {
   return { itemId, dir, status: 'candidate', evidenceAt: [], reps: 0, lapses: 0, shown: {} };
 }
 
-/** 복습 화면의 판정 하나(5.4, 5.5) */
-export function reviewGrade(d: DayState, c: Clock, key: string, g: Grade, screen: PlannedScreen, screenNo: number, extra: LogExtra): void {
+export type GradeHow = {
+  src: 'review' | 'practice';
+  /** 복습에서의 '몰랐음'으로 세어 4회에 보류할지(5.9) */
+  countMiss: boolean;
+  /** 낸 문장으로 기록할지(5.6) */
+  show: boolean;
+};
+
+/** 문장 화면의 판정 하나(5.4, 5.5). 기한 전의 성공은 상태를 바꾸지 않는다 */
+export function reviewGrade(d: Board, c: Clock, key: string, g: Grade, screen: PlannedScreen, screenNo: number, extra: LogExtra, how: GradeHow): { changed: boolean; wasNew: boolean } {
   const before = must(d.cards[key]);
-  const res = grade(before, g, d.day);
+  const res = grade(before, g, d.day, 'ignore');
   const ref = screen.sentence.ref;
-  const n = (before.shown[ref]?.n ?? 0) + 1;
-  const card: Card = { ...res.card, shown: { ...before.shown, [ref]: { day: d.day, n } }, lastRef: ref };
+  const n = (before.shown[ref]?.n ?? 0) + (how.show ? 1 : 0);
+  const card: Card = how.show ? { ...res.card, shown: { ...before.shown, [ref]: { day: d.day, n } }, lastRef: ref } : res.card;
   if (res.changed) {
     card.lastMs = c.ms;
     delete card.hinted;
-    if (before.status === 'candidate') d.record.newCards++;
   }
-  if (g === 1) {
+  if (g === 1 && how.countMiss) {
     card.lapses = before.lapses + 1;
-    if (card.lapses >= SUSPEND_MISSES) card.status = 'suspended';
-    d.tally.missed++;
-  } else d.tally.known++;
-  d.record.reviewed++;
-  putCard(d, card);
-  log(d, c, before, card, 'review', g, res.changed, {
+    if (card.lapses >= SUSPEND_MISSES) {
+      card.status = 'suspended';
+      card.heldBy = 'misses';
+    }
+  }
+  if (how.show || card !== before) putCard(d, card);
+  log(d, c, before, card, how.src, g, res.changed, {
     ...extra, screen: screenNo, targets: screen.targets.length, hinted: screen.hinted || undefined,
-    sentenceRef: ref, sentenceShown: n,
+    sentenceRef: ref, sentenceShown: n, peeked: res.peeked || undefined,
   });
+  return { changed: res.changed, wasNew: res.changed && before.status === 'candidate' };
 }
 
 /** '다른 말로 함': 상태는 그대로, 카드는 다음 날 뜻과 함께 다시 나온다(5.5) */
-export function saidOtherwise(d: DayState, c: Clock, key: string, screen: PlannedScreen, screenNo: number, extra: LogExtra): void {
+export function saidOtherwise(d: Board, c: Clock, key: string, screen: PlannedScreen, screenNo: number, extra: LogExtra, src: 'other' | 'practice' = 'other'): void {
   const before = must(d.cards[key]);
   const ref = screen.sentence.ref;
   const n = (before.shown[ref]?.n ?? 0) + 1;
   const card: Card = { ...before, hinted: true, shown: { ...before.shown, [ref]: { day: d.day, n } }, lastRef: ref };
-  if (card.status === 'active') card.dueDay = d.day + 1;
+  // 기한이 된 카드는 그대로 두면 다음 날에도 기한이다. 확인일로 나온 카드만 확인일을 다음 날로 옮긴다
+  if (card.status === 'active' && (card.dueDay ?? 0) > d.day) card.checkDay = d.day + 1;
   putCard(d, card);
-  log(d, c, before, card, 'other', undefined, false, { ...extra, screen: screenNo, targets: 1, sentenceRef: ref, sentenceShown: n });
+  log(d, c, before, card, src, undefined, false, { ...extra, screen: screenNo, targets: 1, sentenceRef: ref, sentenceShown: n });
 }
 
 /**
  * 막혔다는 증거 하나(5.9): 카드가 없으면 후보, 후보면 증거 추가, 카드면 '몰랐음',
  * 보류된 카드는 뜻을 열어 봤을 때만 풀고 다음 날 예정으로 둔다.
  */
-export function evidence(d: DayState, c: Clock, itemId: string, dir: Dir, priority: 1 | 3, srcRef: string | undefined, src: 'lookup' | 'tryout'): void {
+export function evidence(d: Board & Pick<DayState, 'tally'>, c: Clock, itemId: string, dir: Dir, priority: 1 | 3, srcRef: string | undefined, src: 'lookup' | 'tryout'): void {
   const key = keyOf(itemId, dir);
   const before = d.cards[key];
   if (!before) {
@@ -91,7 +104,8 @@ export function evidence(d: DayState, c: Clock, itemId: string, dir: Dir, priori
   }
   if (before.status === 'suspended') {
     if (src !== 'lookup') return;
-    const card: Card = { ...before, status: before.s === undefined ? 'candidate' : 'active', lapses: 0 };
+    const { heldBy: _, ...rest } = before;
+    const card: Card = { ...rest, status: before.s === undefined ? 'candidate' : 'active', lapses: 0 };
     if (card.status === 'active') card.dueDay = d.day + 1;
     else card.evidenceAt = [d.day];
     putCard(d, card);
@@ -101,18 +115,18 @@ export function evidence(d: DayState, c: Clock, itemId: string, dir: Dir, priori
 }
 
 /** 써 보기 '됐음': 꺼내 쓰기 카드가 있을 때만 '알았음' */
-export function tryoutOk(d: DayState, c: Clock, itemId: string): void {
+export function tryoutOk(d: Board, c: Clock, itemId: string): void {
   const card = d.cards[keyOf(itemId, 'produce')];
   if (card?.status === 'active') graded(d, c, card, 3, 'tryout');
 }
 
 /** 써 보기 '다른 말로 됨': 기록만 */
-export function tryoutOther(d: DayState, c: Clock, itemId: string): void {
+export function tryoutOther(d: Board, c: Clock, itemId: string): void {
   const card = d.cards[keyOf(itemId, 'produce')];
   if (card) log(d, c, card, card, 'other', undefined, false);
 }
 
-function graded(d: DayState, c: Clock, before: Card, g: Grade, src: 'lookup' | 'tryout'): void {
+function graded(d: Board, c: Clock, before: Card, g: Grade, src: 'lookup' | 'tryout'): void {
   const res = grade(before, g, d.day);
   const card = res.changed ? { ...res.card, lastMs: c.ms } : res.card;
   if (card !== before) putCard(d, card);
