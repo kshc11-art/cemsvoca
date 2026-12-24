@@ -114,7 +114,8 @@ function rowsOf(s: Snapshot, recent: LogEntry[], today: number): Ctx[] {
   for (const c of cardsOn(s, today)) cards.set(c.itemId, [...(cards.get(c.itemId) ?? []), c]);
   const marks = new Map(s.marks.map((m) => [m.itemId, m]));
   const missed = new Map<string, number>();
-  for (const e of recent) if (e.grade === 1) missed.set(e.itemId, Math.max(missed.get(e.itemId) ?? -Infinity, e.day));
+  const undone = new Set(recent.flatMap((e) => (e.src === 'undo' && e.undoes ? [e.undoes] : [])));
+  for (const e of recent) if (e.grade === 1 && !undone.has(e.id)) missed.set(e.itemId, Math.max(missed.get(e.itemId) ?? -Infinity, e.day));
   const order: Dir[] = ['listen', 'read', 'produce'];
   const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags, s.items);
   return [...metItems(s).values()].map((met) => {

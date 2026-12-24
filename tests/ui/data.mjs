@@ -19,7 +19,7 @@ async function choose(page, tap, name, text) {
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), tap()]);
   await chooser.setFiles({ name, mimeType: 'application/json', buffer: Buffer.from(text) });
 }
-const importFile = (page, text) => choose(page, () => page.getByRole('button', { name: /^가져오기/ }).tap(), 'pack.json', typeof text === 'string' ? text : JSON.stringify(text));
+const importFile = (page, text) => choose(page, () => page.getByRole('button', { name: /^파일에서 가져오기/ }).tap(), 'pack.json', typeof text === 'string' ? text : JSON.stringify(text));
 
 test('백업하고 기기를 비운 후 복원하면 그대로다', LIMIT, async () => {
   const phone = await kit.phone({ acceptDownloads: true });
@@ -154,6 +154,51 @@ test('틀린 묶음은 까닭을 보여 주고 넣지 않는다. 옳은 묶음�
   await press(page, '홈으로');
   // 그림이 없는 상황은 종이 한 장으로 보인다.
   assert.match(await page.locator('.page').textContent(), /買早餐아침 사기/);
+});
+
+test('복원하는 동안 [오늘 시작]을 눌러도 화면이 비지 않는다: 끝날 때까지 기다리고 홈에 남는다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await firstRun(page);
+  const file = await history({ days: 3 });
+  // 실제 자료가 든 백업은 복원에 3초쯤 걸린다. 여기서는 검사 하나를 늦춘다
+  await page.evaluate(() => { const real = crypto.subtle.digest.bind(crypto.subtle); crypto.subtle.digest = async (...a) => { await new Promise((done) => { setTimeout(done, 1500); }); return real(...a); }; });
+  await press(page, '설정');
+  await settled(page);
+  await restoreFile(page, file);
+  await page.getByText('준비 중').waitFor();
+  await press(page, '홈으로');
+  await settled(page);
+  const start = page.getByRole('button', { name: '오늘 시작' });
+  await start.tap({ force: true });
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('.home-date').count(), 1, '기다리는 동안 홈');
+  await audit(page, '복원을 기다리는 홈');
+  await page.waitForFunction(() => /[1-9]/.test([...document.querySelectorAll('.leader')].find((l) => l.textContent.startsWith('표현장'))?.textContent ?? ''));
+  assert.equal(await page.locator('.home-date').count(), 1);
+  await start.tap();
+  await settled(page);
+  assert.equal(await where(page), 'front', '복원한 기록의 복습');
+});
+
+test('마친 날에 새 대화를 넣으면 영수증의 다음 학습이 그것을 안다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await restore(page, await history({ days: 40 }));
+  await press(page, '오늘 시작');
+  await finishDay(page);
+  const next = () => page.locator('.entry', { hasText: '다음 학습' }).locator('dd').textContent();
+  assert.equal(await next(), '새 대화 없음');
+  await press(page, '자료 가져오기');
+  await settled(page);
+  await importFile(page, { ...(await pack(1)), id: 'zh.d.new-9', title: '買雨傘', source: { type: 'textbook', name: '시험 책', private: true } });
+  await page.getByText('추가', { exact: true }).waitFor();
+  await press(page, '홈으로');
+  await settled(page);
+  await press(page, '오늘 기록');
+  await settled(page);
+  assert.equal(await next(), '새 대화');
+  assert.equal(await page.getByRole('button', { name: '자료 가져오기' }).count(), 0);
 });
 
 test('저장이 안 되면 알리고, 다시 저장하면 이어진다', LIMIT, async () => {

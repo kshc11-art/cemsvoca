@@ -1,10 +1,10 @@
-import type { Card, Clock, DayState, Dir, Grade, LogEntry, PlannedScreen } from './types.ts';
+import type { Act, Card, Clock, DayState, Dir, Grade, LogEntry, PlannedScreen } from './types.ts';
 import { APP, PARAMS, SUSPEND_MISSES } from './constants.ts';
 import { ymd } from './day.ts';
 import { grade, retrievability } from './memory.ts';
 import { cardKey, keyOf, must } from './util.ts';
 
-type LogExtra = Pick<LogEntry, 'screen' | 'targets' | 'hinted' | 'sentenceRef' | 'sentenceShown' | 'revealMs' | 'totalMs' | 'plays' | 'due' | 'peeked'>;
+type LogExtra = Pick<LogEntry, 'screen' | 'targets' | 'hinted' | 'sentenceRef' | 'sentenceShown' | 'revealMs' | 'totalMs' | 'plays' | 'due' | 'peeked' | 'undoes'>;
 
 /** 판정을 받아 적는 곳: 하루(DayState)와 연습(PracticeState)이 함께 쓴다 */
 export type Board = Pick<DayState, 'day' | 'cards' | 'items' | 'changes' | 'logBase' | 'logN' | 'record'> & Pick<Partial<DayState>, 'elsewhere'>;
@@ -131,6 +131,97 @@ export function evidence(d: Board & Pick<DayState, 'tally'>, c: Clock, itemId: s
     return;
   }
   graded(d, c, before, 1, src);
+}
+
+type Undoing = Board & Pick<DayState, 'tally' | 'looked'> & Pick<Partial<DayState>, 'undo' | 'acts' | 'noted'>;
+
+/**
+ * 뜻을 열거나 선택해 카드를 바꾸는 일(evidence)을 하고, 그날 되돌릴 수 있게 전의 모습을 적어 둔다.
+ * made: 이 일로 저장소에 새로 생긴 항목과 문장(되돌릴 때 함께 없앤다)
+ */
+function evidenceWithUndo(d: Undoing, c: Clock, itemId: string, dir: Dir, priority: 1 | 3, srcRef: string | undefined, made?: { items?: string[]; variants?: string[] }): void {
+  const key = keyOf(itemId, dir);
+  const before = d.cards[key];
+  const n = d.logN;
+  evidence(d, c, itemId, dir, priority, srcRef, 'lookup');
+  const after = d.cards[key];
+  if (!after || after === before || d.undo?.[key]) return;
+  (d.undo ??= {})[key] = { before: before ?? null, after, ...(d.logN > n ? { log: `${d.day}:${d.logBase}:${d.logN}` } : {}), ...made };
+}
+
+const sameBut = (a: Card, b: Card): boolean => {
+  // 낸 문장의 기록(shown)이 달라졌으면 그 카드의 화면에 답한 것이다: 다른 판정이 있었다
+  const bare = ({ lastRef: _l, srcRef: _r, ...rest }: Card) => JSON.stringify(Object.entries(rest).sort(([x], [y]) => (x < y ? -1 : 1)));
+  return bare(a) === bare(b);
+};
+
+/**
+ * 그날 그 카드에 한 일을 되돌린다(5.4). 카드가 그때 바뀐 모습 그대로일 때만이다: 그 뒤에 다른 판정이 있었으면(확인일이나 이어진 몰랐음의 수만 바뀌어도) 되돌리지 않는다.
+ * 없던 카드였으면 그 후보와 그때 생긴 항목·문장을 지우고, 있던 카드였으면 전의 모습으로 되돌린다(그 사이에 낸 문장의 기록과 옮겨진 처음 문장은 남긴다).
+ * 그때 기록이 적혔으면 되돌림 한 줄을 더한다. 기록은 지우지 않는다
+ */
+function undoEvidence(d: Undoing, c: Clock, key: string): boolean {
+  const u = d.undo?.[key];
+  const cur = d.cards[key];
+  if (!u || !cur) return false;
+  delete d.undo![key];
+  if (!sameBut(cur, u.after)) return false;
+  if (u.before === null) {
+    if (cur.status !== 'candidate') return false;
+    delete d.cards[key];
+    d.changes.cards = d.changes.cards.filter((x) => cardKey(x) !== key);
+    d.changes.removedCards.push({ itemId: cur.itemId, dir: cur.dir });
+    d.tally.added = Math.max(0, d.tally.added - 1);
+    // 북마크나 메모를 남긴 말은 항목을 남긴다
+    if (!d.noted?.includes(cur.itemId)) {
+      if (u.items?.length) (d.changes.removedItems ??= []).push(...u.items);
+      if (u.variants?.length) (d.changes.removedVariants ??= []).push(...u.variants);
+      for (const id of u.items ?? []) delete d.items[id];
+    }
+    return true;
+  }
+  const restored: Card = { ...u.before, shown: cur.shown, ...(cur.lastRef !== undefined ? { lastRef: cur.lastRef } : {}), ...(cur.srcRef !== u.after.srcRef ? { srcRef: cur.srcRef } : {}) };
+  putCard(d, restored);
+  if (u.log) log(d, c, cur, restored, 'undo', undefined, restored.s !== cur.s || restored.reps !== cur.reps, { undoes: u.log });
+  return true;
+}
+
+export const actsOf = (d: Pick<Partial<DayState>, 'acts'>, key: string): Act[] => (d.acts ?? []).filter((a) => a.key === key);
+
+/**
+ * 뜻을 열거나 선택하는 일 하나를 적는다. 그 카드에 오늘 서 있는 선택이 없을 때만 카드를 바꾼다(그날의 첫 선택이 카드에 한 일을 한다).
+ * 같은 자리의 같은 선택이 이미 서 있으면 아무 일도 없다(false)
+ */
+export function act(d: Undoing, c: Clock, itemId: string, dir: Dir, srcRef: string | undefined, at: Pick<Act, 'ref' | 'r' | 'hung'>, o: { judge?: boolean; made?: { items?: string[]; variants?: string[] } } = {}): boolean {
+  const key = keyOf(itemId, dir);
+  if (actsOf(d, key).some((a) => a.ref === at.ref && a.r === at.r)) return false;
+  // 그날의 첫 선택이 카드에 한 일을 한다. 그 뒤에 쉬게 한 카드는 다시 선택하면 푼다(5.4: 쉬어 가던 것은 풀려 다음 날)
+  if (o.judge !== false && (!actsOf(d, key).length || d.cards[key]?.status === 'suspended')) evidenceWithUndo(d, c, itemId, dir, 3, srcRef, o.made);
+  (d.acts ??= []).push({ key, ...at });
+  if (!d.looked.includes(itemId)) d.looked.push(itemId);
+  return true;
+}
+
+/**
+ * 선택을 거둔다. which에 맞는 그 카드의 선택을 없애고, 서 있는 선택이 하나도 남지 않으면 그날 그 카드에 한 일을 되돌린다.
+ * 거둔 선택이 없으면 null. left는 남은 선택의 수
+ */
+export function unact(d: Undoing, c: Clock, key: string, which: (a: Act) => boolean, strict = false): { removed: Act[]; left: number } | null {
+  const removed = actsOf(d, key).filter(which);
+  if (!removed.length) return null;
+  // strict: 마지막 선택인데 그 뒤에 다른 판정이 있어 카드를 되돌릴 수 없으면 거두지 않는다(되돌릴 것이 없다고 답한다)
+  const u = d.undo?.[key];
+  const cur = d.cards[key];
+  if (strict && removed.length === actsOf(d, key).length && u && cur && !sameBut(cur, u.after)) return null;
+  d.acts = (d.acts ?? []).filter((a) => !removed.includes(a));
+  const left = actsOf(d, key).length;
+  if (!left) {
+    undoEvidence(d, c, key);
+    // 오늘 열지 않은 것으로 돌아간다: 다시 열면 다시 적힌다
+    const itemId = key.slice(0, key.lastIndexOf('|'));
+    d.looked = d.looked.filter((x) => x !== itemId && x !== `tap:${itemId}`);
+  }
+  return { removed, left };
 }
 
 /** 써 보기 '됐음': 꺼내 쓰기 카드가 있을 때만 '알았음' */

@@ -21,7 +21,7 @@ const STEP = { review: '복습', listen: '듣기', questions: '질문', lines: '
 
 export function Home() {
   const app = useApp();
-  const { snapshot, day, now } = useAppState();
+  const { snapshot, day, now, isOutdated } = useAppState();
   const today = todayIn(snapshot, now);
   const home = useMemo(() => homeSummary(snapshot, now), [snapshot, now]);
   const open = isOpen(day) ? day : null;
@@ -51,7 +51,7 @@ export function Home() {
     ...(course ? [{ part: 'text' as const, name: isDone && hasWords ? `단어·${names.text}` : names.text }, { part: 'tryout' as const, name: names.tryout }] : []),
   ];
   const total = parts.reduce((n, { part }) => n + minutes[part], 0);
-  const step = open ? screenOf(open) : null;
+  const step = open ? stepIn(open) : null;
   const [isDecks, setDecks] = useState(false);
   const ahead = useMemo(() => dueOn(snapshot, now, 1), [snapshot, now]);
 
@@ -72,8 +72,8 @@ export function Home() {
         step="home" tone="scene" className="frame-home"
         foot={
           <div className="foot-stack">
-            {isDone ? <Button label={day ? '오늘 기록' : '더 하기'} size="lg" variant="secondary" width="100%" onClick={() => app.openDay()} />
-              : <Button label={isGoing ? '이어 하기' : '오늘 시작'} size="lg" variant="primary" width="100%" isDisabled={!course && !words && !home.dueItems} onClick={() => app.openDay()} />}
+            {isDone ? <Button label={day ? '오늘 기록' : '더 하기'} size="lg" variant="secondary" width="100%" isLoading={isOutdated} onClick={() => app.openDay()} />
+              : <Button label={isGoing ? '이어 하기' : '오늘 시작'} size="lg" variant="primary" width="100%" isDisabled={!course && !words && !home.dueItems && !home.newItems} isLoading={isOutdated} onClick={() => app.openDay()} />}
             {open && <Button label="오늘은 여기까지" size="md" variant="ghost" width="100%" onClick={() => app.endDay(open.seq)} />}
           </div>
         }
@@ -93,7 +93,7 @@ export function Home() {
         <section className="home-plan" aria-label="오늘 분량">
           <div className="home-sum">
             <h2>{isDone ? '오늘 완료' : isGoing ? '남은 시간' : '오늘'}{total > 0 && ` ${total}분`}</h2>
-            <Counts list={isDone ? [['내일 기한', ahead], ['대기', waiting(snapshot, today + 1)]] : [['오늘 기한', home.notebook.due], ['새 표현', waiting(snapshot, today)]]} isEmpty={home.notebook.all === 0} />
+            <Counts list={isDone ? [['내일 기한', ahead], ['대기', waiting(snapshot, today + 1)]] : [['오늘 기한', home.notebook.due], ['새 표현', home.newItems]]} isEmpty={home.notebook.all === 0} />
           </div>
           <ul className="timebar">
             {parts.map(({ part, name }) => (
@@ -116,6 +116,11 @@ export function Home() {
       <DeckSheet isOpen={isDecks} onClose={() => setDecks(false)} onImport={() => app.show('settings')} />
     </>
   );
+}
+
+/** 진행 중인 하루의 화면. 손상된 하루라도 홈은 열려야 [오늘은 여기까지]로 닫을 수 있다 */
+function stepIn(day: DayState): ReturnType<typeof screenOf> | null {
+  try { return screenOf(day); } catch { return null; }
 }
 
 /** 오늘 한 대화와 글(한 순서). 앱을 다시 열어 하루의 상태가 없으면 진행 기록에서 읽는다 */

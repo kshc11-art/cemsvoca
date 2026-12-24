@@ -8,7 +8,7 @@ const STATE = ['cards', 'progress', 'days', 'checks', 'flags', 'marks', 'decks',
 /** 이 자리가 생기기 전에 만든 백업에는 없다 */
 const LATER = ['library', 'decks', 'uploads', 'running'] as const;
 
-/** 저장소마다의 줄. 대기열(aijobs)과 AI 열쇠는 들어 있지 않다 */
+/** 저장소마다의 줄. 대기열(aijobs)과 열쇠(settings의 'secrets' 줄, settings.ai.key)는 들어 있지 않다 */
 export type Rows = Record<(typeof CONTENT)[number] | (typeof STATE)[number] | 'log', object[]> & { settings: Record<string, unknown> };
 
 /** checksum: 내용이 바뀌었거나 잘림. newer: 더 새 앱이 만든 백업. broken: 검사값은 맞지만 있어야 할 것이 없음 */

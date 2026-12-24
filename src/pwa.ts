@@ -49,6 +49,8 @@ export type Glyphs = { 400: string; 700: string };
  */
 export async function fetchGlyphs(needs: Glyphs): Promise<number> {
   const urls = new Set<string>();
+  // 굵기마다 한 번만 센다. 조각마다(230개) 다시 세면 실제 자료에서 화면이 1초 넘게 멈춘다
+  const kai = { 400: kaiCharacters(needs[400]), 700: kaiCharacters(needs[700]) };
   for (const sheet of document.styleSheets) {
     let rules: CSSRuleList;
     try { rules = sheet.cssRules; } catch { continue; }
@@ -56,7 +58,7 @@ export async function fetchGlyphs(needs: Glyphs): Promise<number> {
       if (!(rule instanceof CSSFontFaceRule)) continue;
       const weight = rule.style.getPropertyValue('font-weight') === '700' ? 700 : 400;
       const slices = readSlices(`@font-face{src:${rule.style.getPropertyValue('src')};unicode-range:${rule.style.getPropertyValue('unicode-range')};}`);
-      for (const url of slicesFor(kaiCharacters(needs[weight]), slices)) urls.add(new URL(url, sheet.href ?? location.href).href);
+      for (const url of slicesFor(kai[weight], slices)) urls.add(new URL(url, sheet.href ?? location.href).href);
     }
   }
   const list = [...urls];

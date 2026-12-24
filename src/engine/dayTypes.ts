@@ -1,7 +1,7 @@
 // 엔진 창구의 형: 하루의 상태와 화면, 표현장과 연습
 import type { Card, CardKey, DayRecord, Dir, Flag, Give, Item, Lang, LogEntry, Mark, Pack, PackProgress, Secs, Settings, Span, Tryout, Variant } from './types.ts';
 import type { Deck, DeckStatus, LibEntry, Upload } from './libraryTypes.ts';
-import type { Sense } from './readingTypes.ts';
+import type { Act, Sense } from './readingTypes.ts';
 
 // ── 엔진 창구 ────────────────────────────────────────────
 
@@ -80,15 +80,6 @@ export type Step =
   | { kind: 'done'; summary: DaySummary };
 
 /**
- * 읽기(5.18). Step에 넣지 않고 readOf()로 준다: 읽기 단계에서는 stepOf()를 쓸 수 없다.
- * read: 글 전체를 시간을 재며 읽는다. again은 전에 읽은 글, para는 이어 읽을 문단(1부터), lastWpm은 이 글의 지난 속도.
- * chunk: 끊어 읽을 문장 하나와 덩어리가 시작하는 글자 위치
- */
-export type ReadStep =
-  | { kind: 'read'; pack: Pack; again: boolean; para: number; words: number; lastWpm: number | null }
-  | { kind: 'chunk'; pack: Pack; line: number; cuts: number[]; index: number; total: number };
-
-/**
  * 낱말 덱의 낱말 확인: 예문 속 낱말을 보고 알았음 또는 몰랐음. ifMissed는 몰랐을 때 처음 묻는 날.
  * Step에 넣지 않고 checkOf()로 준다: phase가 'check'인 동안 stepOf()는 쓸 수 없다
  */
@@ -112,8 +103,10 @@ export type DayEvent = { at: number } & (
   | { type: 'gloss'; line: number; r: [number, number]; lemma: string; ko: string }
   /** 뜻을 열어 봄. 선택하지 않고 닫아도 찾아본 수에 든다(카드는 되지 않는다). word: 누른 단어의 자리 */
   | { type: 'open'; line: number; word: [number, number] }
-  /** 그 자리에서 선택한 뜻이나 표시를 거둠. 카드가 되기 전의 후보만 */
+  /** 그 자리에서 오늘 선택한 뜻이나 표시를 거둠. 그 말의 마지막 선택이면 카드도 선택 전으로 돌아간다(5.4). 거둘 것이 있는지는 canTakeBack */
   | { type: 'unpick'; line: number; word: [number, number] }
+  /** 잘못 연 뜻을 되돌림(대화의 줄 보기와 복습 화면에서 연 것. 읽는 글은 unpick이 함께 한다). 그날, 그 뒤에 다른 판정이 없을 때만 */
+  | { type: 'undo'; itemId: string; dir: Dir }
   | { type: 'read'; activeMs: number; upTo?: number }
   | { type: 'stop' }
   | { type: 'more' }
@@ -257,11 +250,27 @@ export type DayState = {
   read?: { packId: string; again: boolean; words: number; wpm: number | null; lastWpm: number | null; lookups: number }[];
   /** 오늘 아침 14학습일이 지나 빠진 후보의 수 */
   fellOut?: number;
+  /**
+   * 잘못 연 뜻 되돌리기(0.5.0): 오늘 뜻을 열거나 선택해 카드가 바뀌기 전의 모습(없었으면 null)과 바뀐 뒤의 모습, 그때 적힌 기록의 id.
+   * 그날 안에, 카드가 그 바뀐 모습 그대로일 때만(그 뒤에 다른 판정이 없을 때) 되돌리고, 기억이 바뀌었으면 기록에 되돌림 한 줄(src 'undo')을 더한다
+   */
+  undo?: Record<string, { before: Card | null; after: Card; log?: string; items?: string[]; variants?: string[] }>;
+  /**
+   * 오늘 한 선택들(0.5.0): 어느 자리에서 어느 카드에 한 것인지 하나씩 적는다. 자리는 읽는 글이면 줄과 범위, 대화의 줄과 복습 화면이면 그 문장이다.
+   * 카드에 한 일(undo)은 그날의 첫 선택이 하고, 그 카드의 마지막 선택을 거둘 때 되돌린다. 다른 자리의 선택이 서 있으면 카드는 그대로다
+   */
+  acts?: Act[];
+  /** 하루 도중에 지운 글에서 저장소에 남긴 항목과 문장의 id */
+  kept?: string[];
+  /** 아직 읽지 않은 글(오늘 시작한 것은 뺀다). 영수증의 '다음 학습'이 센다 */
+  unread?: string[];
+  /** 하루가 열려 있는 동안 지운 글. 복습 화면이 그 글의 문장을 들고 있을 수 있다: 거기서 뜻을 열면 그 문장을 교체 문장으로 남긴다 */
+  gone?: string[];
   /** 저장되어 있지만 오늘의 하루가 싣지 않은 카드의 열쇠. 이 열쇠에는 카드를 가져오지 않고는 쓰지 않는다(putCard) */
   elsewhere?: string[];
   /** 복습한 카드를 지우려다 막힌 것(guardRemovals). 비어 있어야 한다: 시험은 이것이 생기면 실패한다 */
   struck?: string[];
-  /** 오늘 읽다가 뜻을 선택해 올라온 자료실의 행과 그 예문의 id. 거두면 함께 지운다 */
+  /** 0.4.0의 하루가 남긴 것(오늘 올라온 자료실의 행과 그 예문). 지금은 undo의 items와 variants에 적는다. 그 하루를 이어 하다 거둘 때만 읽는다 */
   raised?: Record<string, string[]>;
   /** 북마크나 메모를 남긴 항목. 뜻을 거두어도 항목은 지우지 않는다 */
   noted?: string[];

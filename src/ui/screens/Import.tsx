@@ -1,13 +1,14 @@
 // 단어 파일 가져오기: 읽는 중, 미리 보기, 저장 후. [가져오기]를 누르기 전에는 저장하지 않는다.
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import type { Lang } from '../../engine/index.ts';
+import type { ImportResult, PackReport } from '../../store/index.ts';
 import { StoreError } from '../../store/index.ts';
 import { fetchGlyphs, type Glyphs } from '../../pwa.ts';
-import { useApp } from '../app.ts';
-import { num } from '../format.ts';
-import { DROPS, glyphsOfEntries, previewOf, PROBLEM, SHEET_KIND, troubleOf, type Opened, type Preview } from '../imports.ts';
+import { useApp, useAppState } from '../app.ts';
+import { num, titleTag } from '../format.ts';
+import { DROPS, glyphsOfEntries, glyphsOfPacks, groupPacks, previewOf, PROBLEM, SHEET_KIND, troubleOf, type Opened, type Preview } from '../imports.ts';
 import { Fact, Facts } from '../parts/Facts.tsx';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
 
@@ -143,6 +144,40 @@ function Counted({ preview: p }: { preview: Preview }) {
           )}
         </>
       )}
+    </>
+  );
+}
+
+const PACK_RESULT: Record<PackReport['result'], string> = { added: '추가', replaced: '새 버전으로 교체', same: '이미 있음', older: '이전 버전 · 넣지 않음', failed: '검사 미통과 · 넣지 않음' };
+
+const ERRORS_SHOWN = 3;
+/** 이보다 많으면 묶음마다 한 줄씩 늘어놓지 않는다 */
+const PACKS_SHOWN = 6;
+
+/** 묶음마다의 결과 */
+export function PackReports({ result }: { result: Extract<ImportResult, { ok: true }> }) {
+  const { snapshot } = useAppState();
+  const { bad, groups } = useMemo(() => groupPacks(result.packs, snapshot.packs), [result, snapshot.packs]);
+  const fresh = useMemo(() => new Set(result.packs.filter((p) => p.result === 'added' || p.result === 'replaced').map((p) => p.id)), [result]);
+  const isShort = result.packs.length <= PACKS_SHOWN;
+  return (
+    <>
+      <ul className="packs">
+        {(isShort ? result.packs : bad).map((p, i) => (
+          <li key={p.id ?? i} data-result={p.result}>
+            <p><span className="packs-title" lang={titleTag(p.title ?? '')} data-learn>{p.title ?? '제목 없음'}</span><b>{PACK_RESULT[p.result]}</b></p>
+            {p.errors.slice(0, ERRORS_SHOWN).map((e, n) => <p key={n} className="packs-error">{e.where} · {e.message} ({e.rule})</p>)}
+            {p.errors.length > ERRORS_SHOWN && <p className="packs-error">외 {p.errors.length - ERRORS_SHOWN}건</p>}
+          </li>
+        ))}
+        {!isShort && groups.map((g) => (
+          <li key={`${g.result}:${g.name}`} data-result={g.result}>
+            <p><span className="packs-title" data-learn>{g.name}</span><b>{PACK_RESULT[g.result]} {g.list.length}편</b></p>
+            {g.lessons && <p className="packs-error">{g.lessons}</p>}
+          </li>
+        ))}
+      </ul>
+      {fresh.size > 0 && <Facts><GlyphFact needs={() => glyphsOfPacks(snapshot.packs.filter((p) => fresh.has(p.id)))} /></Facts>}
     </>
   );
 }

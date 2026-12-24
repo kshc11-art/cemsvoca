@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after, afterEach, before, beforeEach } from 'node:test';
 import { build } from 'vite';
+import { audit } from './lib/audit.mjs';
 import { APP, ROOT, colorOf, launch, openPhone, overflowX, setSafeArea, setTextSize, startSite, waitForOffline } from './lib/harness.mjs';
 
 const LIMIT = { timeout: 60_000 };
@@ -14,8 +15,8 @@ const version = (page, want) => page.waitForFunction((v) => document.documentEle
 const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
 
 let site, browser, phone, scratch;
-const buildTo = (name, version) => build({
-  configFile: path.join(ROOT, 'vite.config.ts'), logLevel: 'error', build: { outDir: path.join(scratch, name) },
+const buildTo = (name, version, plugins = []) => build({
+  configFile: path.join(ROOT, 'vite.config.ts'), logLevel: 'error', plugins, build: { outDir: path.join(scratch, name) },
   ...(version && { define: { __APP_VERSION__: JSON.stringify(version) } }),
 });
 
@@ -207,6 +208,40 @@ for (const [index, colorScheme] of ['light', 'dark'].entries()) {
     assert.equal(await bar(), TABLE['--color-background-body'][index]);
   });
 }
+
+test('어떤 화면도 비지 않는다: 볼 것이 없으면 홈, 그리다 멈추면 나갈 단추가 있다', LIMIT, async () => {
+  // 앱의 상태를 시험이 만질 수 있는 빌드. 이 시험에서만 짓는다
+  const open = { name: 'open', enforce: 'pre', transform: (code, id) => (id.endsWith('/src/main.tsx') ? code.replace('void app.load();', 'void app.load(); window.cems = app;') : undefined) };
+  await buildTo('open', undefined, [open]);
+  site.appDir = path.join(scratch, 'open');
+  phone = await openPhone(browser, site);
+  const page = await phone.open();
+  await page.getByRole('button', { name: '시작', exact: true }).tap();
+  await page.locator('.home-date').waitFor();
+  const seen = async () => { await page.waitForTimeout(50); return page.evaluate(() => ({ view: window.cems.get().view, text: document.querySelector('.app').innerText.trim().length, buttons: document.querySelectorAll('.app button').length })); };
+  for (const view of ['day', 'practice', 'notebook', 'settings', 'texts', 'key', 'home']) {
+    await page.evaluate((v) => window.cems.show(v), view);
+    const at = await seen();
+    assert.ok(at.text > 5 && at.buttons > 0, `${view}: ${JSON.stringify(at)}`);
+    assert.equal(at.view, view === 'day' || view === 'practice' ? 'home' : view);
+  }
+  assert.deepEqual(phone.errors, []);
+  // 손상된 하루: 그리다가 멈춘다. 알리는 화면에서 홈으로 나가고, 홈에서 그 하루를 닫을 수 있다
+  await page.getByRole('button', { name: '오늘 시작' }).tap();
+  await page.locator('.frame-listen').waitFor();
+  await page.evaluate(() => { const { day } = window.cems.get(); day.packs = {}; window.cems.show('home'); });
+  await page.locator('.home-date').waitFor();
+  await page.getByRole('button', { name: '이어 하기' }).tap();
+  await page.getByRole('heading', { name: '화면을 열지 못함' }).waitFor();
+  await audit(page, '멈춘 화면');
+  await page.getByRole('button', { name: '홈으로' }).tap();
+  await page.locator('.home-date').waitFor();
+  await page.getByRole('button', { name: '오늘은 여기까지' }).tap();
+  await page.getByRole('button', { name: '오늘은 여기까지' }).waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: '이어 하기' }).tap(); // 오늘의 기록은 있으므로 이어 하기이고, 하루는 새로 짠다
+  await page.locator('.frame-listen').waitFor();
+  assert.ok(phone.errors.length > 0, '까닭은 기록에 남는다');
+});
 
 test('단추 높이와 모서리, 첫 화면 바탕색', LIMIT, async () => {
   phone = await openPhone(browser, site);

@@ -24,7 +24,8 @@ export function Frame({ tone = 'page', top, foot, children, step, isOpen = false
   const main = useRef<HTMLElement>(null);
   useEffect(() => { setStatusBar(tone); }, [tone]);
   // 그리기 전에 올려 둔다. 읽던 자리에서 여는 화면(읽기)은 이 뒤에 제 자리로 옮긴다.
-  useLayoutEffect(() => { main.current?.scrollTo(0, 0); }, [step]);
+  // 글자가 크면 가운데가 아니라 틀 전체가 스크롤된다.
+  useLayoutEffect(() => { main.current?.scrollTo(0, 0); main.current?.parentElement?.scrollTo(0, 0); }, [step]);
   return (
     <div className={`frame ${className}`} data-tone={tone} data-resting={resting || undefined}>
       {top}

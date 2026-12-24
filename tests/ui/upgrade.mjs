@@ -7,12 +7,14 @@ import path from 'node:path';
 import test, { after, before, beforeEach } from 'node:test';
 import { build } from 'vite';
 import { gzipSync } from 'node:zlib';
+import { builtinPacks } from '../../src/content/index.ts';
 import { dump, fill, recorded } from '../store/device.ts';
+import { KEY, startGithub } from '../store/github.ts';
 import { DB_VERSION } from '../../src/store/db.ts';
 import { reopen, use, wake } from './lib/day.mjs';
 import { APP, ROOT, rowsIn, setTime, waitForOffline } from './lib/harness.mjs';
 import { finishDay, press, settled, step, where } from './lib/learner.mjs';
-import { begin, chinese, english, newDeck } from './lib/library.mjs';
+import { begin, chinese, english, keyScreen, newDeck, packed, paste, toGithub } from './lib/library.mjs';
 import { closeSheet, notebook, rows, sheet } from './lib/notebook.mjs';
 import { addText, ARTICLE, tapWord } from './lib/reading.mjs';
 
@@ -47,9 +49,37 @@ beforeEach(() => {
   kit.site.cache = 'no-store';
 });
 
+/** 자료 하나를 바로 받고 하나는 받지 않은 채로 둔다 */
+async function receiveOne(phone, page) {
+  const talk = { ...builtinPacks[0], id: 'zh.d.made-up-1', title: '買雨傘', titleKo: '우산 사기', order: 99, source: { type: 'textbook', name: '시험 책 1과', private: true } };
+  const files = [
+    { name: 'talks.packs.json', kind: 'packs', lang: 'zh-TW', title: '교재 대화', count: 1, madeAt: '2026-12-24' },
+    { name: 'en.cemslib', kind: 'lib', lang: 'en', title: '영어 단어', count: 24, madeAt: '2026-12-24' },
+  ];
+  const github = await startGithub({
+    'talks.packs.json': JSON.stringify({ format: 'cems-bundle-1', packs: [talk] }), 'en.cemslib': packed(english()),
+    'index.json': JSON.stringify({ format: 'cems-feed-1', madeAt: '2026-12-24', files }),
+  });
+  github.expires = '2027-12-24 05:12:34 UTC';
+  await toGithub(phone, github);
+  await press(page, '설정');
+  await settled(page);
+  await keyScreen(page);
+  await paste(page, KEY);
+  await page.getByRole('heading', { name: '열쇠 맞음' }).waitFor();
+  await settled(page);
+  await press(page, '교재 대화 받기');
+  await page.getByText('새로 1편').waitFor();
+  await press(page, '닫기');
+  await settled(page);
+  await press(page, '홈으로');
+  await settled(page);
+  await github.close();
+}
+
 /**
  * 저장소의 기록을 만든다. 내보내기 직전에 그 버전의 화면과 손짓으로 한 번 만들고 다시 고치지 않는다.
- * RECORD=0.4.0 node --test --test-name-pattern=기록 tests/ui/upgrade.mjs
+ * RECORD=0.5.0 node --test --test-name-pattern=기록 tests/ui/upgrade.mjs
  */
 test('기록 만들기', { ...LIMIT, skip: !process.env.RECORD }, async () => {
   kit.site.appDir = process.env.RECORD === VERSION ? path.join(released, 'app') : APP;
@@ -59,10 +89,16 @@ test('기록 만들기', { ...LIMIT, skip: !process.env.RECORD }, async () => {
   await begin(page, english((list) => list.filter((e) => e.lemma !== 'run out of')), chinese());
   await newDeck(page, {});
   await closeSheet(page);
-  if (process.env.RECORD !== VERSION) await addText(page, ARTICLE); // 0.4.0부터: 글 하나, 뜻을 선택한 곳과 표시만 한 곳
+  if (process.env.RECORD !== VERSION) {
+    await addText(page, ARTICLE); // 0.4.0부터: 글 하나, 뜻을 선택한 곳과 표시만 한 곳
+    await receiveOne(phone, page); // 0.5.0부터: 지은 열쇠와 받은 자료의 목록, 되돌린 선택
+  }
   const read = async (p) => {
-    await tapWord(p, 'gave');
-    await p.locator('.slip').getByRole('button', { name: /포기하다/ }).tap();
+    for (const isUndone of [true, false]) {
+      await tapWord(p, 'gave');
+      await p.locator('.slip').getByRole('button', { name: /포기하다/ }).tap();
+      if (isUndone) { await tapWord(p, 'gave'); await press(p, '선택 취소'); }
+    }
     await tapWord(p, 'skerrils');
     await press(p, '표시만');
   };

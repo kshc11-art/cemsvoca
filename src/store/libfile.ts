@@ -3,12 +3,19 @@ import { checkLibFile } from '../engine/index.ts';
 import type { LibFile } from '../engine/index.ts';
 import { FILE_MAX, FileError, inflate } from './table.ts';
 
-const UNPACKED_MAX = 20_000_000;
+export const UNPACKED_MAX = 20_000_000;
 const isGzip = (bytes: Uint8Array) => bytes[0] === 0x1f && bytes[1] === 0x8b;
 
 /** gzip이면 푼 글, 아니면 그대로 읽은 글 */
 export async function textOf(bytes: Uint8Array, max: number): Promise<string> {
   return new TextDecoder().decode(isGzip(bytes) ? await inflate(bytes as Uint8Array<ArrayBuffer>, 'gzip', max) : bytes);
+}
+
+/** 검사를 통과한 정리본 */
+export function libFileIn(json: unknown): LibFile {
+  const checked = checkLibFile(json);
+  if (!checked.ok) throw new FileError('not-lib', checked.errors);
+  return checked.file;
 }
 
 /** 정리본을 읽고 검사한다. 정리본이 아니거나 검사에 걸리면 FileError('not-lib')의 details에 사유가 있다. */
@@ -21,9 +28,7 @@ export async function readLibFile(bytes: Uint8Array): Promise<LibFile> {
   } catch (error) {
     throw error instanceof FileError ? error : new FileError('broken');
   }
-  const checked = checkLibFile(json);
-  if (!checked.ok) throw new FileError('not-lib', checked.errors);
-  return checked.file;
+  return libFileIn(json);
 }
 
 export type FileKind = 'packs' | 'lib' | 'backup' | 'table';

@@ -55,9 +55,11 @@ button.word:active { background: var(--color-accent-muted); }
 }
 /* 누른 조각을 가리키는 꼬리. 자리를 모르면 그리지 않는다. */
 .gloss[style]::before { content: ''; position: absolute; inset-block-start: -6px; inset-inline-start: calc(var(--at) - 7px); inline-size: 14px; block-size: 14px; border-radius: 2px; background: inherit; rotate: 45deg; }
-.gloss-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.gloss-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 12px; }
 .gloss-ko { font-size: var(--font-size-lg); font-weight: 700; line-height: 1.4; }
-.gloss-when { flex: none; font-size: var(--font-size-xs); color: var(--color-on-scene-secondary); }
+.gloss-when { flex: none; margin-inline-start: auto; font-size: var(--font-size-xs); color: var(--color-on-scene-secondary); }
+/* 눌러서 없어져도 줄의 높이가 바뀌지 않게 */
+.gloss-head > button { flex: none; margin: -12px -12px -12px -8px; }
 .gloss-word { margin-block-start: 2px; font-size: var(--font-size-sm); color: var(--color-on-scene-secondary); }
 .gloss-word [lang|="zh"], .gloss-parts [lang|="zh"] { font-size: var(--font-size-zh-sm); color: var(--color-on-scene); }
 .gloss-parts { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-block-start: 6px; padding-block-start: 6px; border-block-start: 1px dashed color-mix(in srgb, var(--color-on-scene) 36%, transparent); font-size: var(--font-size-sm); color: var(--color-on-scene-secondary); }
@@ -320,5 +322,6 @@ button.word:active { background: var(--color-accent-muted); }
 .slip-more { display: flex; }
 .slip-more .sense { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
 .slip-more .sense + .sense { border-inline-start: 1px solid var(--color-border); }
+.slip-refused { padding: 0 16px 10px; font-weight: 600; color: var(--color-text-error); }
 .slip-none { padding: 4px 16px 12px; color: var(--color-text-secondary); }
 .slip-write { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 4px 12px 12px 16px; }

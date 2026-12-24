@@ -1,5 +1,6 @@
 // 묶음 가져오기(6.4)와 백업(6.7)
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import type { Card, Changes, DayEvent, Item, LogEntry, Pack, Settings } from '../../src/engine/index.ts';
 import { applyToDay, dispatch, findInText, lookup, markItem, planText, promote, removeText, startDay } from '../../src/engine/index.ts';
@@ -77,6 +78,19 @@ async function reader(): Promise<{ idb: IDBFactory; app: Store; pack: Pack }> {
   }, {});
   return { idb, app, pack: picked };
 }
+
+test('자료실의 ID로 만든 대화를 가져와도 자료실에서 올라온 항목은 그대로다: 만난 날, 덱의 표시, 합쳐진 곳', async () => {
+  const app = openApp(newDevice());
+  await app.loadSnapshot();
+  const mine: Item = { id: 'zh:杯:o1', rev: 1, kind: 'word', lemma: '杯', read: 'bēi', ko: '잔', by: 'library', lang: 'zh-TW', tags: ['use:deck'], met: DAY, aliasOf: 'zh:other:t1' };
+  // 대화의 말 하나를 자료실에서 올라온 것으로 바꿔 두고, 그 말의 정의가 더 높은 대화를 가져온다
+  await app.saveChanges({ ...NOTHING, items: [mine] });
+  const next = edited(p1, (p) => { p.rev += 1; p.items = p.items.map((it) => ({ ...it, rev: it.rev + 5 })); });
+  assert.deepEqual(results(await app.importPacks(bundle(next))), [[p1.id, 'replaced']]);
+  const { items } = (await app.loadSnapshot()).snapshot;
+  assert.deepEqual(plain(items.find((i) => i.id === mine.id)), plain(mine));
+  assert.equal(items.find((i) => i.id === 'zh:喝:o1')!.rev, p1.items.find((i) => i.id === 'zh:喝:o1')!.rev + 5, '묶음의 항목은 새 정의가 된다');
+});
 
 test('붙여 넣은 글: 뜻을 선택할 때마다 글과 항목과 후보가 한 번에 저장되고, 지우면 글만 없어진다', async () => {
   const { idb, app, pack } = await reader();
@@ -382,3 +396,95 @@ for (const how of ['full', 'killed'] as const) {
     assert.equal(plain((await app.loadSnapshot()).snapshot.settings).minutes, 10);
   });
 }
+
+// ── 열쇠(0.5.0): 기기의 저장소에만 있고, 화면에는 끝 네 글자만 간다 ──
+
+const KEY = 'github_pat_11MADEUP0_thisIsNotARealKey';
+
+test('열쇠는 백업, 앱에 싣는 기록, 진행 중인 하루 어디에도 없고, 끝 네 글자만 내어 준다', async () => {
+  const { idb, app } = await used();
+  assert.deepEqual([await app.secrets.hints(), await app.secrets.get('github')], [{}, null]);
+  await app.secrets.set('github', `  ${KEY}\n`);
+  assert.deepEqual([await app.secrets.hints(), await app.secrets.get('github')], [{ github: 'lKey' }, KEY], '붙여 넣을 때 딸려 온 빈칸은 뗀다');
+  const loaded = await app.loadSnapshot();
+  await app.saveChanges({ ...NOTHING, settings: { minutes: 30 } }, { day: startDay(loaded.snapshot, at(DAY + 1)) });
+  const file = await app.exportBackupFile();
+  const places = {
+    백업: (await app.exportBackup()).text, '누른 백업': await new Response(new Blob([file.bytes as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip'))).text(),
+    '앱에 싣는 것': JSON.stringify(await app.loadSnapshot()), 하루: JSON.stringify(startDay(loaded.snapshot, at(DAY + 1))),
+  };
+  for (const [where, text] of Object.entries(places)) assert.ok(!text.includes(KEY) && !text.includes('MADEUP'), where);
+  assert.equal(((await rows(idb, 'readonly', (tx) => tx.objectStore('settings').get('main'))).result as { secrets?: unknown }).secrets, undefined, '설정 줄에 없다: 0.4.0의 백업은 설정 줄을 그대로 옮긴다');
+  // 다른 창도 본다. 지우면 어디에도 없다
+  assert.equal(await openApp(idb).secrets.get('github'), KEY);
+  await app.secrets.set('github', null);
+  assert.deepEqual(await app.secrets.hints(), {});
+  const left = await rows(idb, 'readonly', (tx) => [...tx.objectStoreNames].map((name) => tx.objectStore(name).getAll()));
+  assert.ok(!JSON.stringify(left.map((r) => r.result)).includes('MADEUP'));
+});
+
+test('설정으로 들어온 열쇠는 저장하지 않고, 복원은 이 기기의 열쇠를 남기며 백업에 든 열쇠를 받지 않는다', async () => {
+  const { idb, app } = await used();
+  await app.secrets.set('github', KEY);
+  await app.saveSettings({ minutes: 30, secrets: { github: 'ghp_other' } });
+  assert.equal(await app.secrets.get('github'), KEY);
+  assert.ok(!JSON.stringify(await app.loadSnapshot()).includes('ghp_other'));
+  // 손으로 열쇠를 써넣은 백업
+  const backup = JSON.parse((await app.exportBackup()).text);
+  backup.settings.secrets = { github: 'ghp_other' };
+  const sum = await crypto.subtle.digest('SHA-256', new TextEncoder().encode([backup.content, backup.state, backup.log, backup.settings].map((x) => JSON.stringify(x)).join('')));
+  backup.sha256 = [...new Uint8Array(sum)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  assert.ok((await app.restoreBackup(JSON.stringify(backup))).ok);
+  const text = JSON.stringify((await rows(idb, 'readonly', (tx) => tx.objectStore('settings').getAll())).result);
+  assert.deepEqual([await app.secrets.get('github'), text.includes('ghp_other'), text.includes('"minutes":30')], [KEY, false, true]);
+  // 열쇠가 없는 새 기기에 복원하면 열쇠는 없다
+  const fresh = openApp(newDevice());
+  assert.ok((await fresh.restoreBackup((await app.exportBackup()).text)).ok);
+  assert.deepEqual(await fresh.secrets.hints(), {});
+  // 복원이 도중에 실패해도 열쇠는 그대로다
+  const stop = failAt(40, 'full');
+  await assert.rejects(app.restoreBackup((await app.exportBackup()).text));
+  stop();
+  assert.equal(await app.secrets.get('github'), KEY);
+});
+
+test('열쇠 지우기: 줄이 없어진다. 저장 공간이 차 있어도 지워지고, 지우지 못했으면 알린다', async () => {
+  const { idb, app } = await used();
+  const kept = async () => JSON.stringify((await rows(idb, 'readonly', (tx) => tx.objectStore('settings').getAll())).result);
+  await app.secrets.set('github', KEY);
+  for (const how of ['full', 'killed'] as const) {
+    const stop = failAt(1, how);
+    await assert.rejects(app.secrets.set('github', null), (error: { name: string }) => error.name === 'StoreError', how);
+    stop();
+    assert.deepEqual([await app.secrets.get('github'), await app.secrets.hints()], [KEY, { github: 'lKey' }], how);
+  }
+  // 공간이 차면 쓰기만 안 되고 지우기는 된다
+  const { put } = IDBObjectStore.prototype;
+  IDBObjectStore.prototype.put = () => { throw new DOMException('', 'QuotaExceededError'); };
+  try { await app.secrets.set('github', ' '); } finally { IDBObjectStore.prototype.put = put; }
+  assert.equal(await count(idb, 'settings'), 1, '빈 줄도 남지 않는다');
+  assert.ok(!(await kept()).includes('MADEUP'));
+  await app.secrets.set('github', null); // 없는 것을 지워도 된다
+  // 다른 열쇠가 있으면 그것은 남는다
+  await app.secrets.set('ai', 'made-up-ai-key');
+  await app.secrets.set('github', KEY);
+  await app.secrets.set('github', null);
+  assert.deepEqual(await app.secrets.hints(), { ai: '-key' });
+});
+
+test('다른 열쇠를 넣으면 앞 열쇠의 만료일은 지운다. 같은 열쇠면 그대로다', async () => {
+  const { app } = await used();
+  const expires = async () => (await app.loadSnapshot()).snapshot.settings.feed;
+  await app.secrets.set('github', KEY);
+  await app.updateFeed(() => ({ got: { a: { sha: 'x', at: 1, size: 1 } }, seenAt: 5, keyExpires: '2028-03-14' }));
+  await app.secrets.set('github', KEY);
+  await app.secrets.set('ai', 'made-up-ai-key');
+  assert.equal((await expires())!.keyExpires, '2028-03-14');
+  await app.secrets.set('github', `${KEY}2`);
+  assert.deepEqual(await expires(), { got: { a: { sha: 'x', at: 1, size: 1 } }, seenAt: 5 });
+});
+
+test('소스, 빌드 결과, 문서, 시험에 GitHub 열쇠의 꼴인 글자가 없다', () => {
+  const found = spawnSync('git', ['grep', '-lIE', '(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9]{20,}_[A-Za-z0-9]{40,})'], { cwd: new URL('../../', import.meta.url), encoding: 'utf8' });
+  assert.deepEqual([found.status, found.stdout], [1, ''], 'git grep이 찾은 것이 없으면 1');
+});

@@ -1,34 +1,34 @@
 // 설정: 덱과 하루 시간, 단어 자료, 백업. 파일은 [가져오기] 하나로 받아 내용으로 가린다.
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { List, ListItem } from '@astryxdesign/core/List';
 import type { Lang, Upload } from '../../engine/index.ts';
-import type { BackupError, ImportResult, PackReport } from '../../store/index.ts';
+import type { BackupError, ImportResult } from '../../store/index.ts';
 import { fileKind, StoreError } from '../../store/index.ts';
 import { pickFile } from '../../device/index.ts';
 import { APP_VERSION } from '../../version.ts';
 import { clock, useApp, useAppState } from '../app.ts';
 import { useBackup } from '../backup.ts';
-import { courseName, dateText, langName, num, titleTag } from '../format.ts';
-import { glyphsOfPacks, groupPacks, type Opened } from '../imports.ts';
+import { courseName, dateText, langName, num } from '../format.ts';
+import type { Opened } from '../imports.ts';
 import { studyDay, wordDecks } from '../../engine/index.ts';
-import { Facts } from '../parts/Facts.tsx';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
 import { DeckSheet } from '../sheets/DeckSheet.tsx';
 import { MinutesControl } from './FirstRun.tsx';
-import { GlyphFact, Import } from './Import.tsx';
+import { Import, PackReports } from './Import.tsx';
+import { FeedList, KeyRow } from './Receive.tsx';
+import { rowsOf } from '../receive.ts';
 
 const BACKUP_TROUBLE: Record<BackupError, string> = {
   'not-json': '백업 파일 아님', format: '백업 파일 아님', newer: '더 새 앱의 백업 · 앱을 다시 연 후 복원', checksum: '손상된 파일 · 기록 그대로', broken: '빠진 내용 있음 · 기록 그대로',
 };
-const PACK_RESULT: Record<PackReport['result'], string> = { added: '추가', replaced: '새 버전으로 교체', same: '이미 있음', older: '이전 버전 · 넣지 않음', failed: '검사 미통과 · 넣지 않음' };
 
 type Row = 'backup' | 'restore' | 'import' | 'upload';
 type Report = { of: Row; text: string; packs?: Extract<ImportResult, { ok: true }> };
 
 export function Settings() {
   const app = useApp();
-  const { snapshot } = useAppState();
+  const { snapshot, receive: { hint } } = useAppState();
   const { minutes, courses, lastBackupAt } = snapshot.settings;
   const uploads = snapshot.uploads ?? [];
   const [report, setReport] = useState<Report | null>(null);
@@ -40,6 +40,9 @@ export function Settings() {
   const [deckSheet, setDeckSheet] = useState<{ newIn?: Lang } | null>(null);
   /** 읽거나 저장하는 중인 줄 */
   const [busy, setBusy] = useState<Row | null>(null);
+
+  useEffect(() => { app.receive.glance(); }, [app]);
+  const fresh = hint === null ? 0 : rowsOf(snapshot.settings.feed).filter((r) => r.state === 'new').length;
 
   const failed = (of: Row) => (error: unknown) => {
     setBusy(null);
@@ -102,17 +105,28 @@ export function Settings() {
           <MinutesControl value={minutes} onChange={(m) => app.saveSettings({ minutes: m })} />
         </section>
         <section className="set">
-          <h2>자료</h2>
+          <h2 className="set-head">자료{fresh > 0 && <b>새 자료 {fresh}</b>}</h2>
+          {hint !== null && snapshot.settings.feed?.files && <FeedList onNewDeck={(newIn) => setDeckSheet({ newIn })} />}
+          <KeyRow />
           <List hasDividers className="set-list">
-            <ListItem label="가져오기" description={said('import') ?? '대화, 단어, 엑셀'} onClick={onImport} />
-            {uploads.map((u) => <ListItem key={u.id} label={<span data-learn>{u.name}</span>} description={`${langName(u.lang)} ${num(u.stored ?? 0)}`} onClick={() => setRemoving({ upload: u, isOpen: true })} />)}
+            <ListItem label="파일에서 가져오기" description={said('import') ?? '대화, 단어, 엑셀'} onClick={onImport} />
           </List>
           <div role="status" className="set-report">
             {report && <span className="vh">{report.text}</span>}
             {report?.packs && <PackReports key={report.packs.packs.map((p) => p.id).join()} result={report.packs} />}
-            {said('upload') && <p className="note">{said('upload')}</p>}
           </div>
         </section>
+        {(uploads.length > 0 || said('upload')) && (
+          <section className="set">
+            <h2>자료실</h2>
+            {uploads.length > 0 && (
+              <List hasDividers className="set-list">
+                {uploads.map((u) => <ListItem key={u.id} label={<span data-learn>{u.name}</span>} description={`${langName(u.lang)} ${num(u.stored ?? 0)}`} onClick={() => setRemoving({ upload: u, isOpen: true })} />)}
+              </List>
+            )}
+            <p className="note set-report" role="status">{said('upload')}</p>
+          </section>
+        )}
         <section className="set">
           <h2>기록</h2>
           <List hasDividers className="set-list">
@@ -136,34 +150,3 @@ const backupDay = (iso: string) => {
   const ms = Date.parse(iso);
   return Number.isNaN(ms) ? '' : dateText(studyDay({ ...clock(), ms }));
 };
-
-const ERRORS_SHOWN = 3;
-/** 이보다 많으면 묶음마다 한 줄씩 늘어놓지 않는다 */
-const PACKS_SHOWN = 6;
-
-function PackReports({ result }: { result: Extract<ImportResult, { ok: true }> }) {
-  const { snapshot } = useAppState();
-  const { bad, groups } = useMemo(() => groupPacks(result.packs, snapshot.packs), [result, snapshot.packs]);
-  const fresh = useMemo(() => new Set(result.packs.filter((p) => p.result === 'added' || p.result === 'replaced').map((p) => p.id)), [result]);
-  const isShort = result.packs.length <= PACKS_SHOWN;
-  return (
-    <>
-      <ul className="packs">
-        {(isShort ? result.packs : bad).map((p, i) => (
-          <li key={p.id ?? i} data-result={p.result}>
-            <p><span className="packs-title" lang={titleTag(p.title ?? '')} data-learn>{p.title ?? '제목 없음'}</span><b>{PACK_RESULT[p.result]}</b></p>
-            {p.errors.slice(0, ERRORS_SHOWN).map((e, n) => <p key={n} className="packs-error">{e.where} · {e.message} ({e.rule})</p>)}
-            {p.errors.length > ERRORS_SHOWN && <p className="packs-error">외 {p.errors.length - ERRORS_SHOWN}건</p>}
-          </li>
-        ))}
-        {!isShort && groups.map((g) => (
-          <li key={`${g.result}:${g.name}`} data-result={g.result}>
-            <p><span className="packs-title" data-learn>{g.name}</span><b>{PACK_RESULT[g.result]} {g.list.length}편</b></p>
-            {g.lessons && <p className="packs-error">{g.lessons}</p>}
-          </li>
-        ))}
-      </ul>
-      {fresh.size > 0 && <Facts><GlyphFact needs={() => glyphsOfPacks(snapshot.packs.filter((p) => fresh.has(p.id)))} /></Facts>}
-    </>
-  );
-}

@@ -116,7 +116,7 @@ button.word, .due-main, .option, .leader, .round, .turn-text, .nb-row > button:f
 .topbar-end { display: flex; justify-content: flex-end; padding-inline-end: 8px; }
 .count { font-size: var(--font-size-sm); color: var(--color-text-secondary); white-space: nowrap; }
 
-h1:focus, h2:focus, .spoken-answer:focus { outline: none; }
+h1:focus, h2:focus, .spoken-answer:focus, .gloss:focus { outline: none; }
 
 .title { font-size: var(--font-size-2xl); font-weight: 700; line-height: 1.36; text-wrap: balance; }
 .step-title { font-size: var(--font-size-sm); font-weight: 500; line-height: 1.4; text-align: center; color: var(--color-text-secondary); }

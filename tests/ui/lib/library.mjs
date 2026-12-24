@@ -1,5 +1,7 @@
 // 자료실과 덱의 시험이 함께 쓰는 자료와 손짓. 낱말과 문장은 모두 이 시험을 위해 지은 것이다.
 import { gzipSync } from 'node:zlib';
+import { FEED } from '../../../src/engine/index.ts';
+import { REPO } from '../../store/github.ts';
 import { entry, file } from '../../store/lib.ts';
 import { workbook } from '../../store/xlsx.ts';
 import { sheet } from './notebook.mjs';
@@ -76,7 +78,7 @@ export const table = () => workbook({
 
 /** 설정의 [가져오기]로 파일 하나를 넣는다 */
 export async function pick(page, name, bytes) {
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: /^가져오기/ }).tap()]);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: /^파일에서 가져오기/ }).tap()]);
   await chooser.setFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(bytes) });
 }
 
@@ -112,3 +114,24 @@ export async function newDeck(page, { preset, lang } = {}) {
   await inSheet(page, '만들기').tap();
   await sheet(page).getByRole('heading', { name: '덱', exact: true }).waitFor();
 }
+
+/** 앱이 부르는 GitHub의 진짜 주소를 이 컴퓨터 안의 대역으로. 그 요청과 그 실패만 빼고 바깥 요청과 화면 오류를 그대로 본다. phone.wait: 답을 붙들어 둘 때 */
+export async function toGithub(phone, github) {
+  await phone.context.route('https://api.github.com/**', async (route) => {
+    const url = route.request().url().replace('https://api.github.com', github.api).replace(FEED.repo, REPO);
+    await phone.wait?.(route.request().url());
+    const response = await route.fetch({ url }).catch(() => null);
+    await (response ? route.fulfill({ response }) : route.abort());
+  });
+  const { external, errors } = phone;
+  phone.context.on('request', () => { external.splice(0, external.length, ...external.filter((u) => !u.startsWith('https://api.github.com/'))); });
+  phone.context.on('console', () => { errors.splice(0, errors.length, ...errors.filter((e) => !/Failed to load resource/.test(e))); });
+}
+export const keyScreen = async (page) => { await page.getByRole('button', { name: /^자료 받기/ }).tap(); await page.getByRole('heading', { name: '자료 저장소의 열쇠' }).waitFor(); await settled(page); };
+/** 아이폰의 붙여 넣기: 글자를 치지 않고 paste 사건으로 온다 */
+export const paste = (page, text) => page.getByLabel('열쇠', { exact: true }).evaluate((el, value) => {
+  const data = new DataTransfer();
+  data.setData('text', value);
+  el.focus();
+  if (el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))) document.execCommand('insertText', false, value);
+}, text);
