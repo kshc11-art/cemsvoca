@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { builtinPacks } from '../../src/content/index.ts';
 import type { Card, Changes, CheckStep, Clock, DayEvent, DayState, Item, LogEntry, Pack, ReadStep, Snapshot, Step } from '../../src/engine/index.ts';
-import { cardKey, checkOf, dispatch, readOf, startDay, stepOf } from '../../src/engine/index.ts';
+import { applyToDay, cardKey, checkOf, dispatch, readOf, startDay, stepOf } from '../../src/engine/index.ts';
 import { DAY_MS } from '../../src/engine/day.ts';
 
 // 시험에서만 쓰는 고정 난수(mulberry32)
@@ -112,16 +112,24 @@ type Bare = DayEvent extends infer E ? (E extends unknown ? Omit<E, 'at'> : neve
 export type Reader = (r: ReadStep, d: DayState) => { before?: Bare[]; e: Bare; secs: number };
 /** 아무것도 누르지 않고 분당 150단어로 읽는다 */
 export const plainReader: Reader = (r) => (r.kind === 'chunk' ? { e: { type: 'next' }, secs: 20 } : { e: { type: 'read', activeMs: r.words * 400 }, secs: r.words * 0.4 });
-export type Move = { e: Bare; secs: number; lookups?: { itemId: string; pos?: number }[] };
+/** after: 뜻을 연 뒤, 화면의 사건 앞에 보낼 사건(되돌리기, 다시 열기) */
+export type Move = { e: Bare; secs: number; lookups?: { itemId: string; pos?: number }[]; after?: Bare[] };
 export type Learner = (step: Step, d: DayState) => Move;
 
 export type DayRun = { d: DayState; steps: Step[]; refs: string[]; reviewSecsAtLastScreenStart: number; reads: ReadStep[] };
 
 /** 하루를 처음부터 완료까지: 화면마다 learner가 정한 사건을 보낸다 */
-export function runDay(w: World, day: number, learner: Learner, o: { roundTrip?: boolean; from?: number; check?: (k: CheckStep, d: DayState) => boolean; checkSecs?: number; read?: Reader } = {}): DayRun {
+export function runDay(w: World, day: number, learner: Learner, o: { roundTrip?: boolean; from?: number; check?: (k: CheckStep, d: DayState) => boolean; checkSecs?: number; read?: Reader; afterStart?: (d: DayState) => Changes | undefined } = {}): DayRun {
   let t = o.from ?? 0;
   let d = startDay(w.s, at(day, t));
   save(w, d.changes);
+  // 하루를 연 뒤에 밖에서 생긴 변경(글 넣기 등): 저장하고 열려 있는 하루에 접는다
+  const outside = o.afterStart?.(d);
+  if (outside) {
+    save(w, outside);
+    d = applyToDay(d, outside);
+    save(w, d.changes);
+  }
   const steps: Step[] = [];
   const reads: ReadStep[] = [];
   const refs: string[] = [];
@@ -163,6 +171,11 @@ export function runDay(w: World, day: number, learner: Learner, o: { roundTrip?:
     for (const l of move.lookups ?? []) {
       d = dispatch(d, { type: 'lookup', at: d.seq, itemId: l.itemId, pos: l.pos, line: step.kind === 'lines' ? step.line : 0 }, at(day, t));
       save(w, d.changes);
+    }
+    for (const e of move.after ?? []) {
+      const next = dispatch(d, { ...e, at: d.seq } as DayEvent, at(day, t));
+      if (next !== d) save(w, next.changes);
+      d = next;
     }
     t += move.secs;
     d = dispatch(d, { ...move.e, at: d.seq } as DayEvent, at(day, t));

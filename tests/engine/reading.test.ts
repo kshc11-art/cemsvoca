@@ -932,13 +932,34 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): void {
   let reviewed = new Map<string, number>();
   for (let i = 0; i < days; i++) {
     const day = DAY + i;
-    if (i % 2 === 0) paste(w, textOf(i / 2), lib, i);
+    // 글은 이틀에 한 편. 넷째 날마다는 하루를 연 뒤에 넣는다(앱에서 오늘 넣은 글)
+    const late = i % 4 === 2;
+    if (i % 2 === 0 && !late) paste(w, textOf(i / 2), lib, i);
+    const hadMemory = new Set(w.s.cards.filter((c) => c.s !== undefined && c.dir === 'read').map((c) => c.itemId));
+    const placedBefore = new Set(placed);
     w.s.feed = { [deck.id]: words.filter((e) => !w.s.items.some((it) => it.id === e.id)).slice(0, 60), [zhDeck.id]: zhWords.filter((e) => !w.s.items.some((it) => it.id === e.id)) };
     w.s.counts = { [deck.id]: { total: 120, unseen: w.s.feed[deck.id]!.length }, [zhDeck.id]: { total: zhWords.length, unseen: w.s.feed[zhDeck.id]!.length } };
     runDay(w, day, (step) => {
       if (step.kind === 'review') return step.screen.dir === 'produce' ? { e: { type: 'produce', result: next() < 0.3 ? 'missed' : 'known' }, secs: 15 } : { e: { type: 'review', missed: step.screen.targets.filter(() => next() < 0.3).map((t) => t.item.id), replayed: false }, secs: 9 };
+      if (step.kind === 'lines') {
+        // 대화의 줄에서 뜻을 열고, 더러 되돌리고, 되돌린 것을 다시 열기도 한다
+        const line = step.pack.lines[step.line]!;
+        const lookups = line.spans.filter(() => next() < 0.3).map((sp) => ({ itemId: sp.item, pos: sp.r[0]![0] }));
+        const after: Parameters<typeof dispatch>[1][] = [];
+        for (const l of lookups) {
+          if (next() > 0.3) continue;
+          after.push({ type: 'undo', itemId: l.itemId, dir: 'listen' } as never);
+          if (next() < 0.5) after.push({ type: 'lookup', itemId: l.itemId, line: step.line, pos: l.pos } as never);
+        }
+        return { e: { type: 'next' }, secs: 12, lookups, after: after as never };
+      }
       return ace(step, undefined as never);
     }, {
+      afterStart: () => {
+        if (!(i % 2 === 0 && late)) return undefined;
+        const plain = planText(textOf(i / 2), '', w.s, at(DAY - 1, i)).packs[0]!;
+        return { ...emptyChanges(), packs: [applyFound(plain, findInText(plain, w.s, lib), w.s)] };
+      },
       check: () => next() < 0.4,
       read: (r, d) => {
         if (r.kind === 'chunk') return { e: { type: 'next' }, secs: 10 };
@@ -956,10 +977,16 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): void {
             const drop = (q: [number, number][]) => { for (let k = placed.length - 1; k >= 0; k--) if (placed[k]!.pack === r.pack.id && placed[k]!.line === li && over(placed[k]!.r, q)) placed.splice(k, 1); };
             drop(all[rank]!.r);
             placed.push({ pack: r.pack.id, line: li, r: all[rank]!.r, id });
-            if (next() < 0.15) {
+            if (next() < 0.25) {
               const word: [number, number] = [m.index, m.index + m[0].length];
               before.push({ type: 'unpick', line: li, word } as never);
               drop([word]);
+              // 거둔 것을 다시 선택하기도 한다
+              if (next() < 0.5) {
+                before.push({ type: 'pick', line: li, sense: all[rank]!, rank } as never);
+                drop(all[rank]!.r);
+                placed.push({ pack: r.pack.id, line: li, r: all[rank]!.r, id });
+              }
             }
           }
         });
@@ -978,6 +1005,12 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): void {
     }
     reviewed = now;
     assert.deepEqual(w.s.items.filter((it) => it.aliasOf === it.id), [], `${i + 1}일째: 스스로를 가리키는 항목`);
+    // ③ 복습 중이던 말에 오늘 한 선택이 서 있으면 그 판정도 서 있다(쉬어 가던 것은 풀려 있다)
+    for (const x of placed) {
+      if (placedBefore.has(x) || !hadMemory.has(x.id)) continue;
+      const c = w.s.cards.find((k) => k.itemId === x.id && k.dir === 'read')!;
+      assert.ok(c.s !== undefined && c.status === 'active' && (c.lastDay === day || c.dueDay === day + 1), `${i + 1}일째: 선 선택의 판정이 없다 ${x.id} ${JSON.stringify(c)}`);
+    }
     // ② 지금 선택되어 있는 말은 카드이거나(후보, 복습 중, 보류) 빠진 것으로 적혀 있다
     const carded = new Set(w.s.cards.map((c) => c.itemId));
     const lost = new Set(w.s.marks.filter((m) => m.lost?.length).map((m) => m.itemId));
