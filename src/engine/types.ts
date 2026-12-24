@@ -1,6 +1,7 @@
 // 설계서 6.2, 6.3의 형. 날짜는 모두 학습일 번호(day.ts)이며 YYYYMMDD는 ymd()로 얻는다.
 
 import type { Filter } from './dayTypes.ts';
+import type { Fix } from './readingTypes.ts';
 import type { AttrValue } from './libraryTypes.ts';
 
 export type Lang = 'zh-TW' | 'en';
@@ -144,7 +145,7 @@ export type Card = CardKey & {
 };
 
 /** 북마크, 메모(200자), 묶음의 항목에 붙인 속성(묶음을 다시 가져와도 남는다) */
-export type Mark = { itemId: string; star?: boolean; note?: string; attrs?: Record<string, AttrValue>; at: number };
+export type Mark = { itemId: string; star?: boolean; note?: string; attrs?: Record<string, AttrValue>; at: number; /** 고친 뜻, 읽기, 예문(0.4.0) */ fix?: Fix };
 
 /** D1~D5는 5.7의 단계, R2·R1은 역할 말하기(둘째·첫째 화자), NOW는 새 상황 */
 export type PackStep = 'D1' | 'D2' | 'D3' | 'R2' | 'D4' | 'D5' | 'R1' | 'NOW' | 'END';
@@ -271,3 +272,4 @@ export type LogEntry = {
 
 export type * from './dayTypes.ts';
 export type * from './libraryTypes.ts';
+export type * from './readingTypes.ts';
