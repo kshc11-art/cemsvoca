@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import test, { mock } from 'node:test';
-import { addToReview, cardKey, dispatch, holdItem, markItem, practiceDispatch, practiceStep, startDay, startPractice, stepOf } from '../../src/engine/index.ts';
-import type { Changes, DayEvent, DayState, Filter, LogEntry, Pack, PracticeEvent } from '../../src/engine/index.ts';
+import { addToReview, cardKey, checkLibFile, dispatch, holdItem, markItem, practiceDispatch, practiceStep, promote, startDay, startPractice, stepOf } from '../../src/engine/index.ts';
+import type { Changes, DayEvent, DayState, Filter, LibEntry, LibFile, LogEntry, Pack, PracticeEvent } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import { DB_VERSION, type StoreErrorCode } from '../../src/store/db.ts';
 import { at, beginner, save, world, ZH, type Learner } from '../engine/helpers.ts';
@@ -369,6 +369,41 @@ test('판을 올리다 실패하면 옛 판 그대로이고, 다음에 열면 �
     assert.ok((await openApp(idb, { version: NEXT }).loadSnapshot()).day);
     assert.equal((await dump(idb)).version, NEXT);
   }
+});
+
+test('0.3.0의 기록이 든 기기에 병음이 든 자료를 다시 가져오면 예문의 seg와 read만 생기고 카드, 북마크, 메모, 제외한 문장, 기록은 그대로다', async () => {
+  const idb = newDevice();
+  await fill(recorded('0.3.0'), idb);
+  const app = openApp(idb);
+  await app.loadSnapshot();
+  type Row = Record<string, unknown>;
+  const rowsIn = async () => Object.fromEntries(Object.entries((await dump(idb)).stores).map(([name, { rows }]) => [name, rows as Row[]]));
+  const old = (await rowsIn()).library!.filter((r) => r.lang === 'zh-TW') as unknown as LibEntry[];
+  assert.ok(old.length > 5 && old.every((e) => e.ex.every((x) => !x.read)));
+  // 옛 자료에서 올라와 복습하던 단어 둘: 하나는 북마크와 메모, 하나는 문장을 제외함
+  const [umbrella, key] = ['雨傘', '鑰匙'].map((lemma) => promote(old.find((e) => e.lemma === lemma)!, '중국어 단어 자료', 20_811));
+  const card = (itemId: string) => ({ itemId, dir: 'listen' as const, status: 'active' as const, evidenceAt: [20_811], reps: 2, lapses: 1, shown: {}, dueDay: 20_815 });
+  await app.saveChanges({
+    ...NOTHING, items: [umbrella!.item, key!.item], variants: [...umbrella!.variants, ...key!.variants], cards: [card(umbrella!.item.id), card(key!.item.id)],
+    marks: [{ itemId: umbrella!.item.id, at: 5, star: true, note: '자주 잊음' }], flags: [{ sentenceRef: key!.variants[0]!.id, at: 6, kind: 'odd', resolved: false }],
+  });
+  const before = await rowsIn();
+
+  const upload = before.uploads!.find((u) => u.lang === 'zh-TW') as unknown as { name: string; attrs: LibFile['attrs'] };
+  const read = (text: string) => ({ seg: [...text], read: [...text].map((c) => (/\p{Script=Han}/u.test(c) ? 'mā' : '')) });
+  const entries = old.sort((a, b) => a.n - b.n).map(({ upload: _u, n: _n, sum: _s, clean: _c, ...e }) => ({ ...e, ex: e.ex.map((x) => ({ ...x, ...read(x.text) })) }));
+  const checked = checkLibFile({ format: 'cems-lib-1', lang: 'zh-TW', name: upload.name, madeAt: '2026-12-29', attrs: upload.attrs, entries });
+  assert.ok(checked.ok);
+  assert.deepEqual(await app.library.saveLibFile(checked.file, 1, 'new', 9), { added: 0, changed: old.length, same: 0 });
+
+  const after = await rowsIn();
+  const kept = Object.keys(before).filter((name) => !['library', 'uploads', 'variants', 'items', 'running'].includes(name));
+  for (const name of kept) assert.deepEqual(after[name], before[name], name);
+  assert.deepEqual(after.running!.filter((r) => r.name !== 'rev'), before.running!.filter((r) => r.name !== 'rev'), '진행 중인 하루');
+  const without = (list: Row[], ...keys: string[]) => list.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !keys.includes(k))));
+  assert.deepEqual(without(after.items!, 'rev'), without(before.items!, 'rev'));
+  assert.deepEqual(without(after.variants!, 'seg', 'read'), without(before.variants!, 'seg', 'read'));
+  assert.deepEqual(after.variants!.filter((v) => v.read).map((v) => v.item as string).sort(), [umbrella!.item.id, key!.item.id].sort(), '복습하던 문장에도 병음이 생긴다');
 });
 
 test('다른 창이 저장소를 놓지 않으면 기다리다 unavailable로 알리고, 놓은 후에는 열린다', async () => {
