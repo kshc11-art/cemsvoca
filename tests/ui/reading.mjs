@@ -7,12 +7,22 @@ import { LIMIT, reopen, use } from './lib/day.mjs';
 import { overflowX, rowsIn, setTextSize, setTime, waitForOffline } from './lib/harness.mjs';
 import { finishDay, firstRun, press, settled, step, where } from './lib/learner.mjs';
 import { begin, bring, chinese, deckSheet, english, newDeck } from './lib/library.mjs';
-import { closeSheet, notebook, sheet } from './lib/notebook.mjs';
+import { closeSheet, notebook, sheet, sheetGone } from './lib/notebook.mjs';
 import { ARTICLE, addText, LONG, onlyReading, readTo, tapWord, wordBox } from './lib/reading.mjs';
 
 const kit = use();
 const slip = (page) => page.locator('.slip');
 const texts = async (page) => { await page.getByRole('button', { name: /^읽을 글/ }).tap(); await settled(page); };
+const erase = async (page, title) => {
+  await texts(page);
+  await page.locator('.nb-row', { hasText: title }).locator('button').first().tap();
+  await sheet(page).getByRole('button', { name: '글 삭제' }).tap();
+  await page.getByRole('alertdialog').getByRole('button', { name: '삭제' }).tap();
+  await page.locator('.nb-row', { hasText: title }).waitFor({ state: 'detached' });
+  await sheetGone(page);
+  await press(page, '홈으로');
+  await settled(page);
+};
 
 test('붙여 넣기부터 영수증까지: 제목은 첫 줄, 뜻을 선택하면 밑줄이 남고 내일부터 복습에 나온다', LIMIT, async () => {
   const phone = await kit.phone();
@@ -258,6 +268,167 @@ test('다음 읽는 날: 전에 읽은 글을 다시 읽고 지난번과의 차�
   await press(page, '홈으로');
   await notebook(page);
   assert.equal(await page.locator('.nb-row', { hasText: 'give up' }).count(), 1);
+});
+
+/** 넣은 글의 제목들(저장소). 지운 글이 다시 저장되면 여기에 나온다 */
+const kept = async (page) => (await rowsIn(page, 'packs')).filter((p) => p.kind === 'reading').map((p) => p.title).sort();
+const THREE = ['The First Page', 'The Second Page', 'The Third Page'].map((title) => ({ title, text: ARTICLE.text.replace(ARTICLE.title, title) }));
+/** 하루를 끝까지 하며 나온 글의 제목들 */
+const goOn = async (page, until = 'done') => {
+  const seen = [];
+  for (let i = 0; i < 60; i++) {
+    await settled(page);
+    const at = await where(page);
+    if (at === until) return seen;
+    if (at === 'read') seen.push(await page.locator('.read-title').textContent());
+    await step(page);
+    await page.waitForTimeout(40);
+  }
+  throw new Error(`${until}에 이르지 못함`);
+};
+const nextDay = async (phone, page, day) => {
+  await setTime(phone, `2026-12-${day}T09:00`);
+  const again = await reopen(phone, page);
+  await again.locator('.home-date').waitFor();
+  await press(again, '오늘 시작');
+  await settled(again);
+  return again;
+};
+/** 앱을 닫았다가 열고 하던 하루로 */
+const goBack = async (phone, page) => {
+  const again = await reopen(phone, page);
+  await again.locator('.home-date').waitFor();
+  await press(again, '이어 하기');
+  await settled(again);
+  return again;
+};
+
+test('하루 도중에 다음 글이나 읽던 글을 지움: 이어 해도, 앱을 닫았다가 열어도 다시 나오거나 저장되지 않는다', { timeout: 90_000 }, async () => {
+  const phone = await kit.phone();
+  let page = await phone.open();
+  await begin(page, english());
+  const [first, next, spare] = THREE;
+  for (const text of THREE) await addText(page, text);
+  await onlyReading(page);
+  await press(page, '오늘 시작');
+  await settled(page);
+  await tapWord(page, 'gave');
+  await slip(page).locator('.sense').first().tap();
+  await readTo(page, 'done');
+  await press(page, '닫기');
+  // 둘째 날: 복습 화면에서 나와 오늘 이어질 글을 지운다
+  page = await nextDay(phone, page, 25);
+  assert.equal(await where(page), 'front');
+  await press(page, '홈으로');
+  await settled(page);
+  await erase(page, next.title);
+  await audit(page, '다음 글을 지운 홈');
+  await press(page, '이어 하기');
+  await settled(page);
+  await press(page, '답 보기');
+  await press(page, '다음');
+  await settled(page);
+  assert.equal(await where(page), 'read');
+  page = await goBack(phone, page);
+  assert.deepEqual(await goOn(page), [first.title], '다시 읽기만 남는다');
+  assert.ok(!(await page.locator('.receipt').innerText()).includes(next.title));
+  await press(page, '닫기');
+  await settled(page);
+  assert.deepEqual(await kept(page), [first.title, spare.title]);
+  // 셋째 날: 읽던 글을 지운다
+  page = await nextDay(phone, page, 26);
+  await goOn(page, 'read');
+  assert.equal(await page.locator('.read-title').textContent(), spare.title);
+  await tapWord(page, 'diesel');
+  await slip(page).locator('.sense, .slip-more').first().waitFor();
+  page = await reopen(phone, page);
+  await page.locator('.home-date').waitFor();
+  await erase(page, spare.title);
+  await audit(page, '읽던 글을 지운 홈');
+  assert.deepEqual(await kept(page), [first.title]);
+  page = await goBack(phone, page);
+  assert.deepEqual(await goOn(page), [first.title]);
+  assert.ok(!(await page.locator('.receipt').innerText()).includes(spare.title));
+  await press(page, '닫기');
+  await settled(page);
+  page = await reopen(phone, page);
+  await page.locator('.home-date').waitFor();
+  assert.deepEqual(await kept(page), [first.title]);
+  assert.deepEqual(phone.errors, []);
+});
+
+test('다 읽은 글을 하루 도중에 지움: 오늘 읽은 것도, 전에 읽어 오늘 다시 읽을 것도 남은 하루와 영수증에서 빠진다', { timeout: 90_000 }, async () => {
+  const phone = await kit.phone();
+  let page = await phone.open();
+  await begin(page, english());
+  const [first, second] = THREE;
+  for (const text of [first, second]) await addText(page, text);
+  await onlyReading(page);
+  await press(page, '오늘 시작');
+  await settled(page);
+  await tapWord(page, 'gave');
+  await slip(page).locator('.sense').first().tap();
+  await readTo(page, 'done');
+  await press(page, '닫기');
+  // 둘째 날: 둘째 글을 다 읽고 첫 글을 다시 읽는 화면에서 나와, 방금 읽은 글을 지운다
+  page = await nextDay(phone, page, 25);
+  await goOn(page, 'read');
+  assert.equal(await page.locator('.read-title').textContent(), second.title);
+  await tapWord(page, 'ladder');
+  await slip(page).locator('.sense').first().tap();
+  await press(page, '다 읽음');
+  for (let i = 0; i < 40 && (await settled(page), await where(page)) === 'chunk'; i++) { await step(page); await page.waitForTimeout(40); }
+  assert.equal(await page.locator('.read-title').textContent(), first.title);
+  await press(page, '홈으로');
+  await settled(page);
+  await erase(page, second.title);
+  await audit(page, '오늘 읽은 글을 지운 홈');
+  page = await goBack(phone, page);
+  assert.deepEqual(await goOn(page), [first.title]);
+  assert.ok(!(await page.locator('.receipt').innerText()).includes(second.title));
+  await audit(page, '읽은 글을 지운 영수증');
+  await press(page, '닫기');
+  await settled(page);
+  assert.deepEqual(await kept(page), [first.title]);
+  // 셋째 날: 지운 글에서 선택한 말의 복습에서 나와, 오늘 다시 읽을 글을 지운다
+  page = await nextDay(phone, page, 26);
+  assert.equal(await where(page), 'front');
+  assert.match(await page.locator('.words .vh').textContent(), /ladder/, '글을 지워도 그 문장으로 묻는다');
+  await press(page, '홈으로');
+  await settled(page);
+  await erase(page, first.title);
+  await press(page, '이어 하기');
+  assert.deepEqual(await goOn(page), []);
+  await press(page, '닫기');
+  await settled(page);
+  page = await reopen(phone, page);
+  await page.locator('.home-date').waitFor();
+  assert.deepEqual(await kept(page), []);
+  await audit(page, '글을 모두 지우고 마친 홈');
+  await notebook(page);
+  for (const word of ['give up', 'ladder']) assert.equal(await page.locator('.nb-row', { hasText: word }).count(), 1);
+  assert.deepEqual(phone.errors, []);
+});
+
+test('오늘의 유일한 글을 시작한 후에 지우면: 덱이 없다고 하지 않고, 새로 넣은 글에는 오늘의 도장이 없다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await begin(page, english());
+  await addText(page, ARTICLE);
+  await onlyReading(page);
+  await press(page, '오늘 시작');
+  await settled(page);
+  await press(page, '홈으로');
+  await settled(page);
+  await erase(page, ARTICLE.title);
+  await page.locator('.home-scene').getByText('읽을 글 없음', { exact: true }).waitFor();
+  await audit(page, '글이 없는 홈');
+  const right = 'The Right One';
+  await addText(page, { title: right, text: ARTICLE.text.replace(ARTICLE.title, right) });
+  assert.equal(await page.locator('.page-title').textContent(), right);
+  await page.locator('.page-top').getByText('다음 학습').waitFor();
+  assert.equal(await page.locator('.stamp').count(), 0, '아직 읽지 않은 글이다');
+  await audit(page, '다음 글이 있는 마친 홈');
 });
 
 test('견본으로 해 보기: 처음에는 글 한 편을 붙여 넣은 글과 같은 길로 읽어 본다', LIMIT, async () => {

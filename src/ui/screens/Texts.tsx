@@ -5,14 +5,14 @@ import { Button } from '@astryxdesign/core/Button';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import type { TextPlan } from '../../engine/index.ts';
-import { planText, TEXT } from '../../engine/index.ts';
+import { planText, TEXT, titleOf } from '../../engine/index.ts';
 import { sampleText } from '../../content/index.ts';
 import { pickFile } from '../../device/index.ts';
-import { clock, isOpen, todayIn, useApp, useAppState } from '../app.ts';
+import { clock, todayIn, useApp, useAppState } from '../app.ts';
 import { dateText, num, titleTag } from '../format.ts';
 import { Fact, Facts } from '../parts/Facts.tsx';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
-import { readMinutes, splitTitle, type Text, textsOf } from '../reading.ts';
+import { openingOf, readMinutes, type Text, textsOf } from '../reading.ts';
 import { Sheet } from '../sheets/Sheet.tsx';
 
 export function Texts() {
@@ -61,14 +61,11 @@ function TextRow({ text: { pack, progress, words }, today, onOpen }: { text: Tex
 
 function TextSheet({ text, onClose }: { text: Text | null; onClose: () => void }) {
   const app = useApp();
-  const { day } = useAppState();
   const [kept, setKept] = useState(text);
   if (text && text !== kept) setKept(text);
   const [isAsking, setAsking] = useState(false);
   if (!kept) return null;
   const { pack, progress, words } = kept;
-  // 오늘 읽고 있는 글은 하루가 들고 있어 지울 수 없다.
-  const isBusy = isOpen(day) && day.stages.some((s, i) => s.pack === pack.id && !day.doneStages.includes(i));
   return (
     <Sheet isOpen={text !== null} onClose={onClose} label={`${pack.title} 자세히`} head={<h2 lang={titleTag(pack.title)} data-learn>{pack.title}</h2>}>
       <Facts>
@@ -78,8 +75,7 @@ function TextSheet({ text, onClose }: { text: Text | null; onClose: () => void }
         {progress && progress.lookups > 0 && <Fact name="뜻 확인" value={`${progress.lookups}번`} />}
       </Facts>
       <div className="item-acts">
-        <Button label="글 삭제" variant="ghost" size="lg" width="100%" isDisabled={isBusy} onClick={() => setAsking(true)} />
-        {isBusy && <p className="note">오늘 읽는 글</p>}
+        <Button label="글 삭제" variant="ghost" size="lg" width="100%" onClick={() => setAsking(true)} />
       </div>
       <AlertDialog
         isOpen={isAsking} onOpenChange={(open) => { setAsking(open); }} title="글 삭제" description="만난 표현과 복습은 그대로" actionLabel="삭제" cancelLabel="취소"
@@ -101,9 +97,10 @@ function AddText({ onClose }: { onClose: () => void }) {
   const [trouble, setTrouble] = useState<string | null>(null);
   const [isBusy, setBusy] = useState(false);
   const read = useDeferredValue(text);
-  const { title: first, body } = useMemo(() => splitTitle(read), [read]);
+  const { title: first, body } = useMemo(() => titleOf(read), [read]);
   const plan = useMemo(() => planText(body, first, snapshot, clock()), [body, first, snapshot]);
-  const title = typed ?? (first || (plan.packs[0]?.title.replace(/ \(1\/\d+\)$/, '') ?? ''));
+  const auto = first || openingOf(plan.packs[0]?.lines[0]?.text ?? '');
+  const title = typed ?? auto;
   useEffect(() => { if (text) setTrouble(null); }, [text]);
 
   const fromFile = async () => {
@@ -117,7 +114,7 @@ function AddText({ onClose }: { onClose: () => void }) {
   };
   const add = async () => {
     setBusy(true);
-    const { packs } = planText(body, title, snapshot, clock());
+    const { packs } = planText(body, title.trim() || auto, snapshot, clock());
     await app.addTexts(packs);
     onClose();
   };

@@ -58,9 +58,10 @@ export function Shelf({ scenes }: { scenes: (string | undefined)[] }) {
 export type SceneLabel = { lang: string | undefined; title: string; titleKo: string | null; left: string | null; right: string | null; also?: string[] };
 export const hasArt = (scene: string | undefined): boolean => known(scene) !== null;
 
-export function Scene({ scene, label, stamp }: { scene?: string; label: SceneLabel | null; stamp: string | null }) {
+/** none: 이름표에 적을 것이 없을 때의 말 */
+export function Scene({ scene, label, none, stamp }: { scene?: string; label: SceneLabel | null; none?: string; stamp: string | null }) {
   const def = known(scene);
-  if (!def || !label) return <div className="scene scene-plain">{label ? <Tag scene="plain" label={label} stamp={stamp} /> : <p className="scene-none">켠 덱 없음</p>}</div>;
+  if (!def || !label) return <div className="scene scene-plain">{label ? <Tag scene="plain" label={label} stamp={stamp} /> : <p className="scene-none">{none}</p>}</div>;
   const [x, y, w, h] = def.box;
   const pct = (n: number, of: number) => `${((n / of) * 100).toFixed(2)}%`;
   return (
