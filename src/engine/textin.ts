@@ -44,6 +44,17 @@ export function isWrapped(lines: string[]): boolean {
 }
 
 /** 꺾인 줄을 잇는다. 붙임표로 끝난 줄은 다음 줄이 소문자로 시작하면 낱말을 잇는다(commit-/tee) */
+/**
+ * 꺾인 글 위에 빈 줄 없이 놓인 제목: 첫 줄이 눈에 띄게 짧고(가장 긴 줄의 6할 미만) 문장으로 끝나지 않으며 다음 줄이 대문자로 시작하고,
+ * 그 아래가 꺾인 글이다. 이만큼 분명할 때만 제목으로 본다
+ */
+function headed(lines: string[]): boolean {
+  if (lines.length < 4 || LIST.test(lines[0]!)) return false;
+  const rest = lines.slice(1);
+  const longest = Math.max(...rest.map((l) => l.length));
+  return lines[0]!.length < longest * 0.6 && !/[.,;:!?]["'\u2019\u201d)]*$/.test(lines[0]!) && /^["'\u2018\u201c(]?[A-Z0-9]/.test(rest[0]!) && isWrapped(rest);
+}
+
 const joinLines = (lines: string[]): string => lines.reduce((out, l) => (out === '' ? l : /[A-Za-z]-$/.test(out) && /^[a-z]/.test(l) ? out.slice(0, -1) + l : `${out} ${l}`), '');
 
 /**
@@ -56,7 +67,8 @@ function parasOf(clean: string): string[] {
   const single = blocks.length === 1;
   for (const block of blocks) {
     const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
-    const wrapped = isWrapped(lines);
+    const title = headed(lines);
+    const wrapped = title || isWrapped(lines);
     const longest = Math.max(0, ...lines.map((l) => l.length));
     let run: string[] = [];
     const flush = () => {
@@ -69,6 +81,7 @@ function parasOf(clean: string): string[] {
       const next = lines[k + 1];
       // 문장 중간에서 끝나고 다음 줄이 소문자로 이어지면 어떤 글에서든 한 문단이다(고르지 않게 꺾인 글, 붙임표로 꺾인 낱말)
       const goesOn = next !== undefined && !LIST.test(next) && /^[a-z]/.test(next) && !ENDS.test(line);
+      if (title && k === 0) return flush();
       if (goesOn || !single) return;
       // 빈 줄 없는 글: 꺾이지 않았으면 줄마다 문단, 꺾였으면 눈에 띄게 짧게 끝난 문장 뒤에서 문단
       if (LIST.test(line) || !wrapped || (ENDS.test(line) && line.length < longest * 0.6)) flush();
@@ -79,7 +92,8 @@ function parasOf(clean: string): string[] {
 }
 
 /**
- * 붙여 넣은 글에서 제목을 뗀다: 첫 줄이 짧고(90자 이하) 문장부호로 끝나지 않고 아래에 글이 더 있을 때. 꺾인 글의 첫 줄(문장의 앞 토막)은 제목이 아니다.
+ * 붙여 넣은 글에서 제목을 뗀다: 첫 줄이 짧고(90자 이하) 문장부호로 끝나지 않고 아래에 글이 더 있을 때. 다음 줄이 소문자로 이어지거나
+ * 꺾인 글의 첫 줄(문장의 앞 토막)이면 제목이 아니다. 꺾인 글 위에 놓인 눈에 띄게 짧은 첫 줄은 제목이다(headed).
  * 떼지 않으면 제목은 비우고 글을 그대로 둔다. 제목과 글을 합치면 붙여 넣은 낱말이 모두 있다
  */
 export function titleOf(text: string): { title: string; body: string } {
@@ -88,7 +102,7 @@ export function titleOf(text: string): { title: string; body: string } {
   const first = (end < 0 ? clean : clean.slice(0, end)).trim();
   const body = end < 0 ? '' : clean.slice(end + 1).trim();
   const block = clean.split(/\n\s*\n/)[0]!.split('\n').map((l) => l.trim()).filter(Boolean);
-  const title = body !== '' && [...first].length <= 90 && !/[.,;:]["'\u2019\u201d)]*$/.test(first) && !LIST.test(first) && !(block.length > 1 && isWrapped(block));
+  const title = body !== '' && [...first].length <= 90 && !/[.,;:]["'\u2019\u201d)]*$/.test(first) && !LIST.test(first) && !/^[a-z]/.test(body) && (headed(block) || !(block.length > 1 && isWrapped(block)));
   return title ? { title: first, body } : { title: '', body: clean };
 }
 

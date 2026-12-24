@@ -9,6 +9,8 @@ import { countWords, lemmaKeys, phraseKeys, phraseKeysOf } from '../../src/engin
 import { ZH, ace, at, beginner, builtin, rng, runDay, save, world } from './helpers.ts';
 import { adopt, cardKey, checkPack, dueOn, memoryOf, titleOf } from '../../src/engine/index.ts';
 import { sameMeaning } from '../../src/engine/decks.ts';
+import { emptyChanges } from '../../src/engine/plan.ts';
+const NO_CHANGES = emptyChanges();
 import { buildIndex } from '../../src/engine/sentences.ts';
 import { buildReview } from '../../src/engine/review.ts';
 
@@ -1531,4 +1533,65 @@ test('대화의 줄 보기에서 잘못 연 뜻도 그날 되돌린다: 복습 �
   // 하루는 끝까지 간다
   for (let i = 0; i < 300 && d.phase !== 'done'; i++) { const s = stepOf(d); send(s.kind === 'role' ? { type: 'role', ok: true } : s.kind === 'tryout' ? { type: 'tryout', result: 'ok' } : s.kind === 'review' ? { type: 'review', missed: [], replayed: false } : { type: 'next' }); }
   assert.equal(d.phase, 'done');
+});
+
+test('읽은 것이 없는 읽는 날에 넣은 글은 오늘의 글이 된다: 잘못 넣은 글을 지우고 다시 넣었을 때, 글 없이 시작한 날', () => {
+  // 잘못 넣은 글을 읽기 시작했다가 지우고 맞는 글을 넣는다
+  const w = readingWorld(1);
+  const wrong = w.s.packs[0]!.id;
+  let d = startDay(w.s, at(DAY));
+  save(w, d.changes);
+  assert.equal(readOf(d)!.pack.id, wrong);
+  const gone = removeText(w.s, wrong, at(DAY, 1));
+  save(w, gone);
+  d = applyToDay(d, gone);
+  assert.equal(d.phase, 'done');
+  const right = planText(story(3), '맞는 글', w.s, at(DAY, 2)).packs;
+  const added = { ...NO_CHANGES, packs: right };
+  save(w, added);
+  d = applyToDay(d, added);
+  const r = readOf(d)!;
+  assert.ok(r.kind === 'read' && r.pack.id === right[0]!.id && !r.again);
+  assert.equal(d.record.done, false);
+  save(w, d.changes);
+  d = dispatch(d, { type: 'read', activeMs: 60_000, at: d.seq }, at(DAY, 90));
+  save(w, d.changes);
+  while (readOf(d)?.kind === 'chunk') { d = dispatch(d, { type: 'next', at: d.seq }, at(DAY, 100 + d.seq)); save(w, d.changes); }
+  assert.deepEqual([d.phase, d.record.done, w.s.progress.find((p) => p.packId === right[0]!.id)!.status], ['done', true, 'done']);
+  const sum = stepOf(d);
+  assert.ok(sum.kind === 'done' && sum.summary.reading!.length === 1 && sum.summary.packTitle === '맞는 글');
+  // 글 없이 시작한 읽는 날에 처음 넣은 글
+  const w2 = readingWorld(0);
+  w2.s.settings.courses = [EN];
+  w2.s.packs.push(...planText(story(0), '어제 글', w2.s, at(DAY - 1)).packs);
+  runDay(w2, DAY - 1, ace);
+  let d2 = startDay(w2.s, at(DAY));
+  // 오늘은 다시 읽기뿐이다. 그것을 하기 전에 새 글을 넣으면 새 글부터 읽는다
+  const fresh = planText(story(1), '새 글', w2.s, at(DAY, 1)).packs;
+  d2 = applyToDay(d2, { ...NO_CHANGES, packs: fresh });
+  assert.equal(readOf(d2)!.pack.id, fresh[0]!.id);
+  // 이미 오늘 글을 읽었으면 넣은 글은 다음 날의 것이다
+  const w3 = readingWorld(1);
+  const done = runDay(w3, DAY, ace).d;
+  const late = applyToDay(done, { ...NO_CHANGES, packs: planText(story(2), '늦은 글', w3.s, at(DAY, 500)).packs });
+  assert.equal(late, done);
+  // 대화를 하는 날에는 넣은 글이 끼어들지 않는다
+  const w4 = world(builtin());
+  const talk = startDay(w4.s, at(DAY));
+  assert.equal(applyToDay(talk, { ...NO_CHANGES, packs: planText(story(2), '', w4.s, at(DAY, 5)).packs }), talk);
+});
+
+test('줄마다 꺾인 글의 제목: 빈 줄이 없어도 짧은 첫 줄이 문장으로 끝나지 않고 다음 줄이 대문자로 시작하면 제목이다', () => {
+  const s = empty();
+  const text = 'The Ferry\nThe ferry had been out of service since\nMarch, and most people in the village\ngave up waiting for it. They bought a\nsecond boat instead, a small grey one\nthat smelled of diesel and oranges.';
+  const t = titleOf(text);
+  assert.equal(t.title, 'The Ferry');
+  assert.equal(planText(t.body, t.title, s, at(DAY)).packs[0]!.lines[0]!.text, 'The ferry had been out of service since March, and most people in the village gave up waiting for it.');
+  // 제목을 떼지 않고 넣어도 제목이 첫 문장에 붙지 않는다
+  assert.deepEqual(planText(text, '', s, at(DAY)).packs[0]!.lines.slice(0, 2).map((l) => [l.para, l.text]), [[1, 'The Ferry'], [2, 'The ferry had been out of service since March, and most people in the village gave up waiting for it.']]);
+  // 첫 줄이 다른 줄만큼 길면(문장의 앞 토막) 제목이 아니다
+  const body = 'The ferry had been out of service since\nMarch, and most people in the village\ngave up waiting for it. They bought a\nsecond boat instead, a small grey one\nthat smelled of diesel and oranges.';
+  assert.equal(titleOf(body).title, '');
+  // 짧아도 다음 줄이 소문자로 이어지면 제목이 아니다
+  assert.equal(titleOf('The ferry had\nbeen out of service since March, and most people in the\nvillage gave up waiting for it and bought a second boat\ninstead, a small grey one.').title, '');
 });
