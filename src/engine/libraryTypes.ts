@@ -66,6 +66,8 @@ export type LibEntry = {
   z?: number;
   /** 정리본에서 온 행. 엑셀로 다시 올린 같은 ID의 행이 덮지 못한다 */
   clean?: boolean;
+  /** 내용의 확인값(엔진의 sumOf). 다시 올릴 때 같은지 바뀌었는지를 가린다 */
+  sum?: string;
   upload: string;
   /** 파일 안 순서 */
   n: number;
@@ -79,7 +81,7 @@ export type Upload = {
   at: number;
   lang: Lang;
   region?: 'TW' | 'CN';
-  sheets: { name: string; kind: string; rows: number; cols: Record<string, { to: string; by: 'source' | 'user'; src?: string }> }[];
+  sheets: { name: string; kind: string; rows: number; cols: Record<string, { to: string; by: AttrBy; src?: string }> }[];
 };
 
 // ── 0.3.0의 창구(자료실과 덱 계획 3장). 엔진, 저장, 화면이 이 형만 보고 따로 만든다 ──
@@ -115,7 +117,7 @@ export type LibFile = {
   madeAt: string;
   /** 속성 이름 → 화면 이름과 값의 순서 */
   attrs: Record<string, { label: string; values: string[]; src?: string }>;
-  entries: Omit<LibEntry, 'upload' | 'n' | 'clean'>[];
+  entries: Omit<LibEntry, 'upload' | 'n' | 'clean' | 'sum'>[];
 };
 
 export type DeckStatus = {
@@ -135,12 +137,15 @@ export type DeckStatus = {
   lateDays: number;
 };
 
+/** 자료실에 이미 있는 행의 요약. 다시 올릴 때 엔진이 같음, 바뀜, 없어짐을 가리는 데 쓴다 */
+export type Known = { rev: number; clean: boolean; sum?: string; upload?: string };
+
 /** 저장 층이 자료실에 대해 하는 일 전부. 화면과 엔진은 library 저장소를 직접 읽지 않는다 */
 export type LibraryStore = {
   readTable(bytes: Uint8Array, fileName: string): Promise<Table[]>;
   readLibFile(bytes: Uint8Array): Promise<LibFile>;
-  /** 이미 있는 행의 id → rev, 정리본 여부 */
-  known(lang: Lang): Promise<Record<string, { rev: number; clean: boolean }>>;
+  /** 이미 있는 행의 id → rev, 정리본 여부, 내용의 확인값, 올린 파일의 id */
+  known(lang: Lang): Promise<Record<string, Known>>;
   save(plan: UploadPlan): Promise<void>;
   saveLibFile(file: LibFile, bytes: number, sha256: string, at: number): Promise<{ added: number; changed: number; same: number }>;
   /** 기본형 열쇠(여러 후보)로 찾기 */
