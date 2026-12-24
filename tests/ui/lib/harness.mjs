@@ -149,12 +149,26 @@ export async function setMicrophone(phone, mode = 'ok') {
   }, mode);
 }
 
-/** 기기의 날짜와 시각(서울). 화면을 열기 전에 부르고, 다시 부르면 그때로 건너뛴다. 예: '2026-12-24T09:00' */
+/**
+ * 기기의 날짜와 시각(서울). 화면을 열기 전에 부르고, 다시 부르면 열린 화면도 그때로 건너뛴다. 예: '2026-12-24T09:00'
+ * Playwright의 page.clock은 performance.now()까지 바꾸어, 그 값으로 시작하는 Astryx의 대화 상자 움직임이 몇 초씩 멈춘다. 여기서는 Date만 옮긴다.
+ */
 export async function setTime(phone, local) {
-  const time = new Date(`${local}:00+09:00`);
-  if (phone.hasClock) await phone.context.clock.setSystemTime(time);
-  else await phone.context.clock.install({ time });
-  phone.hasClock = true;
+  const turn = (phone.clockTurn = (phone.clockTurn ?? 0) + 1);
+  const shift = Date.parse(`${local}:00+09:00`) - Date.now();
+  const move = ([n, ms]) => {
+    if (!window.__clock) {
+      const Real = Date;
+      const clock = (window.__clock = { turn: 0, shift: 0 });
+      window.Date = class extends Real {
+        constructor(...args) { if (args.length) super(...args); else super(Real.now() + clock.shift); }
+        static now() { return Real.now() + clock.shift; }
+      };
+    }
+    if (n > window.__clock.turn) Object.assign(window.__clock, { turn: n, shift: ms });
+  };
+  await phone.context.addInitScript(move, [turn, shift]);
+  for (const page of phone.context.pages()) await page.evaluate(move, [turn, shift]);
 }
 
 /** 저장소의 줄. 화면과 따로 읽는다 */

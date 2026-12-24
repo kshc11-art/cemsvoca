@@ -21,7 +21,6 @@ export function use() {
   kit.phone = async ({ time = '2026-12-24T09:00', voice = 'ok', voiceMs, mic = 'ok', ...options } = {}) => {
     const phone = await openPhone(kit.browser, kit.site, { ...SE, ...options });
     kit.phones.push(phone);
-    phone.context.on('page', (page) => page.on('filechooser', () => {})); // 파일 선택을 처음부터 받아 둔다. 누를 때 켜면 늦을 수 있다.
     await setVoice(phone, voice, voiceMs);
     await setMicrophone(phone, mic);
     await setTime(phone, time);
