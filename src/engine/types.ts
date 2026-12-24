@@ -48,6 +48,12 @@ export type Item = {
   attrs?: Record<string, AttrValue>;
   /** 표시만 하는 것: 영어 풀이, 비슷한 말 등 */
   extra?: Record<string, string>;
+  /** 자료실에서 올라온 항목(by: 'library')의 언어, 올라온 학습일, 덱의 조건을 가리는 토막 */
+  lang?: Lang;
+  met?: number;
+  tags?: string[];
+  /** 뜻을 사전으로 확인하지 못함: 답 화면에 표시 */
+  check?: boolean;
 };
 
 export type Variant = {
@@ -187,6 +193,10 @@ export type DayRecord = {
   usedRefs?: string[];
   /** 그날의 글·대화 덱 */
   deck?: string;
+  /** 그날의 낱말 덱과 그 덱에서 카드가 된 수, 확인한 수 */
+  words?: string;
+  deckNew?: number;
+  checked?: number;
 };
 
 export type CheckRecord = {
