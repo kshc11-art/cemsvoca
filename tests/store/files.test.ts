@@ -1,12 +1,13 @@
 // 묶음 가져오기(6.4)와 백업(6.7)
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { Card, Changes, Item, LogEntry, Pack, Settings } from '../../src/engine/index.ts';
-import { findInText, planText, removeText, startDay } from '../../src/engine/index.ts';
+import type { Card, Changes, DayEvent, Item, LogEntry, Pack, Settings } from '../../src/engine/index.ts';
+import { applyToDay, dispatch, findInText, lookup, markItem, planText, promote, removeText, startDay } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import type { Store } from '../../src/store/store.ts';
 import { DB_VERSION } from '../../src/store/db.ts';
 import { at, ZH } from '../engine/helpers.ts';
+import { entry as entry1, file } from './lib.ts';
 import { everything, failAt, newDevice, openApp, plain } from './device.ts';
 
 const DAY = 21_000;
@@ -105,6 +106,64 @@ test('붙여 넣은 글: 뜻을 선택할 때마다 글과 항목과 후보가 �
   // 새 글에서 전에 선택한 뜻으로 걸린다
   const again = planText('It was a quiet evening and the two of them walked along the shore without saying a word to each other.', '', after, at(DAY + 1)).packs[0]!;
   assert.deepEqual(findInText(again, after, []).map((f) => f.itemId), ['en:quiet:d1']);
+});
+
+test('자료실의 뜻을 선택했다 거두면 항목과 예문이 저장소에서도 없어진다. 전부터 있던 것과 북마크·메모를 남긴 것은 남고, 실패한 저장을 다시 보내도 같다', async () => {
+  const c = (n: number) => at(DAY + 5, n);
+  const words = ['harbour', 'orchard', 'lantern', 'kettle'];
+  const text = 'The harbour was quiet, the orchard was wet, and an old lantern hung over the kettle that nobody had used since the spring.';
+  /** 네 단어를 선택하고 모두 거둔다. orchard는 전부터 있던 항목, lantern은 북마크, kettle은 메모. fail: 거두는 저장의 몇 번째 쓰기에서 멈추는가 */
+  const run = async (fail?: { pick?: number; back?: number }) => {
+    const idb = newDevice();
+    const app = openApp(idb, { builtins: [] });
+    await app.loadSnapshot();
+    const rowOf = (w: string) => entry1(w, { ko: `${w}의 뜻`, ex: [{ text: `He walked past the ${w} twice.` }, { text: `Nobody mentioned the ${w} again.` }] });
+    await app.library.saveLibFile(file(words.map(rowOf)), 1, 'a', 1);
+    const lib = await app.library.lookup('en', words);
+    const old = promote(lib.find((e) => e.key === 'orchard')!, '', DAY);
+    await app.saveChanges({ ...NOTHING, items: [old.item], variants: old.variants, settings: { courses: ['en.reading'] } });
+    const pack = planText(text, '', (await app.loadSnapshot()).snapshot, c(0)).packs[0]!;
+    await app.saveChanges({ ...NOTHING, packs: [pack] });
+    let { snapshot } = await app.loadSnapshot();
+    let day = startDay(snapshot, c(1));
+    let n = 1;
+    const save = async (changes: Changes, stop?: number) => {
+      if (stop === undefined) return app.saveChanges(changes, { day });
+      const restore = failAt(stop, 'full');
+      await assert.rejects(app.saveChanges(changes, { day }), { code: 'full' });
+      restore();
+    };
+    const send = async (e: object, stop?: number) => { day = dispatch(day, { ...e, at: day.seq } as DayEvent, c(++n)); await save(day.changes, stop); };
+    const place = (w: string): [number, number] => [text.indexOf(w), text.indexOf(w) + w.length];
+    for (const w of words) {
+      const sense = lookup(pack, 0, place(w)[0], snapshot, lib, []).senses[0]!;
+      await send({ type: 'pick', line: 0, sense, rank: 0 }, w === 'harbour' ? fail?.pick : undefined);
+    }
+    await app.saveChanges(NOTHING, {}); // 저장하지 못한 것은 다음 저장에 함께 간다
+    snapshot = (await app.loadSnapshot()).snapshot;
+    assert.deepEqual(snapshot.items.map((i) => i.lemma).sort(), [...words].sort());
+    assert.equal(snapshot.variants.length, 8);
+    for (const [w, o] of [['lantern', { star: true }], ['kettle', { note: '물 끓이는 것' }]] as const) {
+      const ch = markItem(snapshot, `en:${w}:uw1`, o, c(++n));
+      day = applyToDay(day, ch);
+      await save(ch);
+    }
+    for (const w of words) await send({ type: 'unpick', line: 0, word: place(w) }, w === 'harbour' ? fail?.back : undefined);
+    await app.saveChanges(NOTHING, {});
+    return { ...(await everything(idb, [])), rows: (await rows(idb, 'readonly', (tx) => tx.objectStore('library').count())).result };
+  };
+  const want = await run();
+  const s = want.loaded.snapshot;
+  assert.deepEqual(s.items.map((i) => i.lemma).sort(), ['kettle', 'lantern', 'orchard'], '전부터 있던 것과 북마크, 메모를 남긴 것');
+  assert.deepEqual([...new Set(s.variants.map((v) => v.item))].sort(), ['en:kettle:uw1', 'en:lantern:uw1', 'en:orchard:uw1'], '예문도');
+  assert.equal(s.variants.length, 6);
+  assert.deepEqual([s.cards, s.packs.find((p) => p.source.type === 'pasted')!.lines[0]!.spans.map((x) => x.item)], [[], []]);
+  assert.deepEqual(s.marks.map((m) => [m.itemId, m.star ?? false, m.note ?? '']).sort(), [['en:kettle:uw1', false, '물 끓이는 것'], ['en:lantern:uw1', true, '']]);
+  assert.equal(want.rows, 4, '자료실의 행은 그대로다');
+  for (const n of [1, 2, 3, 5, 8]) {
+    assert.deepEqual(await run({ back: n }), want, `거두는 저장이 ${n}번째 쓰기에서 멈춤`);
+    assert.deepEqual(await run({ pick: n, back: n }), want, `고르는 저장과 거두는 저장이 ${n}번째에서 멈춤`);
+  }
 });
 
 test('백업 → 새 기기에 복원: 붙여 넣은 글, 표시만 한 곳, 빠진 후보, 함께 든 항목, 사전의 항목이 같다', async () => {
