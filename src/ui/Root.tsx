@@ -1,0 +1,76 @@
+// 화면을 고르는 곳과 저장소의 문제를 알리는 곳.
+import { useEffect, useRef } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import type { StoreErrorCode } from '../store/index.ts';
+import { AppContext, type App, useApp, useAppState } from './app.ts';
+import { Day } from './screens/Day.tsx';
+import { FirstRun } from './screens/FirstRun.tsx';
+import { Home } from './screens/Home.tsx';
+import { Notebook } from './screens/Notebook.tsx';
+import { Practice } from './screens/Practice.tsx';
+import { Settings } from './screens/Settings.tsx';
+
+export function Root({ app }: { app: App }) {
+  useEffect(() => {
+    const wake = () => { if (!document.hidden) app.wake(); };
+    document.addEventListener('visibilitychange', wake);
+    return () => document.removeEventListener('visibilitychange', wake);
+  }, [app]);
+  return <AppContext value={app}><TextSize /><Screens /><Trouble /></AppContext>;
+}
+
+const LARGE_PX = 25; // 본문 17px의 1.5배쯤
+
+/** 아이폰의 글자 크기가 크면 <html data-text="large">. 배치를 바꾸는 규칙이 읽는다 */
+function TextSize() {
+  const probe = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const el = probe.current;
+    if (!el) return;
+    const look = () => {
+      if (el.getBoundingClientRect().height >= LARGE_PX) document.documentElement.dataset.text = 'large';
+      else delete document.documentElement.dataset.text;
+    };
+    look();
+    const watch = new ResizeObserver(look);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  return <span ref={probe} className="text-probe" aria-hidden="true" />;
+}
+
+function Screens() {
+  const { phase, view, snapshot } = useAppState();
+  if (phase === 'loading') return <div className="frame" data-tone="page" aria-busy="true" />;
+  if (phase === 'blocked') return null;
+  if (!snapshot.settings.courses.length) return <FirstRun />;
+  switch (view) {
+    case 'home': return <Home />;
+    case 'day': return <Day />;
+    case 'notebook': return <Notebook />;
+    case 'practice': return <Practice />;
+    case 'settings': return <Settings />;
+  }
+}
+
+const TROUBLE: Record<StoreErrorCode, { title: string; note?: string; act: string }> = {
+  unavailable: { title: '저장소 응답 없음', note: '이 화면의 기록은 아직 저장 전', act: '다시 시도' },
+  full: { title: '저장 공간 부족', note: '기기 공간 확보 후 다시 저장', act: '다시 저장' },
+  failed: { title: '저장 안 됨', note: '이 화면의 기록은 아직 저장 전', act: '다시 저장' },
+  stale: { title: '다른 창에서 먼저 저장', note: '그 기록으로 갱신', act: '확인' },
+  newer: { title: '새 판 필요', act: '앱 다시 열기' },
+};
+
+function Trouble() {
+  const app = useApp();
+  const { trouble, phase } = useAppState();
+  if (!trouble) return null;
+  const { title, note, act } = TROUBLE[trouble];
+  const onAct = () => (trouble === 'newer' ? location.reload() : trouble === 'stale' ? app.dismiss() : app.retry());
+  return (
+    <aside className="trouble" data-whole={phase === 'blocked' || undefined} role="alert">
+      <p><b>{title}</b>{note && phase !== 'blocked' && <span>{note}</span>}</p>
+      <Button label={act} variant="secondary" size="sm" onClick={onAct} />
+    </aside>
+  );
+}

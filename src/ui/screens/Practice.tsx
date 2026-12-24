@@ -1,0 +1,76 @@
+// 표현장의 연습과 그 완료.
+import { useEffect, useMemo, useState } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { addToReview, practiceStep, type PracticeState, type PracticeStep } from '../../engine/index.ts';
+import { keepAwake } from '../../device/index.ts';
+import { type PracticeMove, useApp, useAppState } from '../app.ts';
+import { dateText, langTag } from '../format.ts';
+import { Frame, Title } from '../parts/Frame.tsx';
+import { Cut, Entry, Receipt } from '../parts/Receipt.tsx';
+import { ItemSheet } from '../sheets/ItemSheet.tsx';
+import { Review } from './Review.tsx';
+
+export function Practice() {
+  const app = useApp();
+  const { practice, snapshot } = useAppState();
+  const [more, setMore] = useState<string | null>(null);
+  useEffect(() => keepAwake(), []);
+  const step = useMemo(() => (practice ? practiceStep(practice) : null), [practice]);
+  const items = useMemo(() => Object.fromEntries([...snapshot.packs.flatMap((p) => p.items), ...snapshot.items].map((it) => [it.id, it])), [snapshot.packs, snapshot.items]);
+  if (!practice || !step) return null;
+  const send = (e: PracticeMove) => app.movePractice(practice.seq, e);
+
+  if (step.kind === 'done') return <PracticeDone practice={practice} summary={step.summary} onMore={() => send({ type: 'more' })} onClose={app.closePractice} />;
+  return (
+    <>
+      <Review
+        key={`${practice.logBase}:${practice.seq}`} mode="practice" screen={step.screen} index={step.index} total={step.total} today={practice.day} items={items}
+        onRecognise={(missed, replayed, t) => send({ type: 'review', missed, replayed, ...t })}
+        onProduce={(result, t) => send({ type: 'produce', result, ...t })}
+        onFlag={() => send({ type: 'flag' })} onMore={setMore}
+        onLeave={() => (practice.at === 0 ? app.closePractice() : void send({ type: 'stop' }))}
+      />
+      <ItemSheet itemId={more} dir={step.screen.dir} onClose={() => setMore(null)} />
+    </>
+  );
+}
+
+type DoneProps = { practice: PracticeState; summary: Extract<PracticeStep, { kind: 'done' }>['summary']; onMore: () => void; onClose: () => void };
+
+function PracticeDone({ practice, summary, onMore, onClose }: DoneProps) {
+  const app = useApp();
+  const { snapshot } = useAppState();
+  const { known, counted, tomorrow, missedNoCard, canMore } = summary;
+  const minutes = Math.max(1, Math.round((practice.lastMs - practice.logBase) / 60_000));
+  const left = missedNoCard.filter((it) => !snapshot.cards.some((c) => c.itemId === it.id));
+  return (
+    <Frame
+      step="practice-done" tone="scene" className="frame-receipt"
+      foot={
+        <div className="foot-stack">
+          <Button label="닫기" size="lg" variant="on-scene" width="100%" onClick={onClose} />
+          {canMore && <Button label={practice.at < practice.limit ? '이어 하기' : `${Math.min(10, practice.screens.length - practice.limit)}개 더`} size="md" variant="on-scene-quiet" width="100%" onClick={onMore} />}
+        </div>
+      }
+    >
+      <Receipt title={<Title>연습 완료</Title>} when={`${dateText(practice.day)} ${minutes}분`}>
+        <Cut />
+        <dl className="entries">
+          <Entry name="맞힌 표현" value={known} />
+          <Entry name="내일 다시 볼 표현" value={tomorrow} />
+          <Entry name="오늘 복습으로 기록" value={counted} />
+        </dl>
+        {missedNoCard.length > 0 && (
+          <>
+            <Cut />
+            <h2 className="receipt-sub">복습 밖에서 틀린 표현 {missedNoCard.length}</h2>
+            <p className="receipt-words" lang={langTag('zh-TW')} data-learn>{missedNoCard.map((it) => it.lemma).join(' · ')}</p>
+            {left.length > 0
+              ? <Button label="복습에 넣기" variant="secondary" size="md" width="100%" onClick={() => app.outside((s, c) => addToReview(s, left.map((it) => it.id), c))} />
+              : <p className="note" role="status">내일부터 복습</p>}
+          </>
+        )}
+      </Receipt>
+    </Frame>
+  );
+}

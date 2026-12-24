@@ -397,6 +397,12 @@
     --color-scene-deep: light-dark(#0A4A38, #0B3427);
     --color-on-scene: light-dark(#FFFFFF, #E9F0EC);
     --color-on-scene-secondary: light-dark(#D5E4DD, #B5C9C0);
+    --color-scene-ink: light-dark(#0A4A38, #0B3427);
+    --color-tag: light-dark(#FFFFFF, #E6ECE8);
+    --color-tag-ink: light-dark(#15211C, #15211C);
+    --color-tag-ink-secondary: light-dark(#4B5A54, #44534D);
+    --color-stamp: light-dark(#B92D22, #B92D22);
+    --color-segment: light-dark(#FFFFFF, #3A4943);
     --font-ko: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif;
     --font-zh: 'LXGW WenKai TC', 'PingFang TC', 'Noto Sans TC', sans-serif;
     --font-en: 'Literata', ui-serif, Georgia, serif;
@@ -554,6 +560,16 @@
     box-shadow: inset 0 0 0 1px var(--color-border-emphasized);
   }
 
+  .astryx-button[data-variant="on-scene"] {
+    background-color: var(--color-on-scene);
+    color: var(--color-scene-ink);
+  }
+
+  .astryx-button[data-variant="on-scene-quiet"] {
+    background-color: transparent;
+    color: var(--color-on-scene);
+  }
+
   .astryx-badge[data-variant="neutral"] {
     background-color: var(--color-background-gray);
     color: var(--color-text-gray);
@@ -611,11 +627,14 @@
 
   .astryx-segmented-control {
     padding: var(--spacing-1);
+    border-radius: var(--radius-element);
     --_segmented-control-padding: var(--spacing-1);
+    --_segmented-control-radius: var(--radius-element);
   }
 
   .astryx-segmented-control-item {
     --color-text-secondary: light-dark(#474747, #c6c6c6);
+    border-radius: 10px;
   }
 
   .astryx-segmented-control-item[data-size="sm"] {
@@ -623,7 +642,7 @@
   }
 
   .astryx-segmented-control-item[data-size="md"] {
-    height: max(calc(var(--size-element-md) - 8px), 1lh);
+    height: max(44px, 1lh);
   }
 
   .astryx-segmented-control-item[data-size="lg"] {
@@ -632,6 +651,7 @@
 
   .astryx-segmented-control-item[data-selected="selected"] {
     box-shadow: none;
+    background-color: var(--color-segment);
   }
 
   .astryx-switch {
@@ -648,6 +668,10 @@
 
   .astryx-progress-bar-fill[data-variant="disabled"] {
     background-color: light-dark(var(--color-text-secondary), #b9b9b9);
+  }
+
+  .astryx-progress-bar-fill {
+    border-radius: 2px;
   }
 
   .astryx-card {
@@ -726,6 +750,59 @@
 
   .astryx-section {
     --astryx-section-padding: var(--spacing-3);
+  }
+
+  .astryx-toggle-button {
+    border-radius: 999px;
+    background-color: var(--color-background-surface);
+    box-shadow: inset 0 0 0 1px var(--color-border);
+    padding-inline: var(--spacing-4);
+    font-size: var(--font-size-sm);
+    font-weight: 500;
+  }
+
+  .astryx-toggle-button[data-is-pressed="true"] {
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+    box-shadow: none;
+  }
+
+  .astryx-token {
+    border-radius: 999px;
+  }
+
+  .astryx-token[data-size="lg"] {
+    height: max(44px, 1lh);
+    padding-inline: var(--spacing-4) var(--spacing-2);
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+  }
+
+  .astryx-token[data-color="green"] {
+    background-color: var(--color-accent-muted);
+    color: var(--color-on-accent-muted);
+  }
+
+  .astryx-progress-bar-track {
+    height: 4px;
+    border-radius: 2px;
+    background-color: var(--color-track);
+  }
+
+  .astryx-text-input {
+    background-color: var(--color-background-surface);
+  }
+
+  .astryx-text-area {
+    background-color: var(--color-background-surface);
+  }
+
+  .astryx-list-item {
+    padding-inline: var(--spacing-4);
+  }
+
+  .astryx-bottom-sheet {
+    background-color: var(--color-background-surface);
   }
 
   .astryx-text[data-color="primary"] { color: var(--color-text-primary); }
@@ -1098,6 +1175,12 @@
     --color-scene-deep: light-dark(#0A4A38, #0B3427);
     --color-on-scene: light-dark(#FFFFFF, #E9F0EC);
     --color-on-scene-secondary: light-dark(#D5E4DD, #B5C9C0);
+    --color-scene-ink: light-dark(#0A4A38, #0B3427);
+    --color-tag: light-dark(#FFFFFF, #E6ECE8);
+    --color-tag-ink: light-dark(#15211C, #15211C);
+    --color-tag-ink-secondary: light-dark(#4B5A54, #44534D);
+    --color-stamp: light-dark(#B92D22, #B92D22);
+    --color-segment: light-dark(#FFFFFF, #3A4943);
   }
 
   [data-astryx-media="dark"] {

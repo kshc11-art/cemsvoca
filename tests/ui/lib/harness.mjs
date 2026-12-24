@@ -95,3 +95,75 @@ export async function setTextSize(phone, body) {
 
 /** 화면이 옆으로 넘치지 않음. */
 export const overflowX = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+/**
+ * 기기 음성의 대역. openPhone 뒤, open 앞에 부름. 읽은 글은 page.evaluate(() => window.__said)로 본다.
+ * mode: 'ok' 읽고 종료 신호를 줌, 'none' 그 언어의 음성이 없음, 'silent' 시작도 종료도 알리지 않음.
+ */
+export async function setVoice(phone, mode = 'ok', ms = 40) {
+  await phone.context.addInitScript(([how, length]) => {
+    const said = (window.__said = []);
+    const voices = (how === 'none' ? ['en-US'] : ['zh-TW', 'en-US']).map((lang) => ({ lang, name: `시험 ${lang}`, voiceURI: `test.${lang}`, localService: true, default: false }));
+    let timers = [];
+    const clear = () => { timers.forEach(clearTimeout); timers = []; };
+    window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+    Object.defineProperty(window, 'speechSynthesis', {
+      configurable: true,
+      value: {
+        paused: false, speaking: false, pending: false,
+        getVoices: () => voices, resume() {}, pause() {}, cancel: clear, addEventListener() {}, removeEventListener() {},
+        speak(u) {
+          said.push(u.text);
+          if (how === 'silent') return;
+          timers.push(setTimeout(() => u.onstart?.({}), 1), setTimeout(() => u.onend?.({}), length));
+        },
+      },
+    });
+  }, [mode, ms]);
+}
+
+/** 녹음의 대역: 마이크를 허용하고 짧은 소리를 돌려줌. openPhone 뒤, open 앞에 부름. */
+export async function setMicrophone(phone, mode = 'ok') {
+  await phone.context.addInitScript((how) => {
+    const track = () => Object.assign(new EventTarget(), { stop() {} });
+    const getUserMedia = async () => {
+      if (how === 'denied') throw new DOMException('막힘', 'NotAllowedError');
+      const tracks = [track()];
+      return { getTracks: () => tracks };
+    };
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
+    window.MediaRecorder = class extends EventTarget {
+      static isTypeSupported() { return true; }
+      state = 'inactive';
+      mimeType = 'audio/mp4';
+      start() { this.state = 'recording'; }
+      stop() {
+        this.state = 'inactive';
+        setTimeout(() => {
+          this.dispatchEvent(Object.assign(new Event('dataavailable'), { data: new Blob([new Uint8Array(400)]) }));
+          this.dispatchEvent(new Event('stop'));
+        });
+      }
+    };
+    window.HTMLMediaElement.prototype.play = async function play() { setTimeout(() => this.dispatchEvent(new Event('ended')), 60); };
+  }, mode);
+}
+
+/** 기기의 날짜와 시각(서울). 화면을 열기 전에 부르고, 다시 부르면 그때로 건너뛴다. 예: '2026-12-24T09:00' */
+export async function setTime(phone, local) {
+  const time = new Date(`${local}:00+09:00`);
+  if (phone.hasClock) await phone.context.clock.setSystemTime(time);
+  else await phone.context.clock.install({ time });
+  phone.hasClock = true;
+}
+
+/** 저장소의 줄. 화면과 따로 읽는다 */
+export const rowsIn = (page, store) => page.evaluate((name) => new Promise((resolve, reject) => {
+  const open = indexedDB.open('cems');
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const all = open.result.transaction(name).objectStore(name).getAll();
+    all.onsuccess = () => { open.result.close(); resolve(all.result); };
+    all.onerror = () => reject(all.error);
+  };
+}), store);

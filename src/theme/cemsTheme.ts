@@ -101,6 +101,12 @@ export const cemsTheme = defineTheme({
     '--color-scene-deep': c.sceneDeep,
     '--color-on-scene': c.onScene,
     '--color-on-scene-secondary': c.onSceneSoft,
+    '--color-scene-ink': c.sceneInk,
+    '--color-tag': c.tag,
+    '--color-tag-ink': c.tagInk,
+    '--color-tag-ink-secondary': c.tagInkSoft,
+    '--color-stamp': c.stamp,
+    '--color-segment': c.segment,
 
     '--font-ko': korean,
     '--font-zh': "'LXGW WenKai TC', 'PingFang TC', 'Noto Sans TC', sans-serif",
@@ -122,7 +128,31 @@ export const cemsTheme = defineTheme({
         backgroundColor: 'var(--color-background-surface)',
         boxShadow: 'inset 0 0 0 1px var(--color-border-emphasized)',
       },
+      // 초록 바탕(홈 위쪽, 영수증) 위의 단추
+      'variant:on-scene': { backgroundColor: 'var(--color-on-scene)', color: 'var(--color-scene-ink)' },
+      'variant:on-scene-quiet': { backgroundColor: 'transparent', color: 'var(--color-on-scene)' },
     },
+    'toggle-button': {
+      base: { borderRadius: '999px', backgroundColor: 'var(--color-background-surface)', boxShadow: 'inset 0 0 0 1px var(--color-border)', paddingInline: 'var(--spacing-4)', fontSize: 'var(--font-size-sm)', fontWeight: '500' },
+      'isPressed:true': { backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)', boxShadow: 'none' },
+    },
+    token: {
+      base: { borderRadius: '999px' },
+      'size:lg': { height: 'max(44px, 1lh)', paddingInline: 'var(--spacing-4) var(--spacing-2)', fontSize: 'var(--font-size-sm)', fontWeight: '600' },
+      'color:green': { backgroundColor: 'var(--color-accent-muted)', color: 'var(--color-on-accent-muted)' },
+    },
+    'segmented-control': { base: { borderRadius: 'var(--radius-element)' } },
+    'segmented-control-item': {
+      base: { borderRadius: '10px' },
+      selected: { backgroundColor: 'var(--color-segment)' },
+      'size:md': { height: 'max(44px, 1lh)' },
+    },
+    'progress-bar-track': { base: { height: '4px', borderRadius: '2px', backgroundColor: 'var(--color-track)' } },
+    'progress-bar-fill': { base: { borderRadius: '2px' } },
+    'text-input': { base: { backgroundColor: 'var(--color-background-surface)' } },
+    'text-area': { base: { backgroundColor: 'var(--color-background-surface)' } },
+    'list-item': { base: { paddingInline: 'var(--spacing-4)' } },
+    'bottom-sheet': { base: { backgroundColor: 'var(--color-background-surface)' } },
   },
   adaptations: {
     rules: [

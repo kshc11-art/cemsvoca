@@ -19,6 +19,13 @@ export const colors = {
   sceneDeep: ['#0A4A38', '#0B3427'],
   onScene: ['#FFFFFF', '#E9F0EC'],
   onSceneSoft: ['#D5E4DD', '#B5C9C0'],
+  sceneInk: ['#0A4A38', '#0B3427'],
+  // 물건에 붙은 종이(이름표, 영수증). 어두운 화면에서도 종이는 밝고, 눈부심만 줄인다.
+  tag: ['#FFFFFF', '#E6ECE8'],
+  tagInk: ['#15211C', '#15211C'],
+  tagInkSoft: ['#4B5A54', '#44534D'],
+  stamp: ['#B92D22', '#B92D22'],
+  segment: ['#FFFFFF', '#3A4943'], // 둘 이상 가운데 켜진 칸
   line: ['#15211C1F', '#E9F0EC1F'],
   lineStrong: ['#15211C55', '#E9F0EC55'],
   control: ['#75857E', '#6E8078'],

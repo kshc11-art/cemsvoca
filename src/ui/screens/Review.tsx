@@ -1,0 +1,240 @@
+// 복습 화면 하나. 하루의 복습과 표현장의 연습이 함께 쓴다.
+import { useEffect, useMemo, useState } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { useAnnounce } from '@astryxdesign/core/hooks';
+import type { Card, Item, ReviewScreen, ReviewTarget } from '../../engine/index.ts';
+import { statusOf } from '../../engine/index.ts';
+import { dateText, dayText, langName } from '../format.ts';
+import { Icon } from '../icons.tsx';
+import { DueRow, type DueNote } from '../parts/Due.tsx';
+import { Frame, Progress, Title, TopBar } from '../parts/Frame.tsx';
+import { Gloss, nextNote, openPiece, type Opened } from '../parts/Gloss.tsx';
+import type { Mark } from '../parts/pieces.ts';
+import { Results } from '../parts/Results.tsx';
+import { Wave } from '../parts/Wave.tsx';
+import { Words } from '../parts/Words.tsx';
+import { sound, soundTrouble, useSound } from '../sound.ts';
+
+export type Timing = { revealMs: number; plays: number };
+export type Produced = 'missed' | 'partly' | 'known' | 'other';
+
+type Props = {
+  screen: ReviewScreen;
+  index: number;
+  total: number;
+  today: number;
+  mode: 'day' | 'practice';
+  items: Record<string, Item>;
+  /** 뜻을 연 표현이 언제 나오는지 보여 줄 카드. 연습에서는 뜻을 열어도 기록하지 않는다 */
+  cards?: Record<string, Card>;
+  onRecognise: (missed: string[], replayed: boolean, t: Timing) => void;
+  onProduce: (result: Produced, t: Timing) => void;
+  onLookup?: (itemId: string, pos: number) => void;
+  onFlag: () => void;
+  onMore: (itemId: string) => void;
+  onLeave: () => void;
+};
+
+export function Review(props: Props) {
+  const { screen, index, total, mode, onLeave } = props;
+  const [isOpen, setOpen] = useState(false);
+  const top = (
+    <TopBar leave={{ label: mode === 'day' ? '홈으로' : '연습 그만', onPress: onLeave }} end={<span className="count">{index + 1} / {total}</span>}>
+      <Progress index={index} total={total} label={mode === 'day' ? '복습' : '연습'} />
+    </TopBar>
+  );
+  const Side = screen.dir === 'produce' ? Produce : Recognise;
+  return <Side {...props} top={top} isOpen={isOpen} open={() => setOpen(true)} />;
+}
+
+type SideProps = Props & { top: React.ReactNode; isOpen: boolean; open: () => void };
+
+/** 앞면을 본 시간과 들은 횟수 */
+function useTiming(isOpen: boolean) {
+  const [from] = useState(() => performance.now());
+  const [revealMs, setRevealMs] = useState(0);
+  useEffect(() => { if (isOpen) setRevealMs(Math.round(performance.now() - from)); }, [isOpen, from]);
+  return revealMs;
+}
+
+function Recognise({ screen, today, mode, items, cards, onRecognise, onLookup, onFlag, onMore, top, isOpen, open }: SideProps) {
+  const { sentence, targets, dir } = screen;
+  const key = `review:${screen.id}`;
+  const heard = useSound(key);
+  const announce = useAnnounce();
+  const revealMs = useTiming(isOpen);
+  const [plays, setPlays] = useState(dir === 'listen' ? 1 : 0);
+  // 앞에서 한 번 끝까지 들은 후 다시 들었으면 '알았음'이 '겨우'가 된다. 소리가 나지 않아 다시 누른 것은 세지 않는다.
+  const [replayed, setReplayed] = useState(false);
+  const [missed, setMissed] = useState<ReadonlySet<string>>(new Set());
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const trouble = soundTrouble(heard, langName(sentence.lang));
+
+  const play = () => {
+    if (!isOpen && heard.heard > 0) setReplayed(true);
+    setPlays((n) => n + 1);
+    sound.play(key, sentence.text, sentence.lang);
+  };
+  const noteOf = (t: ReviewTarget) => dueNote(t, missed.has(t.item.id) ? 'missed' : replayed ? 'partly' : 'known', today, mode);
+  const toggle = (t: ReviewTarget) => {
+    const next = new Set(missed);
+    const now = !next.delete(t.item.id);
+    if (now) next.add(t.item.id);
+    setMissed(next);
+    const note = dueNote(t, now ? 'missed' : replayed ? 'partly' : 'known', today, mode);
+    announce(`${now ? '몰랐음' : '알았음'} ${t.item.lemma} ${note.label} ${note.day ?? ''}`);
+  };
+  const marks = useMemo<Mark[]>(() => {
+    const own = targets.flatMap((t) => sentence.spans.filter((sp) => sp.item === t.item.id).map((sp): Mark => ({
+      key: `${t.item.id}:${sp.r[0]![0]}`, ranges: sp.r, state: missed.has(t.item.id) ? 'missed' : 'due',
+    })));
+    return opened ? [{ ...opened.mark, ranges: opened.mark.ranges }, ...own] : own;
+  }, [sentence, targets, missed, opened]);
+  const targetOf = (markKey: string | undefined) => targets.find((t) => markKey?.startsWith(`${t.item.id}:`));
+
+  if (!isOpen) {
+    const canRead = dir === 'read' || heard.end === 'no-voice' || heard.end === 'unsupported';
+    return (
+      <Frame step={`${screen.id}:front`} top={top} foot={<Button label="답 보기" size="lg" variant="primary" width="100%" onClick={open} />}>
+        <Title>{canRead ? '글자만 보고 뜻 떠올리기' : '소리만 듣고 뜻 떠올리기'}</Title>
+        <div className="hero">
+          {canRead
+            ? <Words sentence={sentence} hasRead={false} marks={dir === 'read' ? marks : []} />
+            : <Wave text={sentence.text} state={heard.playing ? 'playing' : heard.heard > 0 ? 'heard' : 'idle'} />}
+        </div>
+        {dir === 'listen' && (
+          <div className="hero-act">
+            <button type="button" className="round" onClick={play} aria-label="다시 듣기"><Icon name="replay" size={30} /></button>
+            <span className="round-label" aria-hidden="true">다시 듣기</span>
+            <div className="recorder-more">{trouble && <p className="note" role="status">{trouble}</p>}</div>
+          </div>
+        )}
+      </Frame>
+    );
+  }
+
+  return (
+    <Frame
+      step={`${screen.id}:back`} top={top}
+      foot={<Button label="다음" size="lg" variant="primary" width="100%" onClick={() => onRecognise([...missed], replayed, { revealMs, plays })} />}
+    >
+      <Title isHidden>답</Title>
+      <div className="answer">
+        <Words
+          sentence={sentence} marks={marks}
+          press={({ mark, pieces }) => {
+            const t = targetOf(mark?.key);
+            const name = pieces.map((p) => p.text).join('');
+            if (t) return { label: `${name} ${t.item.ko}`, pressed: missed.has(t.item.id), onPress: () => { setOpened(null); toggle(t); } };
+            const found = openPiece(sentence, pieces[0]!, items);
+            if (!found) return null;
+            const isShown = opened?.itemId === found.itemId && opened.pos === found.pos;
+            return {
+              label: `${name} 뜻`, expanded: isShown,
+              onPress: () => {
+                setOpened(isShown ? null : found);
+                if (!isShown && !targets.some((x) => x.item.id === found.itemId)) onLookup?.(found.itemId, found.pos);
+              },
+            };
+          }}
+        />
+        <div className="answer-ko">
+          <p className="ko" data-learn>{sentence.ko}</p>
+          {opened && <Gloss opened={opened} lang={sentence.lang} note={cards && ((item) => nextNote(item, dir === 'read' ? 'read' : 'listen', cards, today))} />}
+        </div>
+      </div>
+      <div className="pick">
+        <div className="pick-head">
+          <h2 className="label">{targets.length ? '몰랐던 표현 선택' : ''}</h2>
+          <Button label="문장 신고" variant="ghost" size="sm" onClick={onFlag} />
+          <IconButton label="문장 듣기" icon={<Icon name="sound" />} variant="ghost" size="sm" onClick={play} />
+        </div>
+        {trouble && <p className="note" role="status">{trouble}</p>}
+        <ul className="due-list" data-dense={targets.length > 4 || undefined}>
+          {targets.map((t) => (
+            <DueRow key={t.item.id} item={t.item} lang={sentence.lang} note={noteOf(t)} isMissed={missed.has(t.item.id)} onToggle={() => toggle(t)} onMore={() => onMore(t.item.id)} />
+          ))}
+        </ul>
+      </div>
+    </Frame>
+  );
+}
+
+function Produce({ screen, today, mode, onProduce, onFlag, onMore, top, isOpen, open }: SideProps) {
+  const { sentence, targets, cue, hinted } = screen;
+  const key = `review:${screen.id}`;
+  const heard = useSound(key);
+  const revealMs = useTiming(isOpen);
+  const [plays, setPlays] = useState(0);
+  const target = targets[0];
+  const trouble = soundTrouble(heard, langName(sentence.lang));
+  const play = () => {
+    setPlays((n) => n + 1);
+    sound.play(key, sentence.text, sentence.lang);
+  };
+  const reveal = () => {
+    play();
+    open();
+  };
+  const give = (result: Produced) => () => onProduce(result, { revealMs, plays });
+  const when = (grade: Exclude<Produced, 'other'>) => {
+    if (!target) return undefined;
+    const note = dueNote(target, grade, today, mode);
+    return note.tone === 'quiet' ? note.label : note.day ? dayText(dayOf(target, grade) ?? today, today) : undefined;
+  };
+  const otherwise = mode === 'day' || (target && statusOf(target.card, today) === 'due') ? '내일' : target?.card.status === 'active' ? '기한 그대로' : '기록만';
+  const marks: Mark[] = target ? sentence.spans.filter((sp) => sp.item === target.item.id).map((sp) => ({ key: target.item.id, ranges: sp.r, state: 'key' })) : [];
+  return (
+    <Frame
+      step={screen.id} top={top}
+      foot={!isOpen ? <Button label="답 보기" size="lg" variant="primary" width="100%" onClick={reveal} />
+        : target ? (
+          <Results
+            list={[{ label: '몰랐음', when: when('missed'), onPress: give('missed') }, { label: '겨우', when: when('partly'), onPress: give('partly') }, { label: '알았음', when: when('known'), onPress: give('known') }]}
+            extra={{ label: '다른 말로 함', when: otherwise, onPress: give('other') }}
+          />
+        ) : <Button label="다음" size="lg" variant="primary" width="100%" onClick={give('known')} />}
+    >
+      <Title className="cue"><span data-learn>{cue}</span></Title>
+      {hinted && target && <p className="hint"><span className="hint-tag">힌트</span> <span data-learn>{target.item.ko}</span></p>}
+      <SpokenAnswer isOpen={isOpen}>
+        <div className="card-top">
+          <Words sentence={sentence} marks={marks} />
+          <IconButton label="문장 듣기" icon={<Icon name="sound" />} variant="ghost" size="sm" onClick={play} />
+        </div>
+        <p className="ko ko-soft" data-learn>{sentence.ko}</p>
+      </SpokenAnswer>
+      {isOpen && (
+        <div className="card-acts">
+          {target && <Button label="표현 자세히" variant="ghost" size="sm" onClick={() => onMore(target.item.id)} />}
+          <Button label="문장 신고" variant="ghost" size="sm" onClick={onFlag} />
+          {trouble && <p className="note" role="status">{trouble}</p>}
+        </div>
+      )}
+    </Frame>
+  );
+}
+
+/** 말하기의 답. 답의 자리를 처음부터 비워 두어 열 때 화면이 움직이지 않는다 */
+export function SpokenAnswer({ isOpen, children }: { isOpen: boolean; children: React.ReactNode }) {
+  return (
+    <div className="spoken" data-open={isOpen || undefined}>
+      <div className="spoken-answer" inert={!isOpen} aria-hidden={!isOpen}>{children}</div>
+      {!isOpen && <p className="spoken-wait"><Icon name="mic" size={24} />소리 내어 말하기</p>}
+    </div>
+  );
+}
+
+function dayOf(t: ReviewTarget, grade: Exclude<Produced, 'other'>): number | null {
+  return grade === 'missed' ? t.ifMissed : grade === 'partly' ? t.ifPartly : t.ifKnown;
+}
+
+/** 판정에 따른 다음 날짜. 연습에서는 기한이 된 표현만 오늘 복습으로 기록된다 */
+export function dueNote(t: ReviewTarget, grade: Exclude<Produced, 'other'>, today: number, mode: 'day' | 'practice'): DueNote {
+  const day = dayOf(t, grade);
+  if (day === null) return { label: t.card.evidenceAt.length ? '대기' : '복습 밖', day: null, tone: grade === 'missed' ? 'missed' : 'quiet' };
+  if (grade === 'missed') return { label: '내일 다시', day: dateText(day), tone: 'missed' };
+  if (mode === 'day') return { label: '다음 기한', day: dateText(day), tone: 'plain' };
+  return statusOf(t.card, today) === 'due' ? { label: '오늘 복습', day: dateText(day), tone: 'plain' } : { label: '기한 그대로', day: dateText(day), tone: 'quiet' };
+}

@@ -308,6 +308,12 @@ export const cemsTheme = {
     "--color-scene-deep": "light-dark(#0A4A38, #0B3427)",
     "--color-on-scene": "light-dark(#FFFFFF, #E9F0EC)",
     "--color-on-scene-secondary": "light-dark(#D5E4DD, #B5C9C0)",
+    "--color-scene-ink": "light-dark(#0A4A38, #0B3427)",
+    "--color-tag": "light-dark(#FFFFFF, #E6ECE8)",
+    "--color-tag-ink": "light-dark(#15211C, #15211C)",
+    "--color-tag-ink-secondary": "light-dark(#4B5A54, #44534D)",
+    "--color-stamp": "light-dark(#B92D22, #B92D22)",
+    "--color-segment": "light-dark(#FFFFFF, #3A4943)",
     "--font-ko": "-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif",
     "--font-zh": "'LXGW WenKai TC', 'PingFang TC', 'Noto Sans TC', sans-serif",
     "--font-en": "'Literata', ui-serif, Georgia, serif",
@@ -327,6 +333,12 @@ export const cemsTheme = {
     "--color-scene-deep": "cems",
     "--color-on-scene": "cems",
     "--color-on-scene-secondary": "cems",
+    "--color-scene-ink": "cems",
+    "--color-tag": "cems",
+    "--color-tag-ink": "cems",
+    "--color-tag-ink-secondary": "cems",
+    "--color-stamp": "cems",
+    "--color-segment": "cems",
     "--font-ko": "cems",
     "--font-zh": "cems",
     "--font-en": "cems",
@@ -468,6 +480,14 @@ export const cemsTheme = {
       "variant:secondary": {
         "backgroundColor": "var(--color-background-surface)",
         "boxShadow": "inset 0 0 0 1px var(--color-border-emphasized)"
+      },
+      "variant:on-scene": {
+        "backgroundColor": "var(--color-on-scene)",
+        "color": "var(--color-scene-ink)"
+      },
+      "variant:on-scene-quiet": {
+        "backgroundColor": "transparent",
+        "color": "var(--color-on-scene)"
       }
     },
     "badge": {
@@ -518,24 +538,27 @@ export const cemsTheme = {
     },
     "segmented-control": {
       "base": {
-        "padding": "var(--spacing-1)"
+        "padding": "var(--spacing-1)",
+        "borderRadius": "var(--radius-element)"
       }
     },
     "segmented-control-item": {
       "base": {
-        "--color-text-secondary": "light-dark(#474747, #c6c6c6)"
+        "--color-text-secondary": "light-dark(#474747, #c6c6c6)",
+        "borderRadius": "10px"
       },
       "size:sm": {
         "height": "max(calc(var(--size-element-sm) - 8px), 1lh)"
       },
       "size:md": {
-        "height": "max(calc(var(--size-element-md) - 8px), 1lh)"
+        "height": "max(44px, 1lh)"
       },
       "size:lg": {
         "height": "max(calc(var(--size-element-lg) - 8px), 1lh)"
       },
       "selected": {
-        "boxShadow": "none"
+        "boxShadow": "none",
+        "backgroundColor": "var(--color-segment)"
       }
     },
     "switch": {
@@ -554,6 +577,9 @@ export const cemsTheme = {
       },
       "variant:disabled": {
         "backgroundColor": "light-dark(var(--color-text-secondary), #b9b9b9)"
+      },
+      "base": {
+        "borderRadius": "2px"
       }
     },
     "card": {
@@ -626,6 +652,63 @@ export const cemsTheme = {
     "section": {
       "base": {
         "padding": "var(--spacing-3)"
+      }
+    },
+    "toggle-button": {
+      "base": {
+        "borderRadius": "999px",
+        "backgroundColor": "var(--color-background-surface)",
+        "boxShadow": "inset 0 0 0 1px var(--color-border)",
+        "paddingInline": "var(--spacing-4)",
+        "fontSize": "var(--font-size-sm)",
+        "fontWeight": "500"
+      },
+      "isPressed:true": {
+        "backgroundColor": "var(--color-accent)",
+        "color": "var(--color-on-accent)",
+        "boxShadow": "none"
+      }
+    },
+    "token": {
+      "base": {
+        "borderRadius": "999px"
+      },
+      "size:lg": {
+        "height": "max(44px, 1lh)",
+        "paddingInline": "var(--spacing-4) var(--spacing-2)",
+        "fontSize": "var(--font-size-sm)",
+        "fontWeight": "600"
+      },
+      "color:green": {
+        "backgroundColor": "var(--color-accent-muted)",
+        "color": "var(--color-on-accent-muted)"
+      }
+    },
+    "progress-bar-track": {
+      "base": {
+        "height": "4px",
+        "borderRadius": "2px",
+        "backgroundColor": "var(--color-track)"
+      }
+    },
+    "text-input": {
+      "base": {
+        "backgroundColor": "var(--color-background-surface)"
+      }
+    },
+    "text-area": {
+      "base": {
+        "backgroundColor": "var(--color-background-surface)"
+      }
+    },
+    "list-item": {
+      "base": {
+        "paddingInline": "var(--spacing-4)"
+      }
+    },
+    "bottom-sheet": {
+      "base": {
+        "backgroundColor": "var(--color-background-surface)"
       }
     }
   },

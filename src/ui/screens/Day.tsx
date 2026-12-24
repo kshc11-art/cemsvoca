@@ -1,0 +1,60 @@
+// 하루: 엔진이 준 단계를 그리고 사건을 돌려준다.
+import { useEffect, useMemo, useState } from 'react';
+import { stepOf } from '../../engine/index.ts';
+import { keepAwake } from '../../device/index.ts';
+import { type DayMove, useApp, useAppState } from '../app.ts';
+import { ItemSheet } from '../sheets/ItemSheet.tsx';
+import { Done } from './Done.tsx';
+import { Lines } from './Lines.tsx';
+import { Listen } from './Listen.tsx';
+import { Questions } from './Questions.tsx';
+import { Review } from './Review.tsx';
+import { Role } from './Role.tsx';
+import { Shadow } from './Shadow.tsx';
+import { Tryout } from './Tryout.tsx';
+
+export function Day() {
+  const app = useApp();
+  const { day, snapshot } = useAppState();
+  const [more, setMore] = useState<string | null>(null);
+  useEffect(() => keepAwake(), []);
+  const step = useMemo(() => (day ? stepOf(day) : null), [day]);
+  if (!day || !step) return null;
+
+  const send = (e: DayMove) => app.move(day.seq, e);
+  const onLeave = () => app.show('home');
+  const key = `${day.day}:${day.seq}`;
+  const next = () => send({ type: 'next' });
+
+  switch (step.kind) {
+    case 'review':
+      return (
+        <>
+          <Review
+            key={key} mode="day" screen={step.screen} index={step.index} total={step.total} today={day.day} items={day.items} cards={day.cards}
+            onRecognise={(missed, replayed, t) => send({ type: 'review', missed, replayed, ...t })}
+            onProduce={(result, t) => send({ type: 'produce', result, ...t })}
+            onLookup={(itemId, pos) => send({ type: 'lookup', itemId, pos, line: 0 })}
+            onFlag={() => send({ type: 'flag' })} onMore={setMore} onLeave={onLeave}
+          />
+          <ItemSheet itemId={more} dir={step.screen.dir} onClose={() => setMore(null)} />
+        </>
+      );
+    case 'listen':
+      return <Listen key={key} pack={step.pack} kind={step.again ? 'again' : 'first'} next={step.again ? '이어 따라 말하기' : step.pack.questions?.length ? '질문' : '줄 보기'} onNext={next} onLeave={onLeave} />;
+    case 'questions':
+      return <Questions key={key} pack={step.pack} onDone={(picked) => send({ type: 'answers', picked })} onLeave={onLeave} />;
+    case 'lines':
+      return <Lines key={key} day={day} pack={step.pack} at={step.line} level={snapshot.settings.levels[day.course ?? ''] ?? 1} send={send} onLeave={onLeave} />;
+    case 'shadow':
+      return step.line === 'all'
+        ? <Listen key={key} pack={step.pack} kind="shadow" next="다음 단계" onNext={next} onLeave={onLeave} />
+        : <Shadow key={key} pack={step.pack} at={step.line} onNext={next} onLeave={onLeave} />;
+    case 'role':
+      return <Role key={key} step={step} onResult={(ok) => send({ type: 'role', ok })} onLeave={onLeave} />;
+    case 'tryout':
+      return <Tryout key={key} step={step} today={day.day} onResult={(result) => send({ type: 'tryout', result })} onLeave={onLeave} />;
+    case 'done':
+      return <Done key={key} day={day} summary={step.summary} onMore={() => send({ type: 'more' })} onImport={() => app.show('settings')} onClose={onLeave} />;
+  }
+}

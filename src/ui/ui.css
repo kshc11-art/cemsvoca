@@ -1,0 +1,117 @@
+/* 화면의 모양. 색, 글자 크기, 간격, 모서리는 테마의 변수로만 쓴다. */
+
+.vh {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.text-probe { position: fixed; inline-size: 1px; block-size: 1em; font-size: var(--text-body-size); visibility: hidden; pointer-events: none; }
+.icon { display: block; flex: none; }
+button.pill { border-radius: 999px; font-size: var(--font-size-sm); }
+textarea { resize: none; }
+.num { font-variant-numeric: tabular-nums; }
+
+p, h1, h2, h3, ul, ol, dl, dd, figure { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+
+button.word, .due-main, .option, .leader, .round, .turn-text, .nb-row > button, .item-dirs button {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+:is(button.word, .due-main, .option, .leader, .round, .turn-text, .nb-row > button, .item-dirs button):focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* 늘 밝은 종이와 늘 짙은 초록 위에서는 그 바탕의 글자색을 쓴다. */
+.tag, .receipt-paper {
+  --color-text-primary: var(--color-tag-ink);
+  --color-text-secondary: var(--color-tag-ink-secondary);
+  --color-background-surface: var(--color-tag);
+  --color-border-emphasized: color-mix(in srgb, var(--color-tag-ink) 34%, transparent);
+}
+.home-scene, .gloss, .board { --color-text-primary: var(--color-on-scene); }
+
+/* ── 틀 ─────────────────────────────────────────── */
+
+.frame {
+  --gutter: 20px;
+  display: flex;
+  flex-direction: column;
+  block-size: 100dvh;
+  max-inline-size: 520px;
+  margin-inline: auto;
+  padding-block-start: var(--safe-top);
+  background: var(--color-background-body);
+}
+
+.frame-main {
+  flex: 1;
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.frame-body {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100%;
+  padding: 8px var(--gutter) 16px;
+  animation: enter var(--duration-medium) var(--ease-standard);
+}
+
+.frame-foot {
+  padding: 12px var(--gutter) max(20px, calc(var(--safe-bottom) + 8px));
+  max-block-size: 62dvh;
+  overflow-y: auto;
+}
+
+/* 화면이 막 바뀐 동안의 두 번째 누름은 다음 화면에 닿지 않는다. */
+.frame[data-resting] .frame-foot { pointer-events: none; }
+
+@keyframes enter {
+  from { opacity: 0; transform: translateY(8px); }
+}
+
+.foot-stack { display: grid; gap: 4px; }
+.foot-pair { display: grid; grid-template-columns: auto 1fr; gap: 12px; }
+
+.topbar {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(44px, auto) 1fr minmax(44px, auto);
+  align-items: center;
+  gap: 8px;
+  min-block-size: 52px;
+  padding: 4px 12px;
+}
+
+.topbar-mid { min-inline-size: 0; }
+.topbar-end { display: flex; justify-content: flex-end; padding-inline-end: 8px; }
+.count { font-size: var(--font-size-sm); color: var(--color-text-secondary); white-space: nowrap; }
+
+h1:focus, h2:focus { outline: none; }
+
+.title { font-size: var(--font-size-2xl); font-weight: 700; line-height: 1.36; text-wrap: balance; }
+.step-title { font-size: var(--font-size-sm); font-weight: 500; line-height: 1.4; text-align: center; color: var(--color-text-secondary); }
+.step-title [lang|="zh"] { font-size: var(--font-size-zh-sm); color: var(--color-text-primary); margin-inline-end: 4px; }
+.frame-notebook .step-title, .frame-settings .step-title { font-size: var(--font-size-base); font-weight: 600; color: var(--color-text-primary); }
+
+.label { font-size: var(--font-size-base); font-weight: 600; line-height: 1.4; }
+.note { font-size: var(--font-size-sm); line-height: 1.5; color: var(--color-text-secondary); }
+.ko { font-size: var(--font-size-lg); line-height: 1.55; text-wrap: pretty; }
+.ko-soft { font-size: var(--font-size-base); color: var(--color-text-secondary); }
