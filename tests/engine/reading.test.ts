@@ -1332,3 +1332,26 @@ test('문장 나누기: 달의 약어 뒤의 날짜와 번호 매긴 목록의 �
   const list = planText('Things to bring on the long walk north\n\n1. Pack early and check the weather twice.\n2. Sleep well.\n3. Leave before sunrise and carry enough water for two days.', '', empty(), at(DAY)).packs[0]!;
   assert.deepEqual(list.lines.map((l) => [l.para, l.text]), [[1, 'Things to bring on the long walk north'], [2, '1. Pack early and check the weather twice.'], [3, '2. Sleep well.'], [4, '3. Leave before sunrise and carry enough water for two days.']]);
 });
+
+test('문장 색인: 시작하지 않은 묶음의 교체 문장은 쓰지 않는다. 내장 대화에서는 어떤 순서로 시작해도 문장을 모두 잃는 항목이 없다', () => {
+  const packs = builtin();
+  const [a, b] = packs as [Pack, Pack];
+  // 둘째 묶음의 교체 문장이 첫째 묶음의 항목도 싣고 있다(more): 둘째 묶음을 시작하기 전에는 나오지 않는다
+  const shared = a.items.find((it) => it.kind === 'word')!;
+  b.variants![0] = { ...b.variants![0]!, more: [{ item: shared.id, r: [[0, 1]] }] };
+  const refs = (started: string[]) => (buildIndex(packs, [], new Set(started), []).byItem[shared.id] ?? []).map((s) => s.ref);
+  assert.equal(refs([a.id]).includes(b.variants![0]!.id), false);
+  assert.equal(refs([a.id, b.id]).includes(b.variants![0]!.id), true);
+  assert.deepEqual(buildIndex(packs, [], new Set(), []).byRef, {});
+  // 내장 대화 4편의 모든 조합: 시작한 묶음의 항목은 문장이 하나는 있고, 상황 문구가 있던 항목은 그것도 남는다
+  const fresh = builtin();
+  for (let mask = 1; mask < 16; mask++) {
+    const started = fresh.filter((_, i) => mask & (1 << i));
+    const idx = buildIndex(fresh, [], new Set(started.map((p) => p.id)), []);
+    for (const p of started) for (const it of p.items) {
+      assert.ok((idx.byItem[it.id] ?? []).length > 0, `${mask} ${it.id}`);
+      const cue = p.lines.some((l) => l.spans.some((sp) => sp.item === it.id && sp.cue));
+      if (cue) assert.ok(idx.byItem[it.id]!.some((s) => s.spans.some((sp) => sp.item === it.id && sp.cue)), `${mask} ${it.id} 상황 문구`);
+    }
+  }
+});

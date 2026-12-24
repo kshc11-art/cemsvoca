@@ -36,8 +36,9 @@ export function buildIndex(packs: Pack[], variants: Variant[], started: Set<stri
   const all: Variant[] = [];
   for (const p of packs) {
     for (const it of p.items) langOfItem[it.id] ??= p.lang;
-    all.push(...(p.variants ?? []));
     if (!started.has(p.id) || p.heldOut) continue;
+    // 교체 문장도 시작한 묶음의 것만 쓴다(5.3): 뒤의 과의 문장은 모르는 말이 가득하다
+    all.push(...(p.variants ?? []));
     for (const line of p.lines) add(lineSentence(p, line));
   }
   for (const v of [...all, ...variants]) {
