@@ -80,11 +80,11 @@ function takeBack(d: DayState, pack: Pack, line: Line, r: Range[], keep?: string
       any = true;
       continue;
     }
-    // 오늘 같은 글의 다른 곳에서도 선택했으면 카드는 남고 처음 묻는 문장이 그곳으로 옮겨 간다
-    const other = pack.lines.find((l) => l !== line && l.spans.some((x) => x.item === sp.item && d.looked.includes(pickedKey(pack, l, x.item, x.r))));
+    // 오늘 같은 글의 다른 곳(같은 줄의 다른 자리도)에서도 선택했으면 카드는 남고, 다른 줄이면 처음 묻는 문장이 그곳으로 옮겨 간다
+    const other = pack.lines.find((l) => l.spans.some((x) => x !== sp && x.item === sp.item && d.looked.includes(pickedKey(pack, l, x.item, x.r))));
     if (other) {
       if (made) drop(sp);
-      putCard(d, { ...card, srcRef: lineRef(pack.id, other.id) });
+      if (other !== line) putCard(d, { ...card, srcRef: lineRef(pack.id, other.id) });
       any = true;
       continue;
     }

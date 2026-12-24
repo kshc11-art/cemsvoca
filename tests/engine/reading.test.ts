@@ -1202,3 +1202,19 @@ test('뜻이 겹치는지: 조각 하나가 같거나 한쪽이 다른 쪽을 �
   assert.deepEqual([same('돈', '돈; 금전'), same('마시다', '(음료를) 마시다'), same('원하다, 바라다', '바라다'), same('주소', '주소지')], [true, true, true, true]);
   assert.deepEqual([same('주소', '연설하다'), same('원하다', '~해야 한다'), same('', '돈'), same('가', '가다')], [false, false, false, false]);
 });
+
+test('같은 줄의 두 자리에서 같은 말을 선택하고 한 자리를 거두면 카드는 남는다', () => {
+  const w = world([]);
+  w.s.settings.courses = [EN];
+  w.s.packs.push(...planText('The harbour was grey at dawn and the harbour was gold by noon, and nobody on the quay could say which of the two they liked better.', '', w.s, at(DAY - 1)).packs);
+  let d = startDay(w.s, at(DAY));
+  const text = w.s.packs[0]!.lines[0]!.text;
+  const [a, b] = [text.indexOf('harbour'), text.lastIndexOf('harbour')];
+  const send = (e: object) => { d = dispatch(d, { ...e, at: d.seq } as Parameters<typeof dispatch>[1], at(DAY, d.seq + 1)); save(w, d.changes); };
+  send({ type: 'pick', line: 0, sense: { from: 'dict', lemma: 'harbour', ko: '항구', kind: 'word', r: [[a, a + 7]], newId: 'en:harbour:d1' }, rank: 0 });
+  send({ type: 'pick', line: 0, sense: { from: 'mine', lemma: 'harbour', ko: '항구', kind: 'word', r: [[b, b + 7]], itemId: 'en:harbour:d1' }, rank: 0 });
+  send({ type: 'unpick', line: 0, word: [b, b + 7] });
+  assert.deepEqual([w.s.cards.map((c) => c.itemId), w.s.packs[0]!.lines[0]!.spans.length], [['en:harbour:d1'], 1]);
+  send({ type: 'unpick', line: 0, word: [a, a + 7] });
+  assert.deepEqual([w.s.cards, w.s.packs[0]!.lines[0]!.spans], [[], []]);
+});
