@@ -102,6 +102,8 @@ export function planUpload(rec: Recognized[], tables: Table[], opts: UploadOptio
   const sheets: Upload['sheets'] = [];
   /** 같은 열쇠의 행: 뜻 번호를 나온 순서로 주고, 같은 뜻의 되풀이를 가린다 */
   const seen = new Map<string, { sense: number; read: string; ko: string }[]>();
+  /** 정리본에 있는 말: ID에서 뜻 번호를 뗀 것 */
+  const cleanKeys = new Set(Object.entries(opts.known).filter(([, k]) => k.clean).map(([id]) => id.replace(/\d+$/, '')));
   // 개선본 엑셀은 줄마다 ID가 있다. 같은 단어의 ID만 믿고, 그 번호는 ID 없는 줄에 주지 않는다
   const idIn = (value: string, key: string) => {
     const at = value.lastIndexOf(':u');
@@ -188,7 +190,9 @@ export function planUpload(rec: Recognized[], tables: Table[], opts: UploadOptio
       seen.set(mapKey, list);
       const id = libId(lang, cls, key, sense);
       const old = opts.known[id];
-      if (old?.clean) { skip('in-clean'); continue; }
+      // ID 열이 없는 시트(원래 워크북)의 행은 정리본에 같은 말이 있으면 다른 뜻 번호로 넣지 않는다: 정리본이 그 말의 뜻을 정했다.
+      // ID 열이 있는 시트(개선본)에서 ID를 비운 줄은 사람이 새로 넣은 뜻이므로 남은 번호를 받는다
+      if (old?.clean || (idAt === undefined && cleanKeys.has(libId(lang, cls, key, 0).slice(0, -1)))) { skip('in-clean'); continue; }
 
       const ex: LibExample[] = [];
       const why = new Set<UploadProblem>();

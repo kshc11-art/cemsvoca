@@ -130,7 +130,12 @@ function inDeck(s: Snapshot, f: Filter, x: Ctx, today: number): boolean {
   const deck = f.deck === undefined ? undefined : (s.decks ?? []).find((d) => d.id === f.deck);
   if (!deck) return f.deck === undefined;
   if (deck.kind === 'filter') return GROUPS.every((g) => g(deck.filter ?? {}, x, today));
-  if (deck.kind === 'words') return deck.query !== undefined && isLib(x.met.item) && matchTags(x.met.item.tags ?? [], deck.query);
+  if (deck.kind === 'words') {
+    if (!deck.query) return false;
+    // 묶음의 항목으로 합쳐진 낱말은 그 묶음의 항목으로 보인다
+    const q = deck.query;
+    return (isLib(x.met.item) && matchTags(x.met.item.tags ?? [], q)) || s.items.some((it) => it.aliasOf === x.met.item.id && isLib(it) && matchTags(it.tags ?? [], q));
+  }
   return x.met.packs.some((p) => (deck.packIds ? deck.packIds.includes(p.id) : courseOf(p) === deck.course));
 }
 
@@ -217,7 +222,7 @@ export function addToReview(s: Snapshot, itemIds: string[], c: Clock): Changes {
     const dir: Dir = pack.kind === 'reading' ? 'read' : 'listen';
     if (s.cards.some((k) => k.itemId === itemId && k.dir === dir)) continue;
     const line = pack.lines.find((l) => l.spans.some((sp) => sp.item === itemId));
-    cards.push({ itemId, dir, status: 'candidate', priority: 2, evidenceAt: [today], srcRef: line ? lineRef(pack.id, line.id) : undefined, reps: 0, lapses: 0, shown: {} });
+    cards.push({ itemId, dir, status: 'candidate', priority: 2, pinned: true, evidenceAt: [today], srcRef: line ? lineRef(pack.id, line.id) : undefined, reps: 0, lapses: 0, shown: {} });
   }
   return changesOf({ cards });
 }

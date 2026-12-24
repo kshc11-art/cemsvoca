@@ -33,7 +33,8 @@ export function gloss(sentence: Sentence, itemId: string, pos: number | undefine
 
 /** 14일 동안 카드가 되지 못한 후보(5.9) */
 export function expired(card: Card, today: number, days: DayRecord[]): boolean {
-  if (card.status !== 'candidate') return false;
+  // 사람이 직접 넣은 후보는 카드가 될 때까지 지우지 않는다
+  if (card.status !== 'candidate' || card.pinned) return false;
   const from = Math.max(...card.evidenceAt, -Infinity);
   // 쉬는 날에는 아무것도 쌓이지 않으므로(5.10) 학습한 날만 센다. 달력으로 세면 2주를 쉰 날 후보가 모두 사라진다
   return days.filter((r) => r.day > from && r.day < today).length >= CANDIDATE_DAYS;
@@ -43,7 +44,7 @@ const kindRank = (items: Record<string, Item>, c: Card) => (items[c.itemId]?.kin
 const byKey = (a: Card, b: Card) => (cardKey(a) < cardKey(b) ? -1 : 1);
 
 /** 5.4의 대상 목록: 예정일이나 확인일이 된 카드(기억 확률이 낮은 순), 이어서 후보(5.9의 순서). 새 항목의 순서를 정하는 곳은 여기 하나다 */
-export function reviewQueue(cards: Card[], items: Record<string, Item>, today: number, deck?: { lib: (c: Card) => boolean; quota: number; focus?: Set<string> }): Card[] {
+export function reviewQueue(cards: Card[], items: Record<string, Item>, today: number, deck?: { own: (c: Card) => boolean; ahead: (c: Card) => boolean; quota: number; focus?: Set<string> }): Card[] {
   const due = cards
     .filter((c) => isDue(c, today) && items[c.itemId])
     .sort((a, b) => retrievability(a, today) - retrievability(b, today) || byKey(a, b));
@@ -61,8 +62,11 @@ export function reviewQueue(cards: Card[], items: Record<string, Item>, today: n
     );
   if (!deck) return [...due, ...fresh];
   // 낱말 덱이 켜진 날(5.17): 써 보기에서 막힌 것, 낱말 덱의 오늘 몫, 나머지. 몫을 넘는 덱의 후보는 오늘 내지 않는다
-  const first = fresh.filter((c) => c.priority === 1 && !deck.lib(c));
-  const own = fresh.filter((c) => deck.lib(c)).slice(0, deck.quota);
-  const rest = fresh.filter((c) => c.priority !== 1 && !deck.lib(c));
+  // own: 켜진 덱과 같은 언어의 자료실 낱말. ahead: 그 밖에 사람이 직접 넣은 것(앞 덱이나 다른 언어에서 모른다고 한 낱말, 복습에 넣기).
+  // 직접 넣은 것은 덱의 몫에 묶이지 않고 먼저 나온다. 덱을 바꾸거나 꺼도 남지 않게 하기 위함이다
+  const others = fresh.filter((c) => !deck.own(c));
+  const first = others.filter((c) => c.priority === 1 || deck.ahead(c));
+  const own = fresh.filter((c) => deck.own(c)).slice(0, deck.quota);
+  const rest = others.filter((c) => c.priority !== 1 && !deck.ahead(c));
   return [...due, ...first, ...own, ...rest];
 }

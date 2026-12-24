@@ -8,7 +8,7 @@ import { must } from './util.ts';
 /** 낱말 확인을 이어 갈지: 확인할 낱말이 있고, 기다리는 후보가 하루 몫의 2배가 안 되고, 시간이 남았을 때 */
 export function checkOpen(d: DayState): boolean {
   const k = d.check;
-  return k !== undefined && !d.more && k.at < k.feed.length && k.pending < 2 * Math.max(1, k.quota) && k.secs < k.budget;
+  return k !== undefined && !d.more && k.at < k.feed.length && k.pending < (k.limit ?? 2 * Math.max(1, k.quota)) && k.secs < k.budget;
 }
 
 /** 지금 확인할 낱말. 낱말 확인 단계가 아니면 null */
@@ -32,6 +32,8 @@ export function checkEvent(d: DayState, e: DayEvent, _c: Clock): boolean {
   d.items[item.id] = item;
   (d.changes.items ??= []).push(item);
   (d.changes.variants ??= []).push(...variants);
+  // 열쇠, 읽기, 뜻이 같은 다른 행은 이 낱말로 합쳐 함께 만난 것이 된다
+  for (const twin of k.twins?.[entry.id] ?? []) d.changes.items.push({ ...promote(twin, k.src, d.day).item, aliasOf: item.id });
   if (!e.known) {
     putCard(d, libCandidate(item.id, k.deck.dir ?? naturalDir(entry.lang), d.day, must(variants[0]).id));
     d.tally.added++;

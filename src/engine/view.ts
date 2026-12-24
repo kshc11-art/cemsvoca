@@ -8,7 +8,7 @@ import { holdsOnMiss } from './grading.ts';
 import { cardsOn, returnDay, startDay, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
 import { notebookCounts } from './notebook.ts';
-import { WORDS, deckReviewSecs, finishOf, libTally, wordsDeck } from './decks.ts';
+import { WORDS, deckReviewSecs, finishOf, lateOf, libTally, wordsDeck } from './decks.ts';
 
 /** 지금 보여 줄 화면 */
 export function stepOf(d: DayState): Step {
@@ -160,15 +160,22 @@ export function homeSummary(s: Snapshot, c: Clock): {
   const wd = wordsDeck(s);
   let words: { id: string; name: string; met: number; total: number; targetDay?: number; lateDays: number } | null = null;
   let checkSecs = 0;
-  if (wd?.query && d.check) {
+  if (wd?.query) {
     const k = d.check;
-    const n = s.counts?.[wd.id] ?? { total: k.feed.length, unseen: k.feed.length };
+    const st = s.status?.[wd.id];
+    const fed = s.feed?.[wd.id]?.length ?? 0;
+    const n = st ?? s.counts?.[wd.id] ?? { total: fed, unseen: fed };
     const t = libTally({ ...s, cards: cardsOn(s, day) }, wd.query.lang);
-    const finish = finishOf(s, wd, t.waiting + n.unseen * t.rate, day, deckReviewSecs(s, d.course !== null));
-    words = { id: wd.id, name: wd.name, met: n.total - n.unseen, total: n.total, lateDays: wd.targetDay === undefined ? 0 : Math.max(0, finish - wd.targetDay) };
+    // 늦은 날은 덱 시트와 같은 수다: 실어 준 deckStatus가 있으면 그것, 없으면 언어 전체의 수로 어림
+    const remain = t.waiting + n.unseen * t.rate;
+    const late = st ? st.lateDays : lateOf(wd, remain, finishOf(s, wd, remain, day, deckReviewSecs(s, d.course !== null)));
+    words = { id: wd.id, name: wd.name, met: n.total - n.unseen, total: n.total, lateDays: late };
     if (wd.targetDay !== undefined) words.targetDay = wd.targetDay;
-    const need = Math.ceil(Math.max(0, 2 * Math.max(1, k.quota) - k.pending) / Math.max(0.1, t.rate));
-    checkSecs = Math.min(k.budget, Math.min(k.feed.length, need) * WORDS.checkSecs);
+    // 낱말 확인을 마친 날에는 남은 시간이 없다
+    if (k) {
+      const need = Math.ceil(Math.max(0, (k.limit ?? 2 * Math.max(1, k.quota)) - k.pending) / Math.max(0.1, t.rate));
+      checkSecs = Math.min(k.budget, Math.min(k.feed.length, need) * WORDS.checkSecs);
+    }
   }
   return {
     course: d.course,

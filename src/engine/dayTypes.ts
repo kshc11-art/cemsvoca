@@ -229,6 +229,10 @@ export type DayCheck = {
   /** 오늘의 새 카드 몫, 기다리는 후보 수, 확인에 쓸 시간과 쓴 시간(초) */
   quota: number;
   pending: number;
+  /** 기다리는 후보가 이 수에 닿으면 확인을 멈춘다: 실제로 카드가 되는 속도의 2배. 없으면 몫의 2배 */
+  limit?: number;
+  /** 열쇠, 읽기, 뜻이 같은 다른 행: 앞의 행을 확인하면 함께 만난 것이 된다 */
+  twins?: Record<string, LibEntry[]>;
   budget: number;
   secs: number;
 };
