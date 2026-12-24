@@ -126,6 +126,14 @@ test('줄 보기에서 잘못 연 뜻: [취소]하면 복습 대상에서 빠지
   assert.equal(await page.locator('.count').textContent(), at);
   await page.waitForTimeout(60);
   assert.deepEqual(await cards(), []);
+  assert.ok(await page.evaluate(() => document.activeElement.matches('.gloss')), '초점이 뜻에 남는다');
+  // [취소]를 잘못 눌렀으면 다시 열어 되돌린다
+  const word = page.locator('.turn-now button.word').last();
+  await word.tap();
+  await word.tap();
+  await page.locator('.gloss-when', { hasText: '내일부터 복습' }).waitFor();
+  await page.waitForTimeout(60);
+  assert.equal((await cards()).length, 1);
   await press(page, '다음 줄');
   await settled(page);
   assert.notEqual(await page.locator('.count').textContent(), at);

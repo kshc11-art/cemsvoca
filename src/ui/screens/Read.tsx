@@ -5,7 +5,7 @@ import { IconButton } from '@astryxdesign/core/IconButton';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { useAnnounce } from '@astryxdesign/core/hooks';
 import type { DayState, Lookup, Pack, Range, ReadStep, Sense } from '../../engine/index.ts';
-import { cardKey, wordsOf } from '../../engine/index.ts';
+import { canTakeBack, cardKey, wordsOf } from '../../engine/index.ts';
 import { type DayMove, useApp, useAppState } from '../app.ts';
 import { langName, langTag, num, titleTag } from '../format.ts';
 import { Icon } from '../icons.tsx';
@@ -16,7 +16,7 @@ import { lastRead, type LineMark, type Look, markedPieces, savedPlace, savePlace
 import { sound, soundTrouble, useSound } from '../sound.ts';
 import { StepTop } from './StepTop.tsx';
 
-type Send = (e: DayMove) => void;
+type Send = (e: DayMove) => DayState | null;
 
 // ── 글과 뜻 쪽지 ─────────────────────────────────────
 
@@ -27,6 +27,12 @@ type Opened = { line: number; at: number; r: Range[]; look: Lookup | null };
 const GAP = 10;
 /** 손가락이 글자를 살짝 비껴도 그 단어로 본다(px) */
 const NEAR = 16;
+
+/** 쪽지를 마지막으로 누른 자리와 때 */
+let slipTap = { x: 0, y: 0, at: -Infinity };
+const SECOND_MS = 500;
+/** 쪽지의 단추를 두 번 누르면 쪽지는 첫 번째에 닫히고 두 번째는 그 뒤에 있던 것에 닿는다. 같은 자리를 바로 다시 누른 것은 받지 않는다 */
+const isSecondTap = (e: MouseEvent): boolean => performance.now() - slipTap.at < SECOND_MS && Math.hypot(e.clientX - slipTap.x, e.clientY - slipTap.y) < NEAR;
 
 /** 줄의 글자 위치 → 화면의 범위. 줄은 여러 토막으로 그려져 있을 수 있다 */
 function rangeIn(box: HTMLElement, line: number, [from, to]: Range): globalThis.Range | null {
@@ -77,7 +83,9 @@ function Passage({ day, pack, rows, send, children, onLook }: PassageProps) {
   const [opened, setOpened] = useState<Opened | null>(null);
   const announce = useAnnounce();
   const turn = useRef(0);
-  const close = useCallback(() => { turn.current++; setOpened(null); }, []);
+  /** 방금 누른 뜻을 엔진이 받지 않았다 */
+  const [isRefused, setRefused] = useState(false);
+  const close = useCallback(() => { turn.current++; setOpened(null); setRefused(false); }, []);
   const isOpened = opened !== null;
   useEffect(() => { onLook?.(isOpened); }, [isOpened, onLook]);
   // 글의 바깥(여백, 제목)을 눌러도 닫힌다.
@@ -95,7 +103,7 @@ function Passage({ day, pack, rows, send, children, onLook }: PassageProps) {
     const kinds = new Map(pack.items.map((it) => [it.id, it.kind]));
     const lookOf = (id: string): Look | null => {
       const card = day.cards[cardKey({ itemId: id, dir: 'read' })];
-      if (day.looked.includes(id) || card?.srcRef?.startsWith(`${pack.id}/`)) return 'picked';
+      if (day.acts?.some((a) => a.key === cardKey({ itemId: id, dir: 'read' }) && a.ref.startsWith(`${pack.id}/`)) || card?.srcRef?.startsWith(`${pack.id}/`)) return 'picked';
       return card || lost.has(id) ? 'met' : kinds.get(id) === 'expr' ? 'found' : null;
     };
     const unknown = day.progress[pack.id]?.unknown ?? [];
@@ -103,11 +111,12 @@ function Passage({ day, pack, rows, send, children, onLook }: PassageProps) {
       ...line.spans.flatMap((sp): LineMark[] => { const look = lookOf(sp.item); return look ? [{ key: sp.item, r: sp.r, look }] : []; }),
       ...unknown.filter((u) => u.line === line.id).map((u): LineMark => ({ key: `?${u.r[0]}`, r: [u.r], look: 'unknown' })),
     ]);
-  }, [pack, day.looked, day.cards, day.progress, lost]);
+  }, [pack, day.acts, day.cards, day.progress, lost]);
 
   const open = async (line: number, r: Range) => {
     if (opened && opened.line === line && opened.r.some(([a, b]) => a <= r[0] && r[1] <= b)) return close();
     const mine = ++turn.current;
+    setRefused(false);
     // 누른 단어는 먼저 칠하고, 뜻을 찾은 후에 쪽지를 연다. 쪽지의 크기가 열린 후에 바뀌지 않는다.
     setOpened({ line, at: r[0], r: [r], look: null });
     // 선택하지 않고 닫아도 찾아본 것이다.
@@ -116,7 +125,9 @@ function Passage({ day, pack, rows, send, children, onLook }: PassageProps) {
     if (mine === turn.current) setOpened({ line, at: r[0], r: look.senses[0]?.r ?? [r], look });
   };
   const onTap = (e: MouseEvent) => {
-    if ((e.target as Element).closest('.slip, button')) return;
+    const target = e.target as Element;
+    if (target.closest('.slip')) slipTap = { x: e.clientX, y: e.clientY, at: performance.now() };
+    if (target.closest('.slip, button') || isSecondTap(e)) return;
     const word = wordAt(box.current!, pack, e.clientX, e.clientY);
     if (word) void open(word.line, word.r);
     else close();
@@ -130,21 +141,19 @@ function Passage({ day, pack, rows, send, children, onLook }: PassageProps) {
     const word = wordsOf(pack.lines[line]!.text).find((t) => t.end > Number(mark.dataset.mark));
     if (word) void open(line, [word.at, word.end]);
   };
-  const pick = (sense: Sense, rank: number) => {
-    send({ type: 'pick', line: opened!.line, sense, rank });
-    announce(`${sense.lemma} ${sense.ko} 내일부터 복습`);
+  /** 엔진이 받았을 때만 기록되었다고 말하고 닫는다. 받지 않으면 하루가 그대로 돌아온다 */
+  const put = (e: DayMove, said: string) => {
+    const before = app.get().day;
+    if (send(e) === before) {
+      setRefused(true);
+      return announce('기록 안 됨');
+    }
+    announce(said);
     close();
   };
-  const undo = (word: Range) => {
-    send({ type: 'unpick', line: opened!.line, word });
-    announce('취소');
-    close();
-  };
-  const write = (r: Range, ko: string) => {
-    send({ type: 'gloss', line: opened!.line, r, lemma: '', ko });
-    announce(ko ? `${ko} 내일부터 복습` : '표시');
-    close();
-  };
+  const pick = (sense: Sense, rank: number) => put({ type: 'pick', line: opened!.line, sense, rank }, `${sense.lemma} ${sense.ko} 내일부터 복습`);
+  const undo = (word: Range) => put({ type: 'unpick', line: opened!.line, word }, '취소');
+  const write = (r: Range, ko: string) => put({ type: 'gloss', line: opened!.line, r, lemma: '', ko }, ko ? `${ko} 내일부터 복습` : '표시');
 
   return (
     <div className="passage" ref={box} onClick={onTap} onKeyDown={onKey}>
@@ -168,7 +177,7 @@ function Passage({ day, pack, rows, send, children, onLook }: PassageProps) {
       {children}
       {opened?.look && (
         <Slip
-          key={`${opened.line}:${opened.at}`} box={box} line={opened.line} r={opened.r} word={wordRange(pack, opened)} look={opened.look} chosen={chosenAt(day, pack, opened, (word) => app.canMove({ type: 'unpick', line: opened.line, word }))}
+          key={`${opened.line}:${opened.at}`} box={box} line={opened.line} r={opened.r} word={wordRange(pack, opened)} look={opened.look} chosen={chosenAt(day, pack, opened)} isRefused={isRefused}
           noteOf={(s) => senseNote(s, day)} onPick={pick} onUndo={undo} onWrite={write} onClose={close}
         />
       )}
@@ -181,15 +190,16 @@ const wordRange = (pack: Pack, { line, at }: Opened): Range => {
   return [word.at, word.end];
 };
 
-type Chosen = { ids: Set<string>; /** 거둘 수 있는 것: 아직 카드가 되지 않은 선택, 뜻 없는 표시 */ undo: '선택 취소' | '표시 취소' | null };
+type Chosen = { ids: Set<string>; undo: '선택 취소' | '표시 취소' | null };
 
-/** 이 단어에서 전에 선택한 뜻과 표시. canUndo: 거둘 것이 있는지는 엔진에 묻는다(다른 글이나 덱에서 기다리는 말의 표시, 오늘의 몰랐음까지) */
-function chosenAt(day: DayState, pack: Pack, opened: Opened, canUndo: (word: Range) => boolean): Chosen {
+/** 이 자리에서 선택한 뜻과 표시. 무엇이 이 자리의 선택인지는 엔진의 규칙(canTakeBack)을 항목마다 묻는다 */
+function chosenAt(day: DayState, pack: Pack, opened: Opened): Chosen {
   const line = pack.lines[opened.line]!;
   const word = wordRange(pack, opened);
-  const here = line.spans.filter((sp) => sp.r.some(([a, b]) => a < word[1] && word[0] < b)).map((sp) => sp.item);
-  const ids = new Set(here.filter((id) => day.looked.includes(id) || day.cards[cardKey({ itemId: id, dir: 'read' })]?.srcRef?.startsWith(`${pack.id}/`)));
-  return { ids, undo: !canUndo(word) ? null : ids.size ? '선택 취소' : '표시 취소' };
+  const isHere = (spans: typeof line.spans) => canTakeBack(day, { ...pack, lines: pack.lines.with(opened.line, { ...line, spans }) }, opened.line, word);
+  const ids = new Set(line.spans.filter((sp) => isHere([sp])).map((sp) => sp.item));
+  const isMarked = (day.progress[pack.id]?.unknown ?? []).some((u) => u.line === line.id && u.r[0] === word[0]);
+  return { ids, undo: ids.size ? '선택 취소' : isMarked ? '표시 취소' : null };
 }
 
 /** 이미 복습에 있는 뜻이면 다음에 나오는 때, 사전의 뜻이면 '사전' */
@@ -201,12 +211,12 @@ function senseNote(sense: Sense, day: DayState): string | null {
 }
 
 type SlipProps = {
-  box: React.RefObject<HTMLDivElement | null>; line: number; r: Range[]; word: Range; look: Lookup; chosen: Chosen;
+  box: React.RefObject<HTMLDivElement | null>; line: number; r: Range[]; word: Range; look: Lookup; chosen: Chosen; isRefused: boolean;
   noteOf: (sense: Sense) => string | null; onPick: (sense: Sense, rank: number) => void; onUndo: (word: Range) => void; onWrite: (r: Range, ko: string) => void; onClose: () => void;
 };
 
 /** 뜻 쪽지: 누른 줄의 아래에, 자리가 없으면 위에 놓는다. 어느 쪽이든 그 줄은 가리지 않고 글은 움직이지 않는다 */
-function Slip({ box, line, r, word, look, chosen, noteOf, onPick, onUndo, onWrite, onClose }: SlipProps) {
+function Slip({ box, line, r, word, look, chosen, isRefused, noteOf, onPick, onUndo, onWrite, onClose }: SlipProps) {
   const slip = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ isAbove: boolean; y: number; room: number } | null>(null);
   const [isAll, setAll] = useState(false);
@@ -243,6 +253,7 @@ function Slip({ box, line, r, word, look, chosen, noteOf, onPick, onUndo, onWrit
         <span className="slip-word" lang="en" data-learn>{head}</span>
         <IconButton label="닫기" icon={<Icon name="close" size={18} />} variant="ghost" size="sm" onClick={onClose} />
       </div>
+      {isRefused && <p className="slip-refused" role="alert">기록 안 됨</p>}
       {isWriting ? (
         <form className="slip-write" onSubmit={(e) => { e.preventDefault(); if (ko.trim()) onWrite(word, ko.trim()); }}>
           <TextInput label="뜻" isLabelHidden placeholder={`${look.word}의 뜻`} value={ko} onChange={setKo} width="100%" hasAutoFocus autoCapitalize="off" enterKeyHint="done" data-learn />
@@ -383,7 +394,7 @@ export function Read({ day, step, send, onLeave }: ReadProps) {
         <Title className="read-title"><span lang={titleTag(pack.title)} data-learn>{pack.title}</span></Title>
         <p className="read-meta">{[again && '다시 읽기', `${num(words)}단어`, lastWpm && `지난번 분당 ${lastWpm}단어`].filter(Boolean).join(' · ')}</p>
         <Passage day={day} pack={pack} rows={paras} send={send} onLook={setLooking} />
-        <Button label="다 읽음" size="lg" variant="primary" width="100%" onClick={() => finish()} />
+        <Button label="다 읽음" size="lg" variant="primary" width="100%" onClick={(e) => { if (!isSecondTap(e)) finish(); }} />
       </div>
     </Frame>
   );

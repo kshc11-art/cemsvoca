@@ -158,6 +158,69 @@ test('읽은 시간은 쪽지가 열린 동안과 화면을 떠난 동안을 빼
   assert.ok((await place()) - stopped < 700, '쪽지가 열린 시간은 세지 않는다');
 });
 
+test('쪽지의 단추를 두 번 눌러도 그 뒤에 있던 [다 읽음]이 눌리지 않는다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await begin(page, english());
+  await addText(page, ARTICLE);
+  await onlyReading(page);
+  await press(page, '오늘 시작');
+  await settled(page);
+  for (const gap of [80, 250, 400]) {
+    await tapWord(page, 'ladder', { scroll: false });
+    await slip(page).locator('.sense').first().tap();
+    await slip(page).waitFor({ state: 'detached' });
+    await page.waitForTimeout(600);
+    await tapWord(page, 'ladder', { scroll: false });
+    const undo = slip(page).getByRole('button', { name: '선택 취소' });
+    await undo.waitFor();
+    const [over, under] = [await undo.boundingBox(), await page.getByRole('button', { name: '다 읽음' }).boundingBox()];
+    const [x, y] = [over.x + over.width / 2, Math.max(over.y, under.y) + 6];
+    assert.ok(y < Math.min(over.y + over.height, under.y + under.height), '[선택 취소]가 [다 읽음] 위에 있다');
+    await page.touchscreen.tap(x, y);
+    await page.waitForTimeout(gap);
+    await page.touchscreen.tap(x, y);
+    await page.waitForTimeout(300);
+    assert.equal(await where(page), 'read', `${gap}ms 뒤의 두 번째 누름`);
+  }
+  await page.waitForTimeout(400);
+  await press(page, '다 읽음');
+  await settled(page);
+  assert.notEqual(await where(page), 'read', '쉬고 누르면 된다');
+});
+
+test('기록되지 않은 선택은 내일부터 복습이라 하지 않고, 쪽지가 열린 채로 알린다', LIMIT, async () => {
+  const phone = await kit.phone();
+  let page = await phone.open();
+  await begin(page, english());
+  await addText(page, ARTICLE);
+  await onlyReading(page);
+  await press(page, '오늘 시작');
+  await settled(page);
+  await page.waitForTimeout(60);
+  // 하루가 싣지 않은 카드라고 적혀 있는데 그 카드가 없는 경우: 엔진이 선택을 받지 않는다
+  await page.evaluate(() => new Promise((done, fail) => {
+    const open = indexedDB.open('cems');
+    open.onsuccess = () => {
+      const store = open.result.transaction('running', 'readwrite').objectStore('running');
+      store.get('day').onsuccess = (e) => { const row = e.target.result; row.state.elsewhere = ['en:harbour:uw1|read']; store.put(row); };
+      store.transaction.oncomplete = () => { open.result.close(); done(); };
+      store.transaction.onabort = () => fail(store.transaction.error);
+    };
+  }));
+  page = await goBack(phone, page);
+  await page.evaluate(() => { window.said = []; new MutationObserver(() => { for (const el of document.querySelectorAll('[aria-live]')) if (el.textContent) window.said.push(el.textContent); }).observe(document.body, { subtree: true, childList: true, characterData: true }); });
+  await tapWord(page, 'harbour');
+  await slip(page).locator('.sense', { hasText: '항구' }).first().tap();
+  await slip(page).getByText('기록 안 됨').waitFor();
+  await audit(page, '받지 않은 선택');
+  assert.equal(await page.locator('.mark[data-look="picked"]').count(), 0);
+  assert.deepEqual(await rowsIn(page, 'cards'), []);
+  assert.ok(!(await page.evaluate(() => window.said)).some((t) => /내일부터 복습/.test(t)));
+  await slip(page).getByRole('button', { name: '닫기' }).tap();
+  await slip(page).waitFor({ state: 'detached' });
+});
+
 test('쪽지가 열리면 초점이 그 안으로 가고, Esc로 닫으면 누른 표현으로 돌아온다', LIMIT, async () => {
   const phone = await kit.phone();
   const page = await phone.open();
@@ -551,6 +614,28 @@ test('이미 복습에 있는 말을 잘못 선택하면 [선택 취소]가 표�
   await tapWord(page, 'harbour');
   await slip(page).locator('.sense').first().waitFor();
   assert.equal(await slip(page).getByRole('button', { name: '선택 취소' }).count(), 0);
+  await slip(page).getByRole('button', { name: '닫기' }).tap();
+  await slip(page).waitFor({ state: 'detached' });
+  // 잘못 거두었으면 그날 다시 선택할 수 있다. 넣을 때부터 걸려 있던 말도 같다
+  await choose();
+  assert.deepEqual([await picked(), (await harbour()).s === known.s], [['harbour'], false]);
+  await tapWord(page, 'harbour');
+  await press(page, '선택 취소');
+  await readTo(page, 'done');
+  await press(page, '닫기');
+  await settled(page);
+  await addText(page, { title: 'After Learning', text: ARTICLE.text.replace(ARTICLE.title, 'After Learning') });
+  page = await nextDay(phone, page, 27);
+  await goOn(page, 'read');
+  const held = await harbour();
+  assert.deepEqual(await page.locator('.mark[data-look="met"]').allTextContents(), ['harbour']);
+  for (let i = 0; i < 2; i++) {
+    await choose();
+    assert.deepEqual(await picked(), ['harbour'], `${i + 1}번째 선택`);
+    await tapWord(page, 'harbour');
+    await press(page, '선택 취소');
+    assert.deepEqual([await picked(), await harbour()], [[], held]);
+  }
 });
 
 test('견본으로 해 보기: 처음에는 글 한 편을 붙여 넣은 글과 같은 길로 읽어 본다', LIMIT, async () => {

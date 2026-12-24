@@ -73,7 +73,7 @@ export function Home() {
         foot={
           <div className="foot-stack">
             {isDone ? <Button label={day ? '오늘 기록' : '더 하기'} size="lg" variant="secondary" width="100%" onClick={() => app.openDay()} />
-              : <Button label={isGoing ? '이어 하기' : '오늘 시작'} size="lg" variant="primary" width="100%" isDisabled={!course && !words && !home.dueItems && !waiting(snapshot, today)} onClick={() => app.openDay()} />}
+              : <Button label={isGoing ? '이어 하기' : '오늘 시작'} size="lg" variant="primary" width="100%" isDisabled={!course && !words && !home.dueItems && !home.newItems} onClick={() => app.openDay()} />}
             {open && <Button label="오늘은 여기까지" size="md" variant="ghost" width="100%" onClick={() => app.endDay(open.seq)} />}
           </div>
         }
@@ -93,7 +93,7 @@ export function Home() {
         <section className="home-plan" aria-label="오늘 분량">
           <div className="home-sum">
             <h2>{isDone ? '오늘 완료' : isGoing ? '남은 시간' : '오늘'}{total > 0 && ` ${total}분`}</h2>
-            <Counts list={isDone ? [['내일 기한', ahead], ['대기', waiting(snapshot, today + 1)]] : [['오늘 기한', home.notebook.due], ['새 표현', waiting(snapshot, today)]]} isEmpty={home.notebook.all === 0} />
+            <Counts list={isDone ? [['내일 기한', ahead], ['대기', waiting(snapshot, today + 1)]] : [['오늘 기한', home.notebook.due], ['새 표현', home.newItems]]} isEmpty={home.notebook.all === 0} />
           </div>
           <ul className="timebar">
             {parts.map(({ part, name }) => (
