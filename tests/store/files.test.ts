@@ -435,6 +435,42 @@ test('설정으로 들어온 열쇠는 저장하지 않고, 복원은 이 기기
   assert.equal(await app.secrets.get('github'), KEY);
 });
 
+test('열쇠 지우기: 줄이 없어진다. 저장 공간이 차 있어도 지워지고, 지우지 못했으면 알린다', async () => {
+  const { idb, app } = await used();
+  const kept = async () => JSON.stringify((await rows(idb, 'readonly', (tx) => tx.objectStore('settings').getAll())).result);
+  await app.secrets.set('github', KEY);
+  for (const how of ['full', 'killed'] as const) {
+    const stop = failAt(1, how);
+    await assert.rejects(app.secrets.set('github', null), (error: { name: string }) => error.name === 'StoreError', how);
+    stop();
+    assert.deepEqual([await app.secrets.get('github'), await app.secrets.hints()], [KEY, { github: 'lKey' }], how);
+  }
+  // 공간이 차면 쓰기만 안 되고 지우기는 된다
+  const { put } = IDBObjectStore.prototype;
+  IDBObjectStore.prototype.put = () => { throw new DOMException('', 'QuotaExceededError'); };
+  try { await app.secrets.set('github', ' '); } finally { IDBObjectStore.prototype.put = put; }
+  assert.equal(await count(idb, 'settings'), 1, '빈 줄도 남지 않는다');
+  assert.ok(!(await kept()).includes('MADEUP'));
+  await app.secrets.set('github', null); // 없는 것을 지워도 된다
+  // 다른 열쇠가 있으면 그것은 남는다
+  await app.secrets.set('ai', 'made-up-ai-key');
+  await app.secrets.set('github', KEY);
+  await app.secrets.set('github', null);
+  assert.deepEqual(await app.secrets.hints(), { ai: '-key' });
+});
+
+test('다른 열쇠를 넣으면 앞 열쇠의 만료일은 지운다. 같은 열쇠면 그대로다', async () => {
+  const { app } = await used();
+  const expires = async () => (await app.loadSnapshot()).snapshot.settings.feed;
+  await app.secrets.set('github', KEY);
+  await app.updateFeed(() => ({ got: { a: { sha: 'x', at: 1, size: 1 } }, seenAt: 5, keyExpires: '2028-03-14' }));
+  await app.secrets.set('github', KEY);
+  await app.secrets.set('ai', 'made-up-ai-key');
+  assert.equal((await expires())!.keyExpires, '2028-03-14');
+  await app.secrets.set('github', `${KEY}2`);
+  assert.deepEqual(await expires(), { got: { a: { sha: 'x', at: 1, size: 1 } }, seenAt: 5 });
+});
+
 test('소스, 빌드 결과, 문서, 시험에 GitHub 열쇠의 꼴인 글자가 없다', () => {
   const found = spawnSync('git', ['grep', '-lIE', '(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9]{20,}_[A-Za-z0-9]{40,})'], { cwd: new URL('../../', import.meta.url), encoding: 'utf8' });
   assert.deepEqual([found.status, found.stdout], [1, ''], 'git grep이 찾은 것이 없으면 1');

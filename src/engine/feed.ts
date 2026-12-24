@@ -1,4 +1,4 @@
-// 자료 바로 받기의 목록(DESIGN 8.5): 폴더 목록과 목록 파일, 받은 것으로 설정의 줄을 만든다. 순수 함수다
+// 자료 바로 받기의 목록(DESIGN 9.6): 폴더 목록과 목록 파일, 받은 것으로 설정의 줄을 만든다. 순수 함수다
 import type { FeedFile, FeedGot, FeedIndex, FeedKind, FeedPlace, FeedRow } from './feedTypes.ts';
 
 /** 받는 곳의 기본값. 저장소의 이름은 열쇠가 아니다: 사용자가 전화기에서 넣는 것은 열쇠 하나다 */
