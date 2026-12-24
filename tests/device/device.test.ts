@@ -90,6 +90,8 @@ test('저장: 공유 창이 있으면 공유하고, 닫은 것은 실패가 아�
   p.nav.share = async ({ files }: { files: File[] }) => { shared.push(files[0]!); };
   assert.equal(await saveFile('cems-backup.json', '{"a":1}'), 'shared');
   assert.deepEqual([shared[0]!.name, shared[0]!.type, await shared[0]!.text()], ['cems-backup.json', 'application/json', '{"a":1}']);
+  assert.equal(await saveFile('cems-backup.json.gz', new Uint8Array([31, 139, 8]), 'application/gzip'), 'shared');
+  assert.deepEqual([shared[1]!.type, [...await shared[1]!.bytes()]], ['application/gzip', [31, 139, 8]]);
   p.nav.share = async () => { throw new DOMException('', 'AbortError'); };
   assert.equal(await saveFile('a.json', '{}'), 'cancelled');
   assert.equal(made.length, 0);
@@ -115,9 +117,10 @@ test('파일 선택: 내용, 취소, 읽기 실패, 다시 부르면 앞의 것�
     input.dispatchEvent(new Event(file ? 'change' : 'cancel'));
   };
   const picking = pickFile();
-  assert.deepEqual([made[0]!.type, made[0]!.accept, made[0]!.clicked], ['file', '.json,application/json', 1]);
-  choose(new File(['{"packs":[]}'], '묶음.json'));
-  assert.deepEqual(await picking, { ok: true, name: '묶음.json', text: '{"packs":[]}' });
+  // 아이폰은 모르는 확장자를 흐리게 하여 누르지 못하게 하므로 종류를 정하지 않는다.
+  assert.deepEqual([made[0]!.type, made[0]!.accept, made[0]!.clicked], ['file', undefined, 1]);
+  choose(new File([new Uint8Array([31, 139, 0, 255])], '자료.cemslib'));
+  assert.deepEqual(await picking, { ok: true, name: '자료.cemslib', bytes: new Uint8Array([31, 139, 0, 255]) });
   assert.equal(made[0]!.removed, true);
 
   const cancelled = pickFile();
@@ -125,7 +128,7 @@ test('파일 선택: 내용, 취소, 읽기 실패, 다시 부르면 앞의 것�
   assert.deepEqual(await cancelled, { ok: false, error: 'cancelled' });
 
   const broken = pickFile();
-  choose({ name: 'x.json', text: async () => { throw new Error('읽을 수 없음'); } });
+  choose({ name: 'x.json', arrayBuffer: async () => { throw new Error('읽을 수 없음'); } });
   assert.deepEqual(await broken, { ok: false, error: 'unreadable' });
 
   const first = pickFile();

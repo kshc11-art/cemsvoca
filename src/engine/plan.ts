@@ -55,11 +55,14 @@ export function unstarted(s: Snapshot, course: string): Pack[] {
     .sort((a, b) => rank(a) - rank(b) || (a.order ?? 0) - (b.order ?? 0) || (a.id < b.id ? -1 : 1));
 }
 
-/** '몰랐음'으로 쉬어 가는 카드가 돌아올 날이 되었는지. 0.2.0의 기록은 마지막 복습일에서 센다 */
-export function rested(card: Card, today: number): boolean {
-  if (card.status !== 'suspended' || card.heldBy !== 'misses' || card.s === undefined) return false;
-  return today - (card.heldDay ?? card.lastDay ?? today) >= HELD_REST_DAYS;
+/** '몰랐음'으로 쉬어 가는 카드가 스스로 돌아올 날. 그런 카드가 아니면 undefined. 0.2.0의 기록은 마지막 복습일에서 센다 */
+export function returnDay(card: Card, today: number): number | undefined {
+  if (card.status !== 'suspended' || card.heldBy !== 'misses' || card.s === undefined) return undefined;
+  return (card.heldDay ?? card.lastDay ?? today) + HELD_REST_DAYS;
 }
+
+/** 쉬어 가는 카드가 돌아올 날이 되었는지 */
+export const rested = (card: Card, today: number): boolean => today >= (returnDay(card, today) ?? Infinity);
 
 /** '몰랐음'이 이어져 쉬어 가던 표현은 14일 후 스스로 돌아온다(5.9): 돌아올 날이 된 카드를 풀린 모습으로 돌려준다 */
 export function awake(card: Card, today: number): Card {

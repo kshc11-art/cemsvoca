@@ -1,11 +1,11 @@
 import type { Clock, DaySummary, DayState, Pack, ReviewScreen, Snapshot, Stage, Step, TryoutTarget } from './types.ts';
-import { FORECAST_DAYS, HELD_REST_DAYS } from './constants.ts';
+import { FORECAST_DAYS } from './constants.ts';
 import { dueAfter, isDue, nextDay } from './memory.ts';
 import { cardKey, keyOf, must, stageLabel, stepLabel } from './util.ts';
 import { current, liveTargets, ownLines } from './lesson.ts';
 import { canMore } from './session.ts';
 import { holdsOnMiss } from './grading.ts';
-import { cardsOn, startDay, startedPacks, todayOf } from './plan.ts';
+import { cardsOn, returnDay, startDay, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
 import { notebookCounts } from './notebook.ts';
 import { WORDS, deckReviewSecs, finishOf, libTally, wordsDeck } from './decks.ts';
@@ -111,8 +111,7 @@ export function forecastOf(s: Snapshot, c: Clock): { day: number; count: number 
   const counts = new Array<number>(FORECAST_DAYS).fill(0);
   for (const card of s.cards) {
     if (!hasSentence(card, index)) continue;
-    const back = card.status === 'suspended' && card.heldBy === 'misses' && card.s !== undefined ? (card.heldDay ?? card.lastDay ?? today) + HELD_REST_DAYS : undefined;
-    const next = card.status === 'active' ? nextDay(card) : back;
+    const next = card.status === 'active' ? nextDay(card) : returnDay(card, today);
     if (next === undefined) continue;
     const n = Math.max(1, next - today);
     if (n <= FORECAST_DAYS) counts[n - 1] = (counts[n - 1] ?? 0) + 1;

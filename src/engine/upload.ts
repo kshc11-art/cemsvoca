@@ -111,6 +111,8 @@ export function planUpload(rec: Recognized[], tables: Table[], opts: UploadOptio
     const col = (to: ColumnUse) => r.cols.flatMap((c, i) => (c.to === to ? [i] : []));
     const [lemmaAt] = col('lemma');
     const koAt = col('ko');
+    // 여러 낱말 표현은 기본형 열의 이름(phrasalverb, idiom, collocation, expression)까지 가린다. 정리본도 같은 이름을 쓴다
+    const sheetTag = `sheet:${r.kind === 'phrase' ? columnName(r.cols[lemmaAt!]!.name) : r.kind}`;
     const readAt = col('read')[0];
     const exAt = col('ex');
     const exKoAt = col('exKo');
@@ -201,7 +203,7 @@ export function planUpload(rec: Recognized[], tables: Table[], opts: UploadOptio
 
       const kind: Item['kind'] = r.kind === 'word' ? 'word' : r.kind === 'pattern' ? 'pattern' : r.kind === 'phrase' ? 'expr' : [...key].length >= 4 || /\p{P}/u.test(key) ? 'expr' : 'word';
       const body = { lang, kind, lemma: lemmaText, key, read, ko: rawKo, pos: attrs.pos, attrs, extra: Object.keys(more).length ? more : undefined, ex };
-      const tags = tagsOf({ lang, kind, attrs, ex }, colBy, [`sheet:${r.kind}`]);
+      const tags = tagsOf({ lang, kind, attrs, ex }, colBy, [sheetTag]);
       const sum = sumOf({ ...body, tags });
       const same = old !== undefined && old.sum === sum;
       const entry: LibEntry = { id, rev: old ? (same ? old.rev : old.rev + 1) : 1, ...body, tags, upload: uploadId, n: n++, sum };

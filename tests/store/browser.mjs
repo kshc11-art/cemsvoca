@@ -157,7 +157,7 @@ test('백업 → 저장소 삭제 → 파일로 복원하면 같다', LIMIT, asy
 
   const [chooser, restored] = await Promise.all([
     page.waitForEvent('filechooser'),
-    page.evaluate(async () => { const file = await window.cems.device.pickFile(); return window.cems.store.restoreBackup(file.text); }),
+    page.evaluate(async () => { const file = await window.cems.device.pickFile(); return window.cems.store.restoreBackup(file.bytes); }),
     page.waitForEvent('filechooser').then((c) => c.setFiles({ name: '백업.json', mimeType: 'application/json', buffer: Buffer.from(text) })),
   ]);
   assert.ok(chooser && restored.ok);

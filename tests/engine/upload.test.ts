@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Known, LibFile, Table } from '../../src/engine/index.ts';
+import { matchTags } from '../../src/engine/libkeys.ts';
 import { checkLibFile, columnName, planUpload, recognize } from '../../src/engine/upload.ts';
 
 const HEAD21 = ['Word', 'POS', 'Meaning1_EN', 'Meaning1_KO', 'Synonyms', 'Antonyms_EN', 'Antonyms_KO', 'L1', 'L2', 'Formality', 'Currency', 'Medium', 'Style_Tags', 'CEFR', 'Frequency', 'Priority', 'TOEFL_Rel', 'Example1', 'Example2', 'Key_Collocation', 'Common_Error'];
@@ -167,4 +168,16 @@ test('정리본 검사: 바른 파일은 통과하고 틀린 파일은 사유가
     assert.ok(!r.ok && r.errors.some((e) => e.includes(why)), `${why}: ${r.ok ? '통과함' : r.errors.join(' / ')}`);
   }
   assert.equal(checkLibFile('글자').ok, false);
+});
+
+test('시트 종류: 기본형 열의 이름이 토막이 되고, 같은 종류의 정리본 행과 같은 덱 조건에 든다', () => {
+  const kinds = { Word: ['word', 'word'], Phrasal_Verb: ['phrasalverb', 'expr'], Idiom: ['idiom', 'expr'], Collocation: ['collocation', 'expr'], Expression: ['expression', 'expr'], Form: ['pattern', 'pattern'] } as const;
+  for (const [head, [name, kind]] of Object.entries(kinds)) {
+    const t: Table[] = [{ name: 'S', rows: [[head, 'Meaning1_KO', 'Example1'], ['look after', '돌보다', 'They look after the garden every day.']] }];
+    const row = planUpload(recognize(t), t, opts()).entries[0]!;
+    const { upload: _u, n: _n, sum: _s, ...clean } = row;
+    const checked = checkLibFile({ format: 'cems-lib-1', lang: 'en', name: '시험', madeAt: '2027-01-01', attrs: {}, entries: [clean] });
+    assert.deepEqual(checked.ok ? [] : checked.errors, [], name);
+    for (const q of [{ lang: 'en' as const, sheet: [name] }, { lang: 'en' as const, kind: [kind] }]) assert.ok(matchTags(row.tags, q), `${name} ${JSON.stringify(q)}`);
+  }
 });

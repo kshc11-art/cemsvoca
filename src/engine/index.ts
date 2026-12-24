@@ -5,7 +5,7 @@ export type { CheckResult, CheckError } from './checkPack.ts';
 export { APP, PARAMS } from './constants.ts';
 export { studyDay, ymd, dayOfYmd, dateOf } from './day.ts';
 export { cardKey, courseOf } from './util.ts';
-export { startDay } from './plan.ts';
+export { startDay, returnDay } from './plan.ts';
 export { dispatch } from './session.ts';
 export { stepOf, homeSummary, dueOn, forecastOf } from './view.ts';
 export { memoryOf } from './curve.ts';
