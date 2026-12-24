@@ -353,6 +353,7 @@ export function startDay(s: Snapshot, c: Clock): DayState {
   };
   if (check) d.check = check;
   if (fellOut) d.fellOut = fellOut;
+  d.unread = waiting.map((p) => p.id);
   if (struck.length) d.struck = struck;
   const outside = cards.filter((x) => !working[cardKey(x)]).map(cardKey);
   if (outside.length) d.elsewhere = outside;
