@@ -4,6 +4,7 @@ import type { Card, Deck, LibEntry } from '../../src/engine/index.ts';
 import { adopt, cardKey, checkOf, deckQuery, deckStatus, dispatch, homeSummary, makeDeck, nextUnseen, notebook, promote, setDeck, startDay, tagsOf } from '../../src/engine/index.ts';
 import { WORDS, quotaOf } from '../../src/engine/decks.ts';
 import { ace, at, beginner, builtin, cardOf, rng, runDay, save, world, type World } from './helpers.ts';
+import { synthPacks } from './synth.ts';
 
 const DAY = 22_000;
 const NOUNS = ['apple', 'bridge', 'cloud', 'door', 'engine', 'forest', 'garden', 'hammer', 'island', 'jacket'];
@@ -342,6 +343,49 @@ test('낱말 덱이 켜진 하루를 사건마다 저장했다 되살려도 카�
   });
   assert.deepEqual(JSON.parse(JSON.stringify(sorted(b.w))), JSON.parse(JSON.stringify(sorted(a.w))));
   assert.ok(a.w.s.cards.some((c) => c.itemId.startsWith('en:') && c.status === 'active') && a.w.log.length > 20);
+});
+
+/** 글·대화 덱과 낱말 덱을 함께 켠 날들의 짧은 판. 긴 실행(130~260일)의 결과는 계획 1.9의 표에 있다 */
+test('모의 실행: 글·대화와 낱말 덱을 함께 켠 25일', () => {
+  for (const [minutes, miss, seed] of [[20, 0.4, 1], [30, 0.2, 2]] as const) {
+    const all = lib(400);
+    const w = world(synthPacks(20), minutes);
+    save(w, makeDeck(w.s, { name: '시험 낱말', kind: 'words', on: true, query: { lang: 'en' }, targetDay: DAY + 40 }, at(DAY)));
+    const next = rng(seed);
+    const seen = new Set<string>();
+    const learner: Parameters<typeof runDay>[2] = (step, d) => {
+      if (step.kind === 'review') {
+        const fresh = step.screen.targets.filter((t) => t.card.status === 'candidate').length;
+        if (step.screen.dir === 'produce') return { e: { type: 'produce', result: next() < (fresh ? miss : 0.1) ? 'missed' : 'known' }, secs: fresh ? 36 : 18 };
+        const missed = step.screen.targets.filter((t) => next() < (t.card.status === 'candidate' ? miss : 0.1)).map((t) => t.item.id);
+        return { e: { type: 'review', missed, replayed: false }, secs: 8 + 3 * step.screen.targets.length + 3 * fresh };
+      }
+      if (step.kind === 'tryout') return { e: { type: 'tryout', result: next() < 0.5 ? 'ok' : 'stuck' }, secs: 30 };
+      if (step.kind === 'role') return { e: { type: 'role', ok: next() < 0.75 }, secs: 12 };
+      return beginner(seen)(step, d);
+    };
+    let textNew = 0;
+    let deckNew = 0;
+    for (let i = 0; i < 25; i++) {
+      const day = DAY + i;
+      feedOf(w, all);
+      const late = Math.max(0, ...w.s.cards.filter((c) => c.status === 'active').map((c) => day - (c.dueDay ?? day)));
+      assert.ok(late <= 4, `${minutes}분 ${i + 1}일째: 기한이 ${late}일 지난 카드`);
+      const r = runDay(w, day, learner, { check: () => next() < 0.3 });
+      const rec = w.s.days.find((x) => x.day === day)!;
+      assert.equal(rec.done, true, `${minutes}분 ${i + 1}일째: 완료`);
+      assert.ok(rec.newCards <= 20, `${i + 1}일째: 새 카드 ${rec.newCards}개`);
+      assert.equal(new Set(r.refs).size, r.refs.length, `${i + 1}일째: 같은 문장이 하루에 두 번`);
+      const libSecs = r.d.screens.filter((sc) => sc.targets[0]!.startsWith('en:')).reduce((n, sc) => n + sc.est * r.d.scale, 0);
+      if (r.d.course !== null) assert.ok(libSecs <= r.d.cap * WORDS.deckPart + 1, `${i + 1}일째: 낱말 덱의 복습 ${Math.round(libSecs)}초, 상한 ${r.d.cap}초`);
+      assert.ok(rec.secs.review + rec.secs.text + rec.secs.tryout <= minutes * 60 + 150, `${i + 1}일째: 하루 시간`);
+      deckNew += rec.deckNew ?? 0;
+      textNew += rec.newCards - (rec.deckNew ?? 0);
+    }
+    const packs = w.s.progress.filter((p) => p.status === 'done').length;
+    assert.ok(deckNew >= 60, `${minutes}분: 낱말 덱에서 카드가 된 수 ${deckNew}`);
+    assert.ok(textNew >= 60 && packs >= 6, `${minutes}분: 글·대화가 굶지 않는다(새 카드 ${textNew}개, 마친 대화 ${packs}편)`);
+  }
 });
 
 /** 낱말 덱만 켠 60일: 아는 낱말 30%, 첫 복습 성공 60%, 이후 90% */
