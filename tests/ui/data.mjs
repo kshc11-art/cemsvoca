@@ -4,8 +4,9 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
+import { audit } from './lib/audit.mjs';
 import { LIMIT, reopen, use } from './lib/day.mjs';
-import { ROOT, rowsIn, setTime } from './lib/harness.mjs';
+import { ROOT, rowsIn, setTime, waitForOffline } from './lib/harness.mjs';
 import { finishDay, firstRun, lookAll, press, settled, step, where } from './lib/learner.mjs';
 import { history, restore, restoreFile } from './lib/seed.mjs';
 
@@ -151,8 +152,8 @@ test('틀린 묶음은 까닭을 보여 주고 넣지 않는다. 옳은 묶음�
   await page.getByRole('dialog').getByRole('button', { name: '닫기' }).tap();
   await page.waitForFunction(() => !document.querySelector('dialog[open]'));
   await press(page, '홈으로');
-  // 모르는 상황은 이름표만 보인다.
-  assert.match(await page.locator('.scene-plain').textContent(), /買早餐아침 사기/);
+  // 그림이 없는 상황은 종이 한 장으로 보인다.
+  assert.match(await page.locator('.page').textContent(), /買早餐아침 사기/);
 });
 
 test('저장이 안 되면 알리고, 다시 저장하면 이어진다', LIMIT, async () => {
@@ -203,4 +204,59 @@ test('저장소를 열 수 없으면 빈 화면이 아니라 다시 시도가 �
   await page.evaluate(() => { window.__open = true; });
   await press(page, '다시 시도');
   await page.getByRole('button', { name: '시작', exact: true }).waitFor();
+});
+
+/** 그림도 질문도 없는 대화 n편: 내장 대화의 줄을 빌려 이름만 바꾼다 */
+async function book(n) {
+  const from = await pack(2);
+  const { scene: _, questions: __, ...rest } = from;
+  return { format: 'cems-bundle-1', packs: Array.from({ length: n }, (___, i) => ({ ...rest, id: `zh.d.book-${i + 1}`, order: i - 20, title: i === 0 ? '龘先生' : `${rest.title}${i + 1}`, source: { type: 'textbook', name: `연습책 1권 ${i + 1}과`, private: false } })) };
+}
+
+test('대화를 많이 넣으면 권마다 모아 보이고, 새 글자의 글꼴을 받아 둔다. 통신이 없으면 알리고 다시 받는다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await firstRun(page);
+  await press(page, '설정');
+  await settled(page);
+  await waitForOffline(page);
+  kit.site.online = false;
+  await importFile(page, await book(8));
+  const report = page.locator('.set-report');
+  await report.getByText('추가 8편').waitFor();
+  assert.deepEqual([await report.locator('.packs li').count(), await report.locator('.packs-error').textContent()], [1, '1~8과']);
+  await report.getByText('통신 없음').waitFor();
+  await audit(page, '넣은 대화');
+  kit.site.online = true;
+  const asked = kit.site.requests.length;
+  await press(page, '다시 받기');
+  await report.getByText('저장').waitFor();
+  assert.ok(kit.site.requests.slice(asked).some((r) => r.includes('/fonts/')));
+  phone.errors.length = 0; // 일부러 끊은 글꼴 요청
+});
+
+test('그림 없는 대화의 홈은 종이 한 장이다. 듣기 전에는 줄의 길이만, 한 날 후에는 글이 보인다', LIMIT, async () => {
+  const phone = await kit.phone();
+  let page = await phone.open();
+  await firstRun(page);
+  await press(page, '설정');
+  await settled(page);
+  await importFile(page, await book(2));
+  await page.locator('.set-report').getByText('저장').waitFor();
+  await press(page, '홈으로');
+  await settled(page);
+  const sheetText = () => page.locator('.page').innerText();
+  assert.match(await sheetText(), /연습책 1권 1과/);
+  assert.equal(await page.locator('.page-body span').count(), 0, '듣기 전에 글을 보이지 않는다');
+  assert.ok(await page.locator('.page-body i').count() > 4);
+  await audit(page, '그림 없는 대화의 홈');
+  await press(page, '오늘 시작');
+  await finishDay(page, { look: lookAll });
+  await press(page, '닫기');
+  assert.ok(await page.locator('.page-body span').count() > 4);
+  await setTime(phone, '2026-12-25T09:00');
+  page = await reopen(phone, page);
+  await page.locator('.home-date').waitFor();
+  assert.match(await page.locator('.page-top').innerText(), /2일째/);
+  assert.ok(await page.locator('.page-body span').count() > 4);
 });

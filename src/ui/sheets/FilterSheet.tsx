@@ -7,7 +7,7 @@ import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import type { Dir, Facets, Filter, Item, Status, Upload } from '../../engine/index.ts';
 import { groupsOf, GROUPS_FIRST } from '../attrs.ts';
 import { tidy, toggle, toggleAttr, type Sort } from '../filters.ts';
-import { courseName, DIR, KIND_NAME, num, STATUS } from '../format.ts';
+import { courseName, DIR, KIND_NAME, num, STATUS, titleTag } from '../format.ts';
 import { Sheet } from './Sheet.tsx';
 
 type Props = {
@@ -38,7 +38,7 @@ function Draft({ isOpen, filter: start, sort: startSort, facets, uploads, count,
   if (isOpen) kept.current = count(f);
   const n = kept.current;
   const chip = (label: string, isOn: boolean, next: Filter, isLearn = false) => (
-    <ToggleButton key={label} label={label} size="sm" isPressed={isOn} onPressedChange={() => setF(tidy(next))} {...(isLearn && { 'data-learn': true, lang: 'zh-Hant-TW' })} />
+    <ToggleButton key={label} label={label} size="sm" isPressed={isOn} onPressedChange={() => setF(tidy(next))} {...(isLearn && { 'data-learn': true, lang: titleTag(label) })} />
   );
   const has = <T,>(list: T[] | undefined, value: T) => list?.includes(value) ?? false;
   return (
@@ -53,7 +53,7 @@ function Draft({ isOpen, filter: start, sort: startSort, facets, uploads, count,
       {facets.courses.length > 1 && <Group name="과정">{facets.courses.map((v) => chip(courseName(v), has(f.course, v), toggle(f, 'course', v)))}</Group>}
       {facets.packs.length > 0 && <Group name="대화·글">{facets.packs.map((p) => chip(p.title, has(f.packs, p.id), toggle(f, 'packs', p.id), true))}</Group>}
       {facets.levels.length > 1 && <Group name="수준">{facets.levels.map((v) => chip(String(v), has(f.level, v), toggle(f, 'level', v)))}</Group>}
-      <Group name="표시">{chip('북마크', f.star === true, { ...f, star: !f.star })}{chip('메모', f.noted === true, { ...f, noted: !f.noted })}</Group>
+      <Group name="표시">{chip('북마크', f.star === true, { ...f, star: !f.star })}{chip('메모', f.noted === true, { ...f, noted: !f.noted })}{chip('놓친 표현', f.lost === true, { ...f, lost: !f.lost })}</Group>
       <Group name="최근">{chip('만남 7일', f.recent === 'met', { ...f, recent: f.recent === 'met' ? undefined : 'met' })}{chip('틀림 7일', f.recent === 'missed', { ...f, recent: f.recent === 'missed' ? undefined : 'missed' })}</Group>
       {(isAll ? groups : groups.slice(0, GROUPS_FIRST)).map((g) => (
         <Group key={g.name} name={g.label}>

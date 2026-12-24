@@ -33,5 +33,5 @@ test('소스의 문구는 규칙을 지킨다', () => {
 
 test('규칙이 잡아야 할 것을 잡는다', () => {
   for (const text of ['몰랐던 표현을 누릅니다', '파일을 고르세요', '저장 완료!', '바로 시작', '복습 — 대화', '저장됨.', '완료 🎉']) assert.notDeepEqual(copyFaults(text), [], text);
-  for (const text of ['몰랐던 표현 선택', '12.24. 다시 확인', '1.7.', '기한 그대로']) assert.deepEqual(copyFaults(text), [], text);
+  for (const text of ['몰랐던 표현', '12.24. 다시 확인', '1.7.', '기한 그대로']) assert.deepEqual(copyFaults(text), [], text);
 });

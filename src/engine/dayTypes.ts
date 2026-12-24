@@ -110,6 +110,10 @@ export type DayEvent = { at: number } & (
    * read: 다 읽음. activeMs는 화면을 떠난 시간과 뜻 풍선이 열린 시간을 뺀 읽은 시간, upTo는 멈춘 문단(그 문단까지 읽음) */
   | { type: 'pick'; line: number; sense: Sense; rank?: number }
   | { type: 'gloss'; line: number; r: [number, number]; lemma: string; ko: string }
+  /** 뜻을 열어 봄. 선택하지 않고 닫아도 찾아본 수에 든다(카드는 되지 않는다). word: 누른 단어의 자리 */
+  | { type: 'open'; line: number; word: [number, number] }
+  /** 그 자리에서 선택한 뜻이나 표시를 거둠. 카드가 되기 전의 후보만 */
+  | { type: 'unpick'; line: number; word: [number, number] }
   | { type: 'read'; activeMs: number; upTo?: number }
   | { type: 'stop' }
   | { type: 'more' }

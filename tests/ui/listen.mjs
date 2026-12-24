@@ -27,10 +27,10 @@ async function open(options) {
 test('듣기, 멈춤, 다시 듣기와 질문의 자리는 재생 전후에 같다', LIMIT, async () => {
   const page = await open();
   const before = await foot(page);
-  assert.deepEqual(before.map((b) => b.name), ['듣기', '질문']);
+  assert.deepEqual(before.map((b) => b.name), ['듣기', '느리게', '질문']);
   await press(page, '듣기');
   const during = await foot(page);
-  assert.deepEqual(during.map((b) => b.name), ['멈춤', '질문']);
+  assert.deepEqual(during.map((b) => b.name), ['멈춤', '느리게', '질문']);
   const stop = await page.getByRole('button', { name: '멈춤' }).boundingBox();
   await again(page).waitFor({ timeout: 20_000 });
   // 재생이 막 멈춘 순간에 멈춤 자리를 누른 것
@@ -40,7 +40,7 @@ test('듣기, 멈춤, 다시 듣기와 질문의 자리는 재생 전후에 같�
   assert.equal(await where(page), 'listen', '질문으로 넘어가지 않는다');
   assert.equal(await saidCount(page), said, '다시 듣기를 쓰지 않는다');
   const after = await foot(page);
-  assert.deepEqual(after.map((b) => b.name), ['다시 듣기 1회', '질문']);
+  assert.deepEqual(after.map((b) => b.name), ['다시 듣기 1회', '느리게', '질문']);
   assert.deepEqual(places(during), places(before));
   assert.deepEqual(places(after), places(before));
   await audit(page, '들은 후');
@@ -97,4 +97,21 @@ test('다음 날의 다시 듣기도 한 번 더까지, 이어 따라 말하기�
   await page.waitForTimeout(600);
   await press(page, '멈춤');
   assert.equal(await again(page).getAttribute('aria-disabled'), null);
+});
+
+test('느리게도 한 번 들은 것이다. 듣던 중에 누르면 처음부터 느리게 읽고, 막대도 그만큼 느리게 찬다', LIMIT, async () => {
+  const page = await open({ voiceMs: 400 });
+  await press(page, '듣기');
+  const secs = () => page.locator('.turn[data-state="now"] .turn-bar').first().evaluate((el) => parseFloat(el.style.getPropertyValue('--secs')));
+  await page.waitForFunction(() => window.__said.length === 2);
+  const [text, usual] = [await page.evaluate(() => window.__said[0]), await secs()];
+  await page.waitForTimeout(550);
+  await press(page, '느리게');
+  await page.waitForFunction(() => window.__said.length === 3);
+  assert.deepEqual(await page.evaluate(() => [window.__said[2], ...window.__rates]), [text, 1, 1, 0.75], '첫 줄부터 0.75배');
+  await page.waitForFunction(() => window.__said.length === 4);
+  assert.ok(Math.abs((await secs()) * 0.75 - usual) < 0.01, `${await secs()} ${usual}`);
+  await again(page).waitFor({ timeout: 20_000 });
+  assert.equal(await again(page).getAttribute('aria-disabled'), 'true', '멈춘 한 번과 느리게 한 번으로 두 번');
+  assert.equal(await page.getByRole('button', { name: '느리게' }).getAttribute('aria-disabled'), 'true');
 });

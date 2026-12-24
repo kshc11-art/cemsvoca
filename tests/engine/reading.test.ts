@@ -281,6 +281,68 @@ test('읽는 날: 읽기 단계에서는 stepOf 대신 readOf를 쓴다. 뜻 입
   assert.equal(again.progress[r.pack.id]!.lookups, 2);
 });
 
+test('뜻을 열기만 하고 닫으면 찾아본 수에만 들고 카드가 되지 않는다. 연 자리에서 뜻을 선택해도 한 번이다', () => {
+  const w = readingWorld(1);
+  let d = startDay(w.s, at(DAY));
+  const { pack } = readOf(d)!;
+  const text = pack.lines[2]!.text;
+  const place = (word: string): [number, number] => [text.indexOf(word), text.indexOf(word) + word.length];
+  const send = (e: object, n: number) => { d = dispatch(d, { ...e, at: d.seq } as Parameters<typeof dispatch>[1], at(DAY, n)); };
+  const lookups = () => d.progress[pack.id]!.lookups;
+  const seq = d.seq;
+  send({ type: 'open', line: 2, word: place('beans') }, 1);
+  assert.deepEqual([lookups(), Object.keys(d.cards).length, d.items['en:beans:d1'], d.seq], [1, 0, undefined, seq]);
+  const same = d;
+  send({ type: 'open', line: 2, word: place('beans') }, 2);
+  assert.equal(d, same, '같은 자리를 다시 열어도 한 번');
+  send({ type: 'open', line: 2, word: [1, 3] }, 3);
+  assert.equal(d, same, '단어의 자리가 아니면 아무 일도 없다');
+  send({ type: 'pick', line: 2, sense: dictSense(pack, 2, 'beans', '콩'), rank: 0 }, 4);
+  assert.deepEqual([lookups(), Object.keys(d.cards).length], [1, 1], '연 자리의 선택은 이미 센 것');
+  send({ type: 'pick', line: 2, sense: dictSense(pack, 2, 'shed', '헛간'), rank: 0 }, 5);
+  assert.equal(lookups(), 2, '열었다는 사건이 없으면 선택을 센다');
+});
+
+test('선택한 뜻 거두기: 카드가 되기 전이면 후보와 이 자리에서 생긴 것이 없어지고, 다른 뜻을 선택하면 바뀐다', () => {
+  const w = readingWorld(1);
+  // 넣을 때 찾은 표현 하나: 거두어도 찾은 표시는 남는다
+  w.s.packs[0] = applyFound(w.s.packs[0]!, findInText(w.s.packs[0]!, w.s, [phrase('come back', '돌아오다')]), w.s);
+  const text = (n: number) => w.s.packs[0]!.lines[n]!.text;
+  const place = (n: number, word: string): [number, number] => [text(n).indexOf(word), text(n).indexOf(word) + word.length];
+  let d = startDay(w.s, at(DAY));
+  const id = w.s.packs[0]!.id;
+  const pack = () => d.packs[id]!;
+  let n = 0;
+  const send = (e: object) => { d = dispatch(d, { ...e, at: d.seq } as Parameters<typeof dispatch>[1], at(DAY, ++n)); save(w, d.changes); };
+  send({ type: 'pick', line: 2, sense: dictSense(pack(), 2, 'shed', '헛간'), rank: 0 });
+  // 다른 뜻을 선택하면 앞의 것이 없어진다
+  send({ type: 'pick', line: 2, sense: dictSense(pack(), 2, 'shed', '흘리다', { newId: 'en:shed:d2' }), rank: 1 });
+  assert.deepEqual(w.s.cards.map((c) => c.itemId), ['en:shed:d2']);
+  assert.deepEqual([pack().lines[2]!.spans.map((sp) => sp.item), pack().items.filter((it) => it.by === 'dict').map((it) => it.id)], [['en:shed:d2'], ['en:shed:d2']]);
+  send({ type: 'unpick', line: 2, word: place(2, 'shed') });
+  assert.deepEqual([w.s.cards, d.tally.added, d.looked.includes('en:shed:d2')], [[], 0, false]);
+  assert.deepEqual([w.s.packs[0]!.lines[2]!.spans, w.s.packs[0]!.items.filter((it) => it.by === 'dict')], [[], []]);
+  // 넣을 때 찾은 표현
+  const found = pack().lines[0]!.spans[0]!;
+  send({ type: 'pick', line: 0, sense: { from: 'mine', lemma: 'come back', ko: '돌아오다', kind: 'expr', r: found.r, itemId: found.item }, rank: 0 });
+  assert.equal(w.s.cards.length, 1);
+  send({ type: 'unpick', line: 0, word: place(0, 'came') });
+  assert.deepEqual([w.s.cards, pack().lines[0]!.spans], [[], [found]]);
+  // 표시만 한 곳도 거둔다
+  send({ type: 'gloss', line: 2, r: place(2, 'roof'), lemma: '', ko: '' });
+  send({ type: 'unpick', line: 2, word: place(2, 'roof') });
+  assert.deepEqual(d.progress[id]!.unknown, []);
+  const none = d;
+  send({ type: 'unpick', line: 2, word: place(2, 'roof') });
+  assert.equal(d, none, '거둘 것이 없으면 아무 일도 없다');
+  // 이미 복습한 카드는 여기서 없애지 않는다
+  send({ type: 'pick', line: 2, sense: dictSense(pack(), 2, 'beans', '콩'), rank: 0 });
+  d.cards['en:beans:d1|read'] = { ...d.cards['en:beans:d1|read']!, status: 'active', s: 3, d: 5, dueDay: DAY + 3, lastDay: DAY - 1, reps: 1 };
+  const kept = d;
+  send({ type: 'unpick', line: 2, word: place(2, 'beans') });
+  assert.equal(d, kept);
+});
+
 test('읽는 날: 문단에서 멈추면 다음 읽는 날 그 문단부터 잇고, 속도는 끝까지 읽은 날에 남는다', () => {
   const w = readingWorld(1);
   const first = runDay(w, DAY, ace, { read: (r) => ({ e: r.kind === 'read' ? { type: 'read', activeMs: 20_000, upTo: 1 } : { type: 'next' }, secs: 20 }) });

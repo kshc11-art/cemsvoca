@@ -3,21 +3,23 @@ import { useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import type { DayState, DaySummary } from '../../engine/index.ts';
 import { forecastOf } from '../../engine/index.ts';
-import { useAppState } from '../app.ts';
+import { READING, useAppState } from '../app.ts';
 import { backupOverdue, useBackup } from '../backup.ts';
-import { dateText, langTag, noonOf } from '../format.ts';
+import { dateText, noonOf, titleTag } from '../format.ts';
 import { Frame, Title } from '../parts/Frame.tsx';
 import { Cut, Entry, Forecast, HeldEntry, Receipt } from '../parts/Receipt.tsx';
 
 type Props = { day: DayState; summary: DaySummary; onMore: () => void; onImport: () => void; onClose: () => void };
 
 export function Done({ day, summary, onMore, onImport, onClose }: Props) {
-  const { known, missed, held, added, stepLabels, tryouts, tomorrowStep, noNewPack, canMore } = summary;
+  const { known, missed, held, added, stepLabels, tryouts, tomorrowStep, noNewPack, canMore, reading = [], fellOut = 0 } = summary;
   const tried = tryouts.ok + tryouts.other + tryouts.stuck;
-  const lang = Object.values(day.packs)[0]?.lang ?? 'zh-TW';
   // 단어 확인은 수가 있는 줄로 보인다. 엔진이 준 단계 이름에서는 뺀다.
   const checked = day.record.checked ?? 0;
-  const steps = stepLabels.filter((name) => name !== '낱말 확인');
+  const steps = stepLabels.filter((name) => name !== '낱말 확인' && !READ_STEPS.has(name));
+  // 하루에 대화 둘을 할 수 있다. 읽은 글은 속도와 함께 제 줄이 있다.
+  const talks = (summary.packs ?? []).filter((p) => day.packs[p.id]?.kind === 'dialogue').map((p) => ({ ...p, steps: p.stepLabels.length ? p.stepLabels : steps }));
+  const isReading = day.course === READING;
   // 마친 후의 연습과 표현장에서 바뀐 것까지 지금의 자료로 센다. 04시를 넘겨 마쳤어도 이 영수증의 날에서 센다.
   const { snapshot } = useAppState();
   const forecast = useMemo(() => forecastOf(snapshot, noonOf(day.day)), [snapshot, day.day]);
@@ -28,7 +30,7 @@ export function Done({ day, summary, onMore, onImport, onClose }: Props) {
         <div className="foot-stack">
           <Button label="닫기" size="lg" variant="on-scene" width="100%" onClick={onClose} />
           {canMore ? <Button label="더 하기" size="md" variant="on-scene-quiet" width="100%" onClick={onMore} />
-            : noNewPack && <Button label="자료 가져오기" size="md" variant="on-scene-quiet" width="100%" onClick={onImport} />}
+            : noNewPack && <Button label={isReading ? '글 넣기' : '자료 가져오기'} size="md" variant="on-scene-quiet" width="100%" onClick={onImport} />}
         </div>
       }
     >
@@ -37,12 +39,11 @@ export function Done({ day, summary, onMore, onImport, onClose }: Props) {
         <dl className="entries">
           {known + missed > 0 && <Entry name="기억한 표현" value={known} />}
           {known + missed > 0 && <Entry name="내일 다시 볼 표현" value={missed - held.length} />}
-          <HeldEntry items={held} lang={lang} />
+          <HeldEntry items={held} />
           <Entry name="새로 넣은 표현" value={added} />
           {checked > 0 && <Entry name={<><span data-learn>{day.check?.deck.name ?? '단어'}</span> <span className="entry-steps">단어 확인</span></>} value={checked} />}
-          {summary.packTitle && steps.length > 0 && (
-            <Entry name={<><span lang={langTag(lang)} data-learn>{summary.packTitle}</span> <span className="entry-steps">{steps.join(', ')}</span></>} value="완료" />
-          )}
+          {talks.map((p) => p.steps.length > 0 && <Entry key={p.id} name={<><span lang={titleTag(p.title)} data-learn>{p.title}</span> <span className="entry-steps">{p.steps.join(', ')}</span></>} value="완료" />)}
+          {reading.map((r) => <ReadEntry key={`${r.packId}:${r.again}`} {...r} />)}
           {tried > 0 && <Entry name="새 상황에서 된 말" value={`${tryouts.ok + tryouts.other} / ${tried}`} />}
         </dl>
         <Cut />
@@ -50,12 +51,22 @@ export function Done({ day, summary, onMore, onImport, onClose }: Props) {
         <Forecast list={forecast} />
         <Cut />
         <dl className="entries">
-          <Entry name="다음 학습" value={noNewPack ? '새 대화 없음' : tomorrowStep ?? '복습'} />
+          <Entry name="다음 학습" value={noNewPack ? (isReading ? '읽을 글 없음' : '새 대화 없음') : tomorrowStep ?? '복습'} />
+          {fellOut > 0 && <Entry name={<>놓친 표현 <span className="entry-steps">2주 동안 복습 차례 없음 · 표현장에서 되돌리기</span></>} value={fellOut} />}
         </dl>
         <BackupLine />
       </Receipt>
     </Frame>
   );
+}
+
+const READ_STEPS = new Set(['읽기', '끊어 읽기', '다시 읽기']);
+
+/** 읽은 글 하나: 분당 단어 수와 지난번과의 차이, 100단어당 뜻을 연 수 */
+function ReadEntry({ title, again, wpm, lastWpm, per100 }: NonNullable<DaySummary['reading']>[number]) {
+  const change = wpm !== null && lastWpm !== null ? wpm - lastWpm : null;
+  const notes = [again ? '다시 읽기' : '읽기', per100 !== null && `100단어에 뜻 확인 ${per100}번`, change !== null && `지난번보다 ${change > 0 ? '+' : ''}${change}`].filter(Boolean);
+  return <Entry name={<><span lang={titleTag(title)} data-learn>{title}</span> <span className="entry-steps">{notes.join(' · ')}</span></>} value={wpm === null ? '읽음' : <>분당 {wpm}<small>단어</small></>} />;
 }
 
 /** 백업한 지 오래되었을 때의 한 줄. 알릴 날이 아니면 백업을 만들지 않는다 */

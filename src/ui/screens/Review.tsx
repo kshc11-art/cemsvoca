@@ -13,6 +13,7 @@ import { Frame, Progress, Title, TopBar } from '../parts/Frame.tsx';
 import { Gloss, nextNote, openPiece, type Opened } from '../parts/Gloss.tsx';
 import type { Mark } from '../parts/pieces.ts';
 import { Results } from '../parts/Results.tsx';
+import { Slow } from '../parts/Turns.tsx';
 import { Wave } from '../parts/Wave.tsx';
 import { AiMark } from '../parts/Attrs.tsx';
 import { Words } from '../parts/Words.tsx';
@@ -80,6 +81,12 @@ function Recognise({ screen, today, mode, items, cards, isAi, onRecognise, onLoo
     setPlays((n) => n + 1);
     sound.play(key, sentence.text, sentence.lang);
   };
+  // 답을 열기 전의 느리게는 다시 들은 것과 같다. 소리가 나지 않던 기기에서 눌러 본 것은 세지 않는다.
+  const playSlow = () => {
+    if (!isOpen && (heard.heard > 0 || !trouble)) setReplayed(true);
+    setPlays((n) => n + 1);
+    sound.slow(key, sentence.text, sentence.lang);
+  };
   const noteOf = (t: ReviewTarget) => dueNote(t, missed.has(t.item.id) ? 'missed' : replayed ? 'partly' : 'known', today, mode);
   const toggle = (t: ReviewTarget) => {
     const next = new Set(missed);
@@ -97,7 +104,7 @@ function Recognise({ screen, today, mode, items, cards, isAi, onRecognise, onLoo
   }, [sentence, targets, missed, opened]);
   const targetOf = (markKey: string | undefined) => targets.find((t) => markKey?.startsWith(`${t.item.id}:`));
 
-  if (!isOpen) return <Front step={`${screen.id}:front`} top={top} sentence={sentence} marks={marks} dir={dir === 'read' ? 'read' : 'listen'} heard={heard} onPlay={play} onOpen={open} />;
+  if (!isOpen) return <Front step={`${screen.id}:front`} top={top} sentence={sentence} marks={marks} dir={dir === 'read' ? 'read' : 'listen'} heard={heard} onPlay={play} onSlow={playSlow} onOpen={open} />;
 
   return (
     <Frame
@@ -131,8 +138,9 @@ function Recognise({ screen, today, mode, items, cards, isAi, onRecognise, onLoo
       </div>
       <div className="pick">
         <div className="pick-head">
-          <h2 className="label">{targets.length ? '몰랐던 표현 선택' : ''}</h2>
+          <h2 className="label">{targets.length ? '몰랐던 표현' : ''}</h2>
           <FlagButton onFlag={onFlag} />
+          <Slow onPlay={playSlow} />
           <IconButton label="문장 듣기" icon={<Icon name="sound" />} variant="ghost" size="sm" onClick={play} />
         </div>
         {trouble && <p className="note" role="status">{trouble}</p>}
@@ -146,10 +154,10 @@ function Recognise({ screen, today, mode, items, cards, isAi, onRecognise, onLoo
   );
 }
 
-type FrontProps = { step: string; top: React.ReactNode; sentence: Sentence; marks: Mark[]; dir: 'listen' | 'read'; heard: SoundState; onPlay: () => void; onOpen: () => void };
+type FrontProps = { step: string; top: React.ReactNode; sentence: Sentence; marks: Mark[]; dir: 'listen' | 'read'; heard: SoundState; onPlay: () => void; onSlow: () => void; onOpen: () => void };
 
 /** 앞면: 글자나 소리만 주고 뜻을 떠올리게 한다. 단어 확인도 이것을 쓴다 */
-export function Front({ step, top, sentence, marks, dir, heard, onPlay, onOpen }: FrontProps) {
+export function Front({ step, top, sentence, marks, dir, heard, onPlay, onSlow, onOpen }: FrontProps) {
   const canRead = dir === 'read' || heard.end === 'no-voice' || heard.end === 'unsupported';
   const trouble = soundTrouble(heard, langName(sentence.lang));
   return (
@@ -158,12 +166,16 @@ export function Front({ step, top, sentence, marks, dir, heard, onPlay, onOpen }
       <div className="hero">
         {canRead
           ? <Words sentence={sentence} hasRead={false} marks={dir === 'read' ? marks : []} />
-          : <Wave text={sentence.text} state={heard.playing ? 'playing' : heard.heard > 0 ? 'heard' : 'idle'} />}
+          : <Wave text={sentence.text} lang={sentence.lang} now={heard} />}
       </div>
       {dir === 'listen' && (
         <div className="hero-act">
-          <button type="button" className="round" onClick={onPlay} aria-label="다시 듣기"><Icon name="replay" size={30} /></button>
-          <span className="round-label" aria-hidden="true">다시 듣기</span>
+          <div className="round-pair">
+            <button type="button" className="round" onClick={onPlay} aria-label="다시 듣기"><Icon name="replay" size={30} /></button>
+            <button type="button" className="round" onClick={onSlow} aria-label="느리게"><b aria-hidden="true">0.75×</b></button>
+            <span className="round-label" aria-hidden="true">다시 듣기</span>
+            <span className="round-label" aria-hidden="true">느리게</span>
+          </div>
           <div className="recorder-more">{trouble && <p className="note" role="status">{trouble}</p>}</div>
         </div>
       )}
@@ -182,6 +194,10 @@ function Produce({ screen, today, mode, isAi, onProduce, onFlag, onMore, top, is
   const play = () => {
     setPlays((n) => n + 1);
     sound.play(key, sentence.text, sentence.lang);
+  };
+  const playSlow = () => {
+    setPlays((n) => n + 1);
+    sound.slow(key, sentence.text, sentence.lang);
   };
   const reveal = () => {
     play();
@@ -213,7 +229,7 @@ function Produce({ screen, today, mode, isAi, onProduce, onFlag, onMore, top, is
           <Words sentence={sentence} marks={marks} hasRead={sentence.read !== undefined} />
           <IconButton label="문장 듣기" icon={<Icon name="sound" />} variant="ghost" size="sm" onClick={play} />
         </div>
-        <p className="ko ko-soft"><span data-learn>{sentence.ko}</span>{isAi && <AiMark />}</p>
+        <div className="card-ko"><p className="ko ko-soft"><span data-learn>{sentence.ko}</span>{isAi && <AiMark />}</p><Slow onPlay={playSlow} /></div>
       </SpokenAnswer>
       {isOpen && (
         <div className="card-acts">

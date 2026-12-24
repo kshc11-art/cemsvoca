@@ -5,7 +5,7 @@ import { addToReview, practiceStep, type PracticeState, type PracticeStep } from
 import { keepAwake } from '../../device/index.ts';
 import { type PracticeMove, useApp, useAppState } from '../app.ts';
 import { isAiSentence } from '../attrs.ts';
-import { dateText, langTag } from '../format.ts';
+import { dateText, itemLang, langTag } from '../format.ts';
 import { Frame, Title } from '../parts/Frame.tsx';
 import { Cut, Entry, HeldEntry, Receipt } from '../parts/Receipt.tsx';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
@@ -42,7 +42,6 @@ function PracticeDone({ practice, summary, onMore, onClose }: DoneProps) {
   const app = useApp();
   const { snapshot } = useAppState();
   const { known, counted, tomorrow, held, missedNoCard, canMore } = summary;
-  const lang = practice.screens[0]?.sentence.lang ?? 'zh-TW';
   const minutes = Math.max(1, Math.round((practice.lastMs - practice.logBase) / 60_000));
   const left = missedNoCard.filter((it) => !snapshot.cards.some((c) => c.itemId === it.id));
   return (
@@ -60,14 +59,14 @@ function PracticeDone({ practice, summary, onMore, onClose }: DoneProps) {
         <dl className="entries">
           <Entry name="맞힌 표현" value={known} />
           <Entry name="내일 다시 볼 표현" value={tomorrow} />
-          <HeldEntry items={held} lang={lang} />
+          <HeldEntry items={held} />
           <Entry name="오늘 복습으로 기록" value={counted} />
         </dl>
         {missedNoCard.length > 0 && (
           <>
             <Cut />
             <h2 className="receipt-sub">복습 밖에서 틀린 표현 {missedNoCard.length}</h2>
-            <p className="receipt-words" lang={langTag(lang)} data-learn>{missedNoCard.map((it) => it.lemma).join(' · ')}</p>
+            <p className="receipt-words" data-learn>{missedNoCard.map((it, i) => <span key={it.id} lang={langTag(itemLang(it))}>{i > 0 && ' · '}{it.lemma}</span>)}</p>
             {left.length > 0
               ? <Button label="복습에 넣기" variant="secondary" size="md" width="100%" onClick={() => app.outside((s, c) => addToReview(s, left.map((it) => it.id), c))} />
               : <p className="note" role="status">내일부터 복습</p>}

@@ -97,9 +97,15 @@ test('하루 진행 중에는 연습 대신 이어 하기가 나오고, 표현�
   await notebook(page);
   assert.equal(await page.getByRole('button', { name: /^연습/ }).count(), 0);
   await page.getByRole('searchbox', { name: '검색' }).fill(name.trim());
-  await rows(page).first().getByRole('button').tap();
-  await sheet(page).getByRole('button', { name: '복습에서 빼기' }).tap();
-  await closeSheet(page);
+  // 要처럼 이름이 같은 표현이 여럿일 수 있어 그 이름의 것을 모두 뺀다. 뺀 것은 아래로 내려간다.
+  const left = rows(page).filter({ has: page.locator('.nb-word > span:first-child', { hasText: new RegExp(`^${name.trim().replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) }).filter({ hasNot: page.locator('.nb-when[data-status="held"]') });
+  while (await left.count()) {
+    const before = await left.count();
+    await left.first().getByRole('button').first().tap();
+    await sheet(page).getByRole('button', { name: '복습에서 빼기' }).tap();
+    await closeSheet(page);
+    assert.ok(await left.count() < before);
+  }
   await press(page, '오늘 학습 이어 하기');
   await press(page, '답 보기');
   assert.ok(!(await page.locator('.due-lemma').allTextContents()).includes(name));

@@ -1,5 +1,5 @@
 // 화면 하나의 틀: 위 줄, 가운데, 아래 단추. 아래 단추의 자리는 화면이 바뀌어도 그대로다.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { setStatusBar } from '../../theme/statusBar.ts';
@@ -23,7 +23,8 @@ export function Frame({ tone = 'page', top, foot, children, step, isOpen = false
   const resting = useRest(`${step}:${isOpen}`);
   const main = useRef<HTMLElement>(null);
   useEffect(() => { setStatusBar(tone); }, [tone]);
-  useEffect(() => { main.current?.scrollTo(0, 0); }, [step]);
+  // 그리기 전에 올려 둔다. 읽던 자리에서 여는 화면(읽기)은 이 뒤에 제 자리로 옮긴다.
+  useLayoutEffect(() => { main.current?.scrollTo(0, 0); }, [step]);
   return (
     <div className={`frame ${className}`} data-tone={tone} data-resting={resting || undefined}>
       {top}

@@ -1,4 +1,4 @@
-import type { Clock, DayEvent, DayState, Grade, Item, Pack, PackProgress, Range, Sentence } from './types.ts';
+import type { Clock, DayEvent, DayState, Grade, Item, Line, Pack, PackProgress, Range, Sentence } from './types.ts';
 import { REVIEW_STEP_MAX_SECS, STEP_MAX_SECS } from './constants.ts';
 import { cardKey, keyOf, lastByKey, lineRef, must } from './util.ts';
 import { lineSentence } from './sentences.ts';
@@ -229,7 +229,9 @@ function hang(d: DayState, c: Clock, pack: Pack, p: PackProgress, lineAt: number
   const fresh = !d.looked.includes(item.id);
   if (fresh) {
     d.looked.push(item.id);
-    p.lookups++;
+    // 그 자리를 연 때 이미 셌으면 다시 세지 않는다
+    const here = openKey(pack, line, '');
+    if (!d.looked.some((k) => k.startsWith(here) && r.some(([a, b]) => a <= Number(k.slice(here.length)) && Number(k.slice(here.length)) < b))) p.lookups++;
     if (met) p.relookups++;
     if (!first) p.notFirst = (p.notFirst ?? 0) + 1;
   }
@@ -237,7 +239,36 @@ function hang(d: DayState, c: Clock, pack: Pack, p: PackProgress, lineAt: number
   d.changes.progress.push(p);
 }
 
-/** 읽기 단계의 사건: 뜻 선택, 뜻 입력, 다 읽음, 끊어 읽기의 다음 */
+/** 뜻을 연 자리: 하루에 한 번만 센다 */
+const openKey = (pack: Pack, line: Line, at: number | ''): string => `open:${lineRef(pack.id, line.id)}:${at}`;
+
+/**
+ * 이 줄의 r에서 이 글을 읽다가 선택한 뜻을 거둔다(keep은 남긴다). 카드가 되기 전의 후보만이다: 복습한 기록은 지우지 않는다.
+ * 이 자리에서 생긴 항목은 함께 없어지고, 넣을 때 찾은 표현과 전에 만난 말은 걸린 채로 남는다
+ */
+function takeBack(d: DayState, pack: Pack, line: Line, r: Range[], keep?: string): boolean {
+  let any = false;
+  for (const sp of line.spans.filter((x) => x.item !== keep && x.r.some(([a, b]) => r.some(([c, e]) => a < e && c < b)))) {
+    const key = keyOf(sp.item, 'read');
+    const card = d.cards[key];
+    if (card?.status !== 'candidate' || !card.srcRef?.startsWith(`${pack.id}/`)) continue;
+    delete d.cards[key];
+    d.changes.cards = d.changes.cards.filter((x) => cardKey(x) !== key);
+    d.changes.removedCards.push({ itemId: sp.item, dir: 'read' });
+    if (card.evidenceAt[0] === d.day) d.tally.added = Math.max(0, d.tally.added - 1);
+    d.looked = d.looked.filter((x) => x !== sp.item);
+    const item = d.items[sp.item];
+    if (item?.by === 'dict' || item?.by === 'user' || (item?.kind === 'word' && !d.met.includes(sp.item))) {
+      line.spans.splice(line.spans.indexOf(sp), 1);
+      if (!pack.lines.some((l) => l.spans.some((x) => x.item === sp.item))) pack.items = pack.items.filter((it) => it.id !== sp.item);
+    }
+    any = true;
+  }
+  if (any) (d.changes.packs ??= []).push(pack);
+  return any;
+}
+
+/** 읽기 단계의 사건: 뜻을 엶, 뜻 선택, 뜻 입력, 다 읽음, 끊어 읽기의 다음 */
 function reading(d: DayState, e: DayEvent, c: Clock, pack: Pack, p: PackProgress, finish: () => true): boolean {
   const { st } = current(d);
   if (e.type === 'pick') {
@@ -259,7 +290,28 @@ function reading(d: DayState, e: DayEvent, c: Clock, pack: Pack, p: PackProgress
       if (sense.band !== undefined) item.attrs = { level: { v: String(sense.band), by: 'source', src: '사전' } };
     }
     if (!item) return false;
+    // 같은 자리에서 앞서 선택한 다른 뜻은 이 뜻으로 바뀐다
+    takeBack(d, pack, line, sense.r, item.id);
     hang(d, c, pack, p, e.line, item, sense.r, (e.rank ?? 0) === 0);
+    d.seq++;
+    return true;
+  }
+  if (e.type === 'open' || e.type === 'unpick') {
+    const line = pack.lines[e.line];
+    if (!line || !wordsOf(line.text).some((t) => t.at === e.word[0] && t.end === e.word[1])) return false;
+    if (e.type === 'open') {
+      const key = openKey(pack, line, e.word[0]);
+      if (d.looked.includes(key)) return false;
+      d.looked.push(key);
+      p.lookups++;
+      d.changes.progress.push(p);
+      return true;
+    }
+    const marks = p.unknown ?? [];
+    const at = marks.findIndex((u) => u.line === line.id && u.r[0] === e.word[0]);
+    if (at >= 0) marks.splice(at, 1);
+    if (!takeBack(d, pack, line, [e.word]) && at < 0) return false;
+    d.changes.progress.push(p);
     d.seq++;
     return true;
   }
@@ -281,6 +333,7 @@ function reading(d: DayState, e: DayEvent, c: Clock, pack: Pack, p: PackProgress
     if (at >= 0) marks.splice(at, 1);
     const lemma = e.lemma.trim() || tok.text;
     const item: Item = { id: `${pack.lang}:${libKey(pack.lang, lemma)}:m${c.ms.toString(36)}`, rev: 1, kind: /\s/.test(lemma) ? 'expr' : 'word', lemma, ko, by: 'user', lang: pack.lang, met: d.day };
+    takeBack(d, pack, line, [e.r], item.id);
     hang(d, c, pack, p, e.line, item, [e.r], true);
     d.seq++;
     return true;

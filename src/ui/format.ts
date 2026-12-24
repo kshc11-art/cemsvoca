@@ -1,5 +1,5 @@
 // 화면에 쓰는 날짜와 이름.
-import type { Clock, Dir, Item, Status } from '../engine/index.ts';
+import type { Clock, Dir, Item, Lang, Status } from '../engine/index.ts';
 import { dateOf, dayOfYmd, ymd } from '../engine/index.ts';
 
 /** 12.24. */
@@ -61,3 +61,9 @@ export const num = (n: number): string => n.toLocaleString('ko-KR');
 
 /** 배우는 글자의 lang 속성 */
 export const langTag = (lang: string): string => (lang === 'zh-TW' ? 'zh-Hant-TW' : lang);
+
+/** 언어를 따로 적어 두지 않은 제목의 lang 속성: 한자가 있으면 중국어, 한글 없이 로마자면 영어 */
+export const titleTag = (title: string): string | undefined => (/\p{Script=Han}/u.test(title) ? 'zh-Hant-TW' : /[A-Za-z]/.test(title) && !/\p{Script=Hangul}/u.test(title) ? 'en' : undefined);
+
+/** 항목의 언어. 묶음의 항목에는 언어가 없고 ID의 앞머리(`en:`, `zh:`)가 알려 준다 */
+export const itemLang = ({ id, lang }: Pick<Item, 'id' | 'lang'>): Lang => lang ?? (id.startsWith('en:') ? 'en' : 'zh-TW');

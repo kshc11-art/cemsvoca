@@ -10,7 +10,7 @@ import { langName, langTag } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { Frame } from '../parts/Frame.tsx';
 import { Results } from '../parts/Results.tsx';
-import { BlankTurn, SoundNote, Turns } from '../parts/Turns.tsx';
+import { BlankTurn, Slow, SoundNote, Turns } from '../parts/Turns.tsx';
 import { Words } from '../parts/Words.tsx';
 import { sound, soundTrouble, useSound } from '../sound.ts';
 import { SpokenAnswer } from './Review.tsx';
@@ -29,7 +29,8 @@ export function Role({ step, cards, onResult, onLeave }: Props) {
   const theirs = useSound(`role:${step.line}`);
   const answer = useSound(`answer:${line.id}`);
   const trouble = soundTrouble(theirs, langName(pack.lang)) ?? soundTrouble(answer, langName(pack.lang));
-  const playAnswer = () => sound.play(`answer:${line.id}`, line.text, pack.lang);
+  const said = [`role:${step.line}`, partner.map((l) => l.text), pack.lang] as const;
+  const spoken = [`answer:${line.id}`, line.text, pack.lang] as const;
   // 막히면 그 줄의 문형과 굳은 표현이 말하기 복습에 나온다. 처음이면 내일부터, 복습하던 것과 보류한 것은 내일 다시(5.9).
   const kept = line.spans.filter((sp) => sp.cue).flatMap((sp) => pack.items.find((it) => it.id === sp.item && it.kind !== 'word') ?? []);
   const isKnown = (it: Item) => cards[cardKey({ itemId: it.id, dir: 'produce' })]?.s !== undefined;
@@ -44,14 +45,17 @@ export function Role({ step, cards, onResult, onLeave }: Props) {
             { label: '됐음', when: '기록만', onPress: () => onResult(true) },
           ]}
         />
-      ) : <Button label="답 보기" size="lg" variant="primary" width="100%" onClick={() => { setOpen(true); playAnswer(); }} />}
+      ) : <Button label="답 보기" size="lg" variant="primary" width="100%" onClick={() => { setOpen(true); sound.play(...spoken); }} />}
     >
       {partner.length > 0 && (
         <div className="partner">
           <Turns label="상대의 말">
-            {partner.map((l, i) => <BlankTurn key={l.id} pack={pack} line={l} state={theirs.line === i ? 'now' : theirs.heard > 0 ? 'heard' : 'wait'} />)}
+            {partner.map((l, i) => <BlankTurn key={l.id} pack={pack} line={l} state={theirs.line === i ? 'now' : theirs.heard > 0 ? 'heard' : 'wait'} rate={theirs.rate} />)}
           </Turns>
-          <IconButton label="상대의 말 듣기" icon={<Icon name="sound" />} variant="ghost" size="sm" onClick={() => sound.play(`role:${step.line}`, partner.map((l) => l.text), pack.lang)} />
+          <div className="speak">
+            <Slow onPlay={() => sound.slow(...said)} />
+            <IconButton label="상대의 말 듣기" icon={<Icon name="sound" />} variant="ghost" size="sm" onClick={() => sound.play(...said)} />
+          </div>
         </div>
       )}
       {me && <p className="cue-who">내 역할 <span lang={langTag(pack.lang)} data-learn>{me.name}</span> <span data-learn>{me.roleKo}</span></p>}
@@ -59,9 +63,9 @@ export function Role({ step, cards, onResult, onLeave }: Props) {
       <SpokenAnswer isOpen={isOpen}>
         <div className="card-top">
           <Words sentence={{ lang: pack.lang, text: line.text, seg: line.seg, read: line.read }} />
-          <IconButton label="문장 듣기" icon={<Icon name="sound" />} variant="ghost" size="sm" onClick={playAnswer} />
+          <IconButton label="문장 듣기" icon={<Icon name="sound" />} variant="ghost" size="sm" onClick={() => sound.play(...spoken)} />
         </div>
-        <p className="ko ko-soft" data-learn>{line.ko}</p>
+        <div className="card-ko"><p className="ko ko-soft" data-learn>{line.ko}</p><Slow onPlay={() => sound.slow(...spoken)} /></div>
       </SpokenAnswer>
       {trouble && <SoundNote>{trouble}</SoundNote>}
     </Frame>

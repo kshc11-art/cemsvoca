@@ -1,7 +1,7 @@
 // 하루: 엔진이 준 단계를 그리고 사건을 돌려준다.
 import { useEffect, useMemo, useState } from 'react';
 import { keepAwake } from '../../device/index.ts';
-import { type DayMove, screenOf, useApp, useAppState } from '../app.ts';
+import { type DayMove, READING, screenOf, useApp, useAppState } from '../app.ts';
 import { isAiSentence } from '../attrs.ts';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
 import { Check } from './Check.tsx';
@@ -9,6 +9,7 @@ import { Done } from './Done.tsx';
 import { Lines } from './Lines.tsx';
 import { Listen } from './Listen.tsx';
 import { Questions } from './Questions.tsx';
+import { Chunk, Read } from './Read.tsx';
 import { Review } from './Review.tsx';
 import { Role } from './Role.tsx';
 import { Shadow } from './Shadow.tsx';
@@ -43,6 +44,11 @@ export function Day() {
           <ItemSheet itemId={more} dir={step.screen.dir} onClose={() => setMore(null)} />
         </>
       );
+    // 뜻을 선택해도 seq가 는다. 읽던 자리와 시간이 처음으로 돌아가지 않게 단계로 구분한다.
+    case 'read':
+      return <Read key={`${day.day}:${day.stageAt}:${step.pack.id}`} day={day} step={step} send={send} onLeave={onLeave} />;
+    case 'chunk':
+      return <Chunk key={`${day.day}:${day.stageAt}:${step.line}`} day={day} step={step} send={send} onLeave={onLeave} />;
     case 'listen':
       return <Listen key={key} pack={step.pack} kind={step.again ? 'again' : 'first'} replays={step.replays} next={step.again ? '이어 따라 말하기' : step.pack.questions?.length ? '질문' : '줄 보기'} onNext={next} onLeave={onLeave} />;
     case 'questions':
@@ -58,6 +64,6 @@ export function Day() {
     case 'tryout':
       return <Tryout key={key} step={step} today={day.day} onResult={(result) => send({ type: 'tryout', result })} onLeave={onLeave} />;
     case 'done':
-      return <Done key={key} day={day} summary={step.summary} onMore={() => send({ type: 'more' })} onImport={() => app.show('settings')} onClose={onLeave} />;
+      return <Done key={key} day={day} summary={step.summary} onMore={() => send({ type: 'more' })} onImport={() => app.show(day.course === READING ? 'texts' : 'settings')} onClose={onLeave} />;
   }
 }

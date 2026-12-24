@@ -42,6 +42,8 @@ const look = () => {
     if (el.matches('input,textarea') && parseFloat(getComputedStyle(el).fontSize) < 16) say('16px보다 작은 입력 칸은 아이폰이 화면을 키움', el);
     const box = (el.closest('.astryx-text-input,.astryx-text-area,.astryx-selectable-card') ?? el).getBoundingClientRect();
     if (!box.width) continue;
+    // 읽는 글 속의 표현은 글자의 일부다. 누름은 글 전체가 받고 글자에서 16px 떨어져도 그 단어로 본다.
+    if (el.matches('.passage .mark')) continue;
     // 가운데에서 21px 떨어진 네 곳이 같은 단추에 닿으면 44px이다. 가려진 곳은 보지 않는다.
     const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
     if (x < 22 || x > W - 22 || y < 22 || y > H - 22) continue;
@@ -76,7 +78,7 @@ const look = () => {
   const again = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (again.nextNode()) {
     const el = again.currentNode.parentElement;
-    if (!again.currentNode.data.trim() || !el || seen.has(el) || el.closest('svg,script,style') || !shown(el) || isHiddenText(el)) continue;
+    if (!again.currentNode.data.trim() || !el || seen.has(el) || el.closest('svg,script,style,.chunk-wait') || !shown(el) || isHiddenText(el)) continue;
     if (el.closest('[aria-disabled="true"],:disabled')) continue;
     seen.add(el);
     const css = getComputedStyle(el);

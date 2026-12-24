@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
+import { audit } from './lib/audit.mjs';
 import { LIMIT, reopen, use } from './lib/day.mjs';
-import { rowsIn } from './lib/harness.mjs';
+import { rowsIn, setTime } from './lib/harness.mjs';
 import { finishDay, firstRun, lookAll, press, settled, where } from './lib/learner.mjs';
 import { begin, bring, chinese, english, fact, newDeck, packed, pick, table } from './lib/library.mjs';
 import { closeSheet, notebook, numberIn, quick, rows, sheet, sheetGone } from './lib/notebook.mjs';
@@ -266,4 +267,49 @@ test('필터를 켠 채 검색해도 이미 만난 말은 자료실 결과로 �
   await quick(page, '북마크').tap();
   await search(page, word.lemma);
   assert.deepEqual(await results(), [`${word.lemma}卡`]);
+});
+
+test('자료실 예문의 병음: 있으면 대화의 줄처럼 조각마다 보이고, 없으면 글자만 나눈다', LIMIT, async () => {
+  const phone = await kit.phone();
+  let page = await phone.open();
+  await begin(page, chinese());
+  await newDeck(page);
+  await sheet(page).getByRole('switch', { name: '중국어 대화' }).tap();
+  await closeSheet(page);
+  await press(page, '오늘 시작');
+  const pieces = () => page.locator('.words .piece').evaluateAll((list) => list.map((p) => [p.querySelector('.piece-text').textContent, p.querySelector('.piece-read')?.textContent ?? null]));
+  const seen = {};
+  for (let i = 0; i < 4; i++) {
+    await settled(page);
+    assert.equal(await page.locator('.piece-read').count(), 0, '앞면에는 병음이 없다');
+    await press(page, '답 보기');
+    await settled(page);
+    seen[await page.locator('.check-word .due-lemma').textContent()] = await pieces();
+    await audit(page, '단어 확인의 답');
+    await page.getByRole('button', { name: /^몰랐음/ }).tap();
+  }
+  assert.deepEqual(seen['散步'], [['晚飯', 'wǎnfàn'], ['以後', 'yǐhòu'], ['我們', 'wǒmen'], ['去', 'qù'], ['散步', 'sànbù']]);
+  assert.ok(seen['冰箱'].length > 3 && seen['冰箱'].every(([, read]) => read === null), JSON.stringify(seen['冰箱']));
+  await finishDay(page);
+  await setTime(phone, '2026-12-25T09:00');
+  page = await reopen(phone, page);
+  await press(page, '오늘 시작');
+  const next = {};
+  for (let i = 0; i < 4; i++) {
+    await settled(page);
+    await press(page, '답 보기');
+    await settled(page);
+    next[(await page.locator('.due-lemma').first().textContent())] = await pieces();
+    await press(page, '다음');
+  }
+  assert.deepEqual(next['散步'], seen['散步'], '복습의 답도 같다');
+  await page.getByRole('heading', { name: '오늘 완료' }).waitFor();
+  await press(page, '닫기');
+  await notebook(page);
+  await page.locator('.nb-row > button', { hasText: '散步' }).tap();
+  assert.deepEqual(await sheet(page).locator('.uses .piece').evaluateAll((l) => l.map((p) => p.querySelector('.piece-read').textContent)), ['wǎnfàn', 'yǐhòu', 'wǒmen', 'qù', 'sànbù']);
+  await audit(page, '자세히');
+  await closeSheet(page);
+  await page.locator('.nb-row > button', { hasText: '冰箱' }).tap();
+  assert.equal(await sheet(page).locator('.uses .use-text').textContent(), '牛奶在冰箱裡面。');
 });
