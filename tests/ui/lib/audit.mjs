@@ -108,12 +108,14 @@ const look = () => {
     const box = el.getBoundingClientRect();
     if (box.width && box.right > W + 1 && !el.closest('.scene,.shelf')) say(`화면 밖 ${Math.round(box.right - W)}`, el);
   }
-  // 화면의 너비에 드는 단어가 좁은 칸 때문에 가운데에서 끊긴 것
+  // 화면의 너비에 드는 단어와 단추의 이름이 좁은 칸 때문에 가운데에서 끊긴 것
   const learned = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (learned.nextNode()) {
     const node = learned.currentNode;
-    if (!node.parentElement?.closest('[data-learn]') || !shown(node.parentElement) || isHiddenText(node.parentElement)) continue;
-    for (const word of node.data.matchAll(/(?<=^|\s)[^\s\p{L}]*\p{Script=Latin}{2,}[^\s\p{L}]*(?=\s|$)/gu)) {
+    if (!node.parentElement?.closest('[data-learn], button') || !shown(node.parentElement) || isHiddenText(node.parentElement)) continue;
+    // 단추의 이름은 우리말도 빈칸에서만 줄을 바꾼다
+    const words = node.parentElement.closest('button') && !node.parentElement.closest('[data-learn]') ? /[^\s]{2,}/gu : /(?<=^|\s)[^\s\p{L}]*\p{Script=Latin}{2,}[^\s\p{L}]*(?=\s|$)/gu;
+    for (const word of node.data.matchAll(words)) {
       const range = document.createRange();
       range.setStart(node, word.index);
       range.setEnd(node, word.index + word[0].length);

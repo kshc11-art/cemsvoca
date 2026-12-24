@@ -427,13 +427,15 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 [data-text='large'] .nb-list:not([data-long]) :is(.dots, .nb-mark:empty) { display: none; }
 [data-text='large'] .nb-list:not([data-long]) :is(.nb-when, .nb-ko, .nb-mark) { grid-column: 1; justify-content: flex-start; text-align: start; }
 [data-text='large'] .slip-write { grid-template-columns: minmax(0, 1fr); }
+/* 글 칸 아래의 단어 수와 넣을 수 없는 이유가 한 화면에 있게 */
+[data-text='large'] .add-text textarea { block-size: 32dvh; }
 [data-text='large'] .timebar { flex-direction: column; }
 [data-text='large'] .timebar li { grid-template-columns: 1fr auto; min-inline-size: 0; }
 [data-text='large'] .timebar i { grid-column: 1 / -1; }
 [data-text='large'] .group { grid-template-columns: minmax(0, 1fr); }
 [data-text='large'] :is(.group-chips, .deck-late) > button { block-size: auto; min-block-size: 44px; max-inline-size: 100%; white-space: normal; }
 /* 단추의 이름은 줄임표로 자르지 않고 줄을 바꾼다 */
-[data-text='large'] .astryx-button { block-size: auto; min-block-size: 44px; max-inline-size: 100%; word-break: keep-all; }
+[data-text='large'] .astryx-button { block-size: auto; min-block-size: 44px; min-inline-size: min-content; max-inline-size: 100%; word-break: keep-all; overflow-wrap: break-word; }
 [data-text='large'] :is(.astryx-button > span, .astryx-button > span > span, .set-list button span) { white-space: normal; }
 [data-text='large'] .home-deck { text-align: start; }
 /* 소리, 느리게, 다음이 한 줄에 들지 않으면 다음을 아래 줄에 둔다 */
@@ -444,7 +446,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 /* 병음은 조각보다 길면 줄을 바꾼다 */
 [data-text='large'] .piece { max-inline-size: 100%; }
 [data-text='large'] .piece-read { white-space: normal; text-align: center; }
-[data-text='large'] :is(.pick-head, .check-word, .gloss-head) { flex-wrap: wrap; }
+[data-text='large'] :is(.pick-head, .check-word, .gloss-head, .add-says) { flex-wrap: wrap; }
 [data-text='large'] .pick-head .label { flex-basis: 100%; }
 /* 나란한 세 칸은 줄을 바꿀 수 없어 글자의 크기에 끝을 둔다 */
 [data-text='large'] .astryx-segmented-control-item { padding-inline: 2px; font-size: min(var(--font-size-base), 40px); }

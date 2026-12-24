@@ -158,6 +158,47 @@ test('읽은 시간은 쪽지가 열린 동안과 화면을 떠난 동안을 빼
   assert.ok((await place()) - stopped < 700, '쪽지가 열린 시간은 세지 않는다');
 });
 
+test('쪽지가 열리면 초점이 그 안으로 가고, Esc로 닫으면 누른 표현으로 돌아온다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await begin(page, english());
+  await addText(page, ARTICLE);
+  await onlyReading(page);
+  await press(page, '오늘 시작');
+  await settled(page);
+  const at = () => page.evaluate(() => document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent);
+  await tapWord(page, 'harbour');
+  await slip(page).locator('.sense').first().waitFor();
+  await page.waitForFunction(() => document.activeElement.matches('.slip'));
+  assert.equal(await at(), 'harbour 뜻');
+  await page.keyboard.press('Escape');
+  await slip(page).waitFor({ state: 'detached' });
+  const mark = page.locator('.mark', { hasText: 'gave up' });
+  await mark.focus();
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.activeElement.matches('.slip'));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Escape');
+  await slip(page).waitFor({ state: 'detached' });
+  assert.ok(await mark.evaluate((m) => m === document.activeElement));
+});
+
+test('큰 글자: [넣기]를 누를 수 없는 이유가 화면 안에 보인다', LIMIT, async () => {
+  const phone = await kit.phone();
+  await setTextSize(phone, 53);
+  const page = await phone.open();
+  await firstRun(page);
+  await texts(page);
+  await press(page, '글 넣기');
+  await settled(page);
+  await page.getByLabel('글', { exact: true }).fill('Too short.');
+  const why = page.getByText('20단어보다 짧은 글');
+  await why.waitFor();
+  const { bottom } = await why.evaluate((el) => el.getBoundingClientRect());
+  assert.ok(bottom <= await page.locator('.frame-foot').evaluate((el) => el.getBoundingClientRect().top), '아래 단추에 가리지 않는다');
+  await audit(page, '큰 글자의 글 넣기');
+});
+
 test('잘못 선택한 뜻은 그 자리에서 거두고, 다른 뜻을 선택하면 바뀐다', LIMIT, async () => {
   const phone = await kit.phone();
   const page = await phone.open();
