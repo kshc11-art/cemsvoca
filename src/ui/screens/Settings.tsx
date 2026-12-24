@@ -120,7 +120,10 @@ export function Settings() {
             <ListItem label="백업 복원" description={said('restore') ?? '지금 기록과 교체'} onClick={() => setAsking({})} />
           </List>
         </section>
-        <p className="set-version">버전 {APP_VERSION}</p>
+        <p className="set-version">
+          버전 {APP_VERSION}<br />
+          영어 사전 <a href="./dict/LICENSE.txt" target="_blank" rel="noreferrer">한국어기초사전(국립국어원)</a> · CC BY-SA 2.0 KR · 뒤집어 고침
+        </p>
       </Frame>
       <AlertDialog isOpen={asking !== null} onOpenChange={(open) => { if (!open) setAsking(null); }} title="백업 복원" description="이 기기의 기록 삭제 후 백업 내용으로 교체" actionLabel={asking?.bytes ? '교체' : '파일 선택'} cancelLabel="취소" onAction={onRestore} />
       <AlertDialog isOpen={removing?.isOpen === true} onOpenChange={(open) => { if (!open && removing) setRemoving({ ...removing, isOpen: false }); }} title={`${removing?.upload.name ?? ''} 삭제`} description="자료실에서 삭제 · 만난 표현과 복습은 그대로" actionLabel="삭제" cancelLabel="취소" onAction={() => { if (removing) remove(removing.upload); }} />

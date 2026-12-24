@@ -1,7 +1,8 @@
 // 엑셀·CSV의 표를 자료실의 행으로(자료실과 덱 계획 1.6, 1.8). 표는 저장 층이 읽어 준다
 import type { AttrBy, ColumnUse, Known, LibEntry, LibExample, LibFile, Recognized, Table, Upload, UploadPlan, UploadProblem } from './libraryTypes.ts';
 import type { Item, Lang } from './types.ts';
-import { frameOf, isZh, libId, libKey, senseIn, tagsOf, tonelessRead, usableExample, type LibClass } from './libkeys.ts';
+import { findForm, frameOf, isZh, libId, libKey, senseIn, tagsOf, tonelessRead, usableExample, type LibClass } from './libkeys.ts';
+import { findInflected } from './forms.ts';
 
 const HEADER_ROWS = 10;
 const MIN_KNOWN_COLS = 3;
@@ -297,6 +298,15 @@ export function checkLibFile(file: unknown): { ok: true; file: LibFile } | { ok:
         if (!obj(x) || !str(x.text) || !x.text) return err(`${w}.ex[${j}]: text 없음`);
         clean(x.text, `${w}.ex[${j}]`);
         clean(x.ko, `${w}.ex[${j}].ko`);
+        // 자리를 찾지 못하는 예문은 화면이 밑줄을 그을 수 없어 문장으로 쓰이지 않는다(promote). use:deck 토막이 거짓이 되므로 받지 않는다
+        const at = x.at === undefined ? (str(e.lemma) ? findForm(file.lang as Lang, e.lemma, x.text) ?? findInflected(file.lang as Lang, e.lemma, x.text) : [[0, 1]]) : [x.at];
+        const placed = at?.length && at.every((r) => Array.isArray(r) && r.length === 2 && r.every(Number.isInteger) && r[0]! >= 0 && r[0]! < r[1]! && r[1]! <= (x.text as string).length);
+        if (x.bad !== true && !placed) err(`${w}.ex[${j}]: 예문에서 '${String(e.lemma)}'을 찾지 못함. at 필요`);
+        if (x.seg !== undefined || x.read !== undefined) {
+          const { seg, read } = x;
+          if (!Array.isArray(seg) || !Array.isArray(read) || !seg.every(str) || !read.every(str) || seg.length !== read.length || seg.join('') !== x.text) err(`${w}.ex[${j}]: seg를 이으면 text이고 read와 수가 같아야 함`);
+          else if (seg.some((s, k) => /\p{Script=Han}/u.test(s) === (read[k] === ''))) err(`${w}.ex[${j}]: 한자에는 병음이 있고 문장부호에는 없어야 함`);
+        }
       });
       const usable = e.ex.some((x: unknown) => obj(x) && x.bad !== true);
       if (Array.isArray(e.tags) && e.tags.includes('use:deck') !== usable) err(`${w}: use:deck 토막이 예문과 맞지 않음`);

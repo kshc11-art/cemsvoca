@@ -108,6 +108,8 @@ test('열어 둔 앱이 다시 보이면 새 판으로 바뀌고, 다른 앱의 
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await version(page, NEXT);
 
+  const dict = (list) => list.filter((url) => url.includes('/app/dict/') && url.endsWith('.json')).length;
+  assert.equal(dict(site.requests), 28, '사전은 처음에 한 번만 받고 새 판에서 다시 받지 않는다');
   const keys = await page.evaluate(() => caches.keys());
   assert.ok(keys.includes('cemszh-v1'));
   assert.ok(!keys.includes('voca-app:older'), '두 판 전의 저장소');
@@ -116,7 +118,11 @@ test('열어 둔 앱이 다시 보이면 새 판으로 바뀌고, 다른 앱의 
   // 같은 주소의 옛 앱은 'cems'로 시작하는 저장소를 모두 지운다
   assert.ok(keys.filter((k) => k !== 'cemszh-v1').every((k) => !k.startsWith('cems')), '옛 앱이 지우지 않는 이름');
   site.online = false;
-  await version(await phone.open(), NEXT);
+  const offline = await phone.open();
+  await version(offline, NEXT);
+  const row = (name, key) => offline.evaluate(async ([n, k]) => (await (await fetch(`./dict/${n}.json`)).json())[k], [name, key]);
+  assert.match(await row('phrases', 'give up'), /포기하다/, '통신 없이 사전을 읽는다');
+  assert.match(await row('z', 'zoo'), /동물원/);
 });
 
 test('학습 중에는 새 판으로 바꾸지 않고 홈으로 돌아오면 바꾼다', LIMIT, async () => {
