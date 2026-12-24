@@ -4,11 +4,11 @@ import { closeSheet, sheet } from './notebook.mjs';
 
 const PARAS = [
   'The ferry had been out of service since March, and most people in the village gave up waiting for it. They bought a second boat instead, a small grey one that smelled of diesel and oranges, and took turns at the wheel.',
-  'Mira was the last to learn. She put the lesson off for weeks because the engine scared her, and because her brother, who had crossed the bay every summer since he was nine, laughed whenever she held the mooring rope as if it might bite.',
-  'One quiet morning she went down to the harbour alone. The water was flat. She scraped the barnacles off the ladder, started the engine on the third try, and steered in a wide circle that brought her back to where she began, soaked and extremely pleased with herself.',
+  'Mira was the last to learn. She put the lesson off for weeks because the engine scared her, and because her brother, who had crossed the bay every summer since he was nine, laughed whenever she held the fennick, the old mooring rope, as if it might bite.',
+  'One quiet morning she went down to the harbour alone. The water was flat. She scraped the skerrils off the ladder, started the engine on the third try, and steered in a wide circle that brought her back to where she began, soaked and extremely pleased with herself.',
   'Nobody saw it. She told them anyway, and by evening the circle had become a crossing.',
 ];
-/** taps: 화면의 위에서 아래까지 흩어진 단어 */
+/** fennick과 skerrils는 없는 말이다. taps: 화면의 위에서 아래까지 흩어진 단어 */
 export const ARTICLE = { title: 'The Second Boat', text: ['The Second Boat', ...PARAS].join('\n\n'), taps: ['ferry', 'diesel', 'engine', 'mooring', 'harbour', 'circle', 'soaked', 'evening'] };
 export const LONG = { title: 'A Longer Crossing', text: ['A Longer Crossing', ...PARAS, ...PARAS, ...PARAS.slice(1)].join('\n\n') };
 
@@ -70,8 +70,9 @@ export async function readTo(page, goal, { ms } = {}) {
     if (at === goal) return;
     if (at === 'read') {
       if (ms) await page.waitForTimeout(150); // 막 닫힌 쪽지 뒤에 시간이 다시 가기 시작할 틈
-      if (ms) await page.evaluate((add) => { const real = performance.now.bind(performance); performance.now = () => real() + add; }, ms);
+      if (ms) await page.evaluate((add) => { const real = Performance.prototype.now.bind(performance); performance.now = () => real() + add; }, ms);
       await press(page, '다 읽음');
+      if (ms) await page.evaluate(() => { delete performance.now; }); // 옮긴 채로 두면 대화 상자의 움직임이 멈춘다
     } else if (at === 'chunk') await page.locator('.foot-pair button').last().tap();
     else throw new Error(`읽기가 아닌 화면: ${at}`);
     await page.waitForTimeout(40);

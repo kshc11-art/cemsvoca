@@ -313,6 +313,7 @@ html:not([data-text='large']) .leader > :is(b, small) { flex: none; white-space:
 .sense:active { background: var(--color-accent-muted); }
 .sense:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
 .sense b { font-weight: 600; }
+.sense .icon { align-self: center; margin-inline: -2px -4px; color: var(--color-icon-accent); }
 .sense [lang='en'] { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
 .sense small { margin-inline-start: auto; font-size: var(--font-size-xs); color: var(--color-text-secondary); }
 .slip-more { display: flex; }

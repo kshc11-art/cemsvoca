@@ -110,6 +110,8 @@ function Passage({ day, pack, rows, send, children, onLook }: PassageProps) {
     const mine = ++turn.current;
     // 누른 단어는 먼저 칠하고, 뜻을 찾은 후에 쪽지를 연다. 쪽지의 크기가 열린 후에 바뀌지 않는다.
     setOpened({ line, at: r[0], r: [r], look: null });
+    // 선택하지 않고 닫아도 찾아본 것이다.
+    send({ type: 'open', line, word: r });
     const look = await app.findSenses(pack, line, r[0]);
     if (mine === turn.current) setOpened({ line, at: r[0], r: look.senses[0]?.r ?? [r], look });
   };
@@ -131,6 +133,11 @@ function Passage({ day, pack, rows, send, children, onLook }: PassageProps) {
   const pick = (sense: Sense, rank: number) => {
     send({ type: 'pick', line: opened!.line, sense, rank });
     announce(`${sense.lemma} ${sense.ko} 내일부터 복습`);
+    close();
+  };
+  const undo = (word: Range) => {
+    send({ type: 'unpick', line: opened!.line, word });
+    announce('취소');
     close();
   };
   const write = (r: Range, ko: string) => {
@@ -160,7 +167,10 @@ function Passage({ day, pack, rows, send, children, onLook }: PassageProps) {
       ))}
       {children}
       {opened?.look && (
-        <Slip key={`${opened.line}:${opened.at}`} box={box} line={opened.line} r={opened.r} word={wordRange(pack, opened)} look={opened.look} noteOf={(s) => senseNote(s, day)} onPick={pick} onWrite={write} onClose={close} />
+        <Slip
+          key={`${opened.line}:${opened.at}`} box={box} line={opened.line} r={opened.r} word={wordRange(pack, opened)} look={opened.look} chosen={chosenAt(day, pack, opened)}
+          noteOf={(s) => senseNote(s, day)} onPick={pick} onUndo={undo} onWrite={write} onClose={close}
+        />
       )}
     </div>
   );
@@ -171,6 +181,17 @@ const wordRange = (pack: Pack, { line, at }: Opened): Range => {
   return [word.at, word.end];
 };
 
+type Chosen = { ids: Set<string>; /** 거둘 수 있는 것: 아직 카드가 되지 않은 선택, 뜻 없는 표시 */ undo: '선택 취소' | '표시 취소' | null };
+
+/** 이 단어에서 전에 선택한 뜻과 표시 */
+function chosenAt(day: DayState, pack: Pack, opened: Opened): Chosen {
+  const line = pack.lines[opened.line]!;
+  const [from, to] = wordRange(pack, opened);
+  const picked = line.spans.filter((sp) => sp.r.some(([a, b]) => a < to && from < b)).flatMap((sp) => day.cards[cardKey({ itemId: sp.item, dir: 'read' })] ?? []).filter((c) => c.srcRef?.startsWith(`${pack.id}/`));
+  const isMarked = (day.progress[pack.id]?.unknown ?? []).some((u) => u.line === line.id && u.r[0] === from);
+  return { ids: new Set(picked.map((c) => c.itemId)), undo: picked.some((c) => c.status === 'candidate') ? '선택 취소' : isMarked ? '표시 취소' : null };
+}
+
 /** 이미 복습에 있는 뜻이면 다음에 나오는 때, 사전의 뜻이면 '사전' */
 function senseNote(sense: Sense, day: DayState): string | null {
   const id = sense.itemId ?? sense.entry?.id ?? sense.newId;
@@ -180,12 +201,12 @@ function senseNote(sense: Sense, day: DayState): string | null {
 }
 
 type SlipProps = {
-  box: React.RefObject<HTMLDivElement | null>; line: number; r: Range[]; word: Range; look: Lookup;
-  noteOf: (sense: Sense) => string | null; onPick: (sense: Sense, rank: number) => void; onWrite: (r: Range, ko: string) => void; onClose: () => void;
+  box: React.RefObject<HTMLDivElement | null>; line: number; r: Range[]; word: Range; look: Lookup; chosen: Chosen;
+  noteOf: (sense: Sense) => string | null; onPick: (sense: Sense, rank: number) => void; onUndo: (word: Range) => void; onWrite: (r: Range, ko: string) => void; onClose: () => void;
 };
 
 /** 뜻 쪽지: 누른 줄의 아래에, 자리가 없으면 위에 놓는다. 어느 쪽이든 그 줄은 가리지 않고 글은 움직이지 않는다 */
-function Slip({ box, line, r, word, look, noteOf, onPick, onWrite, onClose }: SlipProps) {
+function Slip({ box, line, r, word, look, chosen, noteOf, onPick, onUndo, onWrite, onClose }: SlipProps) {
   const slip = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ isAbove: boolean; y: number; room: number } | null>(null);
   const [isAll, setAll] = useState(false);
@@ -223,10 +244,11 @@ function Slip({ box, line, r, word, look, noteOf, onPick, onWrite, onClose }: Sl
         <ul>
           {list.map((sense, i) => {
             const note = noteOf(sense);
+            const isChosen = chosen.ids.has(sense.itemId ?? sense.entry?.id ?? '');
             return (
               <li key={`${sense.lemma}:${sense.ko}`}>
-                <button type="button" className="sense" onClick={() => onPick(sense, i)}>
-                  <b data-learn>{sense.ko}</b>{sense.lemma !== head && <span lang="en" data-learn>{sense.lemma}</span>}{note && <small>{note}</small>}
+                <button type="button" className="sense" aria-pressed={isChosen || undefined} onClick={() => (isChosen ? onClose() : onPick(sense, i))}>
+                  {isChosen && <Icon name="check" size={18} />}<b data-learn>{sense.ko}</b>{sense.lemma !== head && <span lang="en" data-learn>{sense.lemma}</span>}{note && <small>{note}</small>}
                 </button>
               </li>
             );
@@ -235,7 +257,8 @@ function Slip({ box, line, r, word, look, noteOf, onPick, onWrite, onClose }: Sl
           <li className="slip-more">
             {!isAll && look.more.length > 0 ? <button type="button" className="sense" onClick={() => setAll(true)}>더 보기 {look.more.length}</button>
               : <button type="button" className="sense" onClick={() => setWriting(true)}>뜻 입력</button>}
-            {!list.length && <button type="button" className="sense" onClick={() => onWrite(word, '')}>표시만</button>}
+            {chosen.undo ? <button type="button" className="sense" onClick={() => onUndo(word)}>{chosen.undo}</button>
+              : !list.length && <button type="button" className="sense" onClick={() => onWrite(word, '')}>표시만</button>}
           </li>
         </ul>
       )}
@@ -269,6 +292,8 @@ export function Read({ day, step, send, onLeave }: ReadProps) {
   const [minutes, setMinutes] = useState(() => Math.floor((place?.ms ?? 0) / 60_000));
   const [isOver, setOver] = useState(false);
   const isFinished = useRef(false);
+  /** 글의 어디를 보고 있는지(0~1). 화면을 떠날 때는 이미 떼어 낸 뒤라 잴 수 없다 */
+  const at = useRef(place?.at ?? 0);
   const page = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLElement>(null);
   const main = () => page.current!.closest<HTMLElement>('.frame-main')!;
@@ -285,16 +310,17 @@ export function Read({ day, step, send, onLeave }: ReadProps) {
     const el = main();
     const next = page.current!.querySelector<HTMLElement>(`[data-para="${para}"]`);
     if (place) el.scrollTo(0, place.at * el.scrollHeight);
-    else if (para > 1 && next) el.scrollTo(0, next.offsetTop - 12);
+    else if (para > 1 && next) el.scrollBy(0, next.getBoundingClientRect().top - el.getBoundingClientRect().top - 12);
   }, []);
 
   useEffect(() => {
     const el = main();
     const draw = () => {
       const room = el.scrollHeight - el.clientHeight;
+      at.current = el.scrollTop / Math.max(1, el.scrollHeight);
       if (bar.current) bar.current.style.transform = `scaleX(${room > 0 ? Math.min(1, el.scrollTop / room) : 1})`;
     };
-    const keep = () => !isFinished.current && savePlace({ id, ms: Math.round(clock.now()), at: el.scrollTop / Math.max(1, el.scrollHeight) });
+    const keep = () => !isFinished.current && savePlace({ id, ms: Math.round(clock.now()), at: at.current });
     const tick = () => {
       setMinutes(Math.floor(clock.now() / 60_000));
       const { review, text, tryout } = day.record.secs;

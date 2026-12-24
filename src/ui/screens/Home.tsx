@@ -103,7 +103,7 @@ export function Home() {
               note={turn === 'later' ? '내일부터' : turn === 'rest' ? '오늘 쉼' : (status?.lateDays ?? 0) > 0 ? `${status!.lateDays}일 늦음` : undefined}
             />
           ))}
-          <Leader label="읽을 글" value={unread || '글 넣기'} onPress={() => app.show('texts')} />
+          <Leader label={unread ? '읽을 글' : '읽을 글 없음'} value={unread || '글 넣기'} onPress={() => app.show('texts')} />
           <Leader label="표현장" value={home.notebook.all || '없음'} onPress={() => app.show('notebook')} />
           {isExhausted(snapshot, course) && <Leader label="새 대화 없음" value="자료 가져오기" onPress={() => app.show('settings')} />}
         </section>

@@ -75,7 +75,7 @@ function TextSheet({ text, onClose }: { text: Text | null; onClose: () => void }
         <Fact name="길이" value={`${num(words)}단어`} />
         {progress?.startedDay !== undefined && <Fact name="읽은 날" value={[...new Set([progress.startedDay, progress.lastDay ?? progress.startedDay])].map(dateText).join(' ~ ')} />}
         {(progress?.wpm.length ?? 0) > 0 && <Fact name="분당 단어" value={progress!.wpm.slice(-4).join(' → ')} />}
-        {progress && progress.lookups > 0 && <Fact name="뜻을 연 곳" value={progress.lookups} />}
+        {progress && progress.lookups > 0 && <Fact name="뜻 확인" value={`${progress.lookups}번`} />}
       </Facts>
       <div className="item-acts">
         <Button label="글 삭제" variant="ghost" size="lg" width="100%" isDisabled={isBusy} onClick={() => setAsking(true)} />

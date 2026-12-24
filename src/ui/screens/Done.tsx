@@ -65,7 +65,7 @@ const READ_STEPS = new Set(['읽기', '끊어 읽기', '다시 읽기']);
 /** 읽은 글 하나: 분당 단어 수와 지난번과의 차이, 100단어당 뜻을 연 수 */
 function ReadEntry({ title, again, wpm, lastWpm, per100 }: NonNullable<DaySummary['reading']>[number]) {
   const change = wpm !== null && lastWpm !== null ? wpm - lastWpm : null;
-  const notes = [again ? '다시 읽기' : '읽기', per100 !== null && `100단어에 뜻 ${per100}`, change !== null && `지난번보다 ${change > 0 ? '+' : ''}${change}`].filter(Boolean);
+  const notes = [again ? '다시 읽기' : '읽기', per100 !== null && `100단어에 뜻 확인 ${per100}번`, change !== null && `지난번보다 ${change > 0 ? '+' : ''}${change}`].filter(Boolean);
   return <Entry name={<><span lang={titleTag(title)} data-learn>{title}</span> <span className="entry-steps">{notes.join(' · ')}</span></>} value={wpm === null ? '읽음' : <>분당 {wpm}<small>단어</small></>} />;
 }
 

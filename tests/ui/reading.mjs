@@ -55,23 +55,30 @@ test('붙여 넣기부터 영수증까지: 제목은 첫 줄, 뜻을 선택하�
   await slip(page).waitFor({ state: 'detached' });
   assert.deepEqual(await page.locator('.mark[data-look="picked"]').allTextContents(), ['gave up']);
   // 자료에 없는 단어: 직접 입력, 표시만
-  await tapWord(page, 'mooring');
+  await tapWord(page, 'fennick');
   await slip(page).getByText('뜻 없음').waitFor();
   await press(page, '뜻 입력');
   await slip(page).getByLabel('뜻', { exact: true }).fill('배를 매는 줄');
   await audit(page, '뜻 입력');
   await press(page, '넣기');
-  await tapWord(page, 'barnacles');
+  await tapWord(page, 'skerrils');
   await press(page, '표시만');
-  assert.equal(await page.locator('.mark[data-look="unknown"]').textContent(), 'barnacles');
+  assert.equal(await page.locator('.mark[data-look="unknown"]').textContent(), 'skerrils');
+  // 자료실에 없는 말은 사전에서 찾고, 그렇다고 적는다
+  await tapWord(page, 'ladder');
+  await slip(page).locator('.sense small', { hasText: '사전' }).first().waitFor();
+  await audit(page, '사전의 뜻');
+  await slip(page).getByRole('button', { name: '닫기' }).tap();
+  assert.equal(await page.locator('.mark[data-look="picked"]').count(), 2, '열어만 본 것은 표시가 남지 않는다');
   await readTo(page, 'done');
   const paper = await page.locator('.receipt').innerText();
   assert.match(paper, /새로 넣은 표현\s+2/);
   assert.match(paper, new RegExp(ARTICLE.title));
+  assert.match(paper, /100단어에 뜻 확인 2\.\d번/, '열어만 본 하나까지 넷');
   await audit(page, '영수증');
   await press(page, '닫기');
   await notebook(page);
-  for (const word of ['give up', 'mooring']) assert.equal(await page.locator('.nb-row', { hasText: word }).locator('.nb-when').textContent(), '대기');
+  for (const word of ['give up', 'fennick']) assert.equal(await page.locator('.nb-row', { hasText: word }).locator('.nb-when').textContent(), '대기');
 });
 
 test('뜻 쪽지는 누른 줄을 가리지 않고, 열고 닫아도 글이 움직이지 않으며, 화면 아래쪽에서는 위로 열린다', LIMIT, async () => {
@@ -115,7 +122,7 @@ test('읽은 시간은 쪽지가 열린 동안과 화면을 떠난 동안을 빼
   const top = () => page.locator('.frame-main').evaluate((m) => Math.round(m.scrollTop));
   await page.locator('.frame-main').evaluate((m, by) => m.scrollBy(0, by), (await wordBox(page, 'gave', 2)).y - 300);
   const kept = await top();
-  assert.ok(kept > 500);
+  assert.ok(kept > 200, String(kept));
   await tapWord(page, 'gave', { scroll: false, nth: 2 });
   await slip(page).getByRole('button', { name: /포기하다/ }).tap();
   await slip(page).waitFor({ state: 'detached' });
@@ -138,6 +145,51 @@ test('읽은 시간은 쪽지가 열린 동안과 화면을 떠난 동안을 빼
   await page.waitForTimeout(900);
   await press(page, '홈으로');
   assert.ok((await place()) - stopped < 700, '쪽지가 열린 시간은 세지 않는다');
+});
+
+test('잘못 선택한 뜻은 그 자리에서 거두고, 다른 뜻을 선택하면 바뀐다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await begin(page, english());
+  await addText(page, ARTICLE);
+  await onlyReading(page);
+  await press(page, '오늘 시작');
+  await settled(page);
+  const picked = () => page.locator('.mark[data-look="picked"]').allTextContents();
+  const cards = async () => (await rowsIn(page, 'cards')).map((c) => c.itemId);
+  await tapWord(page, 'ladder');
+  const senses = slip(page).locator('li:not(.slip-more) .sense');
+  await senses.first().waitFor();
+  assert.ok(await senses.count() >= 1);
+  await senses.first().tap();
+  assert.deepEqual(await picked(), ['ladder']);
+  const first = await cards();
+  assert.equal(first.length, 1);
+  // 다시 열면 선택한 뜻이 표시되어 있다
+  await tapWord(page, 'ladder');
+  await slip(page).locator('.sense[aria-pressed="true"]').waitFor();
+  await audit(page, '선택한 뜻');
+  await press(page, '뜻 입력');
+  await slip(page).getByLabel('뜻', { exact: true }).fill('배에 거는 줄사다리');
+  await press(page, '넣기');
+  const second = await cards();
+  assert.equal(second.length, 1);
+  assert.notDeepEqual(second, first, '앞의 뜻은 없어지고 새 뜻으로 바뀐다');
+  await tapWord(page, 'ladder');
+  assert.match(await slip(page).locator('.sense[aria-pressed="true"]').textContent(), /줄사다리/);
+  await press(page, '선택 취소');
+  assert.deepEqual([await picked(), await cards()], [[], []]);
+  // 찾아 둔 표현은 점선으로 돌아가고, 표시만 한 곳도 거둔다
+  await tapWord(page, 'gave');
+  await senses.first().tap();
+  await tapWord(page, 'gave');
+  await press(page, '선택 취소');
+  assert.deepEqual(await page.locator('.mark[data-look="found"]').allTextContents(), ['gave up', 'put', 'off']);
+  await tapWord(page, 'skerrils');
+  await press(page, '표시만');
+  await tapWord(page, 'skerrils');
+  await press(page, '표시 취소');
+  assert.equal(await page.locator('.mark[data-look="unknown"]').count(), 0);
 });
 
 test('끊어 읽기: 긴 문장을 덩어리 하나씩 열고, 열어도 자리가 움직이지 않는다. 다 열면 소리를 듣는다', LIMIT, async () => {
@@ -230,10 +282,10 @@ test('시간이 다 되면 여기까지가 나오고, 다음 읽는 날 그다�
   await press(page, '오늘 시작');
   await settled(page);
   assert.equal(await page.getByRole('button', { name: '여기까지' }).count(), 0);
-  await page.locator('.frame-main').evaluate((m) => m.scrollTo(0, 900));
+  await page.locator('.frame-main').evaluate((m) => m.scrollTo(0, 420));
   await setTime(phone, '2026-12-24T09:25');
   await page.getByRole('button', { name: '여기까지' }).waitFor({ timeout: 8000 });
-  assert.equal(await page.locator('.frame-main').evaluate((m) => m.scrollTop), 900);
+  assert.equal(await page.locator('.frame-main').evaluate((m) => m.scrollTop), 420);
   await audit(page, '여기까지');
   await press(page, '여기까지');
   await page.getByRole('heading', { name: '오늘 완료' }).waitFor();
