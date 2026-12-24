@@ -128,6 +128,7 @@ test('고친 정리본: 바뀐 행만 판이 오르고, 없어진 행은 지워�
   await put(app, file([a, b, c]));
   const up = [a, b].map((e) => promote({ ...e, upload: 'u', n: 0 }, '시험 자료', DAY));
   const cards: Changes['cards'] = [{ itemId: a.id, dir: 'read', status: 'candidate', priority: 2, evidenceAt: [DAY], srcRef: `v:${a.id}:1`, reps: 0, lapses: 0, shown: {} }];
+  up[0]!.item.aliasOf = 'pack:item'; // 묶음의 항목으로 합쳐진 것
   await app.saveChanges({ ...NOTHING, items: up.map((u) => u.item), variants: up.flatMap((u) => u.variants), cards });
 
   const fixed = { ...a, ko: '고친 뜻', ex: [...a.ex, { text: 'My badoki broke again today.' }] };
@@ -138,6 +139,7 @@ test('고친 정리본: 바뀐 행만 판이 오르고, 없어진 행은 지워�
   const { snapshot } = await app.loadSnapshot();
   const mine = snapshot.items.filter((i) => i.by === 'library');
   assert.deepEqual(mine.map((i) => [i.lemma, i.ko, i.rev, i.met, i.lang]), [['badoki', '고친 뜻', 2, DAY, 'en'], ['lumeno', 'lumeno의 뜻', 1, DAY, 'en']]);
+  assert.deepEqual(mine.map((i) => i.aliasOf), ['pack:item', undefined]);
   assert.deepEqual(snapshot.variants.map((v) => v.id).sort(), [`v:${a.id}:1`, `v:${a.id}:2`, `v:${b.id}:1`]);
   assert.deepEqual(plain(snapshot.cards), plain(cards), '카드는 그대로');
   assert.ok(snapshot.items.filter((i) => i.by !== 'library').every((i) => !('lang' in i)));
@@ -171,11 +173,12 @@ test('엑셀: 정리본에 있는 행은 덮지 못하고, 다시 올리면 같�
 test('미리 보기를 띄워 둔 사이 다른 창이 정리본을 넣어도 정리본이 이긴다', async () => {
   const idb = newDevice();
   const [app, other] = [openApp(idb), openApp(idb)];
+  await app.library.save(await upload(app, table(['lumeno', '엑셀의 뜻', 'We found a lumeno in the box.', ''])));
   const plan = await upload(app, table(['badoki', '엑셀의 뜻', 'I lost my badoki in the park.', '']));
-  assert.equal(plan.counts.added, 1);
-  await put(other, file([entry('badoki')]));
+  assert.deepEqual([plan.counts.added, plan.removed], [1, ['en:lumeno:uw1']]);
+  await put(other, file([entry('badoki'), entry('lumeno')]));
   await app.library.save(plan);
-  assert.equal((await shelf(app)).rows[0]!.ko, 'badoki의 뜻');
+  assert.deepEqual((await shelf(app)).rows.map((r) => r.ko), ['badoki의 뜻', 'lumeno의 뜻']);
 });
 
 test('정리본이 엑셀의 행을 대신하고, 올린 파일을 지우면 그 행만 없어진다', async () => {
