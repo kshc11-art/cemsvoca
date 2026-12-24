@@ -154,6 +154,55 @@ test('교재: 정하지 않은 것이 있으면 물음만 내고, 정하면 묶�
   assert.equal(JSON.parse(offered()['talks-zh.packs.json']!.toString()).packs[0].rev, 2);
 });
 
+test('교재: 이미 내보낸 ID가 대화에서 없어지면 멈추고 묻는다. 어느 ID로 바뀌었는지 적어야 만든다', () => {
+  const [judged, registry] = ['판단.txt', '등록부.json'].map((name) => readFileSync(path.join(root, 'textbook', name), 'utf8')) as [string, string];
+  const before = offered();
+  const files = () => [offered(), readFileSync(path.join(root, 'textbook/등록부.json'), 'utf8')];
+  const other = judged.replace('對:t1 | duì | 맞다', '對:t2 | duì | 그렇다(대답)');
+  put('textbook/판단.txt', other);
+  const asked = run('textbook');
+  assert.equal(asked.status, 2, asked.said);
+  assert.match(asked.said, /^정할 것 1\n- zh\.d\.bok1-0111에서 對:t1\(맞다\)이 없어짐.*\[바뀐 ID\]에 기재: zh\.d\.bok1-0111 \| 對:t1 \| 對:t2 \| 까닭$/m);
+  assert.deepEqual(files(), [before, registry], '아무 파일도 쓰지 않는다');
+  // 그 대화에 없는 새 ID, 까닭 없는 줄
+  const says = (line: string) => { put('textbook/판단.txt', `${other}\n[바뀐 ID]\n${line}\n`); return run('textbook'); };
+  const wrong = says('zh.d.bok1-0111 | 對:t1 | 對:t3 | 뜻을 바로잡음');
+  assert.deepEqual([wrong.status, files()], [2, [before, registry]]);
+  assert.match(wrong.said, /새 ID 對:t3이 그 대화에 없음/);
+  const bare = says('zh.d.bok1-0111 | 對:t1 | 對:t2');
+  assert.deepEqual([bare.status, files()], [1, [before, registry]]);
+  assert.match(bare.said, /까닭/);
+  const made = says('zh.d.bok1-0111 | 對:t1 | 對:t2 | 뜻을 바로잡음');
+  assert.equal(made.status, 0, made.said);
+  const ids = () => JSON.parse(offered()['talks-zh.packs.json']!.toString()).packs[0].items.map((i: { id: string }) => i.id);
+  assert.deepEqual([ids().includes('zh:對:t1'), ids().includes('zh:對:t2')], [false, true]);
+  assert.ok(JSON.parse(readFileSync(path.join(root, 'textbook/등록부.json'), 'utf8')).items['zh:對:t1'], '등록부에는 남는다');
+  assert.equal(run('textbook').status, 0, '적은 줄은 두어도 된다');
+
+  // 대화가 통째로 없어져도 묻는다
+  put('textbook/판단.txt', other.replace(/\[BOK1-L01-D1\][\s\S]*?\n\n/, ''));
+  assert.match(run('textbook').said, /^- 대화 zh\.d\.bok1-0111이 없어짐/m);
+
+  // 비공개 저장소에서는 커밋한 것이 내보낸 것이다: 커밋하기 전에 고쳐 가며 만드는 동안에는 묻지 않는다
+  const git = (...args: string[]) => assert.equal(spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args]).status, 0, args[0]);
+  put('textbook/판단.txt', judged);
+  git('init', '-q');
+  git('add', 'textbook');
+  git('commit', '-qm', 'x');
+  assert.equal(run('textbook').status, 0, '커밋된 대화가 없으면 물을 것이 없다');
+  git('add', DIR);
+  git('commit', '-qm', 'y');
+  put('textbook/판단.txt', other);
+  assert.equal(run('textbook').status, 2);
+  rmSync(path.join(root, '.git'), { recursive: true });
+  // 뒤의 시험을 위해 되돌린다
+  put('textbook/등록부.json', registry);
+  put('textbook/판단.txt', judged);
+  for (const [name, bytes] of Object.entries(before)) put(`${DIR}/${name}`, bytes);
+  assert.equal(run('textbook').status, 0);
+  assert.deepEqual(files(), [before, registry]);
+});
+
 test('도구가 놓은 폴더를 앱이 바로 받는다', async () => {
   const github = await startGithub(offered());
   try {
