@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { builtinPacks } from '../../src/content/index.ts';
-import { adopt, checkOf, dayOfYmd, deckStatus, homeSummary, lineSentence, makeDeck, removeDeck, setDeck, wordsDeck, type Snapshot, type Upload } from '../../src/engine/index.ts';
+import { adopt, checkOf, dayOfYmd, deckStatus, homeSummary, lineSentence, makeDeck, markItem, removeDeck, setDeck, wordsDeck, type Clock, type LogEntry, type Snapshot, type Upload } from '../../src/engine/index.ts';
 import { createApp, isUnderway, todayIn } from '../../src/ui/app.ts';
 import { applyChanges, NO_CHANGES } from '../../src/ui/changes.ts';
 import { groupsOf as attrGroups, partsOf, registerParts } from '../../src/ui/attrs.ts';
@@ -14,7 +14,7 @@ import { findRanges, groupsOf, piecesOf } from '../../src/ui/parts/pieces.ts';
 import { lastRead, markedPieces, openingOf, readMinutes } from '../../src/ui/reading.ts';
 import { keyProblem, rowsOf, tokenUrl } from '../../src/ui/receive.ts';
 import { ace, runDay, save, world, type World } from '../engine/helpers.ts';
-import { failAt, newDevice, openApp, sorted } from '../store/device.ts';
+import { everything, failAt, newDevice, openApp, plain, sorted } from '../store/device.ts';
 import { entry, file, manyEntries } from '../store/lib.ts';
 import { workbook } from '../store/xlsx.ts';
 
@@ -250,6 +250,117 @@ test('하루 도중에 고친 자료를 가져오면 남은 확인 단어와 복
   assert.equal(day!.items['en:harbour:uw1']!.ko, 'harbour 고친 뜻');
   for (let i = 0; i < 3; i++) app.move(app.get().day!.seq, { type: 'check', known: true });
   assert.deepEqual(app.get().snapshot.items.filter((it) => it.by === 'library').map((it) => it.ko).sort(), ['harbour 고친 뜻', 'ladder 고친 뜻', 'lantern 고친 뜻', 'orchard 틀린 뜻']);
+});
+
+/** 저장소를 다 읽은 순간에 할 일 하나를 끼운다: 화면이 답을 기다리는 동안의 누름 */
+function openMidway(idb = newDevice()) {
+  const store = openApp(idb);
+  let work: (() => void) | null = null;
+  const after = async <T>(reading: Promise<T>): Promise<T> => {
+    const value = await reading;
+    const now = work;
+    work = null;
+    now?.();
+    return value;
+  };
+  const library = { ...store.library, entries: (...a: Parameters<typeof store.library.entries>) => after(store.library.entries(...a)) };
+  const app = createApp({ ...store, library, loadSnapshot: () => after(store.loadSnapshot()) });
+  /** 화면에 있는 것이 저장된 것과 같다 */
+  const same = async () => {
+    await store.recentLog(1, app.get().now);
+    await store.loadSnapshot(); // 앞의 저장이 끝난 후
+    const { loaded, log } = await everything(idb);
+    const { feed: _feed, status: _status, ...snapshot } = app.get().snapshot;
+    assert.deepEqual(plain({ snapshot: sorted(snapshot as Snapshot), day: app.get().day, practice: app.get().practice }), loaded);
+    return log as LogEntry[];
+  };
+  return { app, store, idb, same, midway: (run: () => void) => { work = run; }, isDone: () => work === null };
+}
+const WORD_DECK = (s: Snapshot, c: Clock) => makeDeck(s, { name: '덱', kind: 'words', on: true, query: { lang: 'en' }, sort: ['file'] }, c);
+
+test('자료를 다시 읽는 동안의 답과 표시는 화면과 기록에 그대로 남는다: 가져오기, 삭제, 대화 넣기, 받기', async () => {
+  const { app, store, midway, isDone, same } = openMidway();
+  await app.load();
+  app.saveSettings({ courses: [], minutes: 20, levels: {} });
+  await app.importLib(file(manyEntries(40)), 1, 'a');
+  await app.changeDecks(WORD_DECK);
+  app.openDay();
+  const answer = () => { app.move(app.get().day!.seq, { type: 'check', known: false }); };
+  const more = file(manyEntries(3), { name: '둘째 자료' });
+  const pack = JSON.stringify({ ...builtinPacks[0]!, id: 'zh.d.made-up-9', source: { type: 'textbook', name: '시험 책', private: true } });
+  const works: [string, () => Promise<unknown>][] = [
+    ['가져오기', () => app.importLib(more, 1, 'b')], ['삭제', () => app.removeUpload(`lib:en:${more.name}`)], ['대화 넣기', () => app.importPacks(pack)],
+  ];
+  for (const [name, work] of works) {
+    const { seq, check } = app.get().day!;
+    midway(answer);
+    await work();
+    assert.ok(isDone(), name);
+    assert.deepEqual([app.get().day!.seq, app.get().day!.check!.at], [seq + 1, check!.at + 1], `${name}: 답이 되돌아가지 않는다`);
+    await same();
+  }
+  // 답이 아닌 것도: 북마크, 하루 시간
+  const id = app.get().snapshot.items.find((it) => it.by === 'library')!.id;
+  midway(() => { app.outside((s, c) => markItem(s, id, { star: true }, c)); app.saveSettings({ minutes: 30 }); });
+  await app.importLib(more, 1, 'b');
+  assert.deepEqual([app.get().snapshot.marks.map((m) => m.star), app.get().snapshot.settings.minutes], [[true], 30]);
+  assert.equal((await same()).length, (await store.logSince(0)).length);
+});
+
+test('다른 창이 먼저 저장해 다시 읽는 동안과, 백업을 복원하는 동안의 누름은 옛 자료로 계산한 것이라 받지 않는다', async () => {
+  const { app, store, idb, midway, isDone, same } = openMidway();
+  await app.load();
+  app.saveSettings({ courses: [], minutes: 20, levels: {} });
+  await app.importLib(file(manyEntries(40)), 1, 'a');
+  await app.changeDecks(WORD_DECK);
+  app.openDay();
+  await same();
+  const other = createApp(openApp(idb));
+  await other.load();
+  for (let i = 0; i < 3; i++) other.move(other.get().day!.seq, { type: 'check', known: false });
+  await new Promise((done) => { setTimeout(done, 30); });
+  const answer = () => { app.move(app.get().day!.seq, { type: 'check', known: true }); };
+  midway(answer);
+  answer();
+  await new Promise((done) => { setTimeout(done, 60); });
+  assert.ok(isDone());
+  assert.deepEqual([app.get().trouble, app.get().day!.check!.at], ['stale', 3], '다른 창의 답 셋');
+  await same();
+  app.dismiss();
+  const { bytes } = await store.exportBackupFile();
+  answer();
+  answer();
+  await same();
+  midway(answer);
+  assert.deepEqual((await app.restoreBackup(bytes)).ok, true);
+  assert.ok(isDone());
+  assert.equal(app.get().day!.check!.at, 3, '백업한 때');
+  await same();
+  answer();
+  assert.equal(app.get().day!.check!.at, 4, '복원한 후에는 다시 받는다');
+  await same();
+});
+
+test('덱을 바꾸는 동안 들어온 다른 변경 위에 다시 계산한다', async () => {
+  const { app, midway, isDone, same } = openMidway();
+  await app.load();
+  app.saveSettings({ courses: [], minutes: 20, levels: {} });
+  await app.importLib(file(manyEntries(40)), 1, 'a');
+  await app.changeDecks(WORD_DECK);
+  const id = app.get().snapshot.decks![0]!.id;
+  let renamed: Promise<void> | undefined;
+  midway(() => { renamed = app.changeDecks((s, c) => setDeck(s, id, { name: '새 이름' }, c)); });
+  await app.changeDecks((s, c) => setDeck(s, id, { targetDay: 21_900 }, c));
+  await renamed;
+  assert.ok(isDone());
+  assert.deepEqual(app.get().snapshot.decks!.map((d) => [d.name, d.targetDay]), [['새 이름', 21_900]]);
+  // 덱의 수도 그 사이의 답을 센 것이다
+  const { unseen } = app.get().snapshot.status![id]!;
+  app.openDay();
+  midway(() => { app.move(app.get().day!.seq, { type: 'check', known: true }); });
+  await app.changeDecks((s, c) => setDeck(s, id, { name: '다른 이름' }, c));
+  assert.equal(app.get().snapshot.status![id]!.unseen, unseen - 1);
+  await same();
 });
 
 test('두 언어가 든 엑셀의 저장이 도중에 실패하면 화면의 말대로 바뀐 것이 없다', async () => {
