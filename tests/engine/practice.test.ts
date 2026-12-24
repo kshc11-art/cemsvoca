@@ -98,7 +98,7 @@ test("8장 규칙 3: 그날 표현장에서 뜻을 본 카드의 '알았음'은 
   pr.send({ type: 'review', missed: [], replayed: false });
   const c = cardOf(w, ID, 'listen')!;
   assert.deepEqual([Math.round(c.s! * 100) / 100, c.lastGrade, c.peekDay], [9.23, 2, undefined]);
-  assert.deepEqual([w.log[0]!.grade, w.log[0]!.peeked], [3, true]);
+  assert.deepEqual([w.log[0]!.grade, w.log[0]!.peeked], [2, true]);
 
   const w2 = met([first(ID)]);
   save(w2, peekItem(w2.s, ID, at(2)));

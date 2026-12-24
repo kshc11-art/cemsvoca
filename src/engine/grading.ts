@@ -56,9 +56,11 @@ export function reviewGrade(d: Board, c: Clock, key: string, g: Grade, screen: P
   const res = grade(before, g, d.day, 'ignore');
   const ref = screen.sentence.ref;
   const n = (before.shown[ref]?.n ?? 0) + (how.show ? 1 : 0);
-  const card: Card = how.show ? { ...res.card, shown: { ...before.shown, [ref]: { day: d.day, n } }, lastRef: ref } : res.card;
-  if (res.changed) {
-    card.lastMs = c.ms;
+  let card: Card = how.show ? { ...res.card, shown: { ...before.shown, [ref]: { day: d.day, n } }, lastRef: ref } : res.card;
+  if (res.changed) card.lastMs = c.ms;
+  // 뜻 표시는 그다음 답 한 번에만 쓴다. 상태가 바뀌지 않은 답이어도 지운다
+  if (card.hinted) {
+    if (card === before) card = { ...before };
     delete card.hinted;
   }
   if (how.countMiss) {
@@ -72,7 +74,8 @@ export function reviewGrade(d: Board, c: Clock, key: string, g: Grade, screen: P
     }
   }
   if (how.show || card !== before) putCard(d, card);
-  log(d, c, before, card, how.src, g, res.changed, {
+  // 뜻을 본 날의 '알았음'은 계산한 대로 2로 적는다
+  log(d, c, before, card, how.src, res.peeked ? 2 : g, res.changed, {
     ...extra, screen: screenNo, targets: screen.targets.length, hinted: screen.hinted || undefined,
     sentenceRef: ref, sentenceShown: n, peeked: res.peeked || undefined,
   });
@@ -93,7 +96,7 @@ export function saidOtherwise(d: Board, c: Clock, key: string, screen: PlannedSc
 
 /**
  * 막혔다는 증거 하나(5.9): 카드가 없으면 후보, 후보면 증거 추가, 카드면 '몰랐음',
- * 보류된 카드는 뜻을 열어 봤을 때만 풀고 다음 날 예정으로 둔다.
+ * 보류된 카드는 풀고 다음 날 예정으로 둔다.
  */
 export function evidence(d: Board & Pick<DayState, 'tally'>, c: Clock, itemId: string, dir: Dir, priority: 1 | 3, srcRef: string | undefined, src: 'lookup' | 'tryout'): void {
   const key = keyOf(itemId, dir);
@@ -111,8 +114,8 @@ export function evidence(d: Board & Pick<DayState, 'tally'>, c: Clock, itemId: s
     return;
   }
   if (before.status === 'suspended') {
-    if (src !== 'lookup') return;
-    const { heldBy: _, ...rest } = before;
+    // 뜻을 열어 보거나 써 보기에서 막힌 것은 다시 필요하다는 증거다. 풀어서 다음 날 예정으로 둔다
+    const { heldBy: _, heldDay: _d, checkDay: _c, ...rest } = before;
     const card: Card = { ...rest, status: before.s === undefined ? 'candidate' : 'active', lapses: 0 };
     if (card.status === 'active') card.dueDay = d.day + 1;
     else card.evidenceAt = [d.day];
