@@ -52,3 +52,18 @@ export const book = (sheet: string, o: { name?: string; strings?: string; more?:
   ...(o.strings === undefined ? [] : [{ name: 'xl/sharedStrings.xml', text: `<sst>${o.strings}</sst>` }]),
   ...(o.more ?? []),
 ].map(o.edit ?? ((f) => f)));
+
+/** 시트 여럿인 엑셀. sheets: { 이름: 줄마다의 칸 } */
+export const workbook = (sheets: Record<string, string[][]>): Buffer => {
+  const names = Object.keys(sheets);
+  const xml = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
+  return Buffer.from(zip([
+    { name: '_rels/.rels', text: rels(['r1', 'officeDocument', 'xl/workbook.xml']) },
+    { name: 'xl/workbook.xml', text: `<workbook><sheets>${names.map((n, i) => `<sheet name="${xml(n)}" sheetId="${i + 1}" r:id="r${i + 1}"/>`).join('')}</sheets></workbook>` },
+    { name: 'xl/_rels/workbook.xml.rels', text: rels(...names.map((_, i): [string, string, string] => [`r${i + 1}`, 'worksheet', `worksheets/sheet${i + 1}.xml`])) },
+    ...names.map((n, i) => ({
+      name: `xl/worksheets/sheet${i + 1}.xml`,
+      text: `<worksheet><sheetData>${sheets[n]!.map((row) => `<row>${row.map((cell) => `<c t="inlineStr"><is><t>${xml(cell)}</t></is></c>`).join('')}</row>`).join('')}</sheetData></worksheet>`,
+    })),
+  ]));
+};

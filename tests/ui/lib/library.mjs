@@ -1,7 +1,7 @@
 // 자료실과 덱의 시험이 함께 쓰는 자료와 손짓. 낱말과 문장은 모두 이 시험을 위해 지은 것이다.
 import { gzipSync } from 'node:zlib';
 import { entry, file } from '../../store/lib.ts';
-import { zip } from '../../store/xlsx.ts';
+import { workbook } from '../../store/xlsx.ts';
 import { sheet } from './notebook.mjs';
 import { firstRun, press, settled } from './learner.mjs';
 
@@ -56,23 +56,6 @@ export const chinese = () => file([
 ], { lang: 'zh-TW', name: '중국어 단어 자료', attrs: ZH_ATTRS });
 
 export const packed = (lib) => gzipSync(JSON.stringify(lib));
-
-const xml = (text) => text.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
-/** 시트 여럿인 엑셀. sheets: { 이름: 줄마다의 칸 } */
-export function workbook(sheets) {
-  const TYPES = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-  const names = Object.keys(sheets);
-  const rel = (id, type, target) => `<Relationship Id="${id}" Type="${TYPES}/${type}" Target="${target}"/>`;
-  return Buffer.from(zip([
-    { name: '_rels/.rels', text: `<Relationships>${rel('r1', 'officeDocument', 'xl/workbook.xml')}</Relationships>` },
-    { name: 'xl/workbook.xml', text: `<workbook><sheets>${names.map((n, i) => `<sheet name="${xml(n)}" sheetId="${i + 1}" r:id="r${i + 1}"/>`).join('')}</sheets></workbook>` },
-    { name: 'xl/_rels/workbook.xml.rels', text: `<Relationships>${names.map((_, i) => rel(`r${i + 1}`, 'worksheet', `worksheets/sheet${i + 1}.xml`)).join('')}</Relationships>` },
-    ...names.map((n, i) => ({
-      name: `xl/worksheets/sheet${i + 1}.xml`,
-      text: `<worksheet><sheetData>${sheets[n].map((row) => `<row>${row.map((cell) => `<c t="inlineStr"><is><t>${xml(cell)}</t></is></c>`).join('')}</row>`).join('')}</sheetData></worksheet>`,
-    })),
-  ]));
-}
 
 /** 엑셀 하나: 새 단어 둘, 정리본에 있는 단어 하나, 뜻 없는 줄 하나, 쓸 예문이 없는 단어 하나, 새 구동사 하나, 자료가 아닌 시트 하나 */
 export const table = () => workbook({

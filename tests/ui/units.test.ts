@@ -14,8 +14,7 @@ import { findRanges, groupsOf, piecesOf } from '../../src/ui/parts/pieces.ts';
 import { ace, runDay, save, world, type World } from '../engine/helpers.ts';
 import { failAt, newDevice, openApp, sorted } from '../store/device.ts';
 import { entry, file, manyEntries } from '../store/lib.ts';
-// @ts-expect-error 형 없는 시험 도구
-import { workbook } from './lib/library.mjs';
+import { workbook } from '../store/xlsx.ts';
 
 const day = (n: number) => dayOfYmd(n);
 
