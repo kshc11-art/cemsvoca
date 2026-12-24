@@ -220,7 +220,7 @@ export function lookup(pack: Pack, line: number, at: number, s: Snapshot, lib: L
   // 4. 사전, 5. 바탕말의 사전 뜻
   const byKey = new Map(dict.map((d) => [d.key, d]));
   // -ly를 떼고 찾은 것은 바탕말의 뜻이다(quietly → quiet)
-  const whole = libKey(pack.lang, head.word);
+  const whole = libKey(pack.lang, head.word.replace(/['\u2019]s$/i, ''));
   const derived = (key: string, kind: 'expr' | 'word') => kind === 'word' && whole.endsWith('ly') && key !== whole;
   // 사전의 뜻이 항목이 될 때의 id: `en:<기본형>:d<사전에서의 순서>`. 그 id가 다른 뜻으로 쓰였으면 100씩 민다
   const dictSense = (from: 'dict' | 'dict-base', key: string, kind: 'expr' | 'word', r: Range[]) => {

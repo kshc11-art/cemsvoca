@@ -153,7 +153,7 @@ test('뜻의 순서: 앞 단어와 꼴로 품사를 어림해 맞는 뜻을 앞�
     { key: 'filter', ko: ['여과기', '거르다'], pos: 'nv' }, { key: 'freeze', ko: ['얼다', '동결'], pos: 'vn' }, { key: 'freezer', ko: ['냉동고'], pos: 'n' }, { key: 'decline', ko: ['쇠퇴'], pos: 'n' },
     { key: 'curve', ko: ['굽다'], pos: 'v' }, { key: 'pet', ko: ['쓰다듬다', '애완동물'], pos: 'vn' }, { key: 'complicated', ko: ['복잡하다'], pos: 'a' }, { key: 'complicate', ko: ['복잡하게 하다'], pos: 'v' }, { key: 'large', ko: ['크다'], pos: 'a' },
   ];
-  const text = 'We had to filter the water, and the filter was old. The pet hid behind the freezer while larger lakes froze. It is a complicated story of decline, but the decline was slow, and the river began to curve. From Farm to Filter.';
+  const text = 'We had to filter the water, and the filter was old. The pet hid behind the freezer near the old freezer\'s door while larger lakes froze. It is a complicated story of decline, but the decline was slow, and the river began to curve. From Farm to Filter.';
   const pack = planText(text, '', s, at(DAY)).packs[0]!;
   const tap = (word: string, nth = 0): string[] => {
     const spots = pack.lines.flatMap((l, line) => [...l.text.matchAll(new RegExp(`\\b${word}\\b`, 'g'))].map((m) => [line, m.index] as const));
@@ -167,6 +167,7 @@ test('뜻의 순서: 앞 단어와 꼴로 품사를 어림해 맞는 뜻을 앞�
   assert.deepEqual(tap('pet'), ['애완동물', '쓰다듬다']);
   assert.equal(tap('freezer')[0], '냉동고', '-er은 비교급일 때만 활용이다');
   assert.equal(tap('larger')[0], '큰');
+  assert.equal(tap('freezer', 1)[0], '냉동고');
   assert.equal(tap('froze')[0], '얼다');
   assert.equal(tap('decline', 1)[0], '감소하다', '-하다는 명사 자리에서도 뜻이 통한다');
   assert.equal(tap('curve')[0], '곡선; 구부리다');
