@@ -1,6 +1,7 @@
 // 누름의 자잘한 규칙: 두 번 누름, 질문의 답, 문장 신고.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { audit } from './lib/audit.mjs';
 import { LIMIT, use } from './lib/day.mjs';
 import { rowsIn } from './lib/harness.mjs';
 import { finishDay, firstRun, press, settled, step, where } from './lib/learner.mjs';
@@ -100,4 +101,69 @@ test('신고한 문장은 다시 나오지 않고, 그 화면의 판정은 남�
   assert.deepEqual(today, []);
   await finishDay(page);
   assert.ok((await rowsIn(page, 'log')).filter((e) => e.day === TODAY).every((e) => e.sentenceRef !== flag.sentenceRef));
+});
+
+test('줄 보기에서 잘못 연 뜻: [취소]하면 복습 대상에서 빠지고 보던 줄이 그대로다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await firstRun(page);
+  await press(page, '오늘 시작');
+  while ((await where(page)) !== 'lines') await step(page);
+  await settled(page);
+  const cards = async () => (await rowsIn(page, 'cards')).map((c) => c.itemId);
+  const at = await page.locator('.count').textContent();
+  await page.locator('.turn-now button.word').last().tap();
+  await page.locator('.gloss-when', { hasText: '내일부터 복습' }).waitFor();
+  assert.equal((await cards()).length, 1);
+  await audit(page, '연 뜻');
+  const box = () => page.locator('.turn-now').boundingBox();
+  const place = await box();
+  await page.locator('.gloss').getByRole('button', { name: /취소$/ }).tap();
+  await page.locator('.gloss-when').waitFor({ state: 'detached' });
+  assert.ok(await page.locator('.gloss').isVisible(), '뜻은 열린 채로 있다');
+  assert.deepEqual(await box(), place, '자리가 움직이지 않는다');
+  assert.equal(await page.locator('.gloss button').count(), 0);
+  assert.equal(await page.locator('.count').textContent(), at);
+  await page.waitForTimeout(60);
+  assert.deepEqual(await cards(), []);
+  await press(page, '다음 줄');
+  await settled(page);
+  assert.notEqual(await page.locator('.count').textContent(), at);
+});
+
+test('복습의 답에서 잘못 연 뜻: [취소]하면 카드가 전의 것으로 돌아가고 답 화면이 그대로다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await restore(page, await history({ days: 6 }));
+  await press(page, '오늘 시작');
+  let done = 0;
+  for (let i = 0; i < 30 && done < 1; i++) {
+    await settled(page);
+    if (await where(page) === 'judge') { await step(page); continue; }
+    if (await where(page) !== 'front') break;
+    await press(page, '답 보기');
+    await settled(page);
+    const [sentence, count] = [await page.locator('.words .vh').textContent(), await page.locator('.count').textContent()];
+    // 묻지 않은 표현 가운데 복습 중인 것을 연다
+    for (const word of await page.locator('.answer button.word:not([data-state="due"])').all()) {
+      const before = await rowsIn(page, 'cards');
+      await word.tap();
+      await page.waitForTimeout(60);
+      const undo = page.locator('.gloss').getByRole('button', { name: /취소$/ });
+      if (!(await undo.count())) { await word.tap(); continue; }
+      const changed = (await rowsIn(page, 'cards')).filter((c) => JSON.stringify(c) !== JSON.stringify(before.find((b) => b.itemId === c.itemId && b.dir === c.dir)));
+      assert.equal(changed.length, 1);
+      await audit(page, '답에서 연 뜻');
+      await undo.tap();
+      await undo.waitFor({ state: 'detached' });
+      await page.waitForTimeout(60);
+      assert.deepEqual(await rowsIn(page, 'cards'), before);
+      assert.deepEqual([await where(page), await page.locator('.words .vh').textContent(), await page.locator('.count').textContent()], ['review', sentence, count]);
+      done += 1;
+      break;
+    }
+    await press(page, '다음');
+  }
+  assert.equal(done, 1, '되돌린 뜻이 하나 있다');
+  assert.equal((await rowsIn(page, 'log')).filter((e) => e.src === 'undo').length <= 1, true);
 });

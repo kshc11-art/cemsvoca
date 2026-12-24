@@ -295,6 +295,11 @@ export function createApp(store: Store) {
       this.move(at, { type: 'stop' });
       set({ view: 'day', now: clock() });
     },
+    /** 이 사건이 지금 무엇을 바꾸는지. 되돌릴 것이 있을 때만 [취소]를 보이는 데 쓴다: 되돌릴 수 있는 조건은 엔진만 안다 */
+    canMove(e: DayMove): boolean {
+      const { day } = state;
+      return day !== null && dispatch(day, { ...e, at: day.seq } as DayEvent, clock()) !== day;
+    },
     /** at: 누른 화면의 seq. 같은 화면을 두 번 눌러도 한 번만 반영된다. 화면이 바뀌면 그 화면의 소리를 낸다 */
     move(at: number, e: DayMove): DayState | null {
       if (leaveOldDay()) return null;
@@ -304,7 +309,8 @@ export function createApp(store: Store) {
       const next = dispatch(day, { ...e, at } as DayEvent, clock());
       if (next === day) return day;
       setDay(next);
-      if (next.seq !== day.seq) {
+      // 잘못 연 뜻을 되돌려도 보던 화면이다
+      if (next.seq !== day.seq && e.type !== 'undo') {
         if (next.phase === 'done') sound.reset();
         else playOpening(next);
       }

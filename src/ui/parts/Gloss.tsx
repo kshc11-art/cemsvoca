@@ -1,7 +1,10 @@
 // 조각을 눌렀을 때의 뜻. 표현이나 문형이 먼저, 그 아래에 낱말.
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useAnnounce } from '@astryxdesign/core/hooks';
+import { Button } from '@astryxdesign/core/Button';
 import type { Card, Dir, Item, Sentence } from '../../engine/index.ts';
 import { cardKey, gloss } from '../../engine/index.ts';
+import { useApp, useAppState } from '../app.ts';
 import { dayText, langTag } from '../format.ts';
 import type { Mark, Piece } from './pieces.ts';
 
@@ -29,9 +32,17 @@ export function nextNote(item: Item, dir: Dir, cards: Record<string, Card>, toda
   return Number.isFinite(next) ? `${dayText(next, today)} 다시` : null;
 }
 
-type Props = { opened: Opened; lang: string; note?: (item: Item) => string | null };
+type Props = {
+  opened: Opened; lang: string; note?: (item: Item) => string | null;
+  /** 방금 연 것을 되돌림. 되돌릴 수 있는 것이 있을 때만 [취소]가 보인다 */
+  undo?: { dir: Dir; run: (itemIds: string[]) => void };
+};
 
-export function Gloss({ opened, lang, note }: Props) {
+export function Gloss({ opened, lang, note, undo }: Props) {
+  const app = useApp();
+  const announce = useAnnounce();
+  const { day } = useAppState();
+  const undoable = useMemo(() => (undo && day ? opened.entries.filter((e) => e.candidate && app.canMove({ type: 'undo', itemId: e.item.id, dir: undo.dir })).map((e) => e.item.id) : []), [app, day, opened, undo?.dir]);
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<number | null>(null);
   // 누른 조각이 마지막 줄에 있으면 그 가운데를 가리킨다.
@@ -48,6 +59,7 @@ export function Gloss({ opened, lang, note }: Props) {
       <div className="gloss-head">
         <span className="gloss-ko" data-learn>{head.item.ko}</span>
         {when && <span className="gloss-when">{when}</span>}
+        {undoable.length > 0 && <Button label="취소" aria-label={`${head.item.lemma} 복습 취소`} size="sm" variant="on-scene-quiet" onClick={() => { undo!.run(undoable); announce('취소'); }} />}
       </div>
       <p className="gloss-word" data-learn><span lang={langTag(lang)}>{head.item.lemma}</span> {head.item.read}</p>
       {rest.length > 0 && (

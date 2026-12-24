@@ -168,7 +168,7 @@ function Passage({ day, pack, rows, send, children, onLook }: PassageProps) {
       {children}
       {opened?.look && (
         <Slip
-          key={`${opened.line}:${opened.at}`} box={box} line={opened.line} r={opened.r} word={wordRange(pack, opened)} look={opened.look} chosen={chosenAt(day, pack, opened)}
+          key={`${opened.line}:${opened.at}`} box={box} line={opened.line} r={opened.r} word={wordRange(pack, opened)} look={opened.look} chosen={chosenAt(day, pack, opened, (word) => app.canMove({ type: 'unpick', line: opened.line, word }))}
           noteOf={(s) => senseNote(s, day)} onPick={pick} onUndo={undo} onWrite={write} onClose={close}
         />
       )}
@@ -183,13 +183,13 @@ const wordRange = (pack: Pack, { line, at }: Opened): Range => {
 
 type Chosen = { ids: Set<string>; /** 거둘 수 있는 것: 아직 카드가 되지 않은 선택, 뜻 없는 표시 */ undo: '선택 취소' | '표시 취소' | null };
 
-/** 이 단어에서 전에 선택한 뜻과 표시 */
-function chosenAt(day: DayState, pack: Pack, opened: Opened): Chosen {
+/** 이 단어에서 전에 선택한 뜻과 표시. canUndo: 거둘 것이 있는지는 엔진에 묻는다(다른 글이나 덱에서 기다리는 말의 표시, 오늘의 몰랐음까지) */
+function chosenAt(day: DayState, pack: Pack, opened: Opened, canUndo: (word: Range) => boolean): Chosen {
   const line = pack.lines[opened.line]!;
-  const [from, to] = wordRange(pack, opened);
-  const picked = line.spans.filter((sp) => sp.r.some(([a, b]) => a < to && from < b)).flatMap((sp) => day.cards[cardKey({ itemId: sp.item, dir: 'read' })] ?? []).filter((c) => c.srcRef?.startsWith(`${pack.id}/`));
-  const isMarked = (day.progress[pack.id]?.unknown ?? []).some((u) => u.line === line.id && u.r[0] === from);
-  return { ids: new Set(picked.map((c) => c.itemId)), undo: picked.some((c) => c.status === 'candidate') ? '선택 취소' : isMarked ? '표시 취소' : null };
+  const word = wordRange(pack, opened);
+  const here = line.spans.filter((sp) => sp.r.some(([a, b]) => a < word[1] && word[0] < b)).map((sp) => sp.item);
+  const ids = new Set(here.filter((id) => day.looked.includes(id) || day.cards[cardKey({ itemId: id, dir: 'read' })]?.srcRef?.startsWith(`${pack.id}/`)));
+  return { ids, undo: !canUndo(word) ? null : ids.size ? '선택 취소' : '표시 취소' };
 }
 
 /** 이미 복습에 있는 뜻이면 다음에 나오는 때, 사전의 뜻이면 '사전' */
