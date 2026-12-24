@@ -1,0 +1,257 @@
+// 설계서 6.2, 6.3의 형. 날짜는 모두 학습일 번호(day.ts)이며 YYYYMMDD는 ymd()로 얻는다.
+
+import type { Filter } from './dayTypes.ts';
+import type { AttrValue } from './libraryTypes.ts';
+
+export type Lang = 'zh-TW' | 'en';
+export type PackKind = 'dialogue' | 'reading';
+export type Dir = 'listen' | 'read' | 'produce';
+export type Grade = 1 | 2 | 3;
+export type Range = [number, number];
+
+// ── 콘텐츠 ──────────────────────────────────────────────
+
+export type Give = { text: string; read?: string; ko: string };
+export type Span = { item: string; r: Range[]; cue?: string };
+
+export type Line = {
+  id: string;
+  sp?: string;
+  para?: number;
+  text: string;
+  seg?: string[];
+  read?: string[];
+  ko: string;
+  cueKo?: string;
+  spans: Span[];
+  chunks?: number[];
+  core?: Range[];
+};
+
+export type Exam = { tocfl?: 'N1' | 'N2' | 'L1' | 'L2' | 'L3' | 'L4' | 'L5'; hsk?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9; cefr?: 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2' };
+
+export type Item = {
+  id: string;
+  rev: number;
+  kind: 'word' | 'expr' | 'pattern';
+  lemma: string;
+  read?: string;
+  ko: string;
+  pos?: string;
+  note?: string;
+  exam?: Exam;
+  by?: string;
+  aliasOf?: string;
+  /** 인명·지명: 눌러서 뜻은 보지만 후보가 되지 않는다(5.9) */
+  name?: boolean;
+  /** 빈도, 우선순위, 격식 등 필터에 쓰는 속성 */
+  attrs?: Record<string, AttrValue>;
+  /** 표시만 하는 것: 영어 풀이, 비슷한 말 등 */
+  extra?: Record<string, string>;
+};
+
+export type Variant = {
+  id: string;
+  item: string;
+  text: string;
+  seg?: string[];
+  read?: string[];
+  /** 올린 파일의 예문에는 번역이 없을 수 있다('') */
+  ko: string;
+  r: Range[];
+  cueKo?: string;
+  give?: Give[];
+  origin?: 'maker' | 'ai' | 'user';
+  model?: string;
+  checked?: 'machine' | 'model2' | 'human';
+};
+
+export type Question = { id: string; qKo: string; options: string[]; answer: number };
+
+export type Tryout = {
+  id: string;
+  when: 'now' | 'd3' | 'd14';
+  promptKo: string;
+  model: { text: string; seg?: string[]; read?: string[]; ko: string };
+  items: string[];
+  give?: Give[];
+  accepted?: string[][];
+};
+
+export type Speaker = { id: string; name: string; roleKo: string };
+
+export type Pack = {
+  format: 'cems-pack-1';
+  id: string;
+  rev: number;
+  lang: Lang;
+  kind: PackKind;
+  title: string;
+  titleKo?: string;
+  level: number;
+  order?: number;
+  source: { type: 'textbook' | 'ai' | 'pasted' | 'original'; private: boolean; name?: string; license?: string; model?: string; madeAt?: string };
+  heldOut?: boolean;
+  draft?: boolean;
+  coverage: 'all' | 'selected';
+  scene?: string;
+  speakers?: Speaker[];
+  lines: Line[];
+  items: Item[];
+  questions?: Question[];
+  tryouts?: Tryout[];
+  variants?: Variant[];
+};
+
+// ── 학습자 상태 ──────────────────────────────────────────
+
+export type CardKey = { itemId: string; dir: Dir };
+
+export type Card = CardKey & {
+  status: 'candidate' | 'active' | 'suspended';
+  priority?: 1 | 2 | 3;
+  evidenceAt: number[];
+  srcRef?: string;
+  s?: number;
+  d?: number;
+  dueDay?: number;
+  lastDay?: number;
+  lastMs?: number;
+  reps: number;
+  /** 복습 구간에서 '몰랐음'으로 판정된 횟수(5.9의 보류 기준) */
+  lapses: number;
+  shown: Record<string, { day: number; n: number }>;
+  lastRef?: string;
+  lastGrade?: Grade;
+  /** '다른 말로 함' 다음 복습: 앞면에 뜻 표시, '알았음'은 2로 기록 */
+  hinted?: boolean;
+  /** 보류한 까닭: '몰랐음' 4회, 사용자가 뺌 */
+  heldBy?: 'misses' | 'user';
+  /** 확인일: 예정일은 두고 상태를 바꾸지 않은 채 다시 묻는 날(8장) */
+  checkDay?: number;
+  /** 표현장에서 뜻을 본 학습일. 그날의 '알았음'은 2로 계산 */
+  peekDay?: number;
+};
+
+/** 북마크, 메모(200자), 묶음의 항목에 붙인 속성(묶음을 다시 가져와도 남는다) */
+export type Mark = { itemId: string; star?: boolean; note?: string; attrs?: Record<string, AttrValue>; at: number };
+
+/** D1~D5는 5.7의 단계, R2·R1은 역할 말하기(둘째·첫째 화자), NOW는 새 상황 */
+export type PackStep = 'D1' | 'D2' | 'D3' | 'R2' | 'D4' | 'D5' | 'R1' | 'NOW' | 'END';
+
+export type PackProgress = {
+  packId: string;
+  status: 'new' | 'known' | 'active' | 'done' | 'check';
+  step: PackStep;
+  /** D3~D5를 건너뛴 묶음(5.7) */
+  short?: boolean;
+  startedDay?: number;
+  endedDay?: number;
+  /** 마지막으로 이 묶음의 단계를 한 학습일 */
+  lastDay?: number;
+  /** 종료한 묶음을 마지막으로 다시 들은 학습일(5.10) */
+  heardDay?: number;
+  /** 이 묶음을 한 학습일 수 */
+  days: number;
+  firstListen?: { right: number; of: number };
+  lookups: number;
+  relookups: number;
+  metTokens: number;
+  tokens: number;
+  wpm: number[];
+  marked: Range[];
+  tryouts: Record<string, { day: number; result: 'stuck' | 'other' | 'ok' }>;
+  roles: Record<string, { day: number; ok: number; stuck: number }>;
+};
+
+export type Secs = { review: number; text: number; tryout: number };
+
+export type DayRecord = {
+  day: number;
+  course: string | null;
+  secs: Secs;
+  /** 복습에서 판정한 항목 수 */
+  reviewed: number;
+  newCards: number;
+  done: boolean;
+  /** 복습 화면 수와 그 화면들의 조정 전 예상 시간(초): 5.1의 예상 시간 조정에 쓴다 */
+  screens: number;
+  est: number;
+  /** 새 묶음 보류일(5.7) */
+  hold: boolean;
+  /** '오늘 시작'을 누른 날. 연습만 한 날의 기록과 구분한다 */
+  started?: boolean;
+  /** 표현장의 연습: 하루 시간과 복습 상한 밖 */
+  extra?: { secs: number; screens: number };
+  /** 오늘 복습과 연습에서 낸 문장 */
+  usedRefs?: string[];
+  /** 그날의 글·대화 덱 */
+  deck?: string;
+};
+
+export type CheckRecord = {
+  day: number;
+  course: string;
+  packId: string;
+  listen?: number;
+  tiles?: number;
+  wpm?: number;
+  lookupPer100?: number;
+  questions?: number;
+};
+
+export type Flag = { sentenceRef: string; at: number; kind: string; resolved: boolean };
+
+export type Settings = {
+  name?: string;
+  /** 과정 ID는 courseOf(pack): `<lang>.<kind>` */
+  courses: string[];
+  minutes: 10 | 20 | 30;
+  levels: Record<string, number>;
+  lastCourse?: string;
+  lastBackupAt?: number;
+  notebook?: { filter: Filter; sort: 'due' | 'recent' };
+  ai?: { provider?: string; model?: string; key?: string };
+};
+
+export type LogEntry = {
+  /** `<학습일>:<그날의 순번>`. 같은 기록을 두 번 써도 하나만 남게 하는 키 */
+  id: string;
+  ts: number;
+  day: number;
+  ymd: number;
+  tz: number;
+  itemId: string;
+  dir: Dir;
+  kind: Item['kind'];
+  src: 'review' | 'lookup' | 'tryout' | 'other' | 'practice';
+  /** 연습 판정 때 기한이 된 카드였는지 */
+  due?: boolean;
+  /** 뜻을 본 날이어서 3을 2로 낮춰 계산했는지 */
+  peeked?: boolean;
+  screen?: number;
+  targets?: number;
+  hinted?: boolean;
+  grade?: Grade;
+  changed: boolean;
+  first: boolean;
+  elapsedDays?: number;
+  elapsedMs?: number;
+  sinceEvidenceDays?: number;
+  sBefore?: number;
+  dBefore?: number;
+  rBefore?: number;
+  sAfter?: number;
+  dAfter?: number;
+  dueDayAfter?: number;
+  sentenceRef?: string;
+  sentenceShown?: number;
+  revealMs?: number;
+  totalMs?: number;
+  plays?: number;
+  app: string;
+  params: string;
+};
+
+export type * from './dayTypes.ts';
+export type * from './libraryTypes.ts';

@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import {
   VERSION, ZH_LINES, EN_LINE, STEPS,
   pickVoice, lineTimeoutMs, verdict, reopenOk, testFileText, checkFileText, iosVersion, resultText,
@@ -8,10 +7,8 @@ import {
 
 const voice = (name, lang, localService = true, voiceURI = '') => ({ name, lang, localService, default: false, voiceURI });
 
-test('판 번호는 package.json과 같다', async () => {
-  const pkg = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
+test('확인 화면의 판 번호는 앱과 별개로 0.1.2이다', () => {
   assert.equal(VERSION, '0.1.2');
-  assert.equal(pkg.version, VERSION);
 });
 
 test('문장과 단계는 계획서의 것이다', () => {

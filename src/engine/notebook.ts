@@ -1,0 +1,199 @@
+import type { Card, Changes, Clock, Dir, Facets, Filter, Item, LogEntry, Mark, Pack, Row, Snapshot, Status } from './types.ts';
+import { isDue, nextDay } from './memory.ts';
+import { emptyChanges, startedPacks, todayOf } from './plan.ts';
+import { buildIndex, hasSentence } from './sentences.ts';
+import { courseOf, lineRef } from './util.ts';
+
+export const STABLE_DAYS = 21;
+export const RECENT_DAYS = 7;
+const NOTE_MAX = 200;
+
+/** 카드 하나의 상태(5.16) */
+export function statusOf(card: Card | undefined, today: number, usable = true): Status {
+  if (!card) return 'none';
+  // 쓸 문장이 남지 않은 카드는 저장된 상태와 관계없이 보류로 보인다(6.4)
+  if (card.status === 'suspended' || !usable) return 'held';
+  if (card.status === 'candidate') return 'waiting';
+  if (isDue(card, today)) return 'due';
+  const s = card.s ?? 0;
+  if (s >= STABLE_DAYS) return 'stable';
+  return card.lastGrade === 1 || card.lapses >= 2 ? 'weak' : 'learning';
+}
+
+// 대표 상태: 손이 먼저 가야 하는 것부터
+const RANK: Status[] = ['due', 'weak', 'waiting', 'learning', 'stable', 'held', 'none'];
+
+/** 성조와 띄어쓰기 없이도 찾게 한다. ü는 u로도 v로도 찾는다 */
+export function fold(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, '').toLowerCase().replace(/v/g, 'u');
+}
+
+type Met = { item: Item; packs: Pack[]; metDay: number };
+
+/** 시작한 묶음(진행 중, 완료, 아는 묶음)의 항목. 인명·지명은 복습할 수 없어 뺀다 */
+function metItems(s: Snapshot): Map<string, Met> {
+  const prog = new Map(s.progress.map((p) => [p.packId, p]));
+  const out = new Map<string, Met>();
+  for (const pack of s.packs) {
+    const p = prog.get(pack.id);
+    if (!p || p.status === 'new' || p.status === 'check' || pack.heldOut) continue;
+    const day = p.startedDay ?? p.endedDay ?? 0;
+    for (const item of pack.items) {
+      if (item.name) continue;
+      const m = out.get(item.id);
+      if (m) {
+        m.packs.push(pack);
+        m.metDay = Math.min(m.metDay, day);
+      } else out.set(item.id, { item, packs: [pack], metDay: day });
+    }
+  }
+  return out;
+}
+
+function examTags(item: Item): string[] {
+  const tags = Object.entries(item.exam ?? {}).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => `${k}:${v}`);
+  return tags.length ? tags : ['none'];
+}
+
+type Ctx = { row: Row; met: Met };
+const any = <T>(want: T[] | undefined, have: T[]) => !want?.length || have.some((x) => want.includes(x));
+
+/**
+ * 필터 그룹: 그룹 안은 '또는', 그룹 사이는 '그리고'. 필터를 더하려면 이 표에 한 줄을 더한다.
+ * 상태와 방향은 같은 카드가 둘 다 맞아야 하므로 한 줄로 본다.
+ */
+const GROUPS: ((f: Filter, x: Ctx, today: number) => boolean)[] = [
+  (f, { row }) => {
+    const cards = f.dir?.length ? row.cards.filter((c) => f.dir!.includes(c.dir)) : row.cards;
+    if (f.dir?.length && !cards.length) return false;
+    if (!f.status?.length) return true;
+    return cards.length ? cards.some((c) => f.status!.includes(c.status)) : f.status.includes('none');
+  },
+  (f, { row }) => any(f.kind, [row.item.kind]),
+  (f, { met }) => any(f.course, met.packs.map(courseOf)),
+  (f, { met }) => any(f.packs, met.packs.map((p) => p.id)),
+  (f, { met }) => any(f.level, met.packs.map((p) => p.level)),
+  (f, { row }) => any(f.exam, examTags(row.item)),
+  (f, { row }) => !f.star || row.star,
+  (f, { row }) => !f.noted || row.note !== undefined,
+  (f, { row }, today) => f.recent !== 'met' || today - row.metDay < RECENT_DAYS,
+  (f, { row }, today) => f.recent !== 'missed' || (row.missedDay !== undefined && today - row.missedDay < RECENT_DAYS),
+  (f, { row }) => {
+    const q = fold(f.q ?? '');
+    return q === '' || [row.item.lemma, row.item.read ?? '', row.item.ko, row.note ?? ''].some((t) => fold(t).includes(q));
+  },
+];
+
+function rowsOf(s: Snapshot, recent: LogEntry[], today: number): Ctx[] {
+  const cards = new Map<string, Card[]>();
+  for (const c of s.cards) cards.set(c.itemId, [...(cards.get(c.itemId) ?? []), c]);
+  const marks = new Map(s.marks.map((m) => [m.itemId, m]));
+  const missed = new Map<string, number>();
+  for (const e of recent) if (e.grade === 1) missed.set(e.itemId, Math.max(missed.get(e.itemId) ?? -Infinity, e.day));
+  const order: Dir[] = ['listen', 'read', 'produce'];
+  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags);
+  return [...metItems(s).values()].map((met) => {
+    const own = (cards.get(met.item.id) ?? []).sort((a, b) => order.indexOf(a.dir) - order.indexOf(b.dir));
+    const list = own.map((c) => {
+      const usable = hasSentence(c, index);
+      return { dir: c.dir, status: statusOf(c, today, usable), dueDay: c.status === 'active' && usable ? nextDay(c) : undefined };
+    });
+    const status = RANK.find((st) => list.some((c) => c.status === st)) ?? 'none';
+    const days = list.flatMap((c) => (c.dueDay === undefined ? [] : [c.dueDay]));
+    const mark = marks.get(met.item.id);
+    const row: Row = {
+      item: met.item, status, cards: list, nextDay: days.length ? Math.min(...days) : undefined,
+      star: mark?.star === true, note: mark?.note || undefined, metDay: met.metDay, missedDay: missed.get(met.item.id), hideKo: status === 'due',
+    };
+    return { row, met };
+  });
+}
+
+const byId = (a: Row, b: Row) => (a.item.id < b.item.id ? -1 : a.item.id > b.item.id ? 1 : 0);
+
+/** 표현장의 목록. recent는 최근 7일의 기록 */
+export function notebook(s: Snapshot, recent: LogEntry[], f: Filter, sort: 'due' | 'recent', c: Clock): {
+  rows: Row[];
+  counts: { all: number; due: number; weak: number; held: number; star: number };
+  facets: Facets;
+} {
+  const today = todayOf(s, c);
+  const all = rowsOf(s, recent, today);
+  const rows = all.filter((x) => GROUPS.every((g) => g(f, x, today))).map((x) => x.row);
+  rows.sort(sort === 'due' ? (a, b) => (a.nextDay ?? Infinity) - (b.nextDay ?? Infinity) || byId(a, b) : (a, b) => b.metDay - a.metDay || byId(a, b));
+  const has = (st: Status) => all.filter((x) => x.row.cards.some((k) => k.status === st)).length;
+  const packs = new Map<string, { id: string; title: string; n: number }>();
+  for (const { met } of all) for (const p of met.packs) packs.set(p.id, { id: p.id, title: p.title, n: (packs.get(p.id)?.n ?? 0) + 1 });
+  const uniq = <T>(list: T[]) => [...new Set(list)].sort();
+  return {
+    rows,
+    counts: { all: all.length, due: has('due'), weak: has('weak'), held: has('held'), star: all.filter((x) => x.row.star).length },
+    facets: {
+      packs: [...packs.values()],
+      levels: uniq(all.flatMap((x) => x.met.packs.map((p) => p.level))),
+      exams: uniq(all.flatMap((x) => examTags(x.row.item))),
+      courses: uniq(all.flatMap((x) => x.met.packs.map(courseOf))),
+    },
+  };
+}
+
+export function notebookCounts(s: Snapshot, today: number): { all: number; due: number } {
+  const met = metItems(s);
+  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags);
+  return { all: met.size, due: new Set(s.cards.filter((c) => isDue(c, today) && met.has(c.itemId) && hasSentence(c, index)).map((c) => c.itemId)).size };
+}
+
+/** 필터에 맞는 항목과 그 카드(연습의 대상) */
+export function selection(s: Snapshot, recent: LogEntry[], f: Filter, today: number): { rows: Row[]; packOf: Map<string, Pack> } {
+  const all = rowsOf(s, recent, today).filter((x) => GROUPS.every((g) => g(f, x, today)));
+  return { rows: all.map((x) => x.row), packOf: new Map(all.map((x) => [x.row.item.id, x.met.packs[0]!])) };
+}
+
+const changesOf = (part: Partial<Changes>): Changes => ({ ...emptyChanges(), ...part });
+
+/** 북마크와 메모(200자) */
+export function markItem(s: Snapshot, itemId: string, patch: { star?: boolean; note?: string }, c: Clock): Changes {
+  const old: Mark = s.marks.find((m) => m.itemId === itemId) ?? { itemId, at: c.ms };
+  const next: Mark = { ...old, at: c.ms };
+  if (patch.star !== undefined) next.star = patch.star;
+  if (patch.note !== undefined) next.note = [...patch.note.trim()].slice(0, NOTE_MAX).join('');
+  return changesOf({ marks: [next] });
+}
+
+/** 복습에 넣기: 카드가 없는 항목에 후보(우선순위 2, 방향은 묶음 종류). 이미 카드면 변화 없음 */
+export function addToReview(s: Snapshot, itemIds: string[], c: Clock): Changes {
+  const today = todayOf(s, c);
+  const met = metItems(s);
+  const cards: Card[] = [];
+  for (const itemId of new Set(itemIds)) {
+    const m = met.get(itemId);
+    const pack = m?.packs[0];
+    if (!m || !pack) continue;
+    const dir: Dir = pack.kind === 'reading' ? 'read' : 'listen';
+    if (s.cards.some((k) => k.itemId === itemId && k.dir === dir)) continue;
+    const line = pack.lines.find((l) => l.spans.some((sp) => sp.item === itemId));
+    cards.push({ itemId, dir, status: 'candidate', priority: 2, evidenceAt: [today], srcRef: line ? lineRef(pack.id, line.id) : undefined, reps: 0, lapses: 0, shown: {} });
+  }
+  return changesOf({ cards });
+}
+
+/** 빼기: 그 항목의 모든 방향을 보류 */
+export function holdItem(s: Snapshot, itemId: string, _c: Clock): Changes {
+  return changesOf({ cards: s.cards.filter((k) => k.itemId === itemId && k.status !== 'suspended').map((k) => ({ ...k, status: 'suspended', heldBy: 'user' })) });
+}
+
+/** 다시 복습: 보류를 풀고 '몰랐음' 횟수를 0으로, 다음 날 예정. 기억 상태가 없으면 후보로 */
+export function resumeItem(s: Snapshot, itemId: string, c: Clock): Changes {
+  const today = todayOf(s, c);
+  const cards = s.cards.filter((k) => k.itemId === itemId && k.status === 'suspended').map((k): Card => {
+    const { heldBy: _h, checkDay: _c, ...rest } = k;
+    return k.s === undefined ? { ...rest, status: 'candidate', priority: 2, evidenceAt: [today], lapses: 0 } : { ...rest, status: 'active', lapses: 0, dueDay: today + 1 };
+  });
+  return changesOf({ cards });
+}
+
+/** 표현장에서 뜻을 봄: 오늘 기한인 카드에만 남긴다. 그날의 '알았음'은 2로 계산된다 */
+export function peekItem(s: Snapshot, itemId: string, c: Clock): Changes {
+  const today = todayOf(s, c);
+  return changesOf({ cards: s.cards.filter((k) => k.itemId === itemId && isDue(k, today) && k.peekDay !== today).map((k) => ({ ...k, peekDay: today })) });
+}

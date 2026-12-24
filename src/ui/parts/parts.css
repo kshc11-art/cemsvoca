@@ -1,0 +1,218 @@
+/* 여러 화면이 함께 쓰는 부품 */
+
+/* ── 배우는 문장 ─────────────────────────────────── */
+
+.words {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 6px;
+  inline-size: 100%;
+  container-type: inline-size;
+  /* 한 줄에 들어가면 그 크기로, 아니면 가장 작은 크기로 여러 줄에 놓는다. */
+  --zh-max: var(--font-size-zh-xl);
+  --zh-min: calc(var(--font-size-zh-lg) * 0.92);
+}
+.words[data-size='card'] { --zh-max: var(--font-size-zh-lg); --zh-min: calc(var(--font-size-zh-lg) * 0.82); }
+
+.word-box { display: inline-flex; align-items: flex-end; max-inline-size: 100%; }
+.word {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+  max-inline-size: 100%;
+  padding-block-end: 1px;
+  border-block-end: 3px solid transparent;
+  transition: color var(--duration-fast), border-color var(--duration-fast), background-color var(--duration-fast);
+}
+button.word { position: relative; min-inline-size: 38px; justify-content: center; border-radius: 6px 6px 0 0; border-block-end: 3px solid transparent; }
+button.word::after { content: ''; position: absolute; inset: -2px -3px -5px; }
+button.word:active { background: var(--color-accent-muted); }
+.word[data-state='due'], .word[data-state='key'] { border-block-end-color: var(--color-accent); }
+.word[data-state='missed'] { color: var(--color-text-error); border-block-end-color: var(--color-error); }
+.word[data-state='open'] { color: var(--color-on-accent-muted); background: var(--color-accent-muted); border-radius: 8px; box-shadow: 0 0 0 4px var(--color-accent-muted); }
+
+.piece { display: inline-flex; flex-direction: column; align-items: center; }
+.piece-read { padding-inline: 1px; font-size: var(--font-size-xs); font-weight: 500; line-height: 1.43; color: var(--color-text-secondary); white-space: nowrap; }
+.word[data-state='missed'] .piece-read { color: inherit; }
+.piece-text, .word-tail { font-size: clamp(var(--zh-min), (100cqi - var(--gaps) - 6px) / var(--cells), var(--zh-max)); line-height: 1.22; }
+.word-tail { padding-block-end: 4px; margin-inline-start: -2px; }
+
+/* ── 뜻 ─────────────────────────────────────────── */
+
+.gloss {
+  position: relative;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--color-scene);
+  color: var(--color-on-scene);
+  animation: enter var(--duration-fast) var(--ease-standard);
+}
+/* 누른 조각을 가리키는 꼬리. 자리를 모르면 그리지 않는다. */
+.gloss[style]::before { content: ''; position: absolute; inset-block-start: -6px; inset-inline-start: calc(var(--at) - 7px); inline-size: 14px; block-size: 14px; border-radius: 2px; background: inherit; rotate: 45deg; }
+.gloss-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.gloss-ko { font-size: var(--font-size-lg); font-weight: 700; line-height: 1.4; }
+.gloss-when { flex: none; font-size: var(--font-size-xs); color: var(--color-on-scene-secondary); }
+.gloss-word { margin-block-start: 2px; font-size: var(--font-size-sm); color: var(--color-on-scene-secondary); }
+.gloss-word [lang|="zh"], .gloss-parts [lang|="zh"] { font-size: var(--font-size-zh-sm); color: var(--color-on-scene); }
+.gloss-parts { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-block-start: 6px; padding-block-start: 6px; border-block-start: 1px dashed color-mix(in srgb, var(--color-on-scene) 36%, transparent); font-size: var(--font-size-sm); color: var(--color-on-scene-secondary); }
+
+/* ── 다음 기한 ───────────────────────────────────── */
+
+.due-list { display: grid; gap: 8px; }
+.due {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  border-radius: 10px;
+  background: var(--color-background-surface);
+  transition: background-color var(--duration-fast);
+}
+.due > button:last-child { color: var(--color-text-secondary); margin-inline-start: -8px; }
+.due-main {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 12px;
+  align-items: center;
+  min-block-size: 68px;
+  padding: 10px 0 10px 16px;
+  border-radius: 10px;
+}
+.due-main:active { background: var(--color-accent-muted); }
+.due-word { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+.due-lemma { font-size: var(--font-size-zh-md); font-weight: 700; line-height: 1.2; }
+.due-read { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
+.due-ko { grid-column: 1; margin-block-start: 2px; font-size: var(--font-size-sm); line-height: 1.4; }
+.due-day { grid-column: 2; grid-row: 1 / span 2; display: grid; justify-items: end; }
+.due-label { font-size: var(--font-size-2xs); line-height: 1.4; color: var(--color-text-secondary); }
+.due-date { font-size: var(--font-size-xl); font-weight: 700; line-height: 1.25; color: var(--color-text-accent); }
+.due-day[data-tone='quiet'] .due-date { color: var(--color-text-secondary); }
+.due[data-missed] { background: var(--color-error-muted); }
+.due[data-missed] :is(.due-label, .due-date) { color: var(--color-text-error); }
+
+/* ── 판정 단추 ───────────────────────────────────── */
+
+.results { display: grid; gap: 4px; }
+.results-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.4em), 1fr)); gap: 8px; font-size: var(--font-size-base); }
+.results-row > button { block-size: auto; min-block-size: 68px; padding-inline: 6px; }
+.result { display: grid; justify-items: center; gap: 1px; font-size: var(--font-size-base); line-height: 1.35; white-space: normal; }
+.result-when { font-size: var(--font-size-xs); font-weight: 500; opacity: .86; }
+.result-line { display: inline-flex; align-items: baseline; gap: 8px; }
+
+/* ── 둥근 단추와 소리 ─────────────────────────────── */
+
+.round {
+  display: grid;
+  place-items: center;
+  inline-size: 84px;
+  block-size: 84px;
+  border-radius: 50%;
+  background: var(--color-background-surface);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+  color: var(--color-icon-accent);
+  transition: transform var(--duration-fast) var(--ease-standard), background-color var(--duration-fast);
+}
+.round:active { transform: scale(.95); background: var(--color-accent-muted); }
+.round[data-on] { background: var(--color-accent); color: var(--color-on-accent); }
+.round[data-recording] { color: var(--color-text-error); animation: pulse 1.6s ease-in-out infinite; }
+.round-label { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
+@keyframes pulse {
+  50% { box-shadow: inset 0 0 0 1px var(--color-error), 0 0 0 10px var(--color-error-muted); }
+}
+
+.recorder, .hero-act { display: grid; justify-items: center; gap: 10px; }
+.recorder-more { display: grid; justify-items: center; align-content: start; min-block-size: 44px; text-align: center; }
+
+.wave { display: flex; align-items: center; justify-content: center; gap: 5px; block-size: 116px; inline-size: 100%; }
+.wave i { flex: 0 1 7px; min-inline-size: 3px; border-radius: 4px; background: var(--color-border-emphasized); opacity: .5; }
+.wave[data-state='heard'] i { background: var(--color-accent-mid); opacity: 1; }
+.wave[data-state='playing'] i { animation: fill 260ms linear both; opacity: 1; }
+@keyframes fill {
+  from { background: var(--color-border-emphasized); }
+  to { background: var(--color-accent); }
+}
+
+/* ── 대화의 뼈대 ─────────────────────────────────── */
+
+.turns { display: grid; gap: 4px; }
+.turn { display: grid; grid-template-columns: minmax(3.6em, auto) 1fr; column-gap: 8px; align-items: center; min-block-size: 44px; }
+.turn-who { font-size: var(--font-size-sm); line-height: 1.4; color: var(--color-text-secondary); white-space: nowrap; }
+.turn-who[data-on] { color: var(--color-text-accent); font-weight: 700; }
+.turn-bar { position: relative; block-size: 14px; border-radius: 7px; background: var(--color-track); overflow: hidden; }
+.turn-bar i { position: absolute; inset: 0; border-radius: inherit; background: var(--color-accent); transform-origin: left; transform: scaleX(0); }
+.turn[data-state='heard'] .turn-bar i { background: var(--color-accent-soft); transform: none; }
+.turn[data-state='now'] .turn-bar i { animation: read var(--secs) linear both; }
+@keyframes read { to { transform: none; } }
+.turn-text:lang(zh) { font-family: var(--font-zh); }
+.turn-text { min-block-size: 44px; font-size: calc(var(--font-size-zh-md) * .92); line-height: 1.4; color: var(--color-text-secondary); }
+.turn[data-on] .turn-text, .turn-text:active { color: var(--color-text-accent); }
+
+.turn-now { display: grid; gap: 12px; margin: 6px -8px; padding: 14px 16px 10px; border-radius: 16px; background: var(--color-background-surface); }
+.turn-now .turn-who { font-size: var(--font-size-base); }
+.turn-ko { display: flex; align-items: center; min-block-size: 44px; }
+.turn-ko > button { color: var(--color-text-accent); margin-inline-start: calc(var(--spacing-3) * -1); }
+
+/* ── 점선 줄 ─────────────────────────────────────── */
+
+.dots, .leader > i { flex: 1; min-inline-size: 16px; align-self: center; border-block-end: 1.5px dotted currentColor; opacity: .38; }
+.leader { display: flex; align-items: center; gap: 10px; inline-size: 100%; min-block-size: 48px; font-size: var(--font-size-base); }
+.leader > span { font-weight: 600; }
+.leader > b { font-weight: 600; }
+.leader > .icon { margin-inline: -4px -4px; color: var(--color-text-secondary); }
+.leader:active { color: var(--color-text-accent); }
+
+/* ── 영수증 ──────────────────────────────────────── */
+
+.receipt { filter: drop-shadow(0 12px 20px var(--color-shadow-paper)); }
+.receipt-paper {
+  --tooth: 9px;
+  padding: 24px 24px calc(var(--tooth) + 16px);
+  background: var(--color-tag);
+  color: var(--color-tag-ink);
+  mask:
+    linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth)) no-repeat,
+    conic-gradient(from -45deg at bottom, #000 90deg, #0000 0) bottom / calc(var(--tooth) * 2) var(--tooth) repeat-x;
+  animation: print 520ms var(--ease-standard);
+}
+@keyframes print { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
+.receipt-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; font-size: var(--font-size-sm); color: var(--color-tag-ink-secondary); }
+.receipt-head .title { color: var(--color-tag-ink); line-height: 1.3; }
+.cut { inline-size: 100%; block-size: 0; margin: 14px 0; border: 0; border-block-start: 1.5px dashed color-mix(in srgb, var(--color-tag-ink) 34%, transparent); }
+.entries { display: grid; gap: 10px; }
+.entry { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; font-size: var(--font-size-base); line-height: 1.4; }
+.entry dt { min-inline-size: 0; }
+.entry dt [lang|="zh"] { font-size: var(--font-size-zh-sm); }
+.entry dd { flex: none; max-inline-size: 60%; font-weight: 700; text-align: end; }
+.entry-steps { display: block; font-size: var(--font-size-sm); color: var(--color-tag-ink-secondary); }
+.receipt-sub { font-size: var(--font-size-base); font-weight: 700; line-height: 1.4; }
+.receipt .note { color: var(--color-tag-ink-secondary); }
+.receipt-words { margin-block: 6px 12px; font-size: var(--font-size-zh-md); }
+
+.forecast { margin-block-start: 8px; }
+.forecast ol { display: grid; grid-template-columns: repeat(14, 1fr); gap: 5px; block-size: 104px; }
+.forecast li { display: grid; grid-template-rows: auto 1fr; justify-items: center; align-items: end; }
+.forecast b { min-block-size: 20px; white-space: nowrap; font-size: var(--font-size-2xs); font-weight: 500; line-height: 20px; color: var(--color-tag-ink-secondary); }
+.forecast i { inline-size: 100%; min-block-size: 2px; border-radius: 3px; background: var(--color-tag-accent-soft); }
+.forecast li[data-next] b { font-weight: 700; color: var(--color-scene-ink); }
+.forecast li[data-next] i { background: var(--color-tag-accent); }
+.forecast figcaption { display: flex; justify-content: space-between; margin-block-start: 6px; font-size: var(--font-size-xs); color: var(--color-tag-ink-secondary); }
+
+/* ── 기억 곡선 ───────────────────────────────────── */
+
+.curve { display: block; inline-size: 100%; max-inline-size: 480px; block-size: auto; margin-block-start: 12px; overflow: visible; }
+.curve-goal { stroke: var(--color-border-emphasized); stroke-dasharray: 3 4; }
+.curve-line { fill: none; stroke: var(--color-accent); stroke-width: 3; stroke-linejoin: round; }
+.curve-lift { stroke: var(--color-accent); stroke-width: 1.5; }
+.curve-dot { fill: var(--color-accent); stroke: var(--color-accent); stroke-width: 2.5; }
+.curve [data-seg='next'] :is(.curve-line, .curve-lift, .curve-dot) { stroke: var(--color-accent-mid); }
+.curve [data-seg='next'] .curve-dot { fill: var(--color-background-surface); }
+.curve-text { fill: var(--color-text-secondary); font-size: 14px; }
+.curve-text[data-today] { fill: var(--color-text-primary); font-weight: 700; }
+
+.intervals { display: flex; align-items: center; gap: 10px; margin-block-start: 10px; font-size: var(--font-size-xl); }
+.intervals li { display: flex; align-items: center; gap: 10px; color: var(--color-text-accent); }
+.intervals i { flex: 1; min-inline-size: 16px; block-size: 6px; border-radius: 3px; background: var(--color-accent); }
+.intervals li[data-next] { color: var(--color-text-secondary); }
+.intervals li[data-next] i { background: var(--color-accent-mid); }
+.intervals b { font-weight: 700; white-space: nowrap; }

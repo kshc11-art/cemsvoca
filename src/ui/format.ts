@@ -1,0 +1,50 @@
+// 화면에 쓰는 날짜와 이름.
+import type { Dir, Item, Status } from '../engine/index.ts';
+import { dateOf } from '../engine/index.ts';
+
+/** 12.24. */
+export function dateText(day: number): string {
+  const { m, d } = dateOf(day);
+  return `${m}.${d}.`;
+}
+
+/** 판정 단추와 목록: 오늘과 내일은 말로, 그 뒤는 날짜로 */
+export function dayText(day: number, today: number): string {
+  return day <= today ? '오늘' : day === today + 1 ? '내일' : dateText(day);
+}
+
+const WEEK = ['목', '금', '토', '일', '월', '화', '수'];
+/** 학습일 0은 1970.1.1. 목요일이다 */
+export const weekdayText = (day: number): string => `${WEEK[((day % 7) + 7) % 7]}요일`;
+
+const LANG: Record<string, string> = { 'zh-TW': '중국어', en: '영어' };
+const KIND: Record<string, string> = { dialogue: '대화', reading: '읽기' };
+
+export const langName = (lang: string): string => LANG[lang] ?? lang;
+
+/** 과정 ID `<lang>.<kind>` */
+export function courseName(course: string): string {
+  const at = course.lastIndexOf('.');
+  return `${langName(course.slice(0, at))} ${KIND[course.slice(at + 1)] ?? ''}`.trim();
+}
+
+export const DIR: Record<Dir, string> = { listen: '듣기', read: '읽기', produce: '말하기' };
+export const STATUS: Record<Status, string> = { due: '오늘 기한', waiting: '대기', weak: '약함', learning: '익히는 중', stable: '안정', held: '보류', none: '복습 밖' };
+export const KIND_NAME: Record<Item['kind'], string> = { word: '단어', expr: '굳은 표현', pattern: '문형' };
+
+const POS: Record<string, string> = {
+  N: '명사', V: '동사', Vs: '상태 동사', Vaux: '조동사', Vst: '상태 동사', Vp: '동사', Adv: '부사', Conj: '접속사', Prep: '전치사', M: '양사', Num: '수사', Ptc: '조사', Det: '지시사',
+};
+/** 품사가 없거나 모르는 품사면 종류 */
+export const posName = (item: Item): string => (item.pos && POS[item.pos]) || KIND_NAME[item.kind];
+
+const TOCFL: Record<string, string> = { N1: '準備一', N2: '準備二', L1: '入門', L2: '基礎', L3: '進階', L4: '高階', L5: '流利' };
+export function examName(tag: string): string {
+  const [kind, value = ''] = tag.split(':');
+  if (kind === 'none') return '미지정';
+  if (kind === 'tocfl') return `TOCFL ${TOCFL[value] ?? value}`;
+  return kind === 'hsk' ? `HSK ${value}` : `CEFR ${value}`;
+}
+
+/** 배우는 글자의 lang 속성 */
+export const langTag = (lang: string): string => (lang === 'zh-TW' ? 'zh-Hant-TW' : lang);

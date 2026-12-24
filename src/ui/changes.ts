@@ -1,0 +1,35 @@
+// 저장소에 넣은 변경을 화면이 들고 있는 사본에도 넣는다. 저장소처럼 키로 덮어쓴다.
+import type { Changes, LogEntry, Snapshot } from '../engine/index.ts';
+import { cardKey } from '../engine/index.ts';
+
+export const NO_CHANGES: Changes = { cards: [], removedCards: [], progress: [], day: null, log: [], flags: [], marks: [], settings: null };
+
+function put<T>(list: T[], rows: T[], key: (row: T) => string | number): T[] {
+  if (!rows.length) return list;
+  const fresh = new Map(rows.map((row) => [key(row), row]));
+  const kept = list.map((row) => {
+    const next = fresh.get(key(row));
+    fresh.delete(key(row));
+    return next ?? row;
+  });
+  return [...kept, ...fresh.values()];
+}
+
+export function applyChanges(s: Snapshot, ch: Changes): Snapshot {
+  const gone = new Set(ch.removedCards.map(cardKey));
+  return {
+    ...s,
+    cards: put(s.cards, ch.cards, cardKey).filter((card) => !gone.has(cardKey(card))),
+    progress: put(s.progress, ch.progress, (p) => p.packId),
+    days: put(s.days, ch.day ? [ch.day] : [], (r) => r.day),
+    flags: put(s.flags, ch.flags, (f) => f.sentenceRef),
+    marks: put(s.marks, ch.marks, (m) => m.itemId),
+    settings: { ...s.settings, ...ch.settings },
+  };
+}
+
+export const addLog = (log: LogEntry[], ch: Changes): LogEntry[] => {
+  const have = new Set(log.map((e) => e.id));
+  const fresh = ch.log.filter((e) => !have.has(e.id));
+  return fresh.length ? [...log, ...fresh] : log;
+};

@@ -1,0 +1,285 @@
+// 화면이 읽는 상태와 사건. 규칙은 엔진, 저장은 store가 맡고 여기서는 둘을 잇기만 한다.
+import { createContext, useContext, useSyncExternalStore } from 'react';
+import type { Changes, Clock, DayEvent, DayState, Filter, LogEntry, PracticeEvent, PracticeState, ReviewScreen, Settings, Snapshot, Step } from '../engine/index.ts';
+import {
+  addToReview, applyToDay, applyToPractice, dispatch, holdItem, markItem, peekItem, practiceDispatch, practiceStep, resumeItem, startDay, startPractice, stepOf, studyDay,
+} from '../engine/index.ts';
+import { requestPersistence } from '../device/index.ts';
+import type { ImportResult, RestoreResult, StoreErrorCode } from '../store/index.ts';
+import type { Store } from '../store/store.ts';
+import { StoreError } from '../store/index.ts';
+import { allowReload } from '../pwa.ts';
+import { addLog, applyChanges, NO_CHANGES } from './changes.ts';
+import { sound } from './sound.ts';
+
+export type View = 'home' | 'day' | 'notebook' | 'practice' | 'settings';
+
+export type AppState = {
+  /** loading: 처음 읽는 중. blocked: 읽지 못함 */
+  phase: 'loading' | 'blocked' | 'ready';
+  trouble: StoreErrorCode | null;
+  view: View;
+  snapshot: Snapshot;
+  /** 최근 7일의 기록 */
+  recent: LogEntry[];
+  day: DayState | null;
+  practice: PracticeState | null;
+  /** 화면을 다시 보게 된 시각. 날짜가 바뀌면 홈을 다시 그린다 */
+  now: Clock;
+};
+
+type Bare<T> = T extends { at: number } ? Omit<T, 'at'> : never;
+export type DayMove = Bare<DayEvent>;
+export type PracticeMove = Bare<PracticeEvent>;
+
+export const clock = (): Clock => ({ ms: Date.now(), tz: -new Date().getTimezoneOffset() });
+
+const EMPTY: Snapshot = { packs: [], variants: [], items: [], cards: [], progress: [], days: [], flags: [], marks: [], settings: { courses: [], minutes: 20, levels: {} } };
+const RECENT_DAYS = 7;
+
+/** 오늘의 학습일. 기기 시계가 뒤로 가면 기록된 마지막 날(엔진과 같은 규칙) */
+export const todayIn = (s: Snapshot, c: Clock): number => Math.max(studyDay(c), ...s.days.map((r) => r.day));
+
+/** 오늘 시작했고 아직 마치지 않은 하루 */
+export const isOpen = (day: DayState | null): day is DayState => day !== null && day.phase !== 'done';
+
+/** 오늘을 시작했지만 완료한 날이 아님: 진행 중이거나, 복습 도중에 '여기까지'를 누른 날. 연습은 이때 시작할 수 없다(5.16) */
+export function isUnderway({ day, snapshot, now }: Pick<AppState, 'day' | 'snapshot' | 'now'>): boolean {
+  const record = snapshot.days.find((r) => r.day === todayIn(snapshot, now));
+  return isOpen(day) || (record?.started === true && !record.done);
+}
+
+/** 화면이 열리면서 나는 소리: 누른 순간에 시작한다 */
+export function openingSound(step: Step): { key: string; lines: string | string[]; lang: string } | null {
+  if (step.kind === 'review') return screenSound(step.screen);
+  if (step.kind === 'lines' || (step.kind === 'shadow' && step.line !== 'all')) {
+    const line = step.pack.lines[step.line as number];
+    return line ? { key: `line:${line.id}`, lines: line.text, lang: step.pack.lang } : null;
+  }
+  if (step.kind === 'role') {
+    const lines = partnerLines(step);
+    return lines.length ? { key: `role:${step.line}`, lines: lines.map((l) => l.text), lang: step.pack.lang } : null;
+  }
+  return null;
+}
+
+const screenSound = (screen: ReviewScreen) =>
+  screen.dir === 'listen' ? { key: `review:${screen.id}`, lines: screen.sentence.text, lang: screen.sentence.lang } : null;
+
+/** 내 차례 앞에 오는 상대의 줄들 */
+export function partnerLines(step: Extract<Step, { kind: 'role' }>) {
+  let from = step.line;
+  while (from > 0 && step.pack.lines[from - 1]?.sp !== step.speaker) from--;
+  return step.pack.lines.slice(from, step.line);
+}
+
+export function createApp(store: Store) {
+  let state: AppState = { phase: 'loading', trouble: null, view: 'home', snapshot: EMPTY, recent: [], day: null, practice: null, now: clock() };
+  const listeners = new Set<() => void>();
+  const set = (part: Partial<AppState>) => {
+    state = { ...state, ...part };
+    listeners.forEach((tell) => tell());
+  };
+
+  const failed = (error: unknown) => {
+    const code = error instanceof StoreError ? error.code : 'failed';
+    if (code === 'stale') void load('stale');
+    else set({ trouble: code });
+  };
+
+  const saved = () => { if (state.trouble && state.trouble !== 'stale') set({ trouble: null }); };
+
+  async function load(trouble: StoreErrorCode | null = null): Promise<void> {
+    try {
+      const c = clock();
+      const loaded = await store.loadSnapshot();
+      const recent = await store.recentLog(RECENT_DAYS, c);
+      sound.reset();
+      set({ phase: 'ready', trouble, view: 'home', now: c, recent, ...loaded });
+      closeOldDay();
+      allowReload(true);
+    } catch (error) {
+      set({ phase: 'blocked', trouble: error instanceof StoreError ? error.code : 'failed' });
+    }
+  }
+
+  /** 엔진이 돌려준 변경 하나를 화면과 저장소에 함께 넣는다 */
+  function commit(changes: Changes, running: { day?: DayState | null; practice?: PracticeState | null } = {}): void {
+    set({ snapshot: applyChanges(state.snapshot, changes), recent: addLog(state.recent, changes), ...running });
+    store.saveChanges(changes, running).then(saved, failed);
+  }
+
+  /** 지난 학습일에 열어 둔 하루와 연습은 거기까지로 닫는다 */
+  function closeOldDay(): void {
+    const { day, practice, snapshot, now } = state;
+    const today = todayIn(snapshot, now);
+    if (day && day.day !== today) {
+      // 쉬는 동안의 시간이 그날에 들어가지 않게 마지막 사건의 시각으로 닫는다.
+      const closed = isOpen(day) ? dispatch(day, { type: 'stop', at: day.seq }, { ms: day.lastMs, tz: day.tz }) : day;
+      commit(closed === day ? NO_CHANGES : closed.changes, { day: null });
+    }
+    if (practice && (practice.day !== today || practiceStep(practice).kind === 'done')) commit(NO_CHANGES, { practice: null });
+  }
+
+  function show(view: View): void {
+    sound.reset();
+    const now = clock();
+    set({ view, now });
+    if (view === 'home' || view === 'notebook') closeOldDay();
+    allowReload(view === 'home');
+  }
+
+  function playOpening(day: DayState): void {
+    sound.reset();
+    const first = openingSound(stepOf(day));
+    if (first) sound.play(first.key, first.lines, first.lang);
+  }
+
+  function setDay(day: DayState): void {
+    if (day.phase === 'done' && state.snapshot.days.every((r) => !r.done || r.day === day.day)) void requestPersistence();
+    commit(day.changes, { day, ...(state.practice && { practice: null }) });
+  }
+
+  return {
+    get: () => state,
+    subscribe: (tell: () => void) => {
+      listeners.add(tell);
+      return () => { listeners.delete(tell); };
+    },
+
+    load,
+    show,
+
+    /** 앱이 다시 보일 때 */
+    wake(): void {
+      if (state.phase !== 'ready') return;
+      set({ now: clock() });
+      if (state.view !== 'day' && state.view !== 'practice') closeOldDay();
+    },
+
+    /** 저장하지 못한 것을 다시 저장 */
+    retry(): void {
+      if (state.phase === 'blocked') {
+        set({ phase: 'loading', trouble: null });
+        void load();
+      } else store.saveChanges(NO_CHANGES).then(saved, failed);
+    },
+    dismiss(): void { set({ trouble: null }); },
+
+    // ── 하루 ──
+    openDay(): void {
+      closeOldDay();
+      const now = clock();
+      let day = state.day ?? startDay(state.snapshot, now);
+      // 복습 도중에 멈춘 날은 멈춘 자리부터 이어 간다.
+      if (day === state.day && day.phase === 'done' && isUnderway({ ...state, now })) day = dispatch(day, { type: 'more', at: day.seq }, now);
+      set({ view: 'day', now });
+      allowReload(false);
+      if (day !== state.day) setDay(day);
+      playOpening(day);
+    },
+    /** 홈에서 '오늘은 여기까지': 멈추고 영수증을 보인다 */
+    endDay(at: number): void {
+      this.move(at, { type: 'stop' });
+      set({ view: 'day', now: clock() });
+    },
+    /** at: 누른 화면의 seq. 같은 화면을 두 번 눌러도 한 번만 반영된다. 화면이 바뀌면 그 화면의 소리를 낸다 */
+    move(at: number, e: DayMove): DayState | null {
+      const day = state.day;
+      if (!day) return null;
+      const next = dispatch(day, { ...e, at } as DayEvent, clock());
+      if (next === day) return day;
+      setDay(next);
+      if (next.seq !== day.seq) {
+        if (next.phase === 'done') sound.reset();
+        else playOpening(next);
+      }
+      return next;
+    },
+
+    // ── 표현장: 하루가 진행 중이면 그 하루에도 접어 함께 저장한다 ──
+    outside(make: (s: Snapshot, c: Clock) => Changes): void {
+      const changes = make(state.snapshot, clock());
+      const { day, practice } = state;
+      commit(changes, { ...(day && { day: applyToDay(day, changes) }), ...(practice && { practice: applyToPractice(practice, changes) }) });
+    },
+    saveSettings(settings: Partial<Settings>): void { commit({ ...NO_CHANGES, settings }); },
+
+    // ── 연습 ──
+    startPractice(filter: Filter): boolean {
+      const practice = startPractice(state.snapshot, state.recent, filter, clock());
+      if (!practice) return false;
+      commit(practice.changes, { practice });
+      this.openPractice();
+      return true;
+    },
+    openPractice(): void {
+      if (!state.practice) return;
+      set({ view: 'practice' });
+      allowReload(false);
+      playPractice(state.practice);
+    },
+    movePractice(at: number, e: PracticeMove): PracticeState | null {
+      const { practice, day } = state;
+      if (!practice) return null;
+      const next = practiceDispatch(practice, { ...e, at } as PracticeEvent, clock());
+      if (next === practice) return practice;
+      const changes = next.changes;
+      // 마친 하루에도 넣어 두어야 '더 하기'가 옛 카드와 옛 기록으로 덮지 않는다.
+      const kept = day && applyToDay(day, changes);
+      commit(changes, { practice: next, ...(kept && { day: changes.day?.day === kept.day ? { ...kept, record: changes.day } : kept }) });
+      playPractice(next);
+      return next;
+    },
+    closePractice(): void {
+      commit(NO_CHANGES, { practice: null });
+      show('notebook');
+    },
+
+    // ── 자료 ──
+    async importPacks(text: string): Promise<ImportResult> {
+      const result = await store.importPacks(text);
+      if (result.ok) await refresh();
+      return result;
+    },
+    exportBackup: () => store.exportBackup(),
+    async restoreBackup(text: string): Promise<RestoreResult> {
+      const result = await store.restoreBackup(text);
+      if (result.ok) await refresh();
+      return result;
+    },
+    itemLog: (itemId: string) => store.itemLog(itemId),
+  };
+
+  function playPractice(practice: PracticeState): void {
+    sound.reset();
+    const step = practiceStep(practice);
+    const first = step.kind === 'review' ? screenSound(step.screen) : null;
+    if (first) sound.play(first.key, first.lines, first.lang);
+  }
+
+  /** 보고 있는 화면은 그대로 두고 자료만 다시 읽는다 */
+  async function refresh(): Promise<void> {
+    const loaded = await store.loadSnapshot();
+    const recent = await store.recentLog(RECENT_DAYS, clock());
+    set({ ...loaded, recent, now: clock() });
+    closeOldDay();
+  }
+}
+
+export type App = ReturnType<typeof createApp>;
+
+export const AppContext = createContext<App | null>(null);
+
+export function useApp(): App {
+  const app = useContext(AppContext);
+  if (!app) throw new Error('AppContext 없음');
+  return app;
+}
+
+export function useAppState(): AppState {
+  const app = useApp();
+  return useSyncExternalStore(app.subscribe, app.get);
+}
+
+export { addToReview, holdItem, markItem, peekItem, resumeItem };

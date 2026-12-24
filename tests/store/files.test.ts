@@ -1,0 +1,261 @@
+// 묶음 가져오기(6.4)와 백업(6.7)
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { Card, Changes, LogEntry, Pack, Settings } from '../../src/engine/index.ts';
+import { startDay } from '../../src/engine/index.ts';
+import { builtinPacks } from '../../src/content/index.ts';
+import type { Store } from '../../src/store/store.ts';
+import { at, ZH } from '../engine/helpers.ts';
+import { everything, failAt, newDevice, openApp, plain } from './device.ts';
+
+const DAY = 21_000;
+const NOTHING: Changes = { cards: [], removedCards: [], progress: [], day: null, log: [], flags: [], marks: [], settings: null };
+const card = (itemId: string, o: Partial<Card> = {}): Card => ({ itemId, dir: 'listen', status: 'active', evidenceAt: [DAY], reps: 1, lapses: 0, shown: {}, dueDay: DAY + 1, ...o });
+const entry = (id: string): LogEntry => ({ id, ts: 1, day: DAY, ymd: 20270701, tz: 540, itemId: 'zh:杯:o1', dir: 'listen', kind: 'word', src: 'review', grade: undefined, changed: true, first: true, app: 'x', params: 'x' });
+const p1 = builtinPacks[0]!;
+
+/** 학습한 흔적이 모든 저장소에 있는 기기 */
+async function used(): Promise<{ idb: IDBFactory; app: Store }> {
+  const idb = newDevice();
+  const app = openApp(idb);
+  await app.loadSnapshot();
+  await app.saveSettings({ courses: [ZH], ai: { provider: 'gemini', model: 'flash', key: 'SECRET' } });
+  const d = startDay((await app.loadSnapshot()).snapshot, at(DAY));
+  await app.saveChanges({
+    cards: [card('zh:杯:o1', { srcRef: `${p1.id}/L3`, shown: { [`${p1.id}/L3`]: { day: DAY, n: 1 } } })], removedCards: [],
+    progress: Object.values(d.progress), day: d.record, log: [entry('a'), entry('b')],
+    flags: [{ sentenceRef: `${p1.id}/L1`, at: 1, kind: 'odd', resolved: false }],
+    marks: [{ itemId: 'zh:還是:x', star: true, note: '#헷갈림 或者와 구분', at: 2 }], settings: { lastCourse: ZH },
+  }, { day: d });
+  await rows(idb, 'readwrite', (tx) => {
+    tx.objectStore('checks').put({ day: DAY, course: ZH, packId: p1.id, listen: 1 });
+    tx.objectStore('variants').put({ id: 'v:zh:杯:o1:d1', item: 'zh:杯:o1', text: '兩杯', seg: ['兩', '杯'], read: ['liǎng', 'bēi'], ko: '두 잔', r: [[1, 2]] });
+    tx.objectStore('library').put({ id: 'en:bank1:uw', rev: 1, lang: 'en', key: 'bank', tags: ['toefl:High'], upload: 'u1' });
+    tx.objectStore('uploads').put({ id: 'u1', name: 'a.xlsx' });
+    tx.objectStore('decks').put({ id: 'd1', name: '시험', kind: 'packs', on: true, order: 0, createdDay: DAY });
+    tx.objectStore('aijobs').add({ type: 'B', input: 'x', status: 'wait' });
+  });
+  return { idb, app };
+}
+
+/** 저장소를 직접 여는 길 */
+function rows<T>(idb: IDBFactory, mode: IDBTransactionMode, work: (tx: IDBTransaction) => T): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const open = idb.open('cems');
+    open.onsuccess = () => {
+      const tx = open.result.transaction([...open.result.objectStoreNames], mode);
+      const value = work(tx);
+      tx.oncomplete = () => { open.result.close(); resolve(value); };
+      tx.onabort = () => reject(tx.error);
+    };
+  });
+}
+const count = async (idb: IDBFactory, name: string) => (await rows(idb, 'readonly', (tx) => tx.objectStore(name).count())).result;
+
+const bundle = (...packs: unknown[]) => JSON.stringify({ format: 'cems-bundle-1', packs });
+const edited = (p: Pack, edit: (p: Pack) => void) => { const q = structuredClone(p); edit(q); return q; };
+const results = (r: Awaited<ReturnType<Store['importPacks']>>) => (r.ok ? r.packs.map((p) => [p.id, p.result]) : r);
+
+test('여러 묶음 파일: 순서대로 검사해 통과한 것만 넣고 실패한 것은 사유를 돌려준다', async () => {
+  const app = openApp(newDevice(), { builtins: [] });
+  await app.loadSnapshot();
+  const broken = edited(p1, (p) => { p.id = 'zh.d.x'; p.order = 1.5; p.lines[0]!.spans[0]!.item = 'zh:없음:o1'; });
+  const r = await app.importPacks(bundle(builtinPacks[3], builtinPacks[2], broken, builtinPacks[1], p1)); // 파일 안의 차례와 관계없이 order 순서
+  assert.deepEqual(results(r), [[p1.id, 'added'], [broken.id, 'failed'], ...builtinPacks.slice(1).map((p) => [p.id, 'added'])]);
+  assert.ok(r.ok);
+  const failed = r.packs[1]!;
+  assert.equal(failed.title, broken.title);
+  assert.ok(failed.errors.some((e) => e.rule === 'K3' && e.where.startsWith('lines.L1')), JSON.stringify(failed.errors));
+  const { snapshot } = await app.loadSnapshot();
+  assert.deepEqual(snapshot.packs.map((p) => p.id).sort(), builtinPacks.map((p) => p.id));
+  assert.ok(!snapshot.items.some((i) => i.id === 'zh:없음:o1'));
+});
+
+test('묶음 하나인 파일도 가져온다. 문장이 모자란 항목은 경고로 알린다', async () => {
+  const app = openApp(newDevice(), { builtins: [] });
+  const r = await app.importPacks(JSON.stringify(p1));
+  assert.deepEqual(results(r), [[p1.id, 'added']]);
+  assert.ok(r.ok && r.warnings.length > 0 && r.warnings.every((w) => w.startsWith('K15')));
+  const all = await openApp(newDevice(), { builtins: [] }).importPacks(bundle(...builtinPacks));
+  assert.deepEqual(all.ok && all.warnings, [], '파일 전체에서 센다');
+});
+
+test('같은 판은 건너뛰고 낮은 판은 거절하고 높은 판은 콘텐츠만 바꾼다', async () => {
+  const { idb, app } = await used();
+  const before = await everything(idb);
+  assert.deepEqual(results(await app.importPacks(JSON.stringify(p1))), [[p1.id, 'same']]);
+  assert.deepEqual(await everything(idb), before);
+
+  const next = edited(p1, (p) => { p.rev = 3; p.titleKo = '셋째 판'; p.items[0]!.ko = '바뀐 뜻'; p.items[0]!.rev = 2; p.items[1]!.rev = 1; });
+  assert.deepEqual(results(await app.importPacks(JSON.stringify(next))), [[p1.id, 'replaced']]);
+  const older = edited(p1, (p) => { p.rev = 2; p.titleKo = '둘째 판'; });
+  assert.deepEqual(results(await app.importPacks(JSON.stringify(older))), [[p1.id, 'older']]);
+
+  const { loaded, log } = await everything(idb);
+  assert.equal(loaded.snapshot.packs.find((p) => p.id === p1.id)!.titleKo, '셋째 판');
+  assert.equal(loaded.snapshot.items.find((i) => i.id === p1.items[0]!.id)!.ko, '바뀐 뜻');
+  for (const key of ['cards', 'progress', 'days', 'flags', 'marks', 'settings'] as const) assert.deepEqual(loaded.snapshot[key], before.loaded.snapshot[key], key);
+  assert.deepEqual([loaded.day, log], [before.loaded.day, before.log]);
+  await app.saveSettings({ minutes: 30 }); // 가져오기는 하던 학습의 저장을 막지 않는다.
+});
+
+test('항목은 rev가 높은 쪽이 남는다', async () => {
+  const app = openApp(newDevice(), { builtins: [] });
+  const [first, second] = [p1, builtinPacks[1]!];
+  const shared = first.items.find((i) => second.items.some((j) => j.id === i.id))!;
+  const withKo = (pack: Pack, ko: string, rev: number) => edited(pack, (p) => { Object.assign(p.items.find((i) => i.id === shared.id)!, { ko, rev }); });
+  assert.equal((await app.importPacks(bundle(withKo(first, '높은 판', 5), withKo(second, '낮은 판', 4)))).ok, true);
+  const { snapshot } = await app.loadSnapshot();
+  assert.equal(snapshot.packs.length, 2);
+  assert.equal(snapshot.items.find((i) => i.id === shared.id)!.ko, '높은 판');
+});
+
+test('묶음 파일이 아니면 아무것도 바꾸지 않고 이유를 돌려준다', async () => {
+  const { idb, app } = await used();
+  const before = await everything(idb);
+  for (const [text, error] of [['', 'not-json'], ['{"format":', 'not-json'], ['null', 'format'], ['[]', 'format'], ['{"format":"cems-pack-2"}', 'format'],
+    ['{"format":"cems-bundle-1"}', 'format'], [(await app.exportBackup()).text, 'format']] as const) {
+    assert.deepEqual(await app.importPacks(text), { ok: false, error });
+  }
+  const junk = await app.importPacks(bundle(null, 3, 'x', [], {}, { format: 'cems-pack-1', id: 7, rev: 'a', order: 'z' }));
+  assert.ok(junk.ok && junk.packs.length === 6 && junk.packs.every((p) => p.id === null && p.result === 'failed' && p.errors.length > 0));
+  assert.deepEqual(await everything(idb), before);
+});
+
+test('필드 하나가 빠지거나 형이 틀린 묶음은 사유와 함께 거절되고, 검사가 멈추지 않는다', async () => {
+  const app = openApp(newDevice(), { builtins: [] });
+  const paths: (string | number)[][] = [];
+  const walk = (v: unknown, path: (string | number)[]) => {
+    if (path.length) paths.push(path);
+    if (Array.isArray(v)) v.slice(0, 2).forEach((x, i) => walk(x, [...path, i]));
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, [...path, k]);
+  };
+  walk(p1, []);
+  const variants = paths.flatMap((path) => [undefined, null, 7, 'x', [], {}].map((value) => edited(p1, (p) => {
+    const owner = path.slice(0, -1).reduce<Record<string | number, unknown>>((o, k) => o[k] as Record<string | number, unknown>, p as unknown as Record<string, unknown>);
+    owner[path.at(-1)!] = value;
+  })));
+  const r = await app.importPacks(bundle(...variants));
+  assert.ok(r.ok);
+  assert.equal(r.packs.length, variants.length);
+});
+
+test('가져오는 도중 실패하면 하나도 들어가지 않는다', async () => {
+  const idb = newDevice();
+  const app = openApp(idb, { builtins: [] });
+  await app.loadSnapshot();
+  const restore = failAt(40, 'full');
+  await assert.rejects(app.importPacks(bundle(...builtinPacks)), { name: 'StoreError', code: 'full' });
+  restore();
+  const { snapshot } = await app.loadSnapshot();
+  assert.deepEqual([snapshot.packs, snapshot.items], [[], []]);
+});
+
+test('백업 → 새 기기에 복원: 모든 것이 같고, 열쇠와 대기열은 없다', async () => {
+  const { idb, app } = await used();
+  const { name, text } = await app.exportBackup(new Date(2027, 6, 5, 21, 30));
+  assert.equal(name, 'cems-backup-20270705.json');
+  assert.ok(!text.includes('SECRET') && !text.includes('aijobs'));
+  const file = JSON.parse(text);
+  assert.deepEqual(Object.keys(file), ['format', 'exportedAt', 'app', 'db', 'content', 'state', 'log', 'settings', 'sha256']);
+  assert.deepEqual([file.format, file.db, file.app], ['cems-backup-1', 1, '0.0.0']);
+  assert.ok(!file.state.running.some((r: { name: string }) => r.name === 'rev'));
+
+  const other = newDevice();
+  const target = openApp(other, { builtins: [] });
+  await target.loadSnapshot();
+  assert.deepEqual(await target.restoreBackup(text), { ok: true, exportedAt: file.exportedAt });
+  const [from, to] = [await everything(idb), await everything(other, [])];
+  delete from.loaded.snapshot.settings.ai!.key;
+  assert.deepEqual(to, from);
+  const counts = await Promise.all(['checks', 'variants', 'library', 'uploads', 'decks', 'aijobs'].map((s) => count(other, s)));
+  assert.deepEqual(counts, [1, 1, 1, 1, 1, 0]);
+  assert.equal(to.loaded.snapshot.marks[0]!.note, '#헷갈림 或者와 구분', '카드가 없는 항목의 메모도');
+  assert.ok(to.loaded.day, '하던 하루도 이어진다');
+});
+
+test('복원은 합치지 않고 바꾸며, 이 기기의 열쇠는 남긴다', async () => {
+  const { idb, app } = await used();
+  const { text } = await app.exportBackup();
+  const before = await everything(idb);
+  await app.saveChanges({ ...NOTHING, cards: [card('extra')], marks: [{ itemId: 'extra', star: true, at: 1 }], log: [entry('extra')], settings: { minutes: 30, ai: { provider: 'gemini', key: 'NEW' } } }, { day: null });
+  assert.equal((await app.restoreBackup(text)).ok, true);
+  const after = await everything(idb);
+  assert.equal(after.loaded.snapshot.settings.ai!.key, 'NEW');
+  before.loaded.snapshot.settings.ai!.key = 'NEW';
+  assert.deepEqual(after, before);
+});
+
+test('복원한 뒤에는 다시 읽기 전의 어느 창도 저장하지 못한다', async () => {
+  const { idb, app } = await used();
+  const other = openApp(idb);
+  await other.loadSnapshot();
+  await app.loadSnapshot();
+  await app.restoreBackup((await app.exportBackup()).text);
+  await assert.rejects(app.saveSettings({ minutes: 10 }), { code: 'stale' });
+  await assert.rejects(other.saveSettings({ minutes: 10 }), { code: 'stale' });
+  await app.loadSnapshot();
+  await app.saveSettings({ minutes: 10 });
+});
+
+test('틀린 백업은 이유와 함께 거절하고 아무것도 바꾸지 않는다', async () => {
+  const { idb, app } = await used();
+  const { text } = await app.exportBackup();
+  const before = await everything(idb);
+  const file = () => JSON.parse(text);
+  const cases: [string, string][] = [
+    ['not-json', text.slice(0, -100)],
+    ['format', bundle(p1)],
+    ['format', JSON.stringify({ ...file(), format: 'cems-backup-2' })],
+    ['format', 'null'],
+    ['newer', JSON.stringify({ ...file(), db: 2 })],
+    ['checksum', text.replace('"reps":1', '"reps":9')],
+    ['checksum', JSON.stringify({ ...file(), log: file().log.slice(1) })],
+    ['checksum', JSON.stringify({ ...file(), settings: { ...file().settings, minutes: 10 } })],
+    ['checksum', JSON.stringify({ ...file(), sha256: undefined })],
+    ['checksum', JSON.stringify({ ...file(), state: undefined })],
+  ];
+  for (const [error, broken] of cases) assert.deepEqual(await app.restoreBackup(broken), { ok: false, error }, error);
+  assert.deepEqual(await everything(idb), before);
+  assert.equal((await app.restoreBackup(JSON.stringify(file(), null, 2))).ok, true, '줄을 나누어 고쳐 저장한 파일');
+});
+
+test('검사값은 맞지만 내용이 모자란 백업도 거절한다', async () => {
+  const { idb, app } = await used();
+  const before = await everything(idb);
+  const file = JSON.parse((await app.exportBackup()).text);
+  const seal = async (edit: (f: typeof file) => void) => {
+    const f = structuredClone(file);
+    edit(f);
+    const bytes = new TextEncoder().encode([f.content, f.state, f.log, f.settings].map((x) => JSON.stringify(x)).join(''));
+    f.sha256 = Buffer.from(await crypto.subtle.digest('SHA-256', bytes)).toString('hex');
+    return JSON.stringify(f);
+  };
+  assert.equal((await openApp(newDevice()).restoreBackup(await seal(() => {}))).ok, true);
+  for (const edit of [
+    (f: typeof file) => delete f.state.cards,
+    (f: typeof file) => { f.log = {}; },
+    (f: typeof file) => { f.content.packs = [null]; },
+    (f: typeof file) => { f.settings = []; },
+    (f: typeof file) => delete f.state.cards[0].itemId,
+    (f: typeof file) => { f.log.push(f.log[0]); },
+  ]) assert.deepEqual(await app.restoreBackup(await seal(edit)), { ok: false, error: 'broken' }, String(edit));
+  assert.deepEqual(await everything(idb), before);
+});
+
+for (const how of ['full', 'killed'] as const) {
+  test(`복원 도중 실패하면 지금 것이 그대로 남는다(${how})`, async () => {
+    const { idb, app } = await used();
+    const { text } = await app.exportBackup();
+    await app.saveChanges({ ...NOTHING, cards: [card('extra')] });
+    const before = await everything(idb);
+    for (const n of [1, 5, 14, 30, 60, 100]) {
+      const restore = failAt(n, how);
+      await assert.rejects(app.restoreBackup(text), { name: 'StoreError', code: how === 'full' ? 'full' : 'failed' });
+      assert.ok(restore() >= n);
+      assert.deepEqual(await everything(idb), before, `${n}번째 쓰기`);
+    }
+    await app.saveSettings({ minutes: 10 } satisfies Partial<Settings>);
+    assert.equal(plain((await app.loadSnapshot()).snapshot.settings).minutes, 10);
+  });
+}

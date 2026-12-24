@@ -1,0 +1,121 @@
+import type { Clock, DaySummary, DayState, Pack, ReviewScreen, Snapshot, Stage, Step, TryoutTarget } from './types.ts';
+import { FORECAST_DAYS } from './constants.ts';
+import { dueAfter, isDue, nextDay } from './memory.ts';
+import { cardKey, keyOf, must, stageLabel, stepLabel } from './util.ts';
+import { current, liveTargets, ownLines } from './lesson.ts';
+import { canMore } from './session.ts';
+import { startDay, startedPacks, todayOf } from './plan.ts';
+import { buildIndex, hasSentence } from './sentences.ts';
+import { notebookCounts } from './notebook.ts';
+
+/** 지금 보여 줄 화면 */
+export function stepOf(d: DayState): Step {
+  if (d.phase === 'done') return { kind: 'done', summary: summaryOf(d) };
+  if (d.phase === 'review') return { kind: 'review', screen: screenOf(d, d.screenAt), index: d.screenAt, total: d.screens.length };
+  const { st, pack } = current(d);
+  if (st.sec === 'text') {
+    switch (st.kind) {
+      case 'D1': return d.pos === 0 ? { kind: 'listen', pack, again: false, replays: 1 } : { kind: 'questions', pack };
+      case 'D2': return { kind: 'lines', pack, line: d.pos };
+      case 'D3': return { kind: 'shadow', pack, line: d.pos };
+      case 'D4': return { kind: 'listen', pack, again: true, replays: 1 };
+      case 'D5': return { kind: 'shadow', pack, line: 'all' };
+    }
+  }
+  if (st.kind === 'role') return { kind: 'role', pack, speaker: st.speaker, line: must(ownLines(pack, st.speaker)[d.pos]) };
+  const tryout = (pack.tryouts ?? []).find((t) => t.id === st.tryout)!;
+  const targets: TryoutTarget[] = [];
+  for (const id of tryout.items) {
+    const item = d.items[id];
+    if (!item) continue;
+    const card = d.cards[keyOf(id, 'produce')] ?? null;
+    const live = card?.status === 'active';
+    targets.push({ item, card, ifOk: live ? dueAfter(card, 3, d.day) : null, ifStuck: live ? dueAfter(card, 1, d.day) : null });
+  }
+  return { kind: 'tryout', pack, tryout, targets };
+}
+
+function screenOf(d: DayState, i: number): ReviewScreen {
+  const s = must(d.screens[i]);
+  return {
+    id: s.id, dir: s.dir, sentence: s.sentence, cue: s.cue, hinted: s.hinted,
+    targets: liveTargets(d, i).map((key) => {
+      const card = must(d.cards[key]);
+      const partly = dueAfter(card, 2, d.day, 'ignore');
+      return { item: must(d.items[card.itemId]), card, ifKnown: s.hinted ? partly : dueAfter(card, 3, d.day, 'ignore'), ifPartly: partly, ifMissed: dueAfter(card, 1, d.day, 'ignore') };
+    }),
+  };
+}
+
+function summaryOf(d: DayState): DaySummary {
+  const counts = [...d.others];
+  for (const card of Object.values(d.cards)) {
+    const next = nextDay(card);
+    if (card.status !== 'active' || next === undefined || d.noSentence.includes(cardKey(card))) continue;
+    const n = Math.max(1, next - d.day);
+    if (n <= FORECAST_DAYS) counts[n - 1] = (counts[n - 1] ?? 0) + 1;
+  }
+  const active = Object.values(d.progress).find((p) => p.status === 'active');
+  const { review, text, tryout } = d.record.secs;
+  return {
+    known: d.tally.known, missed: d.tally.missed, added: d.tally.added, newCards: d.record.newCards,
+    packTitle: d.touched[0] ? must(d.packs[d.touched[0]]).title : null,
+    stepLabels: d.doneLabels,
+    minutes: Math.round((review + text + tryout) / 60),
+    secs: d.record.secs,
+    tryouts: { ok: d.tally.ok, other: d.tally.other, stuck: d.tally.stuck },
+    forecast: counts.map((count, i) => ({ day: d.day + i + 1, count })),
+    tomorrowStep: active ? stepLabel(active.step === 'R2' && !active.short ? 'D4' : active.step) : d.packLeft > 0 ? '새 대화' : null,
+    noNewPack: d.course !== null && !active && d.packLeft === 0,
+    canMore: canMore(d),
+  };
+}
+
+const lineSecs = { D1: 8, D2: 20, D3: 17, D4: 6, D5: 12 };
+const baseSecs = { D1: 40, D2: 0, D3: 20, D4: 10, D5: 10 };
+
+function stageSecs(st: Stage, pack: Pack): number {
+  if (st.sec === 'text') return pack.lines.length * lineSecs[st.kind] + baseSecs[st.kind];
+  return st.kind === 'role' ? ownLines(pack, st.speaker).length * 15 : 30;
+}
+
+/** 홈 화면의 오늘 요약. 하루를 시작했을 때의 계획을 그대로 읽는다 */
+export function homeSummary(s: Snapshot, c: Clock): {
+  course: string | null;
+  minutes: { review: number; text: number; tryout: number };
+  dueItems: number;
+  pack: { id: string; title: string; titleKo: string | null; studyDay: number; stepLabel: string } | null;
+  tryouts: number;
+  doneToday: boolean;
+  /** 표현장의 표현 수와 오늘 기한인 표현 수 */
+  notebook: { all: number; due: number };
+} {
+  const d = startDay(s, c);
+  const day = todayOf(s, c);
+  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags);
+  // 오늘 차례가 될 수 있는 단계만 센다: 새 상황은 다시 듣는 날이나 줄여 가는 묶음에서만 나온다
+  const reachable = (st: Stage) => {
+    if (st.sec === 'text' || st.kind === 'role') return true;
+    const p = must(d.progress[st.pack]);
+    const t = (must(d.packs[st.pack]).tryouts ?? []).find((x) => x.id === st.tryout);
+    return t?.when !== 'now' || p.short === true || ['D4', 'D5', 'R1', 'NOW'].includes(p.step);
+  };
+  const stages = d.stages.filter(reachable);
+  const mins = (sec: 'text' | 'tryout') => Math.round(stages.filter((st) => st.sec === sec).reduce((n, st) => n + stageSecs(st, must(d.packs[st.pack])), 0) / 60);
+  const first = stages.find((st) => st.sec === 'text') ?? stages.find((st) => d.progress[st.pack]?.status === 'active') ?? stages[0];
+  const pack = first ? must(d.packs[first.pack]) : null;
+  const p = pack ? must(d.progress[pack.id]) : null;
+  const reviewSecs = d.screens.reduce((n, sc) => n + sc.est * d.scale, 0);
+  return {
+    course: d.course,
+    minutes: { review: Math.round(reviewSecs / 60), text: mins('text'), tryout: mins('tryout') },
+    dueItems: s.cards.filter((x) => isDue(x, day) && !d.noSentence.includes(cardKey(x)) && (d.cards[cardKey(x)] !== undefined || hasSentence(x, index))).length,
+    pack: pack && p && first
+      ? { id: pack.id, title: pack.title, titleKo: pack.titleKo ?? null, studyDay: p.days + (p.lastDay === day ? 0 : 1), stepLabel: stageLabel(first, pack) }
+      : null,
+    tryouts: stages.filter((st) => st.sec === 'tryout').length,
+    doneToday: s.days.some((r) => r.day === day && r.done),
+    notebook: notebookCounts(s, day),
+  };
+}
+

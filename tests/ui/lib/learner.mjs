@@ -1,0 +1,70 @@
+// 화면을 실제로 눌러 하루를 하는 사람. tests/ui/*.mjs가 함께 쓴다.
+const button = (page, name, exact = true) => page.getByRole('button', { name, exact });
+/** 화면이 바뀌고 단추를 누를 수 있게 된 때 */
+export const settled = (page) => page.locator('.frame:not([data-resting])').waitFor();
+export const press = (page, name, exact) => button(page, name, exact).tap();
+
+/** 지금 보이는 화면의 이름 */
+export async function where(page) {
+  const names = {
+    first: button(page, '시작'), home: page.locator('.home-date'), done: page.getByRole('heading', { name: '오늘 완료' }).and(page.locator('h1')),
+    front: button(page, '답 보기'), listen: page.locator('.frame-listen'), questions: page.locator('.question'), lines: page.locator('.turn-now'), shadow: page.locator('.hero-line'),
+    review: page.locator('.pick'), judge: page.locator('.results'),
+  };
+  await page.locator(['.home-date', '.receipt', '.frame-foot button', '.empty'].join(',')).first().waitFor();
+  for (const [name, locator] of Object.entries(names)) if (await locator.first().isVisible()) return name;
+  return 'other';
+}
+
+export async function firstRun(page, minutes = 20) {
+  await page.getByRole('radio', { name: `${minutes}분` }).tap();
+  await press(page, '시작');
+  await button(page, '오늘 시작').waitFor();
+  await settled(page);
+}
+
+/**
+ * 지금 화면에서 한 번 앞으로 간다. 누른 화면의 이름을 돌려준다.
+ * plan.look(page): 줄 보기에서 조각을 누름. plan.miss(page): 복습 답 화면에서 몰랐던 표현을 누름. plan.wrong: 질문을 틀림. plan.judge: 판정 단추의 순서(0부터).
+ */
+export async function step(page, plan = {}) {
+  await settled(page);
+  const at = await where(page);
+  switch (at) {
+    case 'front': await press(page, '답 보기'); return at;
+    case 'review': await plan.miss?.(page); await press(page, '다음'); return at;
+    case 'judge': await page.locator('.results-row button').nth(plan.judge ?? -1).tap(); return at;
+    case 'listen': await page.locator('.frame-foot button').filter({ hasNotText: /듣기|멈춤/ }).or(button(page, '이어 따라 말하기')).first().tap(); return at;
+    case 'questions': {
+      const answers = { '손님이 주문한 것은 무엇입니까?': 1, '값은 얼마입니까?': 0, '점원이 손님에게 정해 달라고 한 것은 무엇입니까?': 2 };
+      const text = await page.locator('.question').textContent();
+      const right = answers[text] ?? 0;
+      await page.locator('.option').nth(plan.wrong ? (right + 1) % 3 : right).tap();
+      await page.locator('.frame-foot button').tap();
+      return at;
+    }
+    case 'lines': await plan.look?.(page); await page.locator('.foot-pair button').last().tap(); return at;
+    case 'shadow': await page.locator('.foot-pair button').last().tap(); return at;
+    default: return at;
+  }
+}
+
+/** 조각을 하나씩 모두 누른다. 표현을 열면 조각이 묶여 수가 줄어든다 */
+export async function lookAll(page) {
+  const words = page.locator('.turn-now button.word');
+  for (let i = 0; i < await words.count(); i++) await words.nth(i).tap();
+}
+
+/** 하루를 완료 화면까지. 지나온 화면의 이름들을 돌려준다 */
+export async function finishDay(page, plan = {}) {
+  const seen = [];
+  for (let i = 0; i < 200; i++) {
+    const at = await where(page);
+    if (at === 'done') return seen;
+    const mark = await page.locator('.frame-body').evaluate((el) => (el.dataset.t = String(Math.random())));
+    seen.push(await step(page, plan));
+    // 화면이 바뀌거나, 같은 화면에서 답이 열릴 때까지 기다린다.
+    await page.waitForFunction(([t, was]) => document.querySelector('.frame-body')?.dataset.t !== t || (was === 'front' && document.querySelector('.spoken[data-open]')), [mark, at]);
+  }
+  throw new Error(`완료에 이르지 못함: ${seen.slice(-5)}`);
+}

@@ -1,0 +1,171 @@
+import type { DayState, Pack, PackProgress, Stage, Tryout } from './types.ts';
+import { HOLD_CANDIDATES, LINE_SECS, START_MIN_SECS } from './constants.ts';
+import { langOf } from '../lang/index.ts';
+import { must, newProgress, stageLabel } from './util.ts';
+
+export const ownLines = (pack: Pack, speaker: string): number[] =>
+  pack.lines.map((l, i) => (l.sp === speaker ? i : -1)).filter((i) => i >= 0);
+
+export const pendingNow = (pack: Pack, p: PackProgress): Tryout[] =>
+  (pack.tryouts ?? []).filter((t) => t.when === 'now' && !p.tryouts[t.id]);
+
+export const firstDaySecs = (pack: Pack): number => pack.lines.length * LINE_SECS + 60;
+
+/** 묶음 하나의 오늘 단계(5.7, 5.8). 그날 차례가 아닌 단계는 넣지 않는다 */
+export function stagesFor(pack: Pack, p: PackProgress): Stage[] {
+  const text = (kinds: ('D1' | 'D2' | 'D3' | 'D4' | 'D5')[]): Stage[] => kinds.map((kind) => ({ sec: 'text', kind, pack: pack.id, replay: false }));
+  const sp = pack.speakers ?? [];
+  const role = (step: 'R1' | 'R2'): Stage[] => {
+    const speaker = (step === 'R2' ? sp[1] ?? sp[0] : sp[0])?.id;
+    return speaker ? [{ sec: 'tryout', kind: 'role', pack: pack.id, speaker, step }] : [];
+  };
+  const now: Stage[] = (pack.tryouts ?? []).filter((t) => t.when === 'now').map((t) => ({ sec: 'tryout', kind: 'tryout', pack: pack.id, tryout: t.id }));
+  const first = ['D1', 'D2', 'D3'] as const;
+  const second = ['D4', 'D5'] as const;
+  switch (p.step) {
+    case 'D1': case 'D2': case 'D3':
+      return [...text(first.slice(first.indexOf(p.step))), ...role('R2'), ...now];
+    case 'D4': case 'D5':
+      return [...text(second.slice(second.indexOf(p.step))), ...role('R1'), ...now];
+    case 'R2': return [...role('R2'), ...now];
+    case 'R1': return [...role('R1'), ...now];
+    case 'NOW': return now;
+    default: return [];
+  }
+}
+
+/** 지금 단계와 그 묶음, 진행 */
+export function current(d: DayState): { st: Stage; pack: Pack; p: PackProgress } {
+  const st = must(d.stages[d.stageAt]);
+  return { st, pack: must(d.packs[st.pack]), p: must(d.progress[st.pack]) };
+}
+
+function stageValid(d: DayState, i: number): boolean {
+  const st = d.stages[i];
+  if (!st || d.doneStages.includes(i)) return false;
+  const p = d.progress[st.pack];
+  const pack = d.packs[st.pack];
+  if (!p || !pack) return false;
+  if (st.sec === 'text') return st.replay || (p.status === 'active' && p.step === st.kind);
+  if (st.kind === 'role') return p.status === 'active' && p.step === st.step;
+  const t = (pack.tryouts ?? []).find((x) => x.id === st.tryout);
+  if (!t || p.tryouts[t.id]) return false;
+  return t.when === 'now' ? p.status === 'active' && p.step === 'NOW' : p.status === 'done';
+}
+
+/** 단계 경계에서 보는 시간(5.3): 복습 후 남은 시간을 글·대화와 써 보기가 2:1로 나누고, 한쪽이 비면 다른 쪽이 쓴다 */
+function inBudget(d: DayState, i: number): boolean {
+  if (d.more) return true;
+  const { review, text, tryout } = d.record.secs;
+  const left = d.total - review - text - tryout;
+  if (d.extra) return left > 0;
+  const rest = d.total - review;
+  if (d.stages[i]?.sec === 'tryout') return tryout < rest / 3 || left > 0;
+  const tryoutWaits = d.stages.some((s, j) => j > i && s.sec === 'tryout' && !d.doneStages.includes(j));
+  return text < (tryoutWaits ? (rest * 2) / 3 : rest);
+}
+
+export function hasWork(d: DayState): boolean {
+  return d.stages.some((_, i) => stageValid(d, i));
+}
+
+
+/** 지금 단계를 마친 것으로 하고 묶음의 진행을 옮긴다 */
+export function completeStage(d: DayState): void {
+  const { st, pack, p } = current(d);
+  d.doneStages.push(d.stageAt);
+  const label = stageLabel(st, pack);
+  if (!d.doneLabels.includes(label)) d.doneLabels.push(label);
+  if (!d.touched.includes(pack.id)) d.touched.push(pack.id);
+  const replay = st.sec === 'text' && st.replay;
+  if (replay) p.heardDay = d.day;
+  else if (p.lastDay !== d.day) {
+    p.lastDay = d.day;
+    p.days++;
+  }
+  if (st.sec === 'text' && !replay) {
+    if (st.kind === 'D2') {
+      const lang = langOf(pack.lang);
+      const met = new Set(d.met);
+      p.tokens = pack.lines.reduce((n, l) => n + (lang?.countTokens(l) ?? 0), 0);
+      p.metTokens = pack.lines.reduce((n, l) => n + l.spans.filter((sp) => met.has(sp.item)).length, 0);
+      const allRight = p.firstListen !== undefined && p.firstListen.right === p.firstListen.of;
+      // 질문을 모두 맞히고 아무 뜻도 열어 보지 않았으면 D3~D5를 건너뛴다(5.7)
+      if (allRight && p.lookups === 0) p.short = true;
+      p.step = p.short ? 'R2' : 'D3';
+    } else p.step = ({ D1: 'D2', D2: 'D3', D3: 'R2', D4: 'D5', D5: 'R1' } as const)[st.kind];
+  } else if (st.sec === 'tryout' && st.kind === 'role') {
+    p.step = st.step === 'R2' && !p.short ? 'D4' : 'NOW';
+  }
+  if (p.status === 'active' && p.step === 'NOW' && pendingNow(pack, p).length === 0) {
+    p.status = 'done';
+    p.step = 'END';
+    p.endedDay = d.day;
+  }
+  d.changes.progress.push(p);
+}
+
+/** 다음 묶음 시작(5.3, 5.7): 진행 중인 묶음 없음, 남은 시간, 후보 20개 미만 */
+function tryStartPack(d: DayState): boolean {
+  const pack = d.nextPack ? d.packs[d.nextPack] : undefined;
+  if (!pack || d.more || d.hold || d.back) return false;
+  if (Object.values(d.progress).some((p) => p.status === 'active')) return false;
+  if (!d.holdOver && d.cand0 + d.tally.added - d.record.newCards >= HOLD_CANDIDATES) return false;
+  const { review, text, tryout } = d.record.secs;
+  // 오늘 글·대화와 써 보기를 아직 하지 않았으면 남은 시간을 보지 않는다. 10분 과정은 12줄 대화의 첫날 예상 시간(10분)을 채울 수 없어 영영 시작하지 못한다
+  const worked = d.doneStages.length > 0;
+  if (worked && d.total - review - text - tryout < Math.max(firstDaySecs(pack), START_MIN_SECS)) return false;
+  const p: PackProgress = { ...newProgress(pack.id), status: 'active', startedDay: d.day };
+  d.progress[pack.id] = p;
+  d.changes.progress.push(p);
+  const stages = stagesFor(pack, p);
+  // 글·대화 단계는 남은 써 보기보다 먼저 한다
+  const texts = stages.filter((s) => s.sec === 'text');
+  const pendingFrom = d.stages.findIndex((_, i) => !d.doneStages.includes(i));
+  const at = pendingFrom < 0 ? d.stages.length : pendingFrom;
+  d.doneStages = d.doneStages.map((i) => (i >= at ? i + texts.length : i));
+  d.stages.splice(at, 0, ...texts);
+  d.stages.push(...stages.filter((s) => s.sec === 'tryout'));
+  d.extra = worked;
+  d.nextPack = null;
+  d.packLeft--;
+  d.stageAt = -1;
+  return true;
+}
+
+export function liveTargets(d: DayState, i: number): string[] {
+  return (d.screens[i]?.targets ?? []).filter((k) => d.cards[k] && d.cards[k].status !== 'suspended');
+}
+
+/** 다음에 보여 줄 화면으로 옮긴다. 없으면 하루를 마친다 */
+export function settle(d: DayState): void {
+  for (;;) {
+    if (d.phase === 'done') return;
+    if (d.phase === 'review') {
+      if (!d.reviewClosed) {
+        while (d.screenAt < d.screens.length && liveTargets(d, d.screenAt).length === 0) d.screenAt++;
+        if (d.screenAt < d.screens.length) return;
+      }
+      d.phase = 'lesson';
+    }
+    if (!d.stages.some((s, i) => s.sec === 'text' && stageValid(d, i)) && tryStartPack(d)) continue;
+    const i = d.stages.findIndex((_, j) => stageValid(d, j) && inBudget(d, j));
+    if (i < 0) {
+      if (tryStartPack(d)) continue;
+      d.phase = 'done';
+      d.record.done = true;
+      return;
+    }
+    if (i !== d.stageAt) {
+      d.stageAt = i;
+      d.pos = 0;
+    }
+    const { st, pack } = current(d);
+    // 맡을 줄이 없는 역할은 한 것으로 한다
+    if (st.sec === 'tryout' && st.kind === 'role' && ownLines(pack, st.speaker).length === 0) {
+      completeStage(d);
+      continue;
+    }
+    return;
+  }
+}
