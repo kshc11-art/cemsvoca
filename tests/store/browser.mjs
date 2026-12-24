@@ -269,12 +269,13 @@ test('자료실: 지어낸 20,000행의 저장, 찾기, 덱의 시간과 도중�
     }
     out.membersMs = Math.min(...cold);
     // 글 한 편(600단어)을 넣을 때와 단어 하나를 누를 때
-    const text = Array.from({ length: 600 }, (_, i) => made.entries[(i * 37) % 20_000].key).join(' ');
+    // 지어낸 낱말만 있으면 영어 글로 받지 않으므로 스물에 하나는 흔한 말을 둔다
+    const text = Array.from({ length: 600 }, (_, i) => (i % 20 ? made.entries[(i * 37) % 20_000].key : 'the')).join(' ');
     const [pack] = window.cems.engine.planText(`${text}.`, '', (await window.cems.store.loadSnapshot()).snapshot, window.clock).packs;
     const keys = window.cems.engine.phraseKeysOf(pack);
     out.phraseKeys = keys.length;
     await timed('phrasesMs', () => library.lookup('en', keys));
-    out.tapKeys = window.cems.engine.lookupKeys(pack, 0, pack.lines[0].text.length >> 1).keys;
+    out.tapKeys = window.cems.engine.lookupKeys(pack, 0, pack.lines[0].text.indexOf(' ', 2000) + 1).keys;
     await timed('tapMs', () => library.lookup('en', out.tapKeys));
     out.tapKeys = out.tapKeys.length;
     const { store } = window.cems;
