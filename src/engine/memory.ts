@@ -7,7 +7,7 @@ const scheduler = fsrs(
   generatorParameters({ w: W, request_retention: RETENTION, maximum_interval: MAX_INTERVAL, enable_fuzz: false, enable_short_term: false }),
 );
 
-const DECAY = -W[20];
+const DECAY = -W[20]!;
 const FACTOR = Math.pow(0.9, 1 / DECAY) - 1;
 
 type Mem = Pick<Card, 's' | 'd' | 'lastDay'>;

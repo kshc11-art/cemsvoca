@@ -1,5 +1,11 @@
 import type { CardKey, Pack, PackProgress, Stage } from './types.ts';
 
+/** 엔진이 스스로 만든 상태에서 꺼내는 값. 없으면 상태가 깨진 것이다 */
+export function must<T>(v: T | undefined | null): T {
+  if (v === undefined || v === null) throw new Error('엔진 상태가 맞지 않음');
+  return v;
+}
+
 export const cardKey = (k: CardKey): string => `${k.itemId}|${k.dir}`;
 export const keyOf = (itemId: string, dir: CardKey['dir']): string => `${itemId}|${dir}`;
 export const lineRef = (packId: string, lineId: string): string => `${packId}/${lineId}`;

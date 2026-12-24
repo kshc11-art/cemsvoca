@@ -1,10 +1,10 @@
 import type { Clock, DayEvent, DayState, Grade, Sentence } from './types.ts';
 import { STEP_MAX_SECS } from './constants.ts';
-import { cardKey, keyOf, lastByKey, lineRef } from './util.ts';
+import { cardKey, keyOf, lastByKey, lineRef, must } from './util.ts';
 import { lineSentence } from './sentences.ts';
 import { gloss } from './candidates.ts';
 import { evidence, putCard, reviewGrade, saidOtherwise, tryoutOk, tryoutOther } from './grading.ts';
-import { completeStage, hasWork, liveTargets, ownLines, settle } from './lesson.ts';
+import { completeStage, current, hasWork, liveTargets, ownLines, settle } from './lesson.ts';
 import { emptyChanges } from './plan.ts';
 
 type Ev<T extends DayEvent['type']> = Extract<DayEvent, { type: T }>;
@@ -19,7 +19,7 @@ export function dispatch(d0: DayState, e: DayEvent, c: Clock): DayState {
   d.changes = emptyChanges();
   if (d.phase !== 'done') {
     const dt = Math.min(STEP_MAX_SECS, Math.max(0, (c.ms - d.lastMs) / 1000));
-    d.record.secs[d.phase === 'review' ? 'review' : d.stages[d.stageAt].sec] += dt;
+    d.record.secs[d.phase === 'review' ? 'review' : current(d).st.sec] += dt;
   }
   d.lastMs = c.ms;
   if (!apply(d, e, c, Math.max(0, c.ms - d0.lastMs))) return d0;
@@ -49,8 +49,9 @@ function apply(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
 }
 
 function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
-  const screen = d.screens[d.screenAt];
+  const screen = must(d.screens[d.screenAt]);
   const live = liveTargets(d, d.screenAt);
+  const card = (key: string) => must(d.cards[key]);
   const produce = screen.dir === 'produce';
   const no = d.record.screens + 1;
   const extra = { revealMs: 'revealMs' in e ? e.revealMs : undefined, plays: 'plays' in e ? e.plays : undefined, totalMs: stayMs };
@@ -69,7 +70,7 @@ function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
       if (produce) return false;
       const missed = new Set(e.missed);
       for (const key of live) {
-        const g: Grade = missed.has(d.cards[key].itemId) ? 1 : e.replayed && screen.dir === 'listen' ? 2 : 3;
+        const g: Grade = missed.has(card(key).itemId) ? 1 : e.replayed && screen.dir === 'listen' ? 2 : 3;
         reviewGrade(d, c, key, g, screen, no, extra);
       }
       return close(true);
@@ -88,13 +89,13 @@ function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
       d.changes.flags.push({ sentenceRef: screen.sentence.ref, at: c.ms, kind: 'odd', resolved: false });
       return close(false);
     case 'suspend': {
-      const key = live.find((k) => d.cards[k].itemId === e.itemId);
+      const key = live.find((k) => card(k).itemId === e.itemId);
       if (!key) return false;
-      putCard(d, { ...d.cards[key], status: 'suspended' });
+      putCard(d, { ...card(key), status: 'suspended' });
       return liveTargets(d, d.screenAt).length ? true : close(false);
     }
     case 'lookup':
-      if (live.some((k) => d.cards[k].itemId === e.itemId)) return false;
+      if (live.some((k) => card(k).itemId === e.itemId)) return false;
       return lookup(d, c, screen.sentence, e, screen.dir === 'read' ? 'read' : 'listen');
     default:
       return false;
@@ -111,9 +112,7 @@ function lookup(d: DayState, c: Clock, sentence: Sentence, e: Ev<'lookup'>, dir:
 }
 
 function lesson(d: DayState, e: DayEvent, c: Clock): boolean {
-  const st = d.stages[d.stageAt];
-  const pack = d.packs[st.pack];
-  const p = d.progress[st.pack];
+  const { st, pack, p } = current(d);
   const finish = (): true => {
     completeStage(d);
     return advance(d);
@@ -130,7 +129,7 @@ function lesson(d: DayState, e: DayEvent, c: Clock): boolean {
       if (st.kind !== 'D2' || st.replay || e.line !== d.pos) return false;
       const name = d.items[e.itemId]?.name === true;
       const fresh = !d.looked.includes(e.itemId);
-      if (!lookup(d, c, lineSentence(pack, pack.lines[d.pos]), e, pack.kind === 'reading' ? 'read' : 'listen')) return false;
+      if (!lookup(d, c, lineSentence(pack, must(pack.lines[d.pos])), e, pack.kind === 'reading' ? 'read' : 'listen')) return false;
       if (fresh && !name) {
         p.lookups++;
         if (d.met.includes(e.itemId)) p.relookups++;
@@ -153,7 +152,7 @@ function lesson(d: DayState, e: DayEvent, c: Clock): boolean {
   if (st.kind === 'role') {
     if (e.type !== 'role') return false;
     const mine = ownLines(pack, st.speaker);
-    const line = pack.lines[mine[d.pos]];
+    const line = must(pack.lines[must(mine[d.pos])]);
     const r = (p.roles[st.speaker] ??= { day: d.day, ok: 0, stuck: 0 });
     r.day = d.day;
     if (e.ok) r.ok++;
@@ -161,7 +160,7 @@ function lesson(d: DayState, e: DayEvent, c: Clock): boolean {
       r.stuck++;
       // 그 줄의 문형과 굳은 표현 모두가 꺼내 쓰기 후보(5.8)
       for (const sp of line.spans) {
-        if (sp.cue && d.items[sp.item] && d.items[sp.item].kind !== 'word') evidence(d, c, sp.item, 'produce', 1, lineRef(pack.id, line.id), 'tryout');
+        if (sp.cue && d.items[sp.item] && d.items[sp.item]?.kind !== 'word') evidence(d, c, sp.item, 'produce', 1, lineRef(pack.id, line.id), 'tryout');
       }
     }
     d.changes.progress.push(p);
@@ -189,7 +188,7 @@ function lesson(d: DayState, e: DayEvent, c: Clock): boolean {
 export function canMore(d: DayState): boolean {
   if (d.phase !== 'done') return false;
   for (let i = d.screenAt; i < d.screens.length; i++) {
-    if (liveTargets(d, i).some((k) => d.cards[k].status === 'active')) return true;
+    if (liveTargets(d, i).some((k) => d.cards[k]?.status === 'active')) return true;
   }
   return hasWork(d);
 }

@@ -23,11 +23,11 @@ function after(cards: Card[], p: Pack = pack()): World {
 }
 
 test('5.7 조각을 누르면 표현·문형이 먼저, 그 아래에 조각의 뜻', () => {
-  const l4 = lineSentence(pack(), pack().lines[3]);
+  const l4 = lineSentence(pack(), pack().lines[3]!);
   assert.deepEqual(gloss(l4, 'zh:多少:o1', 6, items).map((g) => [g.item.lemma, g.candidate]), [['多少錢', true], ['多少', true]]);
-  const l3 = lineSentence(pack(), pack().lines[2]);
+  const l3 = lineSentence(pack(), pack().lines[2]!);
   assert.deepEqual(gloss(l3, 'zh:還是:o1', 3, items).map((g) => [g.item.lemma, g.candidate]), [['…還是…？', true], ['還是', false]], '고정 부분과 정확히 같으면 문형만 후보');
-  const l2 = lineSentence(pack(), pack().lines[1]);
+  const l2 = lineSentence(pack(), pack().lines[1]!);
   assert.deepEqual(gloss(l2, 'zh:我:o1', 0, items).map((g) => [g.item.lemma, g.candidate]), [['我要…', true], ['我', true]]);
   assert.deepEqual(gloss(l4, 'zh:謝謝:o1', 3, items).map((g) => [g.item.lemma, g.candidate]), [['謝謝', true]]);
   assert.deepEqual(gloss(l4, 'zh:大:o1', 0, items).map((g) => [g.item.lemma, g.candidate]), [['大', true]]);
@@ -44,7 +44,7 @@ test('5.9 뜻을 1회 열어 봄: 대화 묶음은 listen 후보, 우선순위 3
   assert.equal(w.log.length, 0, '뜻을 열어 본 순간은 복습이 아님');
   assert.equal(day.send({ type: 'lookup', itemId: 'zh:多少:o1', line: 3, pos: 6 }), false, '같은 항목을 다시 눌러도 그대로');
   assert.equal(day.send({ type: 'lookup', itemId: 'zh:多少:o1', line: 2 }), false, '지금 줄이 아님');
-  assert.equal(w.s.progress[0].lookups, 1);
+  assert.equal(w.s.progress[0]!.lookups, 1);
 });
 
 test('5.9 인명·지명 항목은 눌러도 후보가 되지 않음', () => {
@@ -55,23 +55,23 @@ test('5.9 인명·지명 항목은 눌러도 후보가 되지 않음', () => {
   day.until((s) => s.kind === 'lines' && s.line === 1);
   day.send({ type: 'lookup', itemId: 'zh:珍珠奶茶:o1', line: 1 });
   assert.equal(w.s.cards.length, 0);
-  assert.equal(w.s.progress[0].lookups, 0);
+  assert.equal(w.s.progress[0]!.lookups, 0);
 });
 
 test('5.9 같은 항목의 뜻을 서로 다른 날 2회 열어 보면 우선순위 2', () => {
   const packs = synthPacks(2);
-  const reused = packs[1].lines[0].spans.at(-1)!.item;
+  const reused = packs[1]!.lines[0]!.spans.at(-1)!.item;
   const w = world(packs);
-  w.s.progress = [blankProgress(packs[0].id, { status: 'done', step: 'END', startedDay: T - 3, endedDay: T - 2, days: 2 })];
+  w.s.progress = [blankProgress(packs[0]!.id, { status: 'done', step: 'END', startedDay: T - 3, endedDay: T - 2, days: 2 })];
   w.s.days = [dayRec(T - 3), dayRec(T - 2)];
-  w.s.cards = [{ itemId: reused, dir: 'listen', status: 'candidate', priority: 3, evidenceAt: [T], srcRef: `${packs[0].id}/L1`, reps: 0, lapses: 0, shown: {} }];
+  w.s.cards = [{ itemId: reused, dir: 'listen', status: 'candidate', priority: 3, evidenceAt: [T], srcRef: `${packs[0]!.id}/L1`, reps: 0, lapses: 0, shown: {} }];
   const day = open(w, T);
   day.until((s) => s.kind === 'lines');
   day.send({ type: 'lookup', itemId: reused, line: 0 });
   assert.equal(cardOf(w, reused, 'listen')!.priority, 3, '같은 날은 한 번으로 셈');
   w.s.cards = [{ ...cardOf(w, reused, 'listen')!, evidenceAt: [T - 3] }];
   w.s.days = w.s.days.filter((r) => r.day !== T);
-  w.s.progress = w.s.progress.filter((p) => p.packId === packs[0].id);
+  w.s.progress = w.s.progress.filter((p) => p.packId === packs[0]!.id);
   // 후보를 복습에서 '다른 날'로 넘기려고 꺼내 쓰기가 아닌 알아듣기 화면에서 신고한다
   const again = open(w, T);
   again.until((s) => s.kind === 'review');
@@ -80,14 +80,14 @@ test('5.9 같은 항목의 뜻을 서로 다른 날 2회 열어 보면 우선순
   again.send({ type: 'lookup', itemId: reused, line: 0 });
   const c = cardOf(w, reused, 'listen')!;
   assert.deepEqual([c.priority, c.evidenceAt, c.status], [2, [T - 3, T], 'candidate']);
-  assert.equal(w.s.progress.find((p) => p.packId === packs[1].id)!.relookups, 1, '이전 묶음에서 만난 항목의 재조회');
+  assert.equal(w.s.progress.find((p) => p.packId === packs[1]!.id)!.relookups, 1, '이전 묶음에서 만난 항목의 재조회');
 });
 
 test("5.9 이미 카드인 항목의 뜻을 다시 열어 보면 '몰랐음', 보류된 카드는 풀려 다음 날 예정", () => {
   const packs = synthPacks(2);
-  const [a, b] = [packs[1].lines[0].spans.at(-1)!.item, packs[1].lines[1].spans.at(-1)!.item];
+  const [a, b] = [packs[1]!.lines[0]!.spans.at(-1)!.item, packs[1]!.lines[1]!.spans.at(-1)!.item];
   const w = world(packs);
-  w.s.progress = [blankProgress(packs[0].id, { status: 'done', step: 'END', startedDay: T - 3, endedDay: T - 2, days: 2 })];
+  w.s.progress = [blankProgress(packs[0]!.id, { status: 'done', step: 'END', startedDay: T - 3, endedDay: T - 2, days: 2 })];
   w.s.days = [dayRec(T - 3), dayRec(T - 2)];
   const base = { dir: 'listen' as const, evidenceAt: [T - 3], s: 20, d: 5, lastDay: T - 2, reps: 3, shown: {} };
   w.s.cards = [{ ...base, itemId: a, status: 'active', dueDay: T + 20, lapses: 0 }, { ...base, itemId: b, status: 'suspended', dueDay: T + 20, lapses: 4 }];
@@ -97,7 +97,7 @@ test("5.9 이미 카드인 항목의 뜻을 다시 열어 보면 '몰랐음', �
   const ca = cardOf(w, a, 'listen')!;
   assert.deepEqual([ca.dueDay, ca.lastDay, ca.lastGrade, ca.reps], [T + 1, T, 1, 4]);
   assert.ok(ca.s! < 20);
-  assert.deepEqual([w.log[0].src, w.log[0].grade, w.log[0].changed, w.log[0].dir], ['lookup', 1, true, 'listen']);
+  assert.deepEqual([w.log[0]!.src, w.log[0]!.grade, w.log[0]!.changed, w.log[0]!.dir], ['lookup', 1, true, 'listen']);
   day.send({ type: 'next' });
   day.send({ type: 'lookup', itemId: b, line: 1 });
   const cb = cardOf(w, b, 'listen')!;
@@ -200,15 +200,15 @@ test("5.5 '다른 말로 함': 상태는 그대로, 다음 날 뜻과 함께 다
   day.send({ type: 'produce', result: 'other' });
   const c = cardOf(w, 'zh:多少錢:o1', 'produce')!;
   assert.deepEqual([c.s, c.reps, c.lastDay, c.dueDay, c.hinted], [14, 1, T - 14, T + 1, true]);
-  assert.deepEqual([w.log[0].src, w.log[0].grade, w.log[0].changed], ['other', undefined, false]);
+  assert.deepEqual([w.log[0]!.src, w.log[0]!.grade, w.log[0]!.changed], ['other', undefined, false]);
   day.finish();
   const d2 = open(w, T + 1);
   const s2 = d2.step;
   assert.ok(s2.kind === 'review' && s2.screen.hinted);
-  assert.equal(s2.screen.targets[0].ifKnown, s2.screen.targets[0].ifPartly);
+  assert.equal(s2.screen.targets[0]!.ifKnown, s2.screen.targets[0]!.ifPartly);
   d2.send({ type: 'produce', result: 'known' });
   const c2 = cardOf(w, 'zh:多少錢:o1', 'produce')!;
-  assert.deepEqual([c2.lastGrade, c2.hinted, c2.dueDay], [2, undefined, s2.screen.targets[0].ifKnown]);
+  assert.deepEqual([c2.lastGrade, c2.hinted, c2.dueDay], [2, undefined, s2.screen.targets[0]!.ifKnown]);
   assert.equal(w.log.at(-1)!.hinted, true);
 });
 
@@ -234,7 +234,7 @@ test("5.8 역할 말하기 '막힘': 그 줄의 문형과 굳은 표현 모두�
     w.s.cards.map((c) => [c.itemId, c.dir, c.status, c.priority, c.srcRef]).sort(),
     [['zh:多少錢:o1', 'produce', 'candidate', 1, `${P}/L4`], ['zh:謝謝:o1', 'produce', 'candidate', 1, `${P}/L4`]],
   );
-  assert.deepEqual(w.s.progress[0].roles, { B: { day: T, ok: 1, stuck: 1 } });
+  assert.deepEqual(w.s.progress[0]!.roles, { B: { day: T, ok: 1, stuck: 1 } });
 });
 
 /** 다음 학습일의 새 상황 T1(我要…)까지 간 하루 */
@@ -254,18 +254,18 @@ test("5.8 새 상황 '막힘': 카드가 없으면 꺼내 쓰기 후보(우선�
   assert.deepEqual(a.s.targets.map((t) => [t.item.id, t.card, t.ifOk, t.ifStuck]), [['zh:我要…:o1', null, null, null]]);
   a.day.send({ type: 'tryout', result: 'stuck' });
   assert.deepEqual([cardOf(a.w, 'zh:我要…:o1', 'produce')!.status, cardOf(a.w, 'zh:我要…:o1', 'produce')!.priority, cardOf(a.w, 'zh:我要…:o1', 'produce')!.srcRef], ['candidate', 1, `${P}/L2`]);
-  assert.equal(a.w.s.progress[0].tryouts.T1.result, 'stuck');
+  assert.equal(a.w.s.progress[0]!.tryouts.T1!.result, 'stuck');
   const b = atTryout([active('zh:我要…:o1', 'produce', { dueDay: T + 9, lastDay: T - 2 })]);
-  assert.equal(b.s.targets[0].ifStuck, T + 1);
+  assert.equal(b.s.targets[0]!.ifStuck, T + 1);
   b.day.send({ type: 'tryout', result: 'stuck' });
   const c = cardOf(b.w, 'zh:我要…:o1', 'produce')!;
   assert.deepEqual([c.lastGrade, c.dueDay, c.lastDay], [1, T + 1, T]);
-  assert.deepEqual([b.w.log[0].src, b.w.log[0].grade, b.w.log[0].changed], ['tryout', 1, true]);
+  assert.deepEqual([b.w.log[0]!.src, b.w.log[0]!.grade, b.w.log[0]!.changed], ['tryout', 1, true]);
 });
 
 test("8장 써 보기에서 온 이른 판정: 3일 후 예정 카드를 1일 만에 '됐음' → 7일 후, 화면의 날짜와 같음", () => {
   const { w, day, s } = atTryout([active('zh:我要…:o1', 'produce', { s: 2.3065, d: 2.11810397, dueDay: T + 2, lastDay: T - 1 })]);
-  assert.equal(s.targets[0].ifOk, T + 7);
+  assert.equal(s.targets[0]!.ifOk, T + 7);
   day.send({ type: 'tryout', result: 'ok' });
   const c = cardOf(w, 'zh:我要…:o1', 'produce')!;
   assert.deepEqual([c.dueDay, Math.round(c.s! * 100) / 100, c.lastGrade], [T + 7, 7.32, 3]);
@@ -276,19 +276,19 @@ test("5.8 새 상황 '다른 말로 됨': 카드에 반영하지 않고 기록�
   const { w, day } = atTryout([card]);
   day.send({ type: 'tryout', result: 'other' });
   assert.deepEqual(cardOf(w, 'zh:我要…:o1', 'produce'), card);
-  assert.deepEqual([w.log[0].src, w.log[0].changed, w.log[0].grade], ['other', false, undefined]);
+  assert.deepEqual([w.log[0]!.src, w.log[0]!.changed, w.log[0]!.grade], ['other', false, undefined]);
 });
 
 test("5.8 같은 학습일에 이미 복습한 카드: 상태는 그대로, '막힘'이면 예정일만 다음 날", () => {
   for (const result of ['stuck', 'ok'] as const) {
     const before = active('zh:我要…:o1', 'produce', { s: 9, dueDay: T + 9, lastDay: T, reps: 2 });
     const { w, day, s } = atTryout([before]);
-    assert.equal(s.targets[0].ifStuck, T + 1);
-    assert.equal(s.targets[0].ifOk, T + 9);
+    assert.equal(s.targets[0]!.ifStuck, T + 1);
+    assert.equal(s.targets[0]!.ifOk, T + 9);
     day.send({ type: 'tryout', result });
     const c = cardOf(w, 'zh:我要…:o1', 'produce')!;
     assert.deepEqual([c.s, c.reps, c.dueDay], [9, 2, result === 'stuck' ? T + 1 : T + 9]);
-    assert.equal(w.log[0].changed, false);
+    assert.equal(w.log[0]!.changed, false);
   }
 });
 

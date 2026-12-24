@@ -1,8 +1,8 @@
 import type { Clock, DaySummary, DayState, Pack, ReviewScreen, Snapshot, Stage, Step, TryoutTarget } from './types.ts';
 import { FORECAST_DAYS } from './constants.ts';
 import { dueAfter } from './memory.ts';
-import { keyOf, stageLabel, stepLabel } from './util.ts';
-import { liveTargets, ownLines } from './lesson.ts';
+import { keyOf, must, stageLabel, stepLabel } from './util.ts';
+import { current, liveTargets, ownLines } from './lesson.ts';
 import { canMore } from './session.ts';
 import { startDay, todayOf } from './plan.ts';
 
@@ -10,8 +10,7 @@ import { startDay, todayOf } from './plan.ts';
 export function stepOf(d: DayState): Step {
   if (d.phase === 'done') return { kind: 'done', summary: summaryOf(d) };
   if (d.phase === 'review') return { kind: 'review', screen: screenOf(d, d.screenAt), index: d.screenAt, total: d.screens.length };
-  const st = d.stages[d.stageAt];
-  const pack = d.packs[st.pack];
+  const { st, pack } = current(d);
   if (st.sec === 'text') {
     switch (st.kind) {
       case 'D1': return d.pos === 0 ? { kind: 'listen', pack, again: false, replays: 1 } : { kind: 'questions', pack };
@@ -21,7 +20,7 @@ export function stepOf(d: DayState): Step {
       case 'D5': return { kind: 'shadow', pack, line: 'all' };
     }
   }
-  if (st.kind === 'role') return { kind: 'role', pack, speaker: st.speaker, line: ownLines(pack, st.speaker)[d.pos] };
+  if (st.kind === 'role') return { kind: 'role', pack, speaker: st.speaker, line: must(ownLines(pack, st.speaker)[d.pos]) };
   const tryout = (pack.tryouts ?? []).find((t) => t.id === st.tryout)!;
   const targets: TryoutTarget[] = [];
   for (const id of tryout.items) {
@@ -35,13 +34,13 @@ export function stepOf(d: DayState): Step {
 }
 
 function screenOf(d: DayState, i: number): ReviewScreen {
-  const s = d.screens[i];
+  const s = must(d.screens[i]);
   return {
     id: s.id, dir: s.dir, sentence: s.sentence, cue: s.cue, hinted: s.hinted,
     targets: liveTargets(d, i).map((key) => {
-      const card = d.cards[key];
+      const card = must(d.cards[key]);
       const partly = dueAfter(card, 2, d.day);
-      return { item: d.items[card.itemId], card, ifKnown: s.hinted ? partly : dueAfter(card, 3, d.day), ifPartly: partly, ifMissed: dueAfter(card, 1, d.day) };
+      return { item: must(d.items[card.itemId]), card, ifKnown: s.hinted ? partly : dueAfter(card, 3, d.day), ifPartly: partly, ifMissed: dueAfter(card, 1, d.day) };
     }),
   };
 }
@@ -51,13 +50,13 @@ function summaryOf(d: DayState): DaySummary {
   for (const card of Object.values(d.cards)) {
     if (card.status !== 'active' || card.dueDay === undefined) continue;
     const n = Math.max(1, card.dueDay - d.day);
-    if (n <= FORECAST_DAYS) counts[n - 1]++;
+    if (n <= FORECAST_DAYS) counts[n - 1] = (counts[n - 1] ?? 0) + 1;
   }
   const active = Object.values(d.progress).find((p) => p.status === 'active');
   const { review, text, tryout } = d.record.secs;
   return {
     known: d.tally.known, missed: d.tally.missed, added: d.tally.added, newCards: d.record.newCards,
-    packTitle: d.touched.length ? d.packs[d.touched[0]].title : null,
+    packTitle: d.touched[0] ? must(d.packs[d.touched[0]]).title : null,
     stepLabels: d.doneLabels,
     minutes: Math.round((review + text + tryout) / 60),
     secs: d.record.secs,
@@ -91,15 +90,15 @@ export function homeSummary(s: Snapshot, c: Clock): {
   // 오늘 차례가 될 수 있는 단계만 센다: 새 상황은 다시 듣는 날이나 줄여 가는 묶음에서만 나온다
   const reachable = (st: Stage) => {
     if (st.sec === 'text' || st.kind === 'role') return true;
-    const p = d.progress[st.pack];
-    const t = (d.packs[st.pack].tryouts ?? []).find((x) => x.id === st.tryout);
+    const p = must(d.progress[st.pack]);
+    const t = (must(d.packs[st.pack]).tryouts ?? []).find((x) => x.id === st.tryout);
     return t?.when !== 'now' || p.short === true || ['D4', 'D5', 'R1', 'NOW'].includes(p.step);
   };
   const stages = d.stages.filter(reachable);
-  const mins = (sec: 'text' | 'tryout') => Math.round(stages.filter((st) => st.sec === sec).reduce((n, st) => n + stageSecs(st, d.packs[st.pack]), 0) / 60);
-  const first = stages.find((st) => st.sec === 'text') ?? stages.find((st) => d.progress[st.pack].status === 'active') ?? stages[0];
-  const pack = first ? d.packs[first.pack] : null;
-  const p = pack ? d.progress[pack.id] : null;
+  const mins = (sec: 'text' | 'tryout') => Math.round(stages.filter((st) => st.sec === sec).reduce((n, st) => n + stageSecs(st, must(d.packs[st.pack])), 0) / 60);
+  const first = stages.find((st) => st.sec === 'text') ?? stages.find((st) => d.progress[st.pack]?.status === 'active') ?? stages[0];
+  const pack = first ? must(d.packs[first.pack]) : null;
+  const p = pack ? must(d.progress[pack.id]) : null;
   const reviewSecs = d.screens.reduce((n, sc) => n + sc.est * d.scale, 0);
   return {
     course: d.course,

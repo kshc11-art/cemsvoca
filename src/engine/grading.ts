@@ -2,7 +2,7 @@ import type { Card, Clock, DayState, Dir, Grade, LogEntry, PlannedScreen } from 
 import { APP, PARAMS, SUSPEND_MISSES } from './constants.ts';
 import { ymd } from './day.ts';
 import { grade, retrievability } from './memory.ts';
-import { cardKey, keyOf } from './util.ts';
+import { cardKey, keyOf, must } from './util.ts';
 
 type LogExtra = Pick<LogEntry, 'screen' | 'targets' | 'hinted' | 'sentenceRef' | 'sentenceShown' | 'revealMs' | 'totalMs' | 'plays'>;
 
@@ -36,10 +36,11 @@ function blank(itemId: string, dir: Dir): Card {
 
 /** 복습 화면의 판정 하나(5.4, 5.5) */
 export function reviewGrade(d: DayState, c: Clock, key: string, g: Grade, screen: PlannedScreen, screenNo: number, extra: LogExtra): void {
-  const before = d.cards[key];
+  const before = must(d.cards[key]);
   const res = grade(before, g, d.day);
   const ref = screen.sentence.ref;
-  const card: Card = { ...res.card, shown: { ...before.shown, [ref]: { day: d.day, n: (before.shown[ref]?.n ?? 0) + 1 } }, lastRef: ref };
+  const n = (before.shown[ref]?.n ?? 0) + 1;
+  const card: Card = { ...res.card, shown: { ...before.shown, [ref]: { day: d.day, n } }, lastRef: ref };
   if (res.changed) {
     card.lastMs = c.ms;
     delete card.hinted;
@@ -54,18 +55,19 @@ export function reviewGrade(d: DayState, c: Clock, key: string, g: Grade, screen
   putCard(d, card);
   log(d, c, before, card, 'review', g, res.changed, {
     ...extra, screen: screenNo, targets: screen.targets.length, hinted: screen.hinted || undefined,
-    sentenceRef: ref, sentenceShown: card.shown[ref].n,
+    sentenceRef: ref, sentenceShown: n,
   });
 }
 
 /** '다른 말로 함': 상태는 그대로, 카드는 다음 날 뜻과 함께 다시 나온다(5.5) */
 export function saidOtherwise(d: DayState, c: Clock, key: string, screen: PlannedScreen, screenNo: number, extra: LogExtra): void {
-  const before = d.cards[key];
+  const before = must(d.cards[key]);
   const ref = screen.sentence.ref;
-  const card: Card = { ...before, hinted: true, shown: { ...before.shown, [ref]: { day: d.day, n: (before.shown[ref]?.n ?? 0) + 1 } }, lastRef: ref };
+  const n = (before.shown[ref]?.n ?? 0) + 1;
+  const card: Card = { ...before, hinted: true, shown: { ...before.shown, [ref]: { day: d.day, n } }, lastRef: ref };
   if (card.status === 'active') card.dueDay = d.day + 1;
   putCard(d, card);
-  log(d, c, before, card, 'other', undefined, false, { ...extra, screen: screenNo, targets: 1, sentenceRef: ref, sentenceShown: card.shown[ref].n });
+  log(d, c, before, card, 'other', undefined, false, { ...extra, screen: screenNo, targets: 1, sentenceRef: ref, sentenceShown: n });
 }
 
 /**

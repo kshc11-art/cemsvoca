@@ -40,7 +40,7 @@ test('5.4 한 화면의 판정 대상은 최대 6개', () => {
   const idx: SentenceIndex = { byRef: { 'p/L1': one }, byItem: Object.fromEntries(many.map((it) => [it.id, [one]])) };
   const screens = buildReview({ cards: many.map((it) => due(it.id, 'listen', { srcRef: 'p/L1' })), items: items(many), index: idx, today: T, cap: 10_000, scale: 1, newLeft: 20, idPrefix: 'r' });
   assert.equal(screens.length, 1);
-  assert.equal(screens[0].targets.length, 6);
+  assert.equal(screens[0]!.targets.length, 6);
 });
 
 test('5.4 대상 목록: 예정 카드는 기억 확률이 낮은 순, 이어서 후보', () => {
@@ -69,7 +69,7 @@ test('5.9 후보는 다음 학습일부터 대상 목록에 들어감', () => {
 
 test('5.1 새 카드는 하루 20개까지', () => {
   const packs = synthPacks(2);
-  const all = [...packs[0].items, ...packs[1].items];
+  const all = [...packs[0]!.items, ...packs[1]!.items];
   const idx = buildIndex(packs, [], new Set(packs.map((p) => p.id)), []);
   const cards = all.map((it) => cand(it.id, 'listen', { srcRef: undefined }));
   const fresh = (newLeft: number) => buildReview({ cards, items: items(all), index: idx, today: T, cap: 10_000, scale: 1, newLeft, idPrefix: 'r' }).flatMap((s) => s.targets).length;
@@ -97,8 +97,8 @@ test('5.1 화면 예상 시간: 알아보기 8초 + 대상 3초(새 카드 6초)
 
 test('5.6 1회째와 2회째는 원래 문장, 3회째부터 직전 문장을 뺀 가장 오래전 문장', () => {
   const two = buildIndex(synthPacks(2), [], new Set(synthPacks(2).map((p) => p.id)), []);
-  const reused = synthPacks(2)[1].items.at(-1)!.id;
-  const all = two.byItem[reused].map((s) => s.ref);
+  const reused = synthPacks(2)![1]!.items.at(-1)!.id;
+  const all = two.byItem[reused]!.map((s) => s.ref);
   assert.equal(all.length, 3, '원래 줄, 다음 묶음의 줄, 교체 문장');
   const origin: string = all.find((r) => r.includes('synth-0001/'))!;
   const later: string = all.find((r) => r.includes('synth-0002/'))!;
@@ -113,8 +113,8 @@ test('5.6 1회째와 2회째는 원래 문장, 3회째부터 직전 문장을 �
 
 test("5.6 '몰랐음' 직후의 다음 복습은 원래 문장으로 돌아감", () => {
   const c = due('zh:喝:o1', 'listen', { reps: 5, lastGrade: 1, lastRef: lineOf('zh:喝:o1'), shown: { [lineOf('zh:喝:o1')!]: { day: T - 1, n: 3 } } });
-  assert.equal(rankSentences(c, index)[0].ref, `${P}/L1`);
-  assert.equal(rankSentences({ ...c, lastGrade: 3 }, index)[0].ref, 'v:zh:喝:o1:01');
+  assert.equal(rankSentences(c, index)![0]!.ref, `${P}/L1`);
+  assert.equal(rankSentences({ ...c, lastGrade: 3 }, index)![0]!.ref, 'v:zh:喝:o1:01');
 });
 
 test('5.6 문장이 하나뿐이면 있는 문장을 반복하고, 신고된 문장은 제외', () => {
@@ -127,8 +127,8 @@ test('5.6 문장이 하나뿐이면 있는 문장을 반복하고, 신고된 문
 
 test('5.6 시작하지 않은 묶음의 줄은 문장 후보가 아님', () => {
   const packs = synthPacks(2);
-  const idx = buildIndex(packs, [], new Set([packs[0].id]), []);
-  assert.ok(Object.keys(idx.byRef).every((r) => !r.startsWith(`${packs[1].id}/`)));
+  const idx = buildIndex(packs, [], new Set([packs[0]!.id]), []);
+  assert.ok(Object.keys(idx.byRef).every((r) => !r.startsWith(`${packs[1]!.id}/`)));
 });
 
 test('5.4 그 문장이 오늘 이미 나왔으면 다음 순위 문장, 없으면 다음 날', () => {
@@ -148,8 +148,8 @@ test('5.4 그 문장이 오늘 이미 나왔으면 다음 순위 문장, 없으�
 test('5.4 꺼내 쓰기는 화면 하나에 항목 하나이고 상황 문구는 그 항목의 것', () => {
   const screens = build([due('zh:你好:o1', 'produce'), due('zh:請問:o1', 'produce', { s: 9 })]);
   assert.equal(screens.length, 1, '같은 줄의 두 표현은 하루에 하나만');
-  assert.deepEqual(screens[0].targets, ['zh:你好:o1|produce']);
-  assert.equal(screens[0].cue, '가게에 들어온 손님에게 인사하세요.');
+  assert.deepEqual(screens[0]!.targets, ['zh:你好:o1|produce']);
+  assert.equal(screens[0]!.cue, '가게에 들어온 손님에게 인사하세요.');
 });
 
 test('5.4 같은 항목의 알아듣기 카드가 같은 날 대상이면 꺼내 쓰기는 다음 날', () => {
@@ -161,8 +161,8 @@ test('5.4 같은 항목의 알아듣기 카드가 같은 날 대상이면 꺼내
 
 test('5.4 방향이 섞이도록 순서를 정함', () => {
   const packs = synthPacks(1);
-  const idx = buildIndex(packs, [], new Set([packs[0].id]), []);
-  const its = packs[0].items;
+  const idx = buildIndex(packs, [], new Set([packs[0]!.id]), []);
+  const its = packs[0]!.items;
   const cards = [...its.filter((it) => it.kind === 'word').map((it) => due(it.id, 'listen', { srcRef: undefined })), ...its.filter((it) => it.kind === 'expr').map((it) => due(it.id, 'produce', { srcRef: undefined, s: 99 }))];
   const dirs = buildReview({ cards, items: items(its), index: idx, today: T, cap: 10_000, scale: 1, newLeft: 20, idPrefix: 'r' }).map((s) => s.dir);
   assert.equal(dirs.filter((d) => d === 'produce').length, 2);

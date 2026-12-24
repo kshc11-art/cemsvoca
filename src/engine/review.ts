@@ -100,7 +100,7 @@ function mix<T extends { dir: Card['dir'] }>(screens: T[]): T[] {
   rec.forEach((s, i) => {
     out.push(s);
     while (p < pro.length && (p + 1) * rec.length <= (i + 1) * (pro.length + 1)) {
-      out.push(pro[p++]);
+      out.push(pro[p++]!);
     }
   });
   return [...out, ...pro.slice(p)];

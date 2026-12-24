@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import type { Card, Pack, Step } from '../../src/engine/index.ts';
-import { dayOfYmd, homeSummary, memoryOf, startDay, stepOf, studyDay, ymd } from '../../src/engine/index.ts';
+import { dayOfYmd, homeSummary, memoryOf, startDay, studyDay, ymd } from '../../src/engine/index.ts';
 import { unstarted } from '../../src/engine/plan.ts';
 import { ace, at, beginner, blankProgress, cardOf, dayRec, fixture, open, runDay, TZ, world, ZH, type Learner } from './helpers.ts';
 import { synthPacks } from './synth.ts';
@@ -32,7 +32,7 @@ test('5.7 첫날: 처음 듣기, 질문, 줄 보기, 줄 따라 말하기, 두 �
   const r = runDay(w, T, wrong);
   assert.deepEqual(kinds(r.steps), ['listen', 'questions', ...Array(5).fill('lines'), ...Array(5).fill('shadow'), 'role', 'role', 'done']);
   const p = w.s.progress[0];
-  assert.deepEqual([p.status, p.step, p.startedDay, p.lastDay, p.days, p.firstListen, p.tokens], ['active', 'D4', T, T, 1, { right: 0, of: 2 }, 23]);
+  assert.deepEqual([p!.status, p!.step, p!.startedDay, p!.lastDay, p!.days, p!.firstListen, p!.tokens], ['active', 'D4', T, T, 1, { right: 0, of: 2 }, 23]);
   const done = r.steps.at(-1)!;
   assert.ok(done.kind === 'done');
   assert.deepEqual(done.summary.stepLabels, ['처음 듣기', '줄 보기', '줄 따라 말하기', '역할 말하기']);
@@ -48,7 +48,7 @@ test('5.7 다음 학습일: 다시 듣기, 이어 따라 말하기, 첫 번째 �
   const role = r.steps.find((s) => s.kind === 'role')!;
   assert.ok(role.kind === 'role' && role.speaker === 'A');
   const p = w.s.progress[0];
-  assert.deepEqual([p.status, p.step, p.endedDay, p.days], ['done', 'END', T + 1, 2]);
+  assert.deepEqual([p!.status, p!.step, p!.endedDay, p!.days], ['done', 'END', T + 1, 2]);
 });
 
 test('5.7 역할 말하기는 D3을 마친 묶음에만, 마치지 못한 단계는 다음 학습일에 그 단계부터', () => {
@@ -56,7 +56,7 @@ test('5.7 역할 말하기는 D3을 마친 묶음에만, 마치지 못한 단계
   const slow: Learner = (step, d) => (step.kind === 'lines' ? { e: { type: 'next' }, secs: 80 } : wrong(step, d));
   const r = runDay(w, T, slow);
   assert.deepEqual(kinds(r.steps), ['listen', 'questions', ...Array(5).fill('lines'), 'done'], '글·대화 시간을 넘겨 D3과 역할 말하기 없음');
-  assert.equal(w.s.progress[0].step, 'D3');
+  assert.equal(w.s.progress[0]!.step, 'D3');
   const next = runDay(w, T + 1, wrong);
   assert.deepEqual(kinds(next.steps), [...Array(5).fill('shadow'), 'role', 'role', 'done']);
 });
@@ -67,7 +67,7 @@ test('5.7 질문을 모두 맞히고 아무 뜻도 열어 보지 않으면 D3~D5
   assert.deepEqual(kinds(r.steps), ['listen', 'questions', ...Array(5).fill('lines'), 'role', 'role', 'now', 'done']);
   const role = r.steps.find((s) => s.kind === 'role')!;
   assert.ok(role.kind === 'role' && role.speaker === 'B');
-  assert.deepEqual([w.s.progress[0].status, w.s.progress[0].short, w.s.progress[0].endedDay], ['done', true, T]);
+  assert.deepEqual([w.s.progress[0]!.status, w.s.progress[0]!.short, w.s.progress[0]!.endedDay], ['done', true, T]);
 });
 
 test('5.8 지연 확인: 종료한 후 달력으로 3일, 14일이 지난 묶음의 상황', () => {
@@ -101,7 +101,7 @@ test('5.3 남은 시간이 첫날 단계의 예상 시간(줄 수 × 45초 + 1�
 });
 
 test('5.7 다음 묶음의 순서: 과정 수준, order, 가까운 아래 수준, 위 수준. 확인용과 초안은 제외', () => {
-  const mk = (id: string, level: number, order: number, o: Partial<Pack> = {}): Pack => ({ ...synthPacks(1)[0], id, level, order, ...o });
+  const mk = (id: string, level: number, order: number, o: Partial<Pack> = {}): Pack => ({ ...synthPacks(1)[0]!, id, level, order, ...o });
   const w = world([mk('up', 4, 1), mk('b', 3, 2), mk('low1', 1, 1), mk('a', 3, 1), mk('low2', 2, 9), mk('held', 3, 0, { heldOut: true }), mk('done', 3, 0)]);
   w.s.settings.levels[ZH] = 3;
   w.s.progress = [blankProgress('done', { status: 'done', step: 'END' })];
@@ -111,16 +111,16 @@ test('5.7 다음 묶음의 순서: 과정 수준, order, 가까운 아래 수준
 test('5.7 보류: 과정의 후보가 20개 이상이면 새 묶음을 시작하지 않고 복습 비중 60%, 가장 최근에 종료한 묶음의 D4·D5', () => {
   const packs = synthPacks(4);
   const w = world(packs);
-  w.s.progress = [0, 1].map((i) => blankProgress(packs[i].id, { status: 'done', step: 'END', startedDay: T - 9 + i, endedDay: T - 8 + i, days: 2, tryouts: { T1: { day: 1, result: 'ok' }, T2: { day: 1, result: 'ok' }, T3: { day: 1, result: 'ok' } } }));
+  w.s.progress = [0, 1].map((i) => blankProgress(packs[i]!.id, { status: 'done', step: 'END', startedDay: T - 9 + i, endedDay: T - 8 + i, days: 2, tryouts: { T1: { day: 1, result: 'ok' }, T2: { day: 1, result: 'ok' }, T3: { day: 1, result: 'ok' } } }));
   w.s.days = [dayRec(T - 9), dayRec(T - 8), dayRec(T - 7)];
   // 오늘 생긴 후보는 복습에 들어가지 않으므로 후보 수가 줄지 않는다
-  const stock = (day: number) => (w.s.cards = [...packs[0].items, ...packs[1].items].slice(0, 24).map((it) => cand(it.id, day, `${packs[0].id}/L1`)));
+  const stock = (day: number) => (w.s.cards = [...packs[0]!.items, ...packs[1]!.items].slice(0, 24).map((it) => cand(it.id, day, `${packs[0]!.id}/L1`)));
   stock(T);
   const d = startDay(w.s, at(T));
   assert.deepEqual([d.hold, d.cap, d.total], [true, 720, 1200]);
   const r = runDay(w, T, ace);
   assert.deepEqual(kinds(r.steps), ['again', 'shadowAll', 'done']);
-  assert.ok(r.steps[0].kind === 'listen' && r.steps[0].pack.id === packs[1].id);
+  assert.ok(r.steps[0]!.kind === 'listen' && r.steps[0]!.pack.id === packs[1]!.id);
   assert.equal(w.s.days.at(-1)!.hold, true);
   assert.equal(w.s.progress.length, 2);
   stock(T + 1);
@@ -135,7 +135,7 @@ test('5.7 보류: 과정의 후보가 20개 이상이면 새 묶음을 시작하
 test('5.7 후보가 20개 미만이면 보류하지 않음', () => {
   const packs = synthPacks(2);
   const w = world(packs);
-  w.s.cards = packs[0].items.slice(0, 19).map((it) => cand(it.id, T, `${packs[0].id}/L1`));
+  w.s.cards = packs[0]!.items.slice(0, 19).map((it) => cand(it.id, T, `${packs[0]!.id}/L1`));
   assert.equal(startDay(w.s, at(T)).hold, false);
 });
 
@@ -196,14 +196,14 @@ test('5.3 여기까지: 복습을 마쳤으면 완료한 날, 더 하기는 남�
   assert.ok(end.kind === 'done' && !end.summary.canMore && end.summary.newCards === 0);
   assert.equal(cardOf(w, 'zh:錢:o1', 'listen')!.status, 'candidate', '새 카드는 더 넣지 않음');
   assert.equal(cardOf(w, 'zh:六十:o1', 'listen')!.reps, 2);
-  assert.deepEqual([w.s.progress[0].status, w.s.days.at(-1)!.done], ['done', true]);
+  assert.deepEqual([w.s.progress[0]!.status, w.s.days.at(-1)!.done], ['done', true]);
   assert.equal(day.send({ type: 'more' }), false);
 
   const w2 = world([pack()]);
   const d2 = open(w2, T);
   d2.until((x) => x.kind === 'lines' && x.line === 2, ace);
   d2.send({ type: 'stop' });
-  assert.equal(w2.s.days[0].done, true, '복습할 것이 없던 날');
+  assert.equal(w2.s.days[0]!.done, true, '복습할 것이 없던 날');
   d2.send({ type: 'more' });
   assert.deepEqual(d2.step.kind === 'lines' && d2.step.line, 2, '멈춘 줄부터');
 });
@@ -211,9 +211,9 @@ test('5.3 여기까지: 복습을 마쳤으면 완료한 날, 더 하기는 남�
 test('5.4 실제 시간이 상한에 닿으면 진행 중인 화면까지만 하고, 남은 예정 카드는 다음 날', () => {
   const packs = synthPacks(1);
   const w = world(packs, 10);
-  w.s.progress = [blankProgress(packs[0].id, { status: 'done', step: 'END', startedDay: T - 9, endedDay: T - 8, days: 2, heardDay: T - 1, tryouts: { T1: { day: 1, result: 'ok' }, T2: { day: 1, result: 'ok' }, T3: { day: 1, result: 'ok' } } })];
+  w.s.progress = [blankProgress(packs[0]!.id, { status: 'done', step: 'END', startedDay: T - 9, endedDay: T - 8, days: 2, heardDay: T - 1, tryouts: { T1: { day: 1, result: 'ok' }, T2: { day: 1, result: 'ok' }, T3: { day: 1, result: 'ok' } } })];
   w.s.days = [dayRec(T - 1)];
-  w.s.cards = packs[0].items.map((it, i) => ({ itemId: it.id, dir: 'listen', status: 'active', evidenceAt: [T - 9], s: 2 + i, d: 5, dueDay: T, lastDay: T - 2, reps: 2, lapses: 0, shown: {} }));
+  w.s.cards = packs[0]!.items.map((it, i) => ({ itemId: it.id, dir: 'listen', status: 'active', evidenceAt: [T - 9], s: 2 + i, d: 5, dueDay: T, lastDay: T - 2, reps: 2, lapses: 0, shown: {} }));
   const slow: Learner = (step, d) => (step.kind === 'review' ? { e: { type: 'review', missed: [], replayed: false }, secs: 100 } : ace(step, d));
   const r = runDay(w, T, slow);
   const shown = r.steps.filter((s) => s.kind === 'review').length;
@@ -224,16 +224,16 @@ test('5.4 실제 시간이 상한에 닿으면 진행 중인 화면까지만 하
   const left = w.s.cards.filter((c) => c.dueDay! <= T).length;
   assert.ok(left > 0);
   const next = startDay(w.s, at(T + 1));
-  assert.ok(next.screens[0].targets.some((k) => w.s.cards.find((c) => `${c.itemId}|${c.dir}` === k)!.dueDay === T), '밀린 카드가 목록의 앞');
+  assert.ok(next.screens[0]!.targets.some((k) => w.s.cards.find((c) => `${c.itemId}|${c.dir}` === k)!.dueDay === T), '밀린 카드가 목록의 앞');
 });
 
 test('5.1 화면 기록이 50건 쌓이면 실제 평균과의 비율로 예상 시간을 조정(0.5~3배)', () => {
   const w = world(synthPacks(1));
   w.s.days = [dayRec(T - 2, { screens: 30, est: 300, secs: { review: 600, text: 0, tryout: 0 } }), dayRec(T - 1, { screens: 19, est: 200, secs: { review: 400, text: 0, tryout: 0 } })];
   assert.equal(startDay(w.s, at(T)).scale, 1);
-  w.s.days[1].screens = 20;
+  w.s.days[1]!.screens = 20;
   assert.equal(startDay(w.s, at(T)).scale, 2);
-  w.s.days[1].secs.review = 4000;
+  w.s.days[1]!.secs.review = 4000;
   assert.equal(startDay(w.s, at(T)).scale, 3);
 });
 
@@ -260,7 +260,7 @@ test('자정과 04시를 넘겨도 시작한 학습일로 기록하고 예정일
   const c = cardOf(w, 'zh:六十:o1', 'listen')!;
   assert.equal(c.lastDay, T);
   assert.equal(c.dueDay! - T, 14, '학습일 T에서 센 간격');
-  assert.deepEqual([w.log[0].day, w.log[0].ymd], [T, ymd(T)]);
+  assert.deepEqual([w.log[0]!.day, w.log[0]!.ymd], [T, ymd(T)]);
   day.finish();
   assert.deepEqual(w.s.days.map((r) => r.day), [T - 1, T]);
   assert.ok(w.s.days.at(-1)!.secs.review <= 300, '닫혀 있던 시간은 구간 시간에 넣지 않음');
@@ -312,8 +312,8 @@ test('5.10 완료 화면: 오늘 한 것과 앞으로 14일의 날짜별 복습 
   const done = r.steps.at(-1)!;
   assert.ok(done.kind === 'done');
   const s = done.summary;
-  assert.deepEqual([s.known, s.missed, s.newCards, s.added, s.tryouts, s.forecast.length, s.forecast[0].day], [n, 0, n, 0, { ok: 1, other: 0, stuck: 0 }, 14, T + 2]);
-  assert.equal(s.forecast[2].count, n, '알았음은 3일 후');
+  assert.deepEqual([s.known, s.missed, s.newCards, s.added, s.tryouts, s.forecast.length, s.forecast[0]!.day], [n, 0, n, 0, { ok: 1, other: 0, stuck: 0 }, 14, T + 2]);
+  assert.equal(s.forecast[2]!.count, n, '알았음은 3일 후');
   assert.equal(s.minutes, Math.round((s.secs.review + s.secs.text + s.secs.tryout) / 60));
 });
 
@@ -328,7 +328,7 @@ test("5.15 표현 자세히: 기록의 지난 구간, 지금 구간, 기한에 '
   const seg = (name: string) => m.curve.filter((p) => p.seg === name);
   assert.deepEqual([seg('past')[0], seg('past').at(-1)!.day], [{ day: T + 1, r: 1, seg: 'past' }, T + 4]);
   assert.ok(Math.abs(seg('past').at(-1)!.r - 0.9) < 0.02);
-  assert.deepEqual([seg('now')[0].day, seg('now').at(-1)!.day, seg('next')[0].day, seg('next').at(-1)!.day], [T + 4, T + 18, T + 18, T + 18 + 57]);
+  assert.deepEqual([seg('now')![0]!.day, seg('now').at(-1)!.day, seg('next')![0]!.day, seg('next').at(-1)!.day], [T + 4, T + 18, T + 18, T + 18 + 57]);
   assert.ok(m.r! > 0.9 && m.r! < 1);
   assert.equal(memoryOf('zh:없음:o1', w.s, w.log, at(T + 6)), null);
   assert.equal(memoryOf('zh:喝:o1', w.s, w.log, at(T + 6), 'produce'), null);

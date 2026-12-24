@@ -18,6 +18,7 @@ export function gloss(sentence: Sentence, itemId: string, pos: number | undefine
   if (item.name) return [{ item, candidate: false }];
   if (item.kind !== 'word') return [{ item, candidate: true }];
   const piece = span.r[0];
+  if (!piece) return [{ item, candidate: true }];
   const out: { item: Item; candidate: boolean }[] = [];
   let exact = false;
   for (const sp of sentence.spans) {

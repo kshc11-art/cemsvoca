@@ -3,7 +3,7 @@ import {
   BACK_AFTER_DAYS, EST_SAMPLE, EST_SCALE, FORECAST_DAYS, HOLD_CANDIDATES, HOLD_DAYS, HOLD_REVIEW_SHARE, NEW_CARDS_PER_DAY, SHARE,
 } from './constants.ts';
 import { studyDay } from './day.ts';
-import { cardKey, courseOf, newProgress } from './util.ts';
+import { cardKey, courseOf, must, newProgress } from './util.ts';
 import { buildIndex } from './sentences.ts';
 import { expired } from './candidates.ts';
 import { buildReview } from './review.ts';
@@ -22,7 +22,7 @@ export function pickCourse(s: Snapshot): string | null {
   const list = s.settings.courses.filter((c) => c.endsWith('.dialogue') && have.has(c));
   if (!list.length) return null;
   const at = s.settings.lastCourse ? list.indexOf(s.settings.lastCourse) : -1;
-  return list[(at + 1) % list.length];
+  return list[(at + 1) % list.length] ?? null;
 }
 
 /** 다음 묶음의 순서(5.7): 가져온 글, 과정 수준, 가까운 아래 수준, 위 수준 */
@@ -64,10 +64,10 @@ export function startDay(s: Snapshot, c: Clock): DayState {
   };
   const cand0 = cards.filter((x) => x.status === 'candidate' && courseOfCard(x) === course).length;
   const before = s.days.filter((r) => r.day < day).sort((a, b) => b.day - a.day);
-  const back = before.length > 0 && day - before[0].day - 1 >= BACK_AFTER_DAYS;
+  const back = before[0] !== undefined && day - before[0].day - 1 >= BACK_AFTER_DAYS;
   const courseDays = before.filter((r) => r.course === course);
   let streak = 0;
-  while (streak < courseDays.length && courseDays[streak].hold) streak++;
+  while (courseDays[streak]?.hold) streak++;
   const hold = existing ? existing.hold : course !== null && cand0 >= HOLD_CANDIDATES && streak < HOLD_DAYS;
 
   const total = s.settings.minutes * 60;
@@ -90,8 +90,7 @@ export function startDay(s: Snapshot, c: Clock): DayState {
   const packs: Record<string, Pack> = {};
   const use = (p: Pack) => {
     packs[p.id] = p;
-    progress[p.id] ??= structuredClone(prog.get(p.id) ?? newProgress(p.id));
-    return progress[p.id];
+    return (progress[p.id] ??= structuredClone(prog.get(p.id) ?? newProgress(p.id)));
   };
   const stages: Stage[] = [];
   const byEnd = (a: Pack, b: Pack) => (prog.get(a.id)!.endedDay ?? 0) - (prog.get(b.id)!.endedDay ?? 0) || (a.id < b.id ? -1 : 1);
@@ -113,10 +112,10 @@ export function startDay(s: Snapshot, c: Clock): DayState {
     stages.push(...own.filter((x) => x.sec === 'text'));
   } else if (ended.length && (hold || back)) {
     // 보류일과 쉬다 온 날: 가장 최근에 종료한 묶음
-    replay(ended[ended.length - 1], hold ? ['D4', 'D5'] : ['D4']);
+    replay(must(ended.at(-1)), hold ? ['D4', 'D5'] : ['D4']);
   } else if (ended.length && !waiting.length) {
     // 5.10은 '가장 오래전에 종료한 묶음'이지만 그대로면 매일 같은 묶음이다. 다시 들은 날도 함께 보아 돌아가며 낸다
-    replay([...ended].sort((a, b) => lastOf(a) - lastOf(b) || (a.id < b.id ? -1 : 1))[0], ['D4']);
+    replay(must([...ended].sort((a, b) => lastOf(a) - lastOf(b) || (a.id < b.id ? -1 : 1))[0]), ['D4']);
   }
   // 지연 확인(5.8): 종료 후 달력으로 3일, 14일
   for (const p of ended) {
@@ -148,7 +147,7 @@ export function startDay(s: Snapshot, c: Clock): DayState {
     if (items[card.itemId]) working[cardKey(card)] = card;
     else if (card.status === 'active' && card.dueDay !== undefined) {
       const n = Math.max(1, card.dueDay - day);
-      if (n <= FORECAST_DAYS) others[n - 1]++;
+      if (n <= FORECAST_DAYS) others[n - 1] = (others[n - 1] ?? 0) + 1;
     }
   }
   const lessonIds = new Set(Object.keys(packs));

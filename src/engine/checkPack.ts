@@ -191,7 +191,7 @@ function cover(l: { text: string; seg?: string[]; spans: Pack['lines'][number]['
     const a = at;
     at += tok.length;
     if (lang.isPunct(tok)) continue;
-    const n = l.spans.filter((sp) => items.get(sp.item)?.kind !== 'pattern' && sp.r.length === 1 && sp.r[0][0] === a && sp.r[0][1] === at).length;
+    const n = l.spans.filter((sp) => items.get(sp.item)?.kind !== 'pattern' && sp.r.length === 1 && sp.r[0]?.[0] === a && sp.r[0]?.[1] === at).length;
     if (n !== 1) err('K5', where, `낱말 '${tok}'의 항목 ${n}개`);
   }
 }

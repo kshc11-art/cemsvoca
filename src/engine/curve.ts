@@ -1,6 +1,7 @@
 import type { Card, Clock, Dir, Grade, LogEntry, Snapshot } from './types.ts';
 import { grade, recall } from './memory.ts';
 import { todayOf } from './plan.ts';
+import { must } from './util.ts';
 
 export type CurvePoint = { day: number; r: number; seg: 'past' | 'now' | 'next' };
 
@@ -42,10 +43,11 @@ export function memoryOf(itemId: string, s: Snapshot, log: LogEntry[], c: Clock,
   const reviews = done.map((e) => ({ day: e.day, grade: e.grade! }));
   const curve: CurvePoint[] = [];
   const intervals: number[] = [];
-  for (let i = 0; i + 1 < done.length; i++) {
-    intervals.push(done[i + 1].day - done[i].day);
-    curve.push(...segment(done[i].day, done[i + 1].day, done[i].sAfter!, 'past'));
-  }
+  done.slice(1).forEach((next, i) => {
+    const prev = must(done[i]);
+    intervals.push(next.day - prev.day);
+    curve.push(...segment(prev.day, next.day, prev.sAfter!, 'past'));
+  });
   const live = card.s !== undefined && card.lastDay !== undefined && card.dueDay !== undefined;
   if (live) {
     const end = Math.max(card.dueDay!, today);

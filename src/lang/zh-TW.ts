@@ -16,7 +16,7 @@ export const zhTW: LangModule = {
   countTokens: (line) => (line.seg ?? []).filter((t) => !PUNCT.test(t)).length,
   matchItem(item, text, r) {
     const parts = item.kind === 'pattern' ? fixedParts(item.lemma) : [item.lemma];
-    return parts.length === r.length && parts.every((p, i) => text.slice(r[i][0], r[i][1]) === p);
+    return parts.length === r.length && parts.every((p, i) => text.slice(r[i]?.[0], r[i]?.[1]) === p);
   },
   hasTargetChars: (t) => HAN.test(t),
 };

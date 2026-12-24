@@ -1,7 +1,7 @@
 import type { DayState, Pack, PackProgress, Stage, Tryout } from './types.ts';
 import { HOLD_CANDIDATES, LINE_SECS, START_MIN_SECS } from './constants.ts';
 import { langOf } from '../lang/index.ts';
-import { newProgress, stageLabel } from './util.ts';
+import { must, newProgress, stageLabel } from './util.ts';
 
 export const ownLines = (pack: Pack, speaker: string): number[] =>
   pack.lines.map((l, i) => (l.sp === speaker ? i : -1)).filter((i) => i >= 0);
@@ -34,14 +34,21 @@ export function stagesFor(pack: Pack, p: PackProgress): Stage[] {
   }
 }
 
+/** 지금 단계와 그 묶음, 진행 */
+export function current(d: DayState): { st: Stage; pack: Pack; p: PackProgress } {
+  const st = must(d.stages[d.stageAt]);
+  return { st, pack: must(d.packs[st.pack]), p: must(d.progress[st.pack]) };
+}
+
 function stageValid(d: DayState, i: number): boolean {
   const st = d.stages[i];
-  if (d.doneStages.includes(i)) return false;
+  if (!st || d.doneStages.includes(i)) return false;
   const p = d.progress[st.pack];
-  if (!p || !d.packs[st.pack]) return false;
+  const pack = d.packs[st.pack];
+  if (!p || !pack) return false;
   if (st.sec === 'text') return st.replay || (p.status === 'active' && p.step === st.kind);
   if (st.kind === 'role') return p.status === 'active' && p.step === st.step;
-  const t = (d.packs[st.pack].tryouts ?? []).find((x) => x.id === st.tryout);
+  const t = (pack.tryouts ?? []).find((x) => x.id === st.tryout);
   if (!t || p.tryouts[t.id]) return false;
   return t.when === 'now' ? p.status === 'active' && p.step === 'NOW' : p.status === 'done';
 }
@@ -53,7 +60,7 @@ function inBudget(d: DayState, i: number): boolean {
   const left = d.total - review - text - tryout;
   if (d.extra) return left > 0;
   const rest = d.total - review;
-  if (d.stages[i].sec === 'tryout') return tryout < rest / 3 || left > 0;
+  if (d.stages[i]?.sec === 'tryout') return tryout < rest / 3 || left > 0;
   const tryoutWaits = d.stages.some((s, j) => j > i && s.sec === 'tryout' && !d.doneStages.includes(j));
   return text < (tryoutWaits ? (rest * 2) / 3 : rest);
 }
@@ -65,9 +72,7 @@ export function hasWork(d: DayState): boolean {
 
 /** 지금 단계를 마친 것으로 하고 묶음의 진행을 옮긴다 */
 export function completeStage(d: DayState): void {
-  const st = d.stages[d.stageAt];
-  const pack = d.packs[st.pack];
-  const p = d.progress[st.pack];
+  const { st, pack, p } = current(d);
   d.doneStages.push(d.stageAt);
   const label = stageLabel(st, pack);
   if (!d.doneLabels.includes(label)) d.doneLabels.push(label);
@@ -88,7 +93,7 @@ export function completeStage(d: DayState): void {
       // 질문을 모두 맞히고 아무 뜻도 열어 보지 않았으면 D3~D5를 건너뛴다(5.7)
       if (allRight && p.lookups === 0) p.short = true;
       p.step = p.short ? 'R2' : 'D3';
-    } else p.step = ({ D1: 'D2', D3: 'R2', D4: 'D5', D5: 'R1' } as const)[st.kind];
+    } else p.step = ({ D1: 'D2', D2: 'D3', D3: 'R2', D4: 'D5', D5: 'R1' } as const)[st.kind];
   } else if (st.sec === 'tryout' && st.kind === 'role') {
     p.step = st.step === 'R2' && !p.short ? 'D4' : 'NOW';
   }
@@ -129,7 +134,7 @@ function tryStartPack(d: DayState): boolean {
 }
 
 export function liveTargets(d: DayState, i: number): string[] {
-  return d.screens[i].targets.filter((k) => d.cards[k] && d.cards[k].status !== 'suspended');
+  return (d.screens[i]?.targets ?? []).filter((k) => d.cards[k] && d.cards[k].status !== 'suspended');
 }
 
 /** 다음에 보여 줄 화면으로 옮긴다. 없으면 하루를 마친다 */
@@ -155,9 +160,9 @@ export function settle(d: DayState): void {
       d.stageAt = i;
       d.pos = 0;
     }
-    const st = d.stages[i];
+    const { st, pack } = current(d);
     // 맡을 줄이 없는 역할은 한 것으로 한다
-    if (st.sec === 'tryout' && st.kind === 'role' && ownLines(d.packs[st.pack], st.speaker).length === 0) {
+    if (st.sec === 'tryout' && st.kind === 'role' && ownLines(pack, st.speaker).length === 0) {
       completeStage(d);
       continue;
     }

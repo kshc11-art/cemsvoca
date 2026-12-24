@@ -22,13 +22,13 @@ export function synthPacks(count: number): Pack[] {
     const lines: Line[] = [];
     for (let i = 0; i < LINES; i++) {
       const toks: Item[] = [];
-      if (i < 2) toks.push(exprs[i]);
+      if (i < 2) toks.push(exprs[i]!);
       while (toks.length < WORDS_PER_LINE) {
         const w = word();
         words.push(w);
         toks.push(w);
       }
-      if (prev[i]) toks.push(prev[i]);
+      if (prev[i]) toks.push(prev[i]!);
       let at = 0;
       const spans = toks.map((it) => {
         const r: [number, number] = [at, at + it.lemma.length];
@@ -42,9 +42,9 @@ export function synthPacks(count: number): Pack[] {
     }
     const own = [...exprs, ...words];
     const variants: Variant[] = own.map((it, i) => {
-      const mate = words[(i + 5) % words.length].id === it.id ? words[0] : words[(i + 5) % words.length];
+      const mate = words[(i + 5) % words.length]!.id === it.id ? words[0] : words[(i + 5) % words.length];
       return {
-        id: `v:${it.id}:01`, item: it.id, text: `${it.lemma}${mate.lemma}。`, seg: [it.lemma, mate.lemma, '。'], read: ['a', 'a', ''],
+        id: `v:${it.id}:01`, item: it.id, text: `${it.lemma}${mate!.lemma}。`, seg: [it.lemma, mate!.lemma, '。'], read: ['a', 'a', ''],
         ko: `바꾼 문장 ${k}-${i}`, r: [[0, it.lemma.length]], cueKo: it.kind === 'expr' ? `바꾼 상황 ${k}-${i}` : undefined, give: [], origin: 'maker', checked: 'machine',
       };
     });
@@ -61,7 +61,7 @@ export function synthPacks(count: number): Pack[] {
         { id: 'Q1', qKo: `질문 ${k}-1`, options: ['하나', '둘', '셋'], answer: k % 3 },
         { id: 'Q2', qKo: `질문 ${k}-2`, options: ['넷', '다섯', '여섯'], answer: (k + 1) % 3 },
       ],
-      tryouts: [tryout('T1', 'now', exprs[0], words[1]), tryout('T2', 'now', exprs[1], words[2]), tryout('T3', 'd3', exprs[0], words[3]), tryout('T4', 'd14', exprs[1], words[4])],
+      tryouts: [tryout('T1', 'now', exprs[0]!, words[1]!), tryout('T2', 'now', exprs[1]!, words[2]!), tryout('T3', 'd3', exprs[0]!, words[3]!), tryout('T4', 'd14', exprs[1]!, words[4]!)],
       variants,
     });
     prev = words;

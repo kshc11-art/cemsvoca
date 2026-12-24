@@ -24,9 +24,8 @@ test('7.4 설계서의 예시 묶음 둘은 오류 0건, K15는 경고', () => {
   }
 });
 
-test('7.4 내장 묶음 4편은 순서대로 모두 통과하고 파일 전체에서 K15 경고가 없음', (t) => {
+test('7.4 내장 묶음 4편은 순서대로 모두 통과하고 파일 전체에서 K15 경고가 없음', () => {
   const packs = builtin();
-  if (!packs) return t.skip('src/content 없음(Task 3과 합친 후 실행)');
   const r = checkFile([...packs].reverse());
   for (const x of r.results) assert.equal(x.ok, true, JSON.stringify(x).slice(0, 600));
   assert.deepEqual(r.warnings, []);
@@ -94,7 +93,7 @@ test('K10 새 상황: 요구 항목이 모범 문장에 있고 새 낱말은 힌
 
 test('K10·K11 앞 묶음의 항목은 아는 낱말로 봄', () => {
   const p = zh();
-  p.tryouts![0].give = [];
+  p.tryouts![0]!.give = [];
   const tea: Item = { id: 'zh:紅茶:o1', kind: 'word', lemma: '紅茶', read: 'hóngchá', ko: '홍차', rev: 1 };
   assert.deepEqual(rules(p), ['K10']);
   assert.deepEqual(rules(p, [tea]), []);
@@ -110,7 +109,7 @@ test('K12 크기: 대화 4~12줄, 새 항목 30개 이하', () => {
   assert.ok(broken((p) => (p.lines = p.lines.slice(0, 3))).includes('K12'));
   const many = zh();
   const known = many.items.slice(0, 5);
-  for (let i = 0; i < 12; i++) many.items.push({ ...many.items[0], id: `zh:你好:x${i}` });
+  for (let i = 0; i < 12; i++) many.items.push({ ...many.items[0]!, id: `zh:你好:x${i}` });
   assert.ok(rules(many).includes('K12'));
   assert.ok(!rules(many, [...known, ...many.items.slice(-12)]).includes('K12'), '앞 묶음의 항목은 새 항목이 아님');
 });
@@ -148,7 +147,7 @@ test('7.4 초안 묶음에는 K1(줄의 id, para, text), K2, K3, K12, K14만 적
 
 test('7.4 오류는 규칙 번호, 위치, 이유를 담음', () => {
   const p = zh();
-  p.lines[4].ko = 'sixty';
+  p.lines[4]!.ko = 'sixty';
   const r = checkPack(p);
   assert.equal(r.ok, false);
   if (!r.ok) assert.deepEqual(r.errors[0], { rule: 'K8', where: 'lines.L5', message: '번역에 한글 없음' });

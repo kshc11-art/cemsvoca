@@ -1,4 +1,5 @@
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { builtinPacks } from '../../src/content/index.ts';
 import type { Card, Changes, Clock, DayEvent, DayState, LogEntry, Pack, Snapshot, Step } from '../../src/engine/index.ts';
 import { cardKey, dispatch, startDay, stepOf } from '../../src/engine/index.ts';
 import { DAY_MS } from '../../src/engine/day.ts';
@@ -22,10 +23,9 @@ export function fixture(name: string): Pack {
   return JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
 }
 
-/** Task 3의 내장 묶음. 그 가지와 합치기 전에는 없다 */
-export function builtin(): Pack[] | null {
-  const names = ['0001', '0002', '0003', '0004'].map((n) => new URL(`../../src/content/zh.d.orig-${n}.json`, import.meta.url));
-  return names.every((u) => existsSync(u)) ? names.map((u) => JSON.parse(readFileSync(u, 'utf8'))) : null;
+/** 내장 묶음 4편의 사본 */
+export function builtin(): Pack[] {
+  return structuredClone(builtinPacks);
 }
 
 /** 학습일 day의 현지 09시에서 secs초 지난 시각 */
@@ -113,9 +113,9 @@ export function beginner(seen: Set<string>): Learner {
   return (step, d) => {
     if (step.kind !== 'lines') return ace(step, d);
     const line = step.pack.lines[step.line];
-    const lookups = line.spans
+    const lookups = line!.spans
       .filter((sp) => d.items[sp.item]?.kind === 'word' && !seen.has(sp.item))
-      .map((sp) => ({ itemId: sp.item, pos: sp.r[0][0] }));
+      .map((sp) => ({ itemId: sp.item, pos: sp.r[0]![0] }));
     for (const l of lookups) seen.add(l.itemId);
     return { e: { type: 'next' }, secs: 20, lookups };
   };

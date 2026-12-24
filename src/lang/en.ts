@@ -13,9 +13,8 @@ export const en: LangModule = {
   matchItem(_item, text, r) {
     return r.every(([a, b]) => {
       if (a >= b || b > text.length) return false;
-      const before = a > 0 ? text[a - 1] : ' ';
-      const after = b < text.length ? text[b] : ' ';
-      return LETTER.test(text[a]) && LETTER.test(text[b - 1]) && !LETTER.test(before) && !LETTER.test(after);
+      const ch = (i: number) => text[i] ?? ' ';
+      return LETTER.test(ch(a)) && LETTER.test(ch(b - 1)) && !LETTER.test(ch(a - 1)) && !LETTER.test(ch(b));
     });
   },
   hasTargetChars: (t) => /[A-Za-z]{2,}/.test(t),

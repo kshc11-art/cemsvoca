@@ -26,7 +26,7 @@ function learner(seed: number, seen: Set<string>): Learner {
       case 'listen': return { e: { type: 'next' }, secs: step.pack.lines.length * (step.again ? 5 : 6) + 10 };
       case 'questions': return { e: { type: 'answers', picked: step.pack.questions!.map((q) => (next() < 0.65 ? q.answer : (q.answer + 1) % 3)) }, secs: 25 };
       case 'lines': {
-        const lookups = step.pack.lines[step.line].spans
+        const lookups = step.pack.lines[step.line]!.spans
           .filter((sp) => d.items[sp.item]?.kind === 'word' && !seen.has(sp.item))
           .map((sp) => ({ itemId: sp.item, pos: sp.r[0]![0] }));
         for (const l of lookups) seen.add(l.itemId);
@@ -93,7 +93,6 @@ const line = (name: string, r: Row) =>
 
 test('5.14 모의 실행: 내장 묶음 4편으로 30일(그 후 새 묶음 없음)', (t) => {
   const packs = builtin();
-  if (!packs) return t.skip('src/content 없음(Task 3과 합친 후 실행)');
   for (const seed of [1, 2, 3]) {
     const r = simulate(packs, seed);
     assert.equal(r.packs, 4);
