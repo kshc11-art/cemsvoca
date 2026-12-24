@@ -11,6 +11,8 @@ const kit = use();
 const TODAY = dayOf('2026-12-24');
 const nine = await history({ days: 9 });
 const five = await history({ days: 5 });
+/** 기한 전의 약한 표현 셋 */
+const weak = await history({ days: 9, edit: (s) => { for (const c of s.cards.filter((x) => x.status === 'active' && x.dir === 'listen').slice(0, 3)) Object.assign(c, { s: 3, lapses: 2, lastGrade: 1, dueDay: TODAY + 2 }); } });
 async function begin(text) {
   const phone = await kit.phone();
   const page = await phone.open();
@@ -19,7 +21,7 @@ async function begin(text) {
 }
 
 test('약함으로 걸러 연습하고 표현장으로 돌아온다', LIMIT, async () => {
-  const { page } = await begin(nine);
+  const { page } = await begin(weak);
   await notebook(page);
   await quick(page, '약함').tap();
   const n = await numberIn(quick(page, '약함'));
