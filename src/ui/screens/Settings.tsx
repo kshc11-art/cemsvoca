@@ -11,7 +11,7 @@ import { clock, useApp, useAppState } from '../app.ts';
 import { useBackup } from '../backup.ts';
 import { courseName, dateText, langName, num, titleTag } from '../format.ts';
 import type { Opened } from '../imports.ts';
-import { studyDay, wordsDeck } from '../../engine/index.ts';
+import { studyDay, wordDecks } from '../../engine/index.ts';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
 import { DeckSheet } from '../sheets/DeckSheet.tsx';
 import { MinutesControl } from './FirstRun.tsx';
@@ -80,13 +80,12 @@ export function Settings() {
     void app.removeUpload(upload.id).then(() => { setBusy(null); setReport({ of: 'upload', text: `${upload.name} 삭제` }); }).catch(failed('upload'));
   };
   const said = (of: Row) => (busy === of || (of === 'backup' && backup.isWaiting) ? '준비 중' : report?.of === of ? report.text : null);
-  const words = wordsDeck(snapshot);
-  const decks = [...courses.map(courseName), ...(words ? [words.name] : [])];
+  const decks = [...courses.map(courseName), ...wordDecks(snapshot).map((d) => d.name)];
 
   const closeDecks = () => {
     setDeckSheet(null);
     // 가져온 후에 덱까지 만들었으면 할 일은 홈에 있다.
-    if (opened && wordsDeck(app.get().snapshot)) app.show('home');
+    if (opened && wordDecks(app.get().snapshot).length) app.show('home');
   };
   const sheet = <DeckSheet isOpen={deckSheet !== null} newIn={deckSheet?.newIn} onClose={closeDecks} onImport={() => { setDeckSheet(null); onImport(); }} />;
   if (opened) return <><Import key={opened.n} file={opened.file} onClose={() => setOpened(null)} onPick={onImport} onNewDeck={(newIn) => setDeckSheet({ newIn })} />{sheet}</>;

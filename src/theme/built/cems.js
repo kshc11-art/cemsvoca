@@ -325,7 +325,8 @@ export const cemsTheme = {
     "--font-size-zh-lg": "var(--font-size-3xl)",
     "--font-size-zh-xl": "var(--font-size-4xl)",
     "--font-size-zh-2xl": "var(--font-size-5xl)",
-    "--leading-zh": "1.25"
+    "--leading-zh": "1.25",
+    "--font-size-read": "calc(var(--font-size-base) * 1.12)"
   },
   __localTokenOwners: {
     "--astryx-theme-neutral-color-status-fill-accent": "neutral",
@@ -353,7 +354,8 @@ export const cemsTheme = {
     "--font-size-zh-lg": "cems",
     "--font-size-zh-xl": "cems",
     "--font-size-zh-2xl": "cems",
-    "--leading-zh": "cems"
+    "--leading-zh": "cems",
+    "--font-size-read": "cems"
   },
   __localTokenLineage: ["neutral","cems"],
   components: {

@@ -1,5 +1,6 @@
 // 읽기 화면의 셈: 줄을 표시가 같은 조각으로 나누기, 붙여 넣은 글의 제목, 멈출 문단, 읽던 자리.
-import type { Range } from '../engine/index.ts';
+import type { Pack, PackProgress, Range, Snapshot } from '../engine/index.ts';
+import { countWords } from '../engine/index.ts';
 
 /** found: 넣을 때 찾은 표현. picked: 뜻을 선택해 복습에 들어간 곳. unknown: 뜻 없이 표시만 한 곳 */
 export type Look = 'found' | 'picked' | 'unknown';
@@ -37,6 +38,17 @@ export const lastRead = (paras: { para: number; bottom: number }[], line: number
 
 /** 다 읽는 데 걸리는 시간의 어림(분). 잰 속도가 없으면 분당 130단어 */
 export const readMinutes = (words: number, wpm?: number | null): number => Math.max(1, Math.round(words / (wpm || 130)));
+
+export type Text = { pack: Pack; progress: PackProgress | undefined; words: number };
+
+/** 넣은 글: 읽을 것(넣은 순서)이 먼저, 그 아래 읽은 것(최근에 읽은 것부터) */
+export function textsOf(s: Snapshot): Text[] {
+  const list = s.packs.filter((p) => p.kind === 'reading' && p.source.type === 'pasted')
+    .map((pack): Text => ({ pack, progress: s.progress.find((p) => p.packId === pack.id), words: pack.lines.reduce((n, l) => n + countWords(l.text), 0) }));
+  const isRead = (t: Text) => t.progress?.status === 'done';
+  const rank = (t: Text) => (t.progress?.status === 'active' ? 0 : isRead(t) ? 2 : 1);
+  return list.sort((a, b) => rank(a) - rank(b) || (isRead(a) ? (b.progress?.lastDay ?? 0) - (a.progress?.lastDay ?? 0) : (a.pack.order ?? 0) - (b.pack.order ?? 0)));
+}
 
 // ── 읽던 자리 ──────────────────────────────────────
 

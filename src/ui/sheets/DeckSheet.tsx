@@ -7,16 +7,16 @@ import { Spinner } from '@astryxdesign/core/Spinner';
 import { Switch } from '@astryxdesign/core/Switch';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import type { Changes, Clock, Deck, DeckStatus, Lang, Snapshot } from '../../engine/index.ts';
-import { deckQuery, deckStatus, notebook, removeDeck, resumeItem, setDeck } from '../../engine/index.ts';
-import { isDeckLater, todayIn, useApp, useAppState } from '../app.ts';
+import { deckQuery, deckStatus, homeSummary, notebook, removeDeck, resumeItem, setDeck } from '../../engine/index.ts';
+import { deckTurn, todayIn, useApp, useAppState } from '../app.ts';
 import { NO_CHANGES } from '../changes.ts';
 import { queryText } from '../decks.ts';
 import type { Members } from '../feed.ts';
-import { courseName, farText, num } from '../format.ts';
+import { courseName, farText, langName, num } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { DateField } from '../parts/DateField.tsx';
 import { Fact, Facts } from '../parts/Facts.tsx';
-import { coursesIn } from '../screens/Courses.tsx';
+import { courseSize, coursesIn } from '../screens/Courses.tsx';
 import { NewDeck } from './NewDeck.tsx';
 import { Sheet } from './Sheet.tsx';
 
@@ -51,7 +51,10 @@ function Body({ isOpen, onClose, newIn, onImport }: Props) {
     setBusy(null);
   };
   const started = snapshot.days.find((r) => r.day === today && r.started);
-  const courseNote = (id: string) => (!started || courses.length > 1 ? '' : chosen.includes(id) ? (started.course === id ? '' : ' · 내일부터') : started.course === id ? ' · 오늘까지' : '');
+  const courseNote = (id: string) => (!started ? '' : chosen.includes(id) ? (started.course === null ? ' · 내일부터' : '') : started.course === id ? ' · 오늘까지' : '');
+  const ofToday = useMemo(() => (isOpen ? homeSummary(snapshot, now).words?.id : undefined), [isOpen, snapshot, now]);
+  // 덱은 언어마다 하나씩 켠다. 언어별로 묶어 두면 어느 덱이 꺼지는지가 보인다.
+  const byLang = [...new Set(decks.map((d) => d.query?.lang ?? 'en'))].map((lang) => ({ lang, list: decks.filter((d) => (d.query?.lang ?? 'en') === lang) }));
 
   if (isNew) return <NewDeck isOpen={isOpen} lang={newIn} onBack={() => setNew(false)} onClose={onClose} />;
   const edited = decks.find((d) => d.id === editing);
@@ -62,26 +65,31 @@ function Body({ isOpen, onClose, newIn, onImport }: Props) {
       foot={(snapshot.uploads ?? []).length > 0 && <Button label="새 덱" size="lg" variant="secondary" width="100%" onClick={() => setNew(true)} />}
     >
       <section className="group">
-        <h3>대화</h3>
+        <h3>대화·글</h3>
         <ul className="decks">
-          {courses.map(({ id, packs }) => (
+          {courses.map((course) => { const { id } = course; return (
             <li key={id} className="deck">
               <Switch
-                label={courseName(id)} description={`대화 ${packs.length}편${courseNote(id)}`} labelPosition="start" labelSpacing="spread" width="100%" value={chosen.includes(id)}
+                label={courseName(id)} description={`${courseSize(course)}${courseNote(id)}`} labelPosition="start" labelSpacing="spread" width="100%" value={chosen.includes(id)}
                 onChange={(on) => app.saveSettings({ courses: on ? [...chosen, id] : chosen.filter((c) => c !== id), levels: { [id]: 1, ...snapshot.settings.levels } })}
               />
             </li>
-          ))}
+          ); })}
         </ul>
       </section>
-      <section className="group">
-        <h3>단어</h3>
-        {(snapshot.uploads ?? []).length === 0
-          ? <div className="deck deck-none"><p>단어 자료 없음</p><Button label="가져오기" variant="secondary" size="sm" onClick={onImport} /></div>
-          : decks.length === 0 && <p className="note">만든 덱 없음</p>}
-        {decks.length > 0 && (
+      {(!byLang.length || !(snapshot.uploads ?? []).length) && (
+        <section className="group">
+          <h3>단어</h3>
+          {(snapshot.uploads ?? []).length === 0
+            ? <div className="deck deck-none"><p>단어 자료 없음</p><Button label="가져오기" variant="secondary" size="sm" onClick={onImport} /></div>
+            : <p className="note">만든 덱 없음</p>}
+        </section>
+      )}
+      {byLang.map(({ lang, list }) => (
+        <section className="group" key={lang}>
+          <h3>{langName(lang)} 단어</h3>
           <ul className="decks">
-            {decks.map((deck) => {
+            {list.map((deck) => {
               const m = members.get(deck.id);
               const status = m ? deckStatus(snapshot, deck, m, now) : null;
               return (
@@ -93,20 +101,20 @@ function Body({ isOpen, onClose, newIn, onImport }: Props) {
                     />
                     <IconButton label={`${deck.name} 수정`} icon={<Icon name="more" size={20} />} variant="ghost" size="sm" onClick={() => setEditing(deck.id)} />
                   </div>
-                  {deck.on && (status ? <Detail deck={deck} status={status} isLater={isDeckLater({ day, snapshot, now }, deck.id)} today={today} isBusy={busy !== null} onChange={(patch) => { void change(deck.id, patch); }} /> : <Spinner size="sm" />)}
+                  {deck.on && (status ? <Detail deck={deck} status={status} turn={deckTurn({ day, snapshot, now }, deck, ofToday)} today={today} isBusy={busy !== null} onChange={(patch) => { void change(deck.id, patch); }} /> : <Spinner size="sm" />)}
                 </li>
               );
             })}
           </ul>
-        )}
-      </section>
+        </section>
+      ))}
     </Sheet>
   );
 }
 
-type DetailProps = { deck: Deck; status: DeckStatus; isLater: boolean; today: number; isBusy: boolean; onChange: (patch: Parameters<typeof setDeck>[2]) => void };
+type DetailProps = { deck: Deck; status: DeckStatus; turn: ReturnType<typeof deckTurn>; today: number; isBusy: boolean; onChange: (patch: Parameters<typeof setDeck>[2]) => void };
 
-function Detail({ deck, status: st, isLater, today, isBusy, onChange }: DetailProps) {
+function Detail({ deck, status: st, turn, today, isBusy, onChange }: DetailProps) {
   const app = useApp();
   const { snapshot, recent, now } = useAppState();
   const { minutes, courses } = snapshot.settings;
@@ -115,7 +123,7 @@ function Detail({ deck, status: st, isLater, today, isBusy, onChange }: DetailPr
   const isLate = st.lateDays > 0 && st.finishDay !== null;
   return (
     <div className="deck-more">
-      <p className="deck-what">{queryText(deck, snapshot.uploads ?? [])}{isLater && ' · 내일부터'}</p>
+      <p className="deck-what">{queryText(deck, snapshot.uploads ?? [])}{turn === 'later' ? ' · 내일부터' : turn === 'rest' && ' · 오늘 쉼'}</p>
       <Facts>
         {st.cards > 0 && <Fact name="복습" value={num(st.cards)} />}
         {st.waiting > 0 && <Fact name="대기" value={num(st.waiting)} />}

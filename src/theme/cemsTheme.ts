@@ -123,6 +123,8 @@ export const cemsTheme = defineTheme({
     '--font-size-zh-xl': 'var(--font-size-4xl)',
     '--font-size-zh-2xl': 'var(--font-size-5xl)',
     '--leading-zh': '1.25',
+    // 오래 읽는 영어 글. 375px 폭에서 한 줄에 40자 안팎
+    '--font-size-read': 'calc(var(--font-size-base) * 1.12)',
   },
   components: {
     button: {

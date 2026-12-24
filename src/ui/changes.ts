@@ -19,6 +19,7 @@ export function applyChanges(s: Snapshot, ch: Changes): Snapshot {
   const gone = new Set(ch.removedCards.map(cardKey));
   return {
     ...s,
+    packs: put(s.packs, ch.packs ?? [], (p) => p.id).filter((p) => !ch.removedPacks?.includes(p.id)),
     cards: put(s.cards, ch.cards, cardKey).filter((card) => !gone.has(cardKey(card))),
     progress: put(s.progress, ch.progress, (p) => p.packId),
     days: put(s.days, ch.day ? [ch.day] : [], (r) => r.day),

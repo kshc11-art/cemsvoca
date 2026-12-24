@@ -1,4 +1,4 @@
-// 첫 실행: 과정과 하루 시간.
+// 첫 실행: 과정(대화, 영어 읽기)과 하루 시간.
 import { useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';

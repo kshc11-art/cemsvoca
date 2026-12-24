@@ -9,6 +9,7 @@ import { Home } from './screens/Home.tsx';
 import { Notebook } from './screens/Notebook.tsx';
 import { Practice } from './screens/Practice.tsx';
 import { Settings } from './screens/Settings.tsx';
+import { Texts } from './screens/Texts.tsx';
 
 export function Root({ app }: { app: App }) {
   useEffect(() => {
@@ -51,6 +52,7 @@ function Screens() {
     case 'notebook': return <Notebook />;
     case 'practice': return <Practice />;
     case 'settings': return <Settings />;
+    case 'texts': return <Texts />;
   }
 }
 

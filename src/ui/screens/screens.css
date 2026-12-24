@@ -188,6 +188,23 @@ h2.cue, .title.cue { margin-block-start: 12px; }
     conic-gradient(from -45deg at bottom, #000 90deg, #0000 0) bottom / calc(var(--tooth) * 2) var(--tooth) repeat-x;
 }
 
+/* 그림 없는 대화와 글: 바닥까지 이어지는 종이 한 장 */
+.scene-page { align-items: stretch; padding-block: 12px 0; container-type: size; }
+.tag.page { inline-size: min(312px, 100%); block-size: calc(100% + 24px); overflow: hidden; padding: 14px 20px 0; border-radius: 4px; rotate: -1.2deg; }
+.page-top { display: flex; justify-content: space-between; gap: 12px; padding-block-end: 8px; border-block-end: 1.5px dashed color-mix(in srgb, var(--color-tag-ink) 36%, transparent); font-size: var(--font-size-xs); color: var(--color-tag-ink-secondary); }
+.page-title { margin-block-start: 12px; font-size: var(--font-size-2xl); font-weight: 700; line-height: 1.22; text-wrap: balance; }
+.page-title[lang|='zh'] { font-size: var(--font-size-zh-lg); }
+.page .tag-ko { margin-block-start: 2px; font-size: var(--font-size-sm); }
+.page-body { margin-block-start: 12px; mask: linear-gradient(#000 40%, #0000 calc(100cqb - 150px)); }
+.page-body p { font-size: var(--font-size-sm); line-height: 1.6; }
+.page[data-kind='dialogue'] .page-body { display: grid; gap: 8px; }
+.page[data-kind='dialogue'] .page-body p { display: grid; grid-template-columns: 3.6em 1fr; align-items: center; gap: 10px; line-height: 1.35; }
+.page-body b { overflow: hidden; font-size: var(--font-size-xs); font-weight: 500; color: var(--color-tag-ink-secondary); text-overflow: ellipsis; white-space: nowrap; }
+.page-body i { block-size: 11px; border-radius: 6px; background: color-mix(in srgb, var(--color-tag-ink) 13%, transparent); }
+.tag-also { display: flex; flex-wrap: wrap; gap: 0 12px; margin-block-start: 4px; font-size: var(--font-size-sm); color: var(--color-tag-ink-secondary); }
+.tag-also span::before { content: '+ '; }
+.page .stamp { inset: auto 10px 34px auto; }
+
 /* ── 첫 실행 ─────────────────────────────────────── */
 
 .first-scene { flex-basis: 220px; }
@@ -205,6 +222,32 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .course { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: baseline; font-size: var(--font-size-sm); color: var(--color-text-secondary); }
 .course b { font-size: var(--font-size-base); font-weight: 600; color: var(--color-text-primary); }
 .course-titles { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 14px; font-size: var(--font-size-zh-sm); }
+
+/* ── 읽기 ───────────────────────────────────────── */
+
+.read { display: grid; padding-block: 4px 24px; }
+.read-title { font-size: var(--font-size-2xl); line-height: 1.28; }
+.read-meta { margin-block: 6px 20px; font-size: var(--font-size-sm); color: var(--color-text-secondary); }
+.read > button { margin-block-start: 40px; }
+/* 앞서 읽은 문단: 이어 읽을 곳 위에 옅게 둔다 */
+.read-before { color: var(--color-text-secondary); }
+.read-time { min-inline-size: 2.6em; text-align: end; }
+.read-bar { display: block; block-size: 2px; border-radius: 1px; background: var(--color-track); overflow: hidden; }
+.read-bar i { display: block; block-size: 100%; background: var(--color-accent-mid); transform: scaleX(0); transform-origin: left; }
+.frame-read .frame-foot { animation: fade var(--duration-medium) var(--ease-standard); }
+
+.chunks { margin-block: auto; }
+.chunks .passage { font-size: var(--font-size-xl); line-height: 1.5; }
+.chunks .passage > p + p { margin-block-start: 12px; }
+/* 아직 열지 않은 덩어리는 길이만 보인다 */
+.chunk-wait { pointer-events: none; }
+.chunk-wait > span { color: transparent; background: var(--color-track); border-radius: 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; -webkit-user-select: none; user-select: none; }
+.chunk-wait .mark { text-decoration: none; }
+
+.add-text { display: grid; gap: 12px; padding-block: 8px; }
+.add-says { display: flex; justify-content: space-between; align-items: center; min-block-size: 44px; }
+.add-says [data-trouble] { color: var(--color-text-error); }
+.entry dd small { font-size: var(--font-size-xs); font-weight: 500; }
 
 /* ── 완료 ───────────────────────────────────────── */
 
@@ -370,6 +413,16 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 [data-text='large'] .scene-box { display: grid; justify-items: center; inline-size: 100%; aspect-ratio: auto; container-type: normal; margin-block-start: 12px; }
 [data-text='large'] .scene-box .scene-art { position: static; grid-area: 1 / 1; block-size: 190px; }
 [data-text='large'] .scene-tag { position: relative; grid-area: 2 / 1; inset: auto !important; inline-size: 100% !important; margin-block-start: -28px; }
+[data-text='large'] .scene-page { display: block; padding-block-end: 0; }
+[data-text='large'] .tag.page { inline-size: auto; block-size: auto; max-block-size: 520px; rotate: none; }
+[data-text='large'] .page-body { mask: linear-gradient(#000 120px, #0000 300px); }
+[data-text='large'] .page[data-kind='dialogue'] .page-body p { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+/* 긴 영어 제목은 값과 한 줄에 두면 낱글자로 끊긴다 */
+[data-text='large'] :is(.entry, .facts > div) { flex-wrap: wrap; }
+[data-text='large'] .texts .nb-row > button:first-child { grid-template-columns: minmax(0, 1fr); }
+[data-text='large'] .texts .dots { display: none; }
+[data-text='large'] .texts :is(.nb-when, .nb-ko) { grid-column: 1; text-align: start; }
+[data-text='large'] .slip-write { grid-template-columns: minmax(0, 1fr); }
 [data-text='large'] .timebar { flex-direction: column; }
 [data-text='large'] .timebar li { grid-template-columns: 1fr auto; min-inline-size: 0; }
 [data-text='large'] .timebar i { grid-column: 1 / -1; }
