@@ -1,19 +1,23 @@
 // 하루 완료: 오늘 한 것과 앞으로 두 주의 복습.
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import type { DayState, DaySummary } from '../../engine/index.ts';
+import { forecastOf } from '../../engine/index.ts';
 import { useAppState } from '../app.ts';
 import { backupOverdue, useBackup } from '../backup.ts';
-import { dateText, langTag } from '../format.ts';
+import { dateText, langTag, noonOf } from '../format.ts';
 import { Frame, Title } from '../parts/Frame.tsx';
 import { Cut, Entry, Forecast, HeldEntry, Receipt } from '../parts/Receipt.tsx';
 
 type Props = { day: DayState; summary: DaySummary; onMore: () => void; onImport: () => void; onClose: () => void };
 
 export function Done({ day, summary, onMore, onImport, onClose }: Props) {
-  const { known, missed, held, added, stepLabels, tryouts, forecast, tomorrowStep, noNewPack, canMore } = summary;
+  const { known, missed, held, added, stepLabels, tryouts, tomorrowStep, noNewPack, canMore } = summary;
   const tried = tryouts.ok + tryouts.other + tryouts.stuck;
   const lang = Object.values(day.packs)[0]?.lang ?? 'zh-TW';
+  // 마친 후의 연습과 표현장에서 바뀐 것까지 지금의 자료로 센다. 04시를 넘겨 마쳤어도 이 영수증의 날에서 센다.
+  const { snapshot } = useAppState();
+  const forecast = useMemo(() => forecastOf(snapshot, noonOf(day.day)), [snapshot, day.day]);
   return (
     <Frame
       step="done" tone="scene" className="frame-receipt"

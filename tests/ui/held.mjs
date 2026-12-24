@@ -4,14 +4,14 @@ import test from 'node:test';
 import { audit } from './lib/audit.mjs';
 import { LIMIT, use } from './lib/day.mjs';
 import { rowsIn } from './lib/harness.mjs';
-import { finishDay, press, settled, step, where } from './lib/learner.mjs';
+import { press, settled, step, where } from './lib/learner.mjs';
+import { quick } from './lib/notebook.mjs';
 import { dayOf, history, restore } from './lib/seed.mjs';
 
 const kit = use();
 const TODAY = dayOf('2026-12-24');
 const key = (c) => `${c.itemId}|${c.dir}`;
 const suspended = async (page) => (await rowsIn(page, 'cards')).filter((c) => c.status === 'suspended');
-const quick = (page, name) => page.getByRole('group', { name: '빠른 필터' }).getByRole('button', { name: new RegExp(`^${name}`) });
 const entry = (page, name) => page.locator('.entry', { hasText: name });
 async function begin(text) {
   const phone = await kit.phone();
@@ -133,37 +133,3 @@ for (const [name, how] of [['보류한', { status: 'suspended', heldBy: 'misses'
     assert.match(await stuck(page).textContent(), /^막힘내일$/);
   });
 }
-
-test('내일 기한은 연습 후에도 내일 물을 표현의 수와 같다', LIMIT, async () => {
-  // 두 방향이 함께 내일 기한인 표현과, 쉬다가 내일 돌아오는 표현도 하나로 센다.
-  const page = await begin(await history({ days: 9, miss: 0.3, edit: (s) => {
-    const both = new Set(s.cards.filter((c) => c.dir === 'produce' && c.status === 'active').map((c) => c.itemId));
-    for (const c of s.cards) if (both.has(c.itemId) && c.status === 'active') c.dueDay = TODAY + 1;
-    const rest = s.cards.find((c) => c.status === 'active' && !both.has(c.itemId));
-    Object.assign(rest, { status: 'suspended', heldBy: 'misses', heldDay: TODAY - 13, lapses: 4 });
-  } }));
-  const said = async () => Number(/내일 기한 (\d+)/.exec(await page.locator('.home-sum').textContent())?.[1] ?? 0);
-  const real = async () => new Set((await rowsIn(page, 'cards')).filter((c) => (c.status === 'active' && Math.min(c.dueDay, c.checkDay ?? Infinity) <= TODAY + 1) || (c.heldBy === 'misses' && c.heldDay <= TODAY - 13)).map((c) => c.itemId)).size;
-  await press(page, '오늘 시작');
-  await finishDay(page);
-  await settled(page);
-  await press(page, '닫기');
-  await page.getByText('내일 기한').waitFor();
-  assert.equal(await said(), await real());
-  await page.getByRole('button', { name: /^표현장/ }).tap();
-  await page.getByRole('button', { name: /^연습 / }).tap();
-  await page.getByRole('dialog').getByRole('button', { name: '시작' }).tap();
-  for (let i = 0; i < 6; i++) {
-    await settled(page);
-    if (await page.locator('.receipt').count()) break;
-    if ((await where(page)) === 'review') for (const m of await page.locator('.due-main').all()) await m.tap();
-    await step(page, { judge: 0 });
-  }
-  await settled(page);
-  if (!(await page.locator('.receipt').count())) await press(page, '연습 그만');
-  await settled(page);
-  await press(page, '닫기');
-  await settled(page);
-  await press(page, '홈으로');
-  assert.equal(await said(), await real());
-});

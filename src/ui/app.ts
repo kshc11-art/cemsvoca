@@ -260,8 +260,7 @@ export function createApp(store: Store) {
       if (next === practice) return practice;
       const changes = next.changes;
       // 마친 하루에도 넣어 두어야 '더 하기'가 옛 카드와 옛 기록으로 덮지 않는다.
-      const kept = day && applyToDay(day, changes);
-      commit(changes, { practice: next, ...(kept && { day: changes.day?.day === kept.day ? { ...kept, record: changes.day } : kept }) });
+      commit(changes, { practice: next, ...(day && { day: applyToDay(day, changes) }) });
       playPractice(next);
       return next;
     },
