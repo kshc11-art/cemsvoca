@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, Deck, LibEntry } from '../../src/engine/index.ts';
-import { adopt, checkOf, deckStatus, dispatch, homeSummary, makeDeck, nextUnseen, notebook, promote, setDeck, startDay, tagsOf } from '../../src/engine/index.ts';
+import { adopt, cardKey, checkOf, deckStatus, dispatch, homeSummary, makeDeck, nextUnseen, notebook, promote, setDeck, startDay, tagsOf } from '../../src/engine/index.ts';
 import { WORDS, quotaOf } from '../../src/engine/decks.ts';
-import { ace, at, builtin, cardOf, rng, runDay, save, world, type World } from './helpers.ts';
+import { ace, at, beginner, builtin, cardOf, rng, runDay, save, world, type World } from './helpers.ts';
 
 const DAY = 22_000;
 const NOUNS = ['apple', 'bridge', 'cloud', 'door', 'engine', 'forest', 'garden', 'hammer', 'island', 'jacket'];
@@ -296,6 +296,43 @@ test('덱이 없는 0.2.0의 기록과 진행 중인 하루는 그대로 돌아�
   const next = dispatch(old, { type: 'stop', at: old.seq }, at(DAY, 5));
   assert.equal(next.phase, 'done');
   assert.equal(checkOf(d), null);
+});
+
+test('낱말 덱이 켜진 하루를 사건마다 저장했다 되살려도 카드, 기록, 하루 기록이 같다', () => {
+  const all = lib(120);
+  const run = (roundTrip: boolean) => {
+    const w = wordsWorld(all, { packs: true, targetDays: 20 });
+    const seen = new Set<string>();
+    const mids: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      feedOf(w, all);
+      const next = rng(11 + i);
+      const learner: Parameters<typeof runDay>[2] = (step, d) => {
+        if (step.kind === 'review') {
+          const missed = step.screen.targets.filter(() => next() < 0.3).map((t) => t.item.id);
+          return step.screen.dir === 'produce' ? { e: { type: 'produce', result: next() < 0.3 ? 'missed' : 'known' }, secs: 15 } : { e: { type: 'review', missed, replayed: false }, secs: 10 };
+        }
+        return beginner(seen)(step, d);
+      };
+      const r = runDay(w, DAY + i, learner, { roundTrip, check: (k, d) => {
+        mids.push(`${d.phase}:${k.index}`);
+        return next() < 0.4;
+      } });
+      assert.equal(r.d.phase, 'done');
+    }
+    return { w, mids };
+  };
+  const a = run(false);
+  const b = run(true);
+  assert.ok(a.mids.length > 8 && a.mids.every((m) => m.startsWith('check:')), '낱말 확인 도중에도 되살렸다');
+  assert.deepEqual(b.mids, a.mids);
+  const sorted = (w: World) => ({
+    cards: [...w.s.cards].sort((x, y) => (cardKey(x) < cardKey(y) ? -1 : 1)),
+    items: [...w.s.items].sort((x, y) => (x.id < y.id ? -1 : 1)),
+    days: w.s.days, log: w.log, progress: w.s.progress,
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(sorted(b.w))), JSON.parse(JSON.stringify(sorted(a.w))));
+  assert.ok(a.w.s.cards.some((c) => c.itemId.startsWith('en:') && c.status === 'active') && a.w.log.length > 20);
 });
 
 /** 낱말 덱만 켠 60일: 아는 낱말 30%, 첫 복습 성공 60%, 이후 90% */
