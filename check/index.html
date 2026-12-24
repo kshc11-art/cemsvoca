@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>아이폰 확인</title>
+  <meta name="theme-color" content="#F1F6F3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0F1715" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="아이폰 확인">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="check.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <svg hidden>
+    <symbol id="i-check" viewBox="0 0 20 20"><path d="M4 10.5 8 14.5 16 5.5"/></symbol>
+    <symbol id="i-cross" viewBox="0 0 20 20"><path d="M5 5 15 15M15 5 5 15"/></symbol>
+    <symbol id="i-dash" viewBox="0 0 20 20"><path d="M4 10H16"/></symbol>
+  </svg>
+
+  <main>
+    <p class="progress" id="progress" hidden>
+      <span class="vh" id="progress-text"></span>
+      <span class="strip" id="strip" aria-hidden="true"></span>
+    </p>
+
+    <section id="install" aria-labelledby="install-title" hidden>
+      <h1 id="install-title" tabindex="-1">홈 화면에 추가</h1>
+      <p id="install-how">Safari로 연 화면에서 공유 메뉴를 열고 '홈 화면에 추가'를 선택합니다. 공유 단추가 보이지 않으면 더 보기(…) 안에 있습니다. 추가한 후에는 홈 화면의 '아이폰 확인' 아이콘으로 다시 엽니다.</p>
+      <p id="install-done" hidden>홈 화면 앱으로 열렸습니다.</p>
+      <div class="work">
+        <div class="home" aria-hidden="true"></div>
+      </div>
+      <div class="foot">
+        <button type="button" class="btn next" hidden>다음</button>
+        <button type="button" class="btn" id="install-skip">추가하지 않고 계속</button>
+      </div>
+    </section>
+
+    <section id="zh" aria-labelledby="zh-title" hidden>
+      <h1 id="zh-title" tabindex="-1">중국어 음성</h1>
+      <p>대화 다섯 줄을 이어서 들려줍니다.</p>
+      <div class="work">
+        <ol class="lines" id="zh-lines"></ol>
+        <div class="acts"><button type="button" class="btn" id="zh-play">대화 듣기</button></div>
+        <div class="ask off" id="zh-ask" role="group" aria-labelledby="zh-ask-title">
+          <p id="zh-ask-title">들린 소리</p>
+          <div class="options">
+            <button type="button" class="option">대만 중국어</button>
+            <button type="button" class="option">대륙 중국어</button>
+            <button type="button" class="option">구별하기 어려움</button>
+            <button type="button" class="option">소리 없음</button>
+          </div>
+        </div>
+        <p class="status" id="zh-status" role="status" aria-live="polite"></p>
+        <p class="meta" id="zh-voice"></p>
+      </div>
+      <div class="foot">
+        <button type="button" class="btn next" hidden>다음</button>
+        <button type="button" class="btn skip">건너뛰기</button>
+      </div>
+    </section>
+
+    <section id="en" aria-labelledby="en-title" hidden>
+      <h1 id="en-title" tabindex="-1">영어 음성</h1>
+      <p>영어 한 문장을 들려줍니다.</p>
+      <div class="work">
+        <p class="sentence" id="en-line" lang="en"></p>
+        <div class="acts"><button type="button" class="btn" id="en-play">문장 듣기</button></div>
+        <div class="ask off" id="en-ask" role="group" aria-labelledby="en-ask-title">
+          <p id="en-ask-title">들린 소리</p>
+          <div class="options">
+            <button type="button" class="option">자연스러움</button>
+            <button type="button" class="option">어색함</button>
+            <button type="button" class="option">소리 없음</button>
+          </div>
+        </div>
+        <p class="status" id="en-status" role="status" aria-live="polite"></p>
+        <p class="meta" id="en-voice"></p>
+      </div>
+      <div class="foot">
+        <button type="button" class="btn next" hidden>다음</button>
+        <button type="button" class="btn skip">건너뛰기</button>
+      </div>
+    </section>
+
+    <section id="record" aria-labelledby="record-title" hidden>
+      <h1 id="record-title" tabindex="-1">녹음</h1>
+      <p>3초 동안 녹음하고 다시 들려줍니다. 녹음한 소리는 저장하지 않습니다.</p>
+      <div class="work">
+        <div class="subject">
+          <div class="seconds" id="record-seconds" aria-hidden="true"></div>
+          <ol class="lines" id="record-lines" hidden></ol>
+        </div>
+        <p class="status" id="record-status" role="status" aria-live="polite"></p>
+        <div class="acts two">
+          <button type="button" class="btn" id="record-play" hidden>녹음 듣기</button>
+          <button type="button" class="btn" id="record-zh" hidden>중국어 다시 듣기</button>
+          <button type="button" class="btn" id="record-start">3초 녹음</button>
+        </div>
+        <div class="asks">
+          <div class="ask off" id="heard-ask" role="group" aria-labelledby="heard-ask-title">
+            <p id="heard-ask-title">내 목소리</p>
+            <div class="options">
+              <button type="button" class="option">들림</button>
+              <button type="button" class="option">들리지 않음</button>
+            </div>
+          </div>
+          <div class="ask off" id="after-ask" role="group" aria-labelledby="after-ask-title">
+            <p id="after-ask-title">녹음 전과 비교한 크기</p>
+            <div class="options">
+              <button type="button" class="option">같음</button>
+              <button type="button" class="option">작아짐</button>
+              <button type="button" class="option">소리 없음</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="foot">
+        <button type="button" class="btn next" hidden>다음</button>
+        <button type="button" class="btn skip">건너뛰기</button>
+      </div>
+    </section>
+
+    <section id="file" aria-labelledby="file-title" hidden>
+      <h1 id="file-title" tabindex="-1">파일 가져오기</h1>
+      <p>시험 파일을 '파일' 앱에 저장한 후 다시 가져옵니다.</p>
+      <div class="work">
+        <p class="sentence" id="file-name"></p>
+        <div class="acts two">
+          <button type="button" class="btn" id="file-save">시험 파일 저장</button>
+          <button type="button" class="btn" id="file-pick">저장한 파일 선택</button>
+        </div>
+        <input type="file" id="file-input" accept=".json,application/json" hidden>
+        <p class="status" id="file-status" role="status" aria-live="polite"></p>
+      </div>
+      <div class="foot">
+        <button type="button" class="btn next" hidden>다음</button>
+        <button type="button" class="btn skip">건너뛰기</button>
+      </div>
+    </section>
+
+    <section id="keep" aria-labelledby="keep-title" hidden>
+      <h1 id="keep-title" tabindex="-1">저장 유지</h1>
+      <p id="keep-how">확인용 값을 이 아이폰에 저장했습니다. 앱을 완전히 닫은 후 홈 화면 아이콘으로 다시 엽니다.</p>
+      <p class="status" id="keep-status" role="status" aria-live="polite"></p>
+      <div class="work">
+        <div class="home" aria-hidden="true"></div>
+      </div>
+      <div class="foot">
+        <button type="button" class="btn" id="keep-result">지금 결과 보기</button>
+      </div>
+    </section>
+
+    <section id="result" aria-labelledby="result-title" hidden>
+      <h1 id="result-title" tabindex="-1">확인 결과</h1>
+      <p>결과를 복사해 대화창에 붙여 넣어 주세요.</p>
+      <div class="work">
+        <ul class="results" id="result-rows"></ul>
+      </div>
+      <div class="foot">
+        <p class="status" id="result-status" role="status" aria-live="polite"></p>
+        <textarea id="result-text" readonly aria-label="복사할 결과" hidden></textarea>
+        <button type="button" class="btn" id="result-copy">결과 복사</button>
+        <button type="button" class="btn" id="result-reset">처음부터 다시</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="meta" id="version"></footer>
+</body>
+</html>
