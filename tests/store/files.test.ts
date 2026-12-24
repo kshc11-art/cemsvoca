@@ -5,6 +5,7 @@ import type { Card, Changes, LogEntry, Pack, Settings } from '../../src/engine/i
 import { startDay } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import type { Store } from '../../src/store/store.ts';
+import { DB_VERSION } from '../../src/store/db.ts';
 import { at, ZH } from '../engine/helpers.ts';
 import { everything, failAt, newDevice, openApp, plain } from './device.ts';
 
@@ -158,7 +159,7 @@ test('백업 → 새 기기에 복원: 모든 것이 같고, 열쇠와 대기열
   assert.ok(!text.includes('SECRET') && !text.includes('aijobs'));
   const file = JSON.parse(text);
   assert.deepEqual(Object.keys(file), ['format', 'exportedAt', 'app', 'db', 'content', 'state', 'log', 'settings', 'sha256']);
-  assert.deepEqual([file.format, file.db, file.app], ['cems-backup-1', 1, '0.0.0']);
+  assert.deepEqual([file.format, file.db, file.app], ['cems-backup-1', DB_VERSION, '0.0.0']);
   assert.ok(!file.state.running.some((r: { name: string }) => r.name === 'rev'));
 
   const other = newDevice();
@@ -208,7 +209,7 @@ test('틀린 백업은 이유와 함께 거절하고 아무것도 바꾸지 않�
     ['format', bundle(p1)],
     ['format', JSON.stringify({ ...file(), format: 'cems-backup-2' })],
     ['format', 'null'],
-    ['newer', JSON.stringify({ ...file(), db: 2 })],
+    ['newer', JSON.stringify({ ...file(), db: DB_VERSION + 1 })],
     ['checksum', text.replace('"reps":1', '"reps":9')],
     ['checksum', JSON.stringify({ ...file(), log: file().log.slice(1) })],
     ['checksum', JSON.stringify({ ...file(), settings: { ...file().settings, minutes: 10 } })],

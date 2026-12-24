@@ -1,6 +1,10 @@
 // IndexedDB 열기와 트랜잭션 하나. 저장소 배치는 설계서 6.6이다.
 const NAME = 'cems';
-export const DB_VERSION = 1;
+/**
+ * 저장소의 판. STORES에 저장소나 색인을 더하는 커밋에서 1 올린다. 1은 0.3.0까지.
+ * 내보낸 번호는 다시 내리지 않는다: 옛 코드로 되돌려 내보낼 때도 번호는 그대로여야 쓰던 기기에서 열린다.
+ */
+export const DB_VERSION = 2;
 
 type Layout = { key?: string | string[]; auto?: boolean; index?: Record<string, string | string[]>; unique?: string[]; multi?: string[] };
 
@@ -60,20 +64,43 @@ const OPEN_LIMIT_MS = 5000;
 const WORK_LIMIT_MS = 10_000;
 export const LONG_WORK_MS = 60_000;
 
+/** 없는 저장소와 색인만 만든다. 있는 것과 그 안의 줄은 그대로이므로 새 기기든 어느 판에서 올리든 같은 코드다 */
+function addMissing(db: IDBDatabase, tx: IDBTransaction): void {
+  for (const [name, layout] of Object.entries<Layout>(STORES)) {
+    const store = db.objectStoreNames.contains(name) ? tx.objectStore(name) : db.createObjectStore(name, { keyPath: layout.key ?? null, autoIncrement: layout.auto ?? false });
+    for (const [index, path] of Object.entries(layout.index ?? {})) {
+      if (store.indexNames.contains(index)) continue;
+      store.createIndex(index, path, { unique: layout.unique?.includes(index) ?? false, multiEntry: layout.multi?.includes(index) ?? false });
+    }
+  }
+}
+
 function open(idb: IDBFactory): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     let late = false;
+    let reason: unknown;
+    let timer: ReturnType<typeof setTimeout>;
+    const waitAtMost = (ms: number) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        late = true;
+        reject(new StoreError('unavailable', '응답 없음'));
+      }, ms);
+    };
     const request = idb.open(NAME, DB_VERSION);
-    const timer = setTimeout(() => {
-      late = true;
-      reject(new StoreError('unavailable', '응답 없음'));
-    }, OPEN_LIMIT_MS);
+    waitAtMost(OPEN_LIMIT_MS);
+    // 판을 올리려면 다른 창의 연결이 닫혀야 한다. 앱은 저장 하나마다 닫으므로(0.3.0도) 그 저장이 끝날 만큼 기다린다.
+    request.onblocked = () => waitAtMost(WORK_LIMIT_MS + OPEN_LIMIT_MS);
+    // 여기서 실패하거나 앱이 닫히면 판과 자료가 모두 그대로이고, 다음에 열 때 다시 한다.
     request.onupgradeneeded = () => {
-      for (const [name, layout] of Object.entries<Layout>(STORES)) {
-        const store = request.result.createObjectStore(name, { keyPath: layout.key ?? null, autoIncrement: layout.auto ?? false });
-        for (const [index, path] of Object.entries(layout.index ?? {})) {
-          store.createIndex(index, path, { unique: layout.unique?.includes(index) ?? false, multiEntry: layout.multi?.includes(index) ?? false });
-        }
+      waitAtMost(LONG_WORK_MS);
+      const tx = request.transaction!;
+      tx.onabort = () => { reason ??= tx.error; }; // request.error는 언제나 AbortError다
+      try {
+        addMissing(request.result, tx);
+      } catch (error) {
+        reason = error;
+        tx.abort();
       }
     };
     request.onsuccess = () => {
@@ -83,7 +110,7 @@ function open(idb: IDBFactory): Promise<IDBDatabase> {
     };
     request.onerror = () => {
       clearTimeout(timer);
-      reject(request.error);
+      reject(reason ?? request.error);
     };
   });
 }
