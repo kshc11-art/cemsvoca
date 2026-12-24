@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import test, { afterEach, beforeEach } from 'node:test';
 import { builtinPacks } from '../../src/content/index.ts';
 import { FEED } from '../../src/engine/index.ts';
-import { KEY, REPO, startGithub } from '../store/github.ts';
+import { KEY, startGithub } from '../store/github.ts';
 import { entry, file } from '../store/lib.ts';
 import { audit } from './lib/audit.mjs';
 import { LIMIT, reopen, use, wake } from './lib/day.mjs';
 import { rowsIn, setTextSize, setTime } from './lib/harness.mjs';
 import { firstRun, press, settled, step, where } from './lib/learner.mjs';
-import { chinese, english, packed } from './lib/library.mjs';
+import { chinese, english, keyScreen, packed, paste, toGithub } from './lib/library.mjs';
 import { notebook, practise, sheet, sheetGone } from './lib/notebook.mjs';
 import { history, restore } from './lib/seed.mjs';
 
@@ -30,29 +30,12 @@ beforeEach(async () => {
 });
 afterEach(() => github.close().catch(() => {}));
 
-/** 앱이 부르는 진짜 주소를 대역으로. 그 요청과 그 실패만 빼고 바깥 요청과 화면 오류를 그대로 본다 */
 async function newPhone(options) {
   const phone = await kit.phone(options);
-  await phone.context.route('https://api.github.com/**', async (route) => {
-    const url = route.request().url().replace('https://api.github.com', github.api).replace(FEED.repo, REPO);
-    await phone.wait?.(route.request().url());
-    const response = await route.fetch({ url }).catch(() => null);
-    await (response ? route.fulfill({ response }) : route.abort());
-  });
-  const { external, errors } = phone;
-  phone.context.on('request', () => { external.splice(0, external.length, ...external.filter((u) => !u.startsWith('https://api.github.com/'))); });
-  phone.context.on('console', () => { errors.splice(0, errors.length, ...errors.filter((e) => !/Failed to load resource/.test(e))); });
+  await toGithub(phone, github);
   return phone;
 }
 const settings = async (page) => { await press(page, '설정'); await settled(page); };
-const keyScreen = async (page) => { await page.getByRole('button', { name: /^자료 받기/ }).tap(); await page.getByRole('heading', { name: '자료 저장소의 열쇠' }).waitFor(); await settled(page); };
-/** 아이폰의 붙여 넣기: 글자를 치지 않고 paste 사건으로 온다 */
-const paste = (page, text) => page.getByLabel('열쇠', { exact: true }).evaluate((el, value) => {
-  const data = new DataTransfer();
-  data.setData('text', value);
-  el.focus();
-  if (el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))) document.execCommand('insertText', false, value);
-}, text);
 const row = (page, name) => page.locator('.feed-list li', { hasText: name });
 const enter = async (page) => {
   await firstRun(page);
