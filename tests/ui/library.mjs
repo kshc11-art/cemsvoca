@@ -8,7 +8,8 @@ import { rowsIn } from './lib/harness.mjs';
 import { finishDay, firstRun, lookAll, press, settled, where } from './lib/learner.mjs';
 import { begin, bring, chinese, english, fact, newDeck, packed, pick, table } from './lib/library.mjs';
 import { closeSheet, notebook, numberIn, quick, rows, sheet, sheetGone } from './lib/notebook.mjs';
-import { restoreFile } from './lib/seed.mjs';
+import { builtinPacks, restoreFile } from './lib/seed.mjs';
+import { entry } from '../store/lib.ts';
 
 const kit = use();
 const title = (page, name) => page.getByRole('heading', { name, exact: true }).waitFor();
@@ -118,6 +119,8 @@ test('엑셀: 시트와 문제의 수, 이미 있는 줄, 저장 후 다시 넣�
   await settled(page);
   await press(page, '닫기');
   await settled(page);
+  // 파일의 다섯 줄이 아니라 저장된 네 단어다.
+  await page.getByRole('button', { name: /단어 모음\.xlsx/ }).filter({ hasText: '영어 4' }).waitFor();
   await pick(page, '단어 모음.xlsx', table());
   await page.getByRole('button', { name: '새로운 것 없음' }).waitFor();
   assert.deepEqual(await facts(page, 0), ['새로 0', '이미 있음 5']);
@@ -242,4 +245,25 @@ test('속성 필터: 그룹마다 수가 보이고, 확인된 값만 켜면 추�
   await sheetGone(page);
   assert.equal(await rows(page).count(), n);
   await page.getByRole('button', { name: '목록 미지정 지우기' }).waitFor();
+});
+
+test('필터를 켠 채 검색해도 이미 만난 말은 자료실 결과로 나오지 않는다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  // 내장 대화에 있는 말 하나와, 같은 글자가 든 새 말 하나
+  const word = builtinPacks[0].items.find((it) => it.kind === 'word' && !it.name && it.lemma.length > 1);
+  const own = chinese();
+  own.entries.push(...[[word.lemma, word.read, word.ko], [`${word.lemma}卡`, `${word.read}kǎ`, '시험용 새 말']].map(([lemma, read, ko]) => entry(lemma, { lang: 'zh-TW', sheet: 'hsk', read, ko, attrs: { hsk: '2' }, by: { hsk: 'source' }, ex: [{ text: `大家今天也說${lemma}。`, ko: '시험 문장' }] })));
+  await begin(page, own);
+  await press(page, '오늘 시작');
+  await finishDay(page, { look: lookAll });
+  await press(page, '닫기');
+  await notebook(page);
+  const results = async () => { await page.locator('.nb-lib').waitFor(); return libRows(page).locator('.nb-word > [lang]').allTextContents(); };
+  await search(page, word.lemma);
+  assert.deepEqual(await results(), [`${word.lemma}卡`]);
+  await search(page, '');
+  await quick(page, '북마크').tap();
+  await search(page, word.lemma);
+  assert.deepEqual(await results(), [`${word.lemma}卡`]);
 });

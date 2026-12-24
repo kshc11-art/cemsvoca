@@ -67,9 +67,12 @@ test('마지막 백업 후 학습한 날이 7일을 넘으면 영수증에 백�
   };
   const phone = await kit.phone({ acceptDownloads: true });
   let page = await phone.open();
-  // 오늘까지 7일이면 아직이고, 8일이면 나온다.
+  // 오늘까지 7일이면 아직이고, 8일이면 나온다. 알릴 날이 아니면 백업을 만들지도 않는다.
   await restore(page, await history({ days: 6 }));
+  await page.evaluate(() => { window.__packed = 0; window.CompressionStream = class extends CompressionStream { constructor(...a) { super(...a); window.__packed += 1; } }; });
   assert.equal(await (await receipt(page)).count(), 0);
+  await page.waitForTimeout(1200);
+  assert.equal(await page.evaluate(() => window.__packed), 0);
 
   const other = await kit.phone({ acceptDownloads: true });
   page = await other.open();

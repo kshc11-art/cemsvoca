@@ -1,21 +1,23 @@
 // 속성(급수, 우선순위, 격식 등)의 화면 이름과 값의 순서. 필터, 덱의 조건, 자세히, 답 화면이 함께 쓴다.
-import type { AttrBy, AttrValue, Lang, Snapshot, Upload } from '../engine/index.ts';
+import type { AttrBy, AttrValue, Snapshot, Upload } from '../engine/index.ts';
 import { isSure } from '../engine/index.ts';
 import { TOCFL } from './format.ts';
 
 const NAMES: Record<string, string> = {
   cefr: 'CEFR', hsk: 'HSK', tocfl: 'TOCFL', tbcl: 'TBCL', priority: '우선순위', list: '목록', register: '격식', topic: '주제',
   formality: '격식 정도', freq: '빈도', toefl: 'TOEFL 관련도', medium: '매체', currency: '쓰는 시기', pos: '품사', category: '분류', function: '기능', style: '문체',
-  sheet: '종류', kind: '종류',
+  sheet: '표현 종류', kind: '종류',
 };
 /** 필터와 조건에서 먼저 보이는 순서. 여기에 없는 것은 그 뒤에 이름순으로 */
-const ORDER = ['sheet', 'kind', 'priority', 'cefr', 'tocfl', 'hsk', 'list', 'tbcl'];
+const ORDER = ['kind', 'sheet', 'priority', 'cefr', 'tocfl', 'hsk', 'list', 'tbcl'];
 /** 근거 목록이 없는 추정뿐이라 맨 뒤 */
 const LAST = ['formality', 'register', 'topic'];
 const rankOf = (name: string): number => (LAST.includes(name) ? ORDER.length + 1 + LAST.indexOf(name) : place(ORDER, name));
 const EXAMS = new Set(['cefr', 'hsk', 'tocfl', 'tbcl']);
 const KINDS: Record<string, string> = { word: '단어', expr: '표현', pattern: '문형' };
 const SHEETS: Record<string, string> = { word: '단어', expression: '표현', idiom: '숙어', phrasalverb: '구동사', collocation: '연어', pattern: '문형' };
+/** 여러 단어 표현의 종류. 영어의 자료에만 있다. 중국어의 표현은 한 종류다 */
+const PHRASES = ['expression', 'idiom', 'phrasalverb', 'collocation'];
 /** 보이는 그룹의 값은 이만큼까지. 더 많으면 켜고 끄기로 다룰 수 없다 */
 const VALUES_MAX = 12;
 /** 처음에 보이는 그룹의 수 */
@@ -38,11 +40,12 @@ export const fullName = (name: string, v: string): string => (EXAMS.has(name) ? 
 
 const place = (list: string[], v: string) => (list.includes(v) ? list.indexOf(v) : list.length);
 
-/** 켜고 끌 수 있는 속성 그룹. 값이 너무 많은 것과, 종류가 하나뿐인 것은 뺀다 */
-export function groupsOf(counts: Counts, uploads: Upload[], lang?: Lang): AttrGroup[] {
-  // 영어는 종류를 구동사, 숙어까지 나누고, 중국어의 자료는 한 종류라 단어와 굳은 표현으로 나눈다.
-  const skip = lang?.startsWith('zh') || Object.keys(counts.sheet ?? {}).length < 2 ? 'sheet' : 'kind';
-  return Object.entries(counts).filter(([name, values]) => name !== skip && Object.keys(values).length > (name === 'sheet' || name === 'kind' ? 1 : 0) && Object.keys(values).length <= VALUES_MAX)
+/** 켜고 끌 수 있는 속성 그룹. 값이 너무 많은 것과, 종류가 하나뿐인 것은 뺀다. 켠 값(chosen)은 맞는 것이 없어도 끌 수 있게 남긴다 */
+export function groupsOf(all: Counts, uploads: Upload[], chosen: Record<string, string[] | undefined> = {}): AttrGroup[] {
+  const counts: Counts = { ...all, ...(all.sheet && { sheet: Object.fromEntries(Object.entries(all.sheet).filter(([v]) => PHRASES.includes(v))) }) };
+  for (const [name, values = []] of Object.entries(chosen)) for (const v of values) if (v !== 'none' && !counts[name]?.[v]) counts[name] = { ...counts[name], [v]: { all: 0, sure: 0 } };
+  const least = (name: string) => (name === 'kind' || (name === 'sheet' && !chosen.sheet?.length) ? 2 : 1);
+  return Object.entries(counts).filter(([name, values]) => Object.keys(values).length >= least(name) && Object.keys(values).length <= VALUES_MAX)
     .sort(([a], [b]) => rankOf(a) - rankOf(b) || attrName(a, uploads).localeCompare(attrName(b, uploads), 'ko'))
     .map(([name, values]) => {
       const order = name === 'sheet' ? Object.keys(SHEETS) : name === 'kind' ? Object.keys(KINDS) : uploads.flatMap((u) => u.attrs?.[name]?.values ?? []);

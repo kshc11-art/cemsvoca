@@ -43,6 +43,21 @@ test('새 덱: 첫 제안, 조건과 수, 확인된 값만, 만든 후 홈의 �
   await inSheet(page, '1개 적용').tap();
   await count(page).getByText('1개').waitFor();
   assert.equal(await inSheet(page, '직접 정함').getAttribute('aria-pressed'), 'true');
+  assert.equal(await sheet(page).getByLabel('이름').inputValue(), '영어 단어');
+  // 표현 덱의 조건을 열면 '표현'이 켜져 있고, 조건을 바꾸어도 표현 덱이다.
+  await inSheet(page, '표현').tap();
+  await count(page).getByText('10개').waitFor();
+  await inSheet(page, /조건과 순서/, false).tap();
+  const kinds = sheet(page).getByRole('group', { name: '종류', exact: true }).getByRole('button');
+  await kinds.first().waitFor();
+  assert.deepEqual(await kinds.evaluateAll((list) => list.map((b) => [b.getAttribute('aria-label'), b.getAttribute('aria-pressed')])), [['단어 12', 'false'], ['표현 10', 'true']]);
+  await sheet(page).getByRole('group', { name: '격식' }).getByRole('button', { name: /^중립/ }).tap();
+  await inSheet(page, '8개 적용').tap();
+  assert.equal(await sheet(page).getByLabel('이름').inputValue(), '영어 표현');
+  await inSheet(page, /조건과 순서/, false).tap();
+  await sheet(page).getByRole('group', { name: '표현 종류' }).getByRole('button', { name: /^구동사/ }).tap();
+  await inSheet(page, '4개 적용').tap();
+  assert.equal(await sheet(page).getByLabel('이름').inputValue(), '영어 구동사');
   await inSheet(page, '표현').tap();
   await count(page).getByText('10개').waitFor();
   await sheet(page).getByLabel('이름').fill('여행 표현');

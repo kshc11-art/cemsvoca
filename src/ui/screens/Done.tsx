@@ -58,18 +58,22 @@ export function Done({ day, summary, onMore, onImport, onClose }: Props) {
   );
 }
 
-/** 백업한 지 오래되었을 때의 한 줄. 저장한 후에는 그 자리에 결과를 둔다 */
+/** 백업한 지 오래되었을 때의 한 줄. 알릴 날이 아니면 백업을 만들지 않는다 */
 function BackupLine() {
   const { snapshot } = useAppState();
-  const { save, isWaiting } = useBackup();
   const [first] = useState(() => backupOverdue(snapshot));
+  return first && <BackupOffer {...first} />;
+}
+
+/** 저장한 후에는 그 자리에 결과를 둔다 */
+function BackupOffer({ days, isFirst }: { days: number; isFirst: boolean }) {
+  const { save, isWaiting } = useBackup();
   const [done, setDone] = useState<{ ok: boolean; text: string } | null>(null);
-  if (!first) return null;
   return (
     <>
       <Cut />
       <div className="receipt-act" role="status">
-        <p>{done?.text ?? `${first.isFirst ? '백업 없음 ·' : '마지막 백업 후'} 학습 ${first.days}일`}</p>
+        <p>{done?.text ?? `${isFirst ? '백업 없음 ·' : '마지막 백업 후'} 학습 ${days}일`}</p>
         {!done?.ok && <Button label="백업 저장" variant="secondary" size="sm" isLoading={isWaiting} onClick={() => { void save().then((result) => { if (result) setDone(result); }); }} />}
       </div>
     </>

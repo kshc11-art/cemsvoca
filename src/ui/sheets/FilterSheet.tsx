@@ -32,7 +32,7 @@ function Draft({ isOpen, filter: start, sort: startSort, facets, uploads, count,
   const [f, setF] = useState(start);
   const [sort, setSort] = useState(startSort);
   const [isAll, setAll] = useState(false);
-  const groups = useMemo(() => groupsOf(facets.attrs ?? {}, uploads), [facets.attrs, uploads]);
+  const groups = useMemo(() => groupsOf(facets.attrs ?? {}, uploads, f.attrs), [facets.attrs, uploads, f.attrs]);
   const kept = useRef(0);
   if (isOpen) kept.current = count(f);
   const n = kept.current;

@@ -6,7 +6,7 @@ import { adopt, checkOf, dayOfYmd, lineSentence, makeDeck, removeDeck, type Snap
 import { createApp } from '../../src/ui/app.ts';
 import { applyChanges } from '../../src/ui/changes.ts';
 import { groupsOf as attrGroups, partsOf, registerParts } from '../../src/ui/attrs.ts';
-import { presetsOf, queryText, sortsOf } from '../../src/ui/decks.ts';
+import { presetsOf, queryLabel, queryText, sortsOf } from '../../src/ui/decks.ts';
 import { chipsOf, isPlain, sameFilter, tidy, toggle, toggleAttr } from '../../src/ui/filters.ts';
 import { courseName, dateText, dayOfIso, dayText, examName, farText, isoOf, posName, weekdayText } from '../../src/ui/format.ts';
 import { previewOf } from '../../src/ui/imports.ts';
@@ -83,9 +83,10 @@ const UPLOAD: Upload = {
 test('속성: 그룹의 순서와 값의 순서, 추정과 출처, 답 화면에는 중립이 아닌 격식만', () => {
   const n = { all: 1, sure: 1 };
   const many = Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`v${i}`, n]));
-  const groups = attrGroups({ register: { 중립: n, 격식: n }, cefr: { B1: n, A2: n }, kind: { word: n, expr: n }, sheet: { word: n }, topic: many }, [UPLOAD]);
-  assert.deepEqual(groups.map((g) => [g.label, g.values.map((v) => v.label)]), [['종류', ['단어', '표현']], ['CEFR', ['A2', 'B1']], ['격식', ['격식', '중립']]], '값이 13종인 속성은 뺀다');
+  const groups = attrGroups({ register: { 중립: n, 격식: n }, cefr: { B1: n, A2: n }, kind: { word: n, expr: n }, sheet: { word: n, phrasalverb: n, idiom: n }, topic: many }, [UPLOAD]);
+  assert.deepEqual(groups.map((g) => [g.label, g.values.map((v) => v.label)]), [['종류', ['단어', '표현']], ['표현 종류', ['숙어', '구동사']], ['CEFR', ['A2', 'B1']], ['격식', ['격식', '중립']]], '값이 13종인 속성은 뺀다');
   assert.deepEqual(attrGroups({ topic: { 일상: n }, register: { 중립: n }, medium: { 글: n }, cefr: { B1: n } }, [UPLOAD]).map((g) => g.name), ['cefr', 'medium', 'register', 'topic'], '추정뿐인 격식과 주제는 모르는 속성보다도 뒤다');
+  assert.deepEqual(attrGroups({ kind: { word: n } }, [UPLOAD], { kind: ['word'], sheet: ['idiom'], cefr: ['B1'] }).map((g) => [g.name, g.values.map((v) => [v.v, v.all])]), [['sheet', [['idiom', 0]]], ['cefr', [['B1', 0]]]], '켠 값은 맞는 것이 없어도 끌 수 있게 남는다');
   const attrs = { cefr: { v: 'B1', by: 'source' as const }, priority: { v: 'P1', by: 'calc' as const }, register: { v: '격식', by: 'guess' as const }, list: { v: '가|나', by: 'source' as const } };
   assert.deepEqual(partsOf(attrs, [UPLOAD]).map((p) => [p.text, p.isGuess]), [['P1', false], ['CEFR B1', false], ['가', false], ['나', false], ['격식', true]]);
   assert.deepEqual(partsOf(attrs, [UPLOAD]).slice(0, 2).map((p) => p.from), ['우선순위 · 계산값 · 빈도', 'CEFR · 공개 목록']);
@@ -101,6 +102,11 @@ test('새 덱의 제안: 영어는 표현, 중국어는 자주 쓰는 단어가 
   assert.deepEqual(en[1]!.query, { kind: ['word'], attrs: { priority: ['P1'] } });
   assert.deepEqual(presetsOf('zh-TW', counts, [UPLOAD]).map((p) => p.label), ['자주 쓰는 단어', 'TOCFL 단어', '표현', '시험', '전체']);
   assert.deepEqual(presetsOf('en', { kind: { word: n } }, []).map((p) => [p.label, p.sort]), [['전체', ['file']]], '속성이 없는 자료');
+  // 조건을 바꾼 덱의 이름도 담은 것에서 나온다
+  for (const [query, label] of [
+    [{ kind: ['expr'], attrs: { cefr: ['B2'] } }, '표현'], [{ kind: ['expr'], sheet: ['idiom', 'phrasalverb'] }, '숙어·구동사'], [{ attrs: { list: ['시험'], cefr: ['B2'] } }, '시험'],
+    [{ kind: ['word'], attrs: { priority: ['P2'] } }, '단어'], [{ attrs: { tocfl: ['L1'] } }, 'TOCFL 단어'], [{ kind: ['word', 'expr'] }, '단어'], [{}, '단어'],
+  ] as const) assert.equal(queryLabel(query as Parameters<typeof queryLabel>[0], [UPLOAD]), label);
   assert.deepEqual(sortsOf('en', { ...counts, cefr: { A1: n } }, ['file']).map((s) => s.label), ['우선순위순', 'CEFR순', '파일순']);
   assert.equal(queryText({ query: { lang: 'en', kind: ['expr'], attrs: { cefr: ['A2', 'B1'] }, sure: true }, sort: ['file'] }, [UPLOAD]), '표현 · CEFR A2, CEFR B1 · 확인된 값만 · 파일순');
   assert.equal(queryText({ query: { lang: 'en', attrs: { cefr: ['A1', 'A2', 'B1'] } }, sort: ['cefr'] }, [UPLOAD]), 'CEFR 전체 · CEFR순');

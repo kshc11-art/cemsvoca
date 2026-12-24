@@ -105,7 +105,7 @@ export function Settings() {
           <h2>자료</h2>
           <List hasDividers className="set-list">
             <ListItem label="가져오기" description={said('import') ?? '대화, 단어, 엑셀'} onClick={onImport} />
-            {uploads.map((u) => <ListItem key={u.id} label={<span data-learn>{u.name}</span>} description={`${langName(u.lang)} ${num(rowsIn(u))}`} onClick={() => setRemoving({ upload: u, isOpen: true })} />)}
+            {uploads.map((u) => <ListItem key={u.id} label={<span data-learn>{u.name}</span>} description={`${langName(u.lang)} ${num(u.stored ?? 0)}`} onClick={() => setRemoving({ upload: u, isOpen: true })} />)}
           </List>
           <div role="status" className="set-report">
             {report && <span className="vh">{report.text}</span>}
@@ -128,8 +128,6 @@ export function Settings() {
     </>
   );
 }
-
-const rowsIn = (u: Upload) => u.sheets.reduce((n, s) => n + s.rows, 0);
 
 const backupDay = (iso: string) => {
   const ms = Date.parse(iso);

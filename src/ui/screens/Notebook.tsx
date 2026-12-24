@@ -36,7 +36,7 @@ export function Notebook() {
   const full: Filter = useMemo(() => tidy({ ...filter, q: typed }), [filter, typed]);
   const { rows, counts, facets } = useMemo(() => notebook(snapshot, recent, full, sort, now), [snapshot, recent, full, sort, now]);
   const missed = useMemo(() => notebook(snapshot, recent, { recent: 'missed' }, 'due', now).rows.length, [snapshot, recent, now]);
-  const found = useLibrary(uploads.length > 0 ? typed : '', rows);
+  const found = useLibrary(uploads.length > 0 ? typed : '');
   const langs = useMemo(() => new Map(snapshot.packs.flatMap((p) => p.items.map((it) => [it.id, p.lang] as const))), [snapshot.packs]);
   const save = (next: Filter, nextSort: Sort = sort) => app.saveSettings({ notebook: { filter: tidy({ ...next, q: undefined }), sort: nextSort } });
   const chipRow = useRef<HTMLDivElement>(null);
@@ -178,10 +178,12 @@ function NotebookRow({ row, lang, today, onOpen, canResume, onResume, place }: R
 const LIB_SHOWN = 20;
 const SLOW_MS = 200;
 
-/** 자료실에서 찾은 단어. 표현장에 이미 나온 말은 뺀다. 첫 검색은 자료실을 모두 읽어 0.3초를 넘을 수 있다 */
-function useLibrary(q: string, met: Row[]): { list: LibEntry[] | null; text: string; isSlow: boolean } {
+/** 자료실에서 찾은 단어. 이미 만난 말은 켠 필터와 관계없이 뺀다. 첫 검색은 자료실을 모두 읽어 0.3초를 넘을 수 있다 */
+function useLibrary(q: string): { list: LibEntry[] | null; text: string; isSlow: boolean } {
   const app = useApp();
-  const { snapshot } = useAppState();
+  const { snapshot, now } = useAppState();
+  const isOn = q !== '';
+  const met = useMemo(() => (isOn ? notebook(snapshot, [], {}, 'recent', now).rows : []), [isOn, snapshot, now]);
   const [found, setFound] = useState<{ q: string; list: LibEntry[] } | null>(null);
   const [isSlow, setSlow] = useState(false);
   useEffect(() => {

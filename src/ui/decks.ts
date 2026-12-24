@@ -1,6 +1,6 @@
 // 새 덱의 제안과 이름, 덱의 조건을 읽는 말.
 import type { Deck, DeckQuery, Lang, Upload } from '../engine/index.ts';
-import { attrName, fullName, type Counts } from './attrs.ts';
+import { attrName, fullName, valueName, type Counts } from './attrs.ts';
 import { langName } from './format.ts';
 
 export type Preset = { key: string; label: string; query: Pick<DeckQuery, 'kind' | 'attrs'>; sort: string[] };
@@ -24,6 +24,15 @@ export function presetsOf(lang: Lang, counts: Counts, uploads: Upload[]): Preset
   const lists = valuesOf('list', counts, uploads).map((v): Preset => ({ key: `list:${v}`, label: v, query: { attrs: { list: [v] } }, sort: byPriority }));
   const all: Preset = { key: 'all', label: '전체', query: {}, sort: byPriority };
   return [...(isZh ? [...common, ...exams, ...expr] : [...expr, ...common]), ...lists, all];
+}
+
+/** 조건을 직접 바꾼 덱의 이름: 표현의 종류, 목록, 급수, 단어나 표현 가운데 먼저 있는 것 */
+export function queryLabel({ kind, sheet, attrs = {} }: Pick<DeckQuery, 'kind' | 'sheet' | 'attrs'>, uploads: Upload[]): string {
+  if (sheet?.length) return sheet.map((v) => valueName('sheet', v)).join('·');
+  if (attrs.list?.length === 1) return attrs.list[0]!;
+  const exam = ['tocfl', 'hsk'].find((name) => attrs[name]?.length);
+  if (exam && kind?.join() !== 'expr') return `${attrName(exam, uploads)} 단어`;
+  return valueName('kind', kind?.length === 1 ? kind[0]! : 'word');
 }
 
 export const deckName = (lang: Lang, label: string): string => `${langName(lang)} ${label}`;

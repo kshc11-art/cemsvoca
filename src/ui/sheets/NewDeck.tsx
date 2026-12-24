@@ -10,7 +10,7 @@ import type { DeckQuery, Lang } from '../../engine/index.ts';
 import { deckQuery, deckStatus, makeDeck } from '../../engine/index.ts';
 import { todayIn, useApp, useAppState } from '../app.ts';
 import { groupsOf, GROUPS_FIRST, type Counts } from '../attrs.ts';
-import { deckName, presetsOf, sortsOf, type Preset } from '../decks.ts';
+import { deckName, presetsOf, queryLabel, sortsOf, type Preset } from '../decks.ts';
 import type { Members } from '../feed.ts';
 import { farText, langName, num } from '../format.ts';
 import { DateField } from '../parts/DateField.tsx';
@@ -43,7 +43,7 @@ export function NewDeck({ isOpen, lang: first, onBack, onClose }: Props) {
   // 언어를 바꾼 직후에는 앞 언어의 수가 남아 있지 않게 한다.
   const total = draft ? members?.ids.length ?? null : null;
   const own = presets.find((p) => p.key === draft?.key);
-  const shownName = name ?? deckName(lang, own?.label ?? '단어');
+  const shownName = name ?? deckName(lang, own?.label ?? queryLabel(draft?.query ?? {}, uploads));
   const status = useMemo(() => {
     if (!members || !query) return null;
     return deckStatus(snapshot, { id: 'new', name: '', kind: 'words', on: true, order: 0, createdDay: today, query, ...(target !== undefined && { targetDay: target }) }, members, now);
@@ -111,13 +111,13 @@ function Conditions({ isOpen, lang, draft, total, isSlow, onChange, onBack, onCl
   const { query, sort } = draft;
   const counts = useCounts(deckQuery({ lang, ...query }));
   const [isAll, setAll] = useState(false);
-  const groups = useMemo(() => (counts ? groupsOf(counts, uploads, lang) : []), [counts, uploads, lang]);
+  const groups = useMemo(() => (counts ? groupsOf(counts, uploads, { kind: query.kind, sheet: query.sheet, ...query.attrs }) : []), [counts, uploads, query]);
   const chosen = (name: string): string[] => (name === 'kind' ? query.kind : name === 'sheet' ? query.sheet : query.attrs?.[name]) ?? [];
   const toggle = (name: string, v: string) => {
     const list = chosen(name);
     const next = list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
     if (name === 'kind') onChange({ query: { ...query, kind: next as DeckQuery['kind'] } });
-    else if (name === 'sheet') onChange({ query: { ...query, sheet: next, kind: undefined } });
+    else if (name === 'sheet') onChange({ query: { ...query, sheet: next } });
     else onChange({ query: { ...query, attrs: { ...query.attrs, [name]: next } } });
   };
   const sorts = counts ? sortsOf(lang, counts, sort) : [];
