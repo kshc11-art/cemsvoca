@@ -8,7 +8,7 @@ import { buildReview } from './review.ts';
 import { holdsOnMiss, log, reviewGrade, saidOtherwise } from './grading.ts';
 import { selection, statusOf } from './notebook.ts';
 import { cardKey, keyOf, lastByKey, must } from './util.ts';
-import { STEP_MAX_SECS } from './constants.ts';
+import { REVIEW_STEP_MAX_SECS } from './constants.ts';
 
 export const PRACTICE_SCREENS = 10;
 const PLAN_MAX = 200;
@@ -130,7 +130,7 @@ export function practiceDispatch(p0: PracticeState, e: PracticeEvent, c: Clock):
   else {
     const screen = must(p.screens[p.at]);
     if (e.type !== 'flag' && (e.type === 'produce') !== (screen.dir === 'produce')) return p0;
-    extra.secs += Math.min(STEP_MAX_SECS, stay / 1000);
+    extra.secs += Math.min(REVIEW_STEP_MAX_SECS, stay / 1000);
     extra.screens++;
     p.record.usedRefs = [...new Set([...(p.record.usedRefs ?? []), screen.sentence.ref])];
     if (e.type === 'flag') p.changes.flags.push({ sentenceRef: screen.sentence.ref, at: c.ms, kind: 'odd', resolved: false });

@@ -27,3 +27,5 @@ export const LINE_SECS = 45;
 export const FORECAST_DAYS = 14;
 // 화면 하나에 머문 시간으로 세는 상한. 닫았다 다시 연 사이의 시간이 구간 시간에 들어가지 않게 한다
 export const STEP_MAX_SECS = 300;
+// 복습 화면은 길어야 36초로 잡은 화면이다. 300초면 한 번 멈춘 것이 10분 과정의 복습 상한(240초)을 다 쓴다
+export const REVIEW_STEP_MAX_SECS = 60;

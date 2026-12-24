@@ -214,11 +214,11 @@ test('5.4 실제 시간이 상한에 닿으면 진행 중인 화면까지만 하
   w.s.progress = [blankProgress(packs[0]!.id, { status: 'done', step: 'END', startedDay: T - 9, endedDay: T - 8, days: 2, heardDay: T - 1, tryouts: { T1: { day: 1, result: 'ok' }, T2: { day: 1, result: 'ok' }, T3: { day: 1, result: 'ok' } } })];
   w.s.days = [dayRec(T - 1)];
   w.s.cards = packs[0]!.items.map((it, i) => ({ itemId: it.id, dir: 'listen', status: 'active', evidenceAt: [T - 9], s: 2 + i, d: 5, dueDay: T, lastDay: T - 2, reps: 2, lapses: 0, shown: {} }));
-  const slow: Learner = (step, d) => (step.kind === 'review' ? { e: { type: 'review', missed: [], replayed: false }, secs: 100 } : ace(step, d));
+  const slow: Learner = (step, d) => (step.kind === 'review' ? { e: { type: 'review', missed: [], replayed: false }, secs: 60 } : ace(step, d));
   const r = runDay(w, T, slow);
   const shown = r.steps.filter((s) => s.kind === 'review').length;
   assert.equal(r.d.cap, 240);
-  assert.equal(shown, 3, '200초에서 시작한 세 번째 화면까지');
+  assert.equal(shown, 4, '180초에서 시작한 네 번째 화면까지');
   assert.ok(r.d.screens.length > shown);
   assert.equal(w.s.days.at(-1)!.done, true);
   const left = w.s.cards.filter((c) => c.dueDay! <= T).length;
