@@ -2,6 +2,7 @@
 // 책의 이름과 자료의 모양도 판단.txt의 [자료]에 있고 이 코드에는 없다. 다음 과를 더하는 방법, 남은 일, 자료의 결함은 그 파일의 맨 위에 있다.
 // 정하지 않은 것이 있으면 물음만 내고 아무 파일도 쓰지 않는다. 두 번 실행해도 같은 파일이다.
 // 실행(Node 22.18 이상): node tools/textbook.ts <비공개 저장소의 폴더> [--보기] [--세기]
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -52,7 +53,7 @@ const book = {
 const lessonNo = (id: string): number => { const [, volume, lesson] = /^[A-Z]+(\d)-L(\d\d)/.exec(id)!; return Number(volume) * 100 + Number(lesson); };
 const lessonOf = (id: string) => id.split('-').slice(0, 2).join('-');
 const grammarOf = (id: string) => id.split('-').slice(0, 3).join('-');
-const judged = { dialogues: new Map<string, Dialogue>(), senses: [] as Sense[], names: new Map<string, { read: string; ko: string }>(), patterns: [] as Pattern[], bad: new Map<string, string>(), exampleKo: new Map<string, { old: string; now: string }>(), glyphs: [] as [string, string][], koRules: [] as { zh: string; old: string; now: string; unless?: string }[] };
+const judged = { dialogues: new Map<string, Dialogue>(), senses: [] as Sense[], names: new Map<string, { read: string; ko: string }>(), patterns: [] as Pattern[], bad: new Map<string, string>(), exampleKo: new Map<string, { old: string; now: string }>(), glyphs: [] as [string, string][], moved: [] as { pack: string; old: string; now: string }[], koRules: [] as { zh: string; old: string; now: string; unless?: string }[] };
 const asks: string[] = [];
 const notes: string[] = [];
 const broken = (no: number, text: string): never => {
@@ -122,6 +123,10 @@ function readJudgements(): void {
     else if (section === '번역 맞춤') judged.koRules.push({ zh: c[0]!, old: c[1]!, now: c[2]!, ...(c[3] && { unless: c[3] }) });
     else if (section === '표기') judged.glyphs.push([c[0]!, c[1]!]);
     else if (section === '예문 번역') judged.exampleKo.set(c[0]!, { old: c[1]!, now: c[2]! });
+    else if (section === '바뀐 ID') {
+      if (c.length < 4 || c.some((x) => !x)) broken(i + 1, '바뀐 ID는 `묶음 | 옛 ID(대화 전체이면 전체) | 새 ID 또는 없음 | 까닭`');
+      judged.moved.push({ pack: c[0]!, old: c[1]!, now: c[2]! });
+    }
     else broken(i + 1, `모르는 묶음: ${section}`);
   });
   if (!book.title || !book.code || !book.seed || !book.out) broken(0, '[자료]에 책, 대화와 단어표, 내보낼 파일이 필요');
@@ -866,6 +871,39 @@ function addExamples(lesson: string, seen: Map<string, Item>, spent: Set<string>
 }
 
 // ── 내보내기와 보고 ─────────────────────────────────────
+/**
+ * 이미 내보낸 대화: 비공개 저장소에 커밋된 파일. 커밋하기 전에 고쳐 가며 만든 것은 아직 아무에게도 가지 않았다.
+ * git의 폴더가 아니면 놓여 있는 파일이 내보낸 것이다
+ */
+function givenPacks(): Pack[] {
+  const git = (...args: string[]) => spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  const file = offeredPath(root, book.out);
+  const text = git('rev-parse', '--verify', 'HEAD').status === 0 ? git('show', `HEAD:./${path.relative(root, file)}`).stdout : existsSync(file) ? readFileSync(file, 'utf8') : '';
+  return text ? JSON.parse(text).packs : [];
+}
+
+/**
+ * 내보낸 대화에서 없어진 ID. 앱의 카드와 기록이 ID에 붙어 있어, 말없이 빼면 복습하던 카드가 물을 문장을 잃고 표현장에서도 보이지 않는다.
+ * 앞의 대화나 내장 대화에도 있는 것은 묻지 않는다: 그 대화를 이미 시작했으므로 카드의 문장이 남는다. 이름은 카드가 되지 않는다
+ */
+function lostIds(packs: Pack[]): string[] {
+  const bare = (id: string) => id.replace(/^zh:/, '');
+  return givenPacks().flatMap((given): string[] => {
+    const now = packs.find((p) => p.id === given.id);
+    const said = (old: string) => judged.moved.find((m) => m.pack === given.id && m.old === old);
+    if (!now) return said('전체') ? [] : [`대화 ${given.id}이 없어짐(항목 ${given.items.length}개의 ID). 되돌리거나 [바뀐 ID]에 기재: ${given.id} | 전체 | 없음 | 까닭`];
+    const here = new Set([...builtinItems.keys(), ...packs.filter((p) => p.order <= now.order).flatMap((p) => p.items.map((it) => it.id))]);
+    return given.items.filter((it) => !it.name && !here.has(it.id)).flatMap((it): string[] => {
+      const id = bare(it.id);
+      const to = said(id)?.now;
+      if (to === '없음' || (to && now.items.some((x) => bare(x.id) === to))) return [];
+      if (to) return [`[바뀐 ID] ${given.id} | ${id}: 새 ID ${to}이 그 대화에 없음`];
+      const like = now.items.filter((x) => x.lemma === it.lemma && !given.items.some((y) => y.id === x.id)).map((x) => bare(x.id));
+      return [`${given.id}에서 ${id}(${it.ko})이 없어짐. 앱의 카드가 이 ID에 붙어 있음. 되돌리거나 [바뀐 ID]에 기재: ${given.id} | ${id} | ${like.join(' 또는 ') || '새 ID 또는 없음'} | 까닭`];
+    });
+  });
+}
+
 function finish(): void {
   for (const [lemma, { ask, where }] of used) if (where.some((w) => /-D\d/.test(w))) asks.push(`단어 ${lemma} (${uniq(where).filter((w) => /-D\d/.test(w)).slice(0, 4).join(', ')}): ${ask}`);
   if (asks.length) {
@@ -874,6 +912,11 @@ function finish(): void {
     process.exit(2);
   }
   const packs = made.map((m) => m.pack);
+  const lost = lostIds(packs);
+  if (lost.length) {
+    console.log(`정할 것 ${lost.length}\n${lost.map((a) => `- ${a}`).join('\n')}`);
+    process.exit(2);
+  }
   // 등록부: 한 번 낸 항목과 묶음의 버전. 내용이 바뀌면 rev를 올리고, 뺀 것도 지우지 않는다
   const file = here('등록부.json');
   const reg: { items: Record<string, Row>; packs: Record<string, Row> } = existsSync(file) ? read(file) : { items: {}, packs: {} };
@@ -1053,7 +1096,7 @@ function report(packs: Pack[], warnings: string[], raised: string[], alone: { p:
   const sum = (f: (d: Dialogue) => number) => ds.reduce((n, d) => n + f(d), 0);
   const kinds: Record<string, number> = {
     표기: judged.glyphs.length, 조각과제목: sum((d) => d.pieces.length), 사람: sum((d) => d.speakers.length), '단어의 뜻': judged.senses.length, '줄의 뜻': sum((d) => d.senses.length), 이름: judged.names.size, 문형: judged.patterns.length,
-    고침: sum((d) => d.fixes.length) + judged.koRules.length + judged.exampleKo.size, 복원: sum((d) => d.restore.length), 나눔: sum((d) => d.seg.length), '문형 아님': sum((d) => d.drop.length), '새 상황': sum((d) => d.tryouts.length), '쓰지 않는 예문': judged.bad.size,
+    고침: sum((d) => d.fixes.length) + judged.koRules.length + judged.exampleKo.size, 복원: sum((d) => d.restore.length), 나눔: sum((d) => d.seg.length), '문형 아님': sum((d) => d.drop.length), '새 상황': sum((d) => d.tryouts.length), '쓰지 않는 예문': judged.bad.size, '바뀐 ID': judged.moved.length,
   };
   console.log(`판단 ${Object.values(kinds).reduce((a, b) => a + b, 0)}: ${Object.entries(kinds).map(([k, n]) => `${k} ${n}`).join(', ')}. 번역을 맞춘 문장 ${uniq(koChanged).length}`);
   if (flags.has('--보기')) for (const p of packs) show(p);
