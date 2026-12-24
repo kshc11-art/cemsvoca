@@ -126,6 +126,8 @@ function takeBack(d: DayState, c: Clock, pack: Pack, line: Line, r: Range[], kee
   }
   // 카드가 남으면 항목도 남는다: 글에서 빠진 사전·직접 넣은 뜻의 카드가 남아 있으면(다른 글에서 생긴 카드, 쉬게 해 되돌리지 못한 카드) 항목을 묶음 밖에 둔다
   for (const item of dropped) {
+    // 자료실에서 올라와 만난 항목은 이미 저장되어 있다. 글이 든 것은 새 자료가 고치기 전의 뜻일 수 있다
+    if (item.by === 'library' && item.met !== undefined) continue;
     if (Object.values(d.cards).some((k) => k.itemId === item.id) || d.elsewhere?.some((k) => k.startsWith(`${item.id}|`))) (d.changes.items ??= []).push({ ...item, lang: item.lang ?? pack.lang });
   }
   if (any) (d.changes.packs ??= []).push(pack);

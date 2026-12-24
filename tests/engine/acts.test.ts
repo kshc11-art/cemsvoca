@@ -536,3 +536,64 @@ test('제외한 문장은 그 글을 지운 뒤에도 제외되어 있다', () =
   const r = runDay(w, DAY, ace);
   assert.equal(r.steps.some((s) => s.kind === 'review' && s.screen.sentence.ref === kept.id), false);
 });
+
+test('제외한 문장이 있는 말의 글을 지우면 제외하지 않은 문장이나 자료실의 예문이 남아 복습이 이어진다', () => {
+  const pickAt = (w: World, line: number) => {
+    const id = w.s.packs[0]!.id;
+    const pack = w.s.packs[0]!;
+    if (!pack.items.some((it) => it.id === 'en:harbour:d1')) pack.items.push({ id: 'en:harbour:d1', rev: 1, kind: 'word', lemma: 'harbour', ko: '항구', by: 'dict', lang: 'en', met: DAY - 3 });
+    const a = pack.lines[line]!.text.indexOf('harbour');
+    pack.lines[line]!.spans.push({ item: 'en:harbour:d1', r: [[a, a + 7]] });
+    return `${id}/${pack.lines[line]!.id}`;
+  };
+  const started = (w: World) => w.s.progress.push({ packId: w.s.packs[0]!.id, status: 'done', step: 'END', days: 1, lookups: 1, relookups: 0, metTokens: 0, tokens: 0, wpm: [], marked: [], tryouts: {}, roles: {}, startedDay: DAY - 3, endedDay: DAY - 3 });
+  const card = (itemId: string, srcRef: string): Card => ({ itemId, dir: 'read', status: 'active', evidenceAt: [DAY - 3], srcRef, s: 5, d: 5, dueDay: DAY, lastDay: DAY - 2, reps: 2, lapses: 0, shown: {} });
+  const asked = (w: World, id: string) => runDay(w, DAY, ace).steps.some((s) => s.kind === 'review' && s.screen.targets.some((t) => t.item.id === id));
+  // 두 줄에 있는 말, 첫 줄을 제외
+  const two = reading();
+  paste(two, TEXT1, 0, DAY - 3);
+  const one = pickAt(two, 0);
+  pickAt(two, 1);
+  started(two);
+  two.s.cards.push(card('en:harbour:d1', one));
+  two.s.flags.push({ sentenceRef: one, at: 1, kind: 'odd', resolved: false });
+  save(two, removeText(two.s, two.s.packs[0]!.id, at(DAY, 1)));
+  assert.ok(two.s.variants.some((v) => v.item === 'en:harbour:d1' && !two.s.flags.some((f) => f.sentenceRef === v.id && !f.resolved)));
+  assert.ok(asked(two, 'en:harbour:d1'), '남은 문장으로 묻는다');
+  // 글의 한 줄에만 있고 자료실의 예문이 글 안에 있는 표현
+  const phrase = reading();
+  paste(phrase, TEXT1, 0, DAY - 3);
+  const pack = phrase.s.packs[0]!;
+  const up = promote({ ...row('long grey quay', '긴 회색 부두'), id: 'en:long grey quay:ue1', kind: 'expr', ex: [{ text: 'They walked along the long grey quay after dinner.' }] }, '', DAY - 3);
+  const line = pack.lines.find((l) => l.text.includes('long grey quay'))!;
+  const a = line.text.indexOf('long grey quay');
+  pack.items.push(up.item);
+  (pack.variants ??= []).push(...up.variants);
+  line.spans.push({ item: up.item.id, r: [[a, a + 14]] });
+  started(phrase);
+  phrase.s.cards.push(card(up.item.id, `${pack.id}/${line.id}`));
+  phrase.s.flags.push({ sentenceRef: `${pack.id}/${line.id}`, at: 1, kind: 'odd', resolved: false });
+  save(phrase, removeText(phrase.s, pack.id, at(DAY, 1)));
+  assert.ok(asked(phrase, up.item.id), '자료실의 예문으로 묻는다');
+});
+
+test('뜻을 거두어도 새 자료에서 고쳐진 뜻이 글에 남은 옛 뜻으로 돌아가지 않는다', () => {
+  const w = reading();
+  // 두 글 모두 그 말을 배우기 전에 넣었다. 첫 글에서 선택해 배웠고, 그 뒤 새 자료가 뜻을 고쳤다(글이 든 것은 옛 뜻이다)
+  const a = paste(w, TEXT1, 0, DAY - 5);
+  // 그 사이에 다른 글 넷을 읽어, 오늘의 하루는 첫 글과 그 말을 싣지 않는다
+  const between = ['first', 'second', 'third', 'fourth'].map((n, i) => paste(w, `The street was quiet on the ${n} morning and nobody came to the shop before noon. We sat outside and watched the clouds for a long time.`, i + 1, DAY - 5));
+  paste(w, TEXT2, 0, DAY - 4);
+  const card = learned(w, row('harbour', '항만'));
+  const stored = w.s.items.find((it) => it.id === card.itemId)!;
+  a.items.push({ ...stored });
+  const at0 = a.lines[0]!.text.indexOf('harbour');
+  a.lines[0]!.spans.push({ item: stored.id, r: [[at0, at0 + 7]] });
+  [a, ...between].forEach((p, i) => w.s.progress.push({ packId: p.id, status: 'done', step: 'END', days: 1, lookups: 1, relookups: 0, metTokens: 0, tokens: 0, wpm: [], marked: [], tryouts: {}, roles: {}, startedDay: DAY - 9 + i, endedDay: DAY - 9 + i }));
+  Object.assign(stored, { ko: '항구', rev: stored.rev + 1 });
+  const h = hand(w);
+  assert.equal(h.d.items[stored.id], undefined);
+  assert.ok(h.pick(0, 'harbour'));
+  assert.ok(h.unpick(0, 'harbour'));
+  assert.equal(w.s.items.find((it) => it.id === stored.id)!.ko, '항구');
+});
