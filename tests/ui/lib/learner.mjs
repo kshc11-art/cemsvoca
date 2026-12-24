@@ -34,7 +34,7 @@ export async function step(page, plan = {}) {
     case 'front': await press(page, '답 보기'); return at;
     case 'review': await plan.miss?.(page); await press(page, '다음'); return at;
     case 'judge': await page.locator('.results-row button').nth(plan.judge ?? -1).tap(); return at;
-    case 'listen': await page.locator('.frame-foot button').filter({ hasNotText: /듣기|멈춤/ }).or(button(page, '이어 따라 말하기')).first().tap(); return at;
+    case 'listen': await page.locator('.frame-foot button').filter({ hasNotText: /듣기|멈춤|느리게/ }).or(button(page, '이어 따라 말하기')).first().tap(); return at;
     case 'questions': {
       const answers = { '손님이 주문한 것은 무엇입니까?': 1, '값은 얼마입니까?': 0, '점원이 손님에게 정해 달라고 한 것은 무엇입니까?': 2 };
       const text = await page.locator('.question').textContent();

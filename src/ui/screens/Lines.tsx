@@ -8,7 +8,7 @@ import type { DayMove } from '../app.ts';
 import { langName } from '../format.ts';
 import { Frame } from '../parts/Frame.tsx';
 import { Gloss, nextNote, openPiece, type Opened } from '../parts/Gloss.tsx';
-import { BlankTurn, PastTurn, PlayIcon, SoundNote, Speaker, Turns } from '../parts/Turns.tsx';
+import { BlankTurn, PastTurn, PlayIcon, Slow, SoundNote, Speaker, Turns } from '../parts/Turns.tsx';
 import { Words } from '../parts/Words.tsx';
 import { sound, soundTrouble, useSound } from '../sound.ts';
 import { StepTop } from './StepTop.tsx';
@@ -33,8 +33,9 @@ export function Lines({ day, pack, at, level, send, onLeave }: Props) {
     <Frame
       step={line.id} className="frame-lines" top={<StepTop pack={pack} name="줄 보기" at={[at + 1, pack.lines.length]} onLeave={onLeave} />}
       foot={
-        <div className="foot-pair">
+        <div className="foot-pair" data-slow>
           <IconButton label={now.playing ? '멈춤' : '줄 듣기'} icon={<PlayIcon isPlaying={now.playing} />} size="lg" variant="secondary" onClick={() => sound.toggle(key, line.text, pack.lang)} />
+          <Slow size="lg" onPlay={() => sound.slow(key, line.text, pack.lang)} />
           <Button label={isLast ? '따라 말하기' : '다음 줄'} size="lg" variant="primary" width="100%" onClick={() => send({ type: 'next' })} />
         </div>
       }

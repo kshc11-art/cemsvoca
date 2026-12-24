@@ -121,6 +121,14 @@ button.word:active { background: var(--color-accent-muted); }
 .round[data-on] { background: var(--color-accent); color: var(--color-on-accent); }
 .round[data-recording] { color: var(--color-text-error); animation: pulse 1.6s ease-in-out infinite; }
 .round-label { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
+.round-pair { display: grid; grid-template-columns: repeat(2, minmax(84px, auto)); place-items: center; gap: 10px 20px; }
+.round-pair .round + .round { inline-size: 64px; block-size: 64px; }
+.round b { font-size: min(var(--font-size-base), 20px); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* 소리 단추와 [느리게]. 배우는 글자 곁에서는 글자보다 옅게 둔다 */
+.slow { color: var(--color-text-secondary); font-weight: 500; }
+.speak { display: flex; align-items: center; color: var(--color-icon-accent); }
+.speak[data-down] { flex-direction: column; align-items: flex-end; }
 @keyframes pulse {
   50% { box-shadow: inset 0 0 0 1px var(--color-error), 0 0 0 10px var(--color-error-muted); }
 }

@@ -11,6 +11,7 @@ import { AiMark, AttrLine, Cautions } from '../parts/Attrs.tsx';
 import { Frame, Progress, Title, TopBar } from '../parts/Frame.tsx';
 import type { Mark } from '../parts/pieces.ts';
 import { Results } from '../parts/Results.tsx';
+import { Slow } from '../parts/Turns.tsx';
 import { Words } from '../parts/Words.tsx';
 import { sound, soundTrouble, useSound } from '../sound.ts';
 import { Front } from './Review.tsx';
@@ -23,14 +24,16 @@ export function Check({ day, step, onAnswer, onLeave }: Props) {
   const [isOpen, setOpen] = useState(false);
   const key = `check:${entry.id}`;
   const heard = useSound(key);
-  const play = () => sound.play(key, sentence.text, sentence.lang);
+  const said = [key, sentence.text, sentence.lang] as const;
+  const play = () => sound.play(...said);
+  const playSlow = () => sound.slow(...said);
   const marks = useMemo<Mark[]>(() => sentence.spans.map((sp) => ({ key: item.id, ranges: sp.r, state: 'key' })), [sentence, item.id]);
   const top = (
     <TopBar leave={{ label: '홈으로', onPress: onLeave }} end={<span className="count">{index + 1}번째</span>}>
       <Progress index={progressOf(day)} total={100} label="단어 확인" />
     </TopBar>
   );
-  if (!isOpen) return <Front step={`${key}:front`} top={top} sentence={sentence} marks={marks} dir={isHeard(step) ? 'listen' : 'read'} heard={heard} onPlay={play} onOpen={() => setOpen(true)} />;
+  if (!isOpen) return <Front step={`${key}:front`} top={top} sentence={sentence} marks={marks} dir={isHeard(step) ? 'listen' : 'read'} heard={heard} onPlay={play} onSlow={playSlow} onOpen={() => setOpen(true)} />;
 
   const trouble = soundTrouble(heard, langName(sentence.lang));
   return (
@@ -46,7 +49,10 @@ export function Check({ day, step, onAnswer, onLeave }: Props) {
       <div className="check-card">
         <div className="check-word">
           <p data-learn><span className="due-lemma" lang={langTag(entry.lang)}>{item.lemma}</span> <span className="due-read">{item.read}</span></p>
-          <IconButton label="문장 듣기" icon={<Icon name="sound" />} variant="ghost" size="sm" onClick={play} />
+          <div className="speak">
+            <Slow onPlay={playSlow} />
+            <IconButton label="문장 듣기" icon={<Icon name="sound" />} variant="ghost" size="sm" onClick={play} />
+          </div>
         </div>
         <p className="check-ko" data-learn>{item.ko}</p>
         <AttrLine parts={answerParts(attrsOf(item), snapshot.uploads ?? [])} />

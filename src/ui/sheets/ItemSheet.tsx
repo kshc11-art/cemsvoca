@@ -12,6 +12,7 @@ import { Icon } from '../icons.tsx';
 import { AiMark, AttrButtons, Cautions } from '../parts/Attrs.tsx';
 import { Curve, Intervals } from '../parts/Curve.tsx';
 import { Fact, Facts } from '../parts/Facts.tsx';
+import { Slow } from '../parts/Turns.tsx';
 import { sound, soundTrouble, useSound } from '../sound.ts';
 import { Sheet } from './Sheet.tsx';
 
@@ -230,7 +231,10 @@ function Use({ sentence, from, isExample, isAi }: { sentence: Sentence; from: st
         {(sentence.ko || isAi) && <p className="use-ko"><span data-learn>{sentence.ko}</span>{isAi && <AiMark />}</p>}
         {(!isExample || trouble) && <p className="use-from">{from ? <span lang={langTag(sentence.lang)} data-learn>{from}</span> : !isExample && '바꾼 문장'}{trouble && ` · ${trouble}`}</p>}
       </div>
-      <IconButton label={now.playing ? '멈춤' : '문장 듣기'} icon={<Icon name={now.playing ? 'stop' : 'sound'} />} variant="ghost" size="sm" onClick={() => sound.toggle(key, sentence.text, sentence.lang)} />
+      <div className="speak" data-down>
+        <IconButton label={now.playing ? '멈춤' : '문장 듣기'} icon={<Icon name={now.playing ? 'stop' : 'sound'} />} variant="ghost" size="sm" onClick={() => sound.toggle(key, sentence.text, sentence.lang)} />
+        <Slow onPlay={() => sound.slow(key, sentence.text, sentence.lang)} />
+      </div>
     </li>
   );
 }

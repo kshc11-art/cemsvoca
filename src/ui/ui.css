@@ -95,6 +95,9 @@ button.word, .due-main, .option, .leader, .round, .turn-text, .nb-row > button:f
 
 .foot-stack { display: grid; gap: 4px; }
 .foot-pair { display: grid; grid-template-columns: auto 1fr; gap: 12px; }
+.foot-pair[data-slow] { grid-template-columns: auto auto 1fr; gap: 6px; }
+.foot-pair[data-end] { grid-template-columns: 1fr auto; gap: 4px; }
+.foot-pair .slow { padding-inline: 12px; }
 
 .topbar {
   flex: none;
