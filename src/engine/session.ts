@@ -3,7 +3,7 @@ import { REVIEW_STEP_MAX_SECS, STEP_MAX_SECS } from './constants.ts';
 import { cardKey, fromText, guardRemovals, keyOf, lastByKey, lineRef, must } from './util.ts';
 import { lineSentence } from './sentences.ts';
 import { gloss } from './candidates.ts';
-import { OutsideCard, evidence, putCard, reviewGrade, saidOtherwise, tryoutOk, tryoutOther } from './grading.ts';
+import { OutsideCard, evidence, evidenceWithUndo, putCard, undoEvidence, reviewGrade, saidOtherwise, tryoutOk, tryoutOther } from './grading.ts';
 import { completeStage, current, hasWork, isReadStage, liveTargets, ownLines, settle } from './lesson.ts';
 import { readEvent } from './readday.ts';
 import { emptyChanges } from './plan.ts';
@@ -60,6 +60,8 @@ function apply(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
     return true;
   }
   if (d.phase === 'check') return checkEvent(d, e, c) && advance(d);
+  // 잘못 연 뜻 되돌리기: 화면은 그대로이고 카드와 기록만 바뀐다
+  if (e.type === 'undo') return undoEvidence(d, c, keyOf(e.itemId, e.dir)) && (d.seq++, true);
   return d.phase === 'review' ? review(d, e, c, stayMs) : lesson(d, e, c);
 }
 
@@ -147,7 +149,18 @@ function lookup(d: DayState, c: Clock, sentence: Sentence, e: Ev<'lookup'>, dir:
   const fresh = shown.filter((g) => g.candidate && !d.looked.includes(g.item.id));
   if (!shown.length || (!fresh.length && d.looked.includes(tapKey(e.itemId)))) return false;
   d.looked.push(...new Set([tapKey(e.itemId), ...fresh.map((g) => g.item.id)]));
-  for (const g of fresh) evidence(d, c, g.item.id, dir, 3, sentence.ref, 'lookup');
+  // 오늘 지운 글의 문장에서 연 뜻(복습 화면이 들고 있던 문장): 문장과 항목을 남기지 않으면 그 후보는 물을 문장이 없다
+  const orphan = !sentence.variant && d.gone?.includes(sentence.ref.split('/')[0] ?? '') === true;
+  for (const g of fresh) {
+    let ref = sentence.ref;
+    const span = sentence.spans.find((sp) => sp.item === g.item.id);
+    if (orphan && span) {
+      ref = `v:${sentence.ref}:${g.item.id}`;
+      (d.changes.variants ??= []).push({ id: ref, item: g.item.id, text: sentence.text, ko: sentence.ko, r: span.r, origin: 'user', ...(sentence.seg && sentence.read ? { seg: sentence.seg, read: sentence.read } : {}) });
+      (d.changes.items ??= []).push({ ...g.item, lang: g.item.lang ?? sentence.lang });
+    }
+    evidenceWithUndo(d, c, g.item.id, dir, 3, ref);
+  }
   return true;
 }
 

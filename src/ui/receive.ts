@@ -1,0 +1,179 @@
+// 자료 바로 받기의 상태: 열쇠, 목록, 받는 중인 파일과 그 결과. 화면을 떠나도 받기는 이어진다. 규칙은 DESIGN 9.6.
+import type { FeedFile, FeedPlace, FeedProblem, FeedRow, FeedState } from '../engine/feedTypes.ts';
+import type { Lang } from '../engine/index.ts';
+import { FEED, feedRows } from '../engine/index.ts';
+import { keepAwake } from '../device/index.ts';
+import type { Glyphs } from '../pwa.ts';
+import type { ImportResult, Received } from '../store/index.ts';
+import { StoreError } from '../store/index.ts';
+import type { Store } from '../store/store.ts';
+import { APP_VERSION } from '../version.ts';
+import { glyphsOfEntries, troubleOf } from './imports.ts';
+
+export type Trouble = { problem: FeedProblem | 'rejected' | 'full' | 'failed'; detail: string; /** rejected: 파일의 검사가 말한 것 */ text?: string };
+export type Done =
+  | { ok: true; kind: 'lib'; lang: Lang; counts: { added: number; changed: number; same: number }; glyphs: Glyphs }
+  | { ok: true; kind: 'packs'; result: Extract<ImportResult, { ok: true }> }
+  | { ok: false; trouble: Trouble };
+export type ReceiveState = {
+  /** 열쇠의 끝 네 글자. 열쇠 자체는 화면의 상태에 두지 않는다 */
+  hint: string | null;
+  isLooking: boolean;
+  /** 받는 중인 파일의 경로 */
+  busy: string | null;
+  /** 목록을 보지 못한 까닭 */
+  trouble: Trouble | null;
+  /** 이번에 받은 결과. 경로마다 */
+  done: Record<string, Done>;
+};
+export const NOT_RECEIVED: ReceiveState = { hint: null, isLooking: false, busy: null, trouble: null, done: {} };
+
+export const placeOf = (feed: FeedState | undefined): FeedPlace => ({ ...FEED, ...(feed?.repo && { repo: feed.repo }) });
+/** 화면의 줄. 목록 파일에 적힌 차례로, 거기에 없는 것은 뒤에 */
+export function rowsOf(feed: FeedState | undefined): FeedRow[] {
+  const at = new Map(feed?.index?.files.map((f, i) => [f.name, i]));
+  return feedRows(feed?.files ?? [], feed?.index ?? null, feed?.got ?? {}, APP_VERSION).sort((a, b) => (at.get(a.file.name) ?? Infinity) - (at.get(b.file.name) ?? Infinity) || 0);
+}
+
+/** 붙여 넣은 글자가 이 앱의 열쇠가 아닌 까닭. wide: 저장소 하나로 좁힐 수 없는 종류(옛 CEMS가 같은 주소에서 읽을 수 있어 받지 않는다) */
+export function keyProblem(text: string): 'wide' | 'other' | null {
+  const key = text.trim();
+  if (/^gh[a-z]_/.test(key)) return 'wide';
+  return key.startsWith('github_pat_') ? null : 'other';
+}
+
+/**
+ * 열쇠를 만드는 GitHub 화면. 저장소만 빼고 채워져 열린다(저장소는 주소로 채울 수 없다).
+ * 소유자(target_name)는 넣지 않는다: 로그인한 사용자가 기본이고, 넣으면 잘못 열린다는 보고가 있다
+ * 설명 칸에는 할 일을 적어 둔다: GitHub의 화면이 앱을 덮은 동안에도 보인다. 같은 이름의 열쇠는 만들 수 없어 시각을 붙인다
+ */
+export function tokenUrl({ repo }: FeedPlace, now: Date): string {
+  const name = repo.split('/')[1] ?? '';
+  const two = (n: number) => String(n).padStart(2, '0');
+  const fields = new URLSearchParams({
+    name: `CEMS ${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}${two(now.getMinutes())}`,
+    description: `Only select repositories → ${name} / Generate token / 나온 글자 복사`,
+    expires_in: '365', contents: 'read',
+  });
+  return `https://github.com/settings/personal-access-tokens/new?${fields}`;
+}
+/** 만든 열쇠의 목록. 열쇠의 저장소와 권한은 여기에서 고친다(열쇠의 글자는 그대로다) */
+export const TOKENS_URL = 'https://github.com/settings/personal-access-tokens';
+
+/** 화면의 말. todo: 사용자가 할 일 */
+export function troubleText({ problem, detail, text }: Trouble, { repo }: FeedPlace): { title: string; todo?: string } {
+  const name = repo.split('/')[1];
+  switch (problem) {
+    case 'offline': return { title: '연결 없음' };
+    case 'no-key': return { title: '열쇠 없음' };
+    case 'bad-key': return { title: '열쇠가 맞지 않음', todo: '복사하다 빠진 글자, 또는 만료되었거나 지워진 열쇠' };
+    case 'not-found': return detail === '403' ? { title: '자료를 읽을 권한 없음', todo: 'Permissions → Contents → Read-only' } : { title: '자료 저장소가 열리지 않음', todo: `Repository access → Only select repositories → ${name}` };
+    case 'limited': return { title: 'GitHub이 답하지 않음', todo: '잠시 후 다시' };
+    case 'broken': return { title: '받다가 끊김', todo: '바뀐 것 없음' };
+    case 'too-new': return { title: '앱 업데이트 후 받기' };
+    case 'rejected': return { title: text ?? '손상된 파일', todo: '바뀐 것 없음' };
+    case 'full': return { title: '저장 공간 부족', todo: '바뀐 것 없음' };
+    case 'failed': return { title: '저장 안 됨', todo: '바뀐 것 없음' };
+  }
+}
+/** 열쇠를 고쳐야 풀리는 일 */
+export const isKeyTrouble = (t: Trouble | null): boolean => t?.problem === 'bad-key' || t?.problem === 'not-found' || t?.problem === 'no-key';
+
+/** GitHub으로 나간 때. 그 사이에 앱이 닫혔으면 열쇠 화면으로 다시 연다 */
+const LEFT = 'cems.key';
+const LEFT_MS = 3_600_000;
+const memory = () => { try { return globalThis.localStorage as Storage | undefined; } catch { return undefined; } };
+export const leaveForKey = (isOut: boolean): void => { try { if (isOut) memory()?.setItem(LEFT, String(Date.now())); else memory()?.removeItem(LEFT); } catch { /* 저장이 막힌 창 */ } };
+export const isBackForKey = (): boolean => { const at = Number(memory()?.getItem(LEFT) ?? 0); return at > 0 && Date.now() - at < LEFT_MS; };
+
+const LOOK_AGAIN_MS = 60_000;
+
+type Host = {
+  store: Partial<Pick<Store, 'secrets'>> & { feed?: { look(place: FeedPlace): Promise<{ ok: true; feed: FeedState } | { ok: false; problem: FeedProblem; detail: string }>; receive(place: FeedPlace, file: FeedFile): Promise<Received> } };
+  get(): { receive: ReceiveState; feed: FeedState | undefined };
+  set(part: Partial<ReceiveState>): void;
+  /** 새로 본 목록 */
+  onList(feed: FeedState): void;
+  /** 받은 것을 넣은 후: 자료를 다시 읽는다 */
+  onReceived(): Promise<void>;
+  /** 받는 동안 새 앱으로 다시 열지 않는다 */
+  hold(isBusy: boolean): void;
+};
+
+export function createReceiver({ store, get, set, onList, onReceived, hold }: Host) {
+  const troubleIn = (error: unknown): Trouble => ({ problem: error instanceof StoreError && error.code === 'full' ? 'full' : 'failed', detail: '' });
+
+  /** 목록을 본다. 실패해도 마지막 목록은 남는다 */
+  async function look(): Promise<boolean> {
+    if (!store.feed || get().receive.isLooking) return false;
+    set({ isLooking: true });
+    let trouble: Trouble | null = null;
+    try {
+      const result = await store.feed.look(placeOf(get().feed));
+      if (result.ok) onList(result.feed);
+      else trouble = { problem: result.problem, detail: result.detail };
+    } catch (error) { trouble = troubleIn(error); }
+    set({ isLooking: false, trouble });
+    return trouble === null;
+  }
+
+  async function receive(file: FeedFile): Promise<void> {
+    if (!store.feed || get().receive.busy) return;
+    const { [file.path]: _old, ...done } = get().receive.done;
+    set({ busy: file.path, done });
+    hold(true);
+    const release = keepAwake();
+    let end: Done;
+    try {
+      const result = await store.feed.receive(placeOf(get().feed), file);
+      if (result.ok) {
+        await onReceived();
+        end = result.kind === 'lib' ? { ok: true, kind: 'lib', lang: result.file.lang, counts: result.counts, glyphs: glyphsOfEntries(result.file.entries) } : { ok: true, kind: 'packs', result };
+      } else if (result.problem === 'rejected') {
+        const { text, details } = troubleOf(result.error);
+        end = { ok: false, trouble: { problem: 'rejected', text, detail: details[0] ?? '' } };
+      } else end = { ok: false, trouble: { problem: result.problem, detail: result.detail } };
+    } catch (error) { end = { ok: false, trouble: troubleIn(error) }; }
+    release();
+    set({ busy: null, done: { ...get().receive.done, [file.path]: end }, ...(!end.ok && end.trouble.problem === 'bad-key' && { trouble: end.trouble }) });
+    hold(false);
+  }
+
+  return {
+    /** 앱을 열 때. 하루 한 번 목록만 본다. 스스로 받지는 않는다 */
+    async start(isSeenToday: (ms: number) => boolean): Promise<void> {
+      const hint = (await store.secrets?.hints().catch(() => null))?.github ?? null;
+      set({ hint });
+      const { seenAt } = get().feed ?? {};
+      if (hint && navigator.onLine !== false && !(seenAt && isSeenToday(seenAt))) await look();
+    },
+    look,
+    /** 설정을 열 때. 방금 봤으면 다시 묻지 않는다 */
+    glance(): void {
+      const { receive: { hint, trouble }, feed } = get();
+      if (hint && (trouble || Date.now() - (feed?.seenAt ?? 0) > LOOK_AGAIN_MS)) void look();
+    },
+    /** 열쇠를 넣고 그 자리에서 확인한다. 열린 저장소의 목록까지 봐야 맞는 열쇠다 */
+    async enter(text: string): Promise<boolean> {
+      const key = text.trim();
+      try {
+        await store.secrets?.set('github', key);
+      } catch (error) {
+        set({ trouble: troubleIn(error) });
+        return false;
+      }
+      set({ hint: key.slice(-4), trouble: null });
+      return look();
+    },
+    async forget(): Promise<void> {
+      await store.secrets?.set('github', null).catch(() => {});
+      set({ hint: null, trouble: null, done: {} });
+    },
+    receive,
+    async receiveAll(): Promise<void> {
+      for (const row of rowsOf(get().feed)) if (row.state === 'new') await receive(row.file);
+    },
+    /** 받은 결과는 설정을 떠날 때까지 보인다 */
+    clear(): void { if (!get().receive.busy) set({ done: {} }); },
+  };
+}

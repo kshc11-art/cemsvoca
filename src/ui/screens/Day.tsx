@@ -1,6 +1,7 @@
 // 하루: 엔진이 준 단계를 그리고 사건을 돌려준다.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { keepAwake } from '../../device/index.ts';
+import type { Dir } from '../../engine/index.ts';
 import { type DayMove, READING, screenOf, useApp, useAppState } from '../app.ts';
 import { isAiSentence } from '../attrs.ts';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
@@ -19,13 +20,21 @@ export function Day() {
   const app = useApp();
   const { day, snapshot } = useAppState();
   const [more, setMore] = useState<string | null>(null);
+  const kept = useRef<{ seq: number; key: string } | null>(null);
   useEffect(() => keepAwake(), []);
   const step = useMemo(() => (day ? screenOf(day) : null), [day]);
   if (!day || !step) return null;
 
   const send = (e: DayMove) => app.move(day.seq, e);
   const onLeave = () => app.show('home');
-  const key = `${day.day}:${day.seq}`;
+  // 잘못 연 뜻을 되돌리면 seq가 늘지만 보던 화면이다: 답이 닫히거나 소리가 다시 나지 않게 같은 열쇠를 쓴다
+  const key = kept.current?.seq === day.seq ? kept.current.key : `${day.day}:${day.seq}`;
+  const undo = (itemIds: string[], dir: Dir) => {
+    for (const itemId of itemIds) {
+      const next = app.move(app.get().day?.seq ?? day.seq, { type: 'undo', itemId, dir });
+      if (next) kept.current = { seq: next.seq, key };
+    }
+  };
   const next = () => send({ type: 'next' });
 
   switch (step.kind) {
@@ -38,7 +47,7 @@ export function Day() {
             key={key} mode="day" screen={step.screen} index={step.index} total={step.total} today={day.day} items={day.items} cards={day.cards} isAi={isAiSentence(snapshot, step.screen.sentence.ref)}
             onRecognise={(missed, replayed, t) => send({ type: 'review', missed, replayed, ...t })}
             onProduce={(result, t) => send({ type: 'produce', result, ...t })}
-            onLookup={(itemId, pos) => send({ type: 'lookup', itemId, pos, line: 0 })}
+            onLookup={(itemId, pos) => send({ type: 'lookup', itemId, pos, line: 0 })} onUndo={(itemIds) => undo(itemIds, step.screen.dir)}
             onFlag={() => send({ type: 'flag' })} onMore={setMore} onLeave={onLeave}
           />
           <ItemSheet itemId={more} dir={step.screen.dir} onClose={() => setMore(null)} />
@@ -54,7 +63,7 @@ export function Day() {
     case 'questions':
       return <Questions key={key} pack={step.pack} onDone={(picked) => send({ type: 'answers', picked })} onLeave={onLeave} />;
     case 'lines':
-      return <Lines key={key} day={day} pack={step.pack} at={step.line} level={snapshot.settings.levels[day.course ?? ''] ?? 1} send={send} onLeave={onLeave} />;
+      return <Lines key={key} day={day} pack={step.pack} at={step.line} level={snapshot.settings.levels[day.course ?? ''] ?? 1} send={send} onUndo={(itemIds) => undo(itemIds, 'listen')} onLeave={onLeave} />;
     case 'shadow':
       return step.line === 'all'
         ? <Listen key={key} pack={step.pack} kind="shadow" next="다음 단계" onNext={next} onLeave={onLeave} />

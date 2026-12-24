@@ -36,6 +36,8 @@ type Props = {
   onRecognise: (missed: string[], replayed: boolean, t: Timing) => void;
   onProduce: (result: Produced, t: Timing) => void;
   onLookup?: (itemId: string, pos: number) => void;
+  /** 방금 연 뜻을 되돌림 */
+  onUndo?: (itemIds: string[]) => void;
   onFlag: () => void;
   onMore: (itemId: string) => void;
   onLeave: () => void;
@@ -63,7 +65,7 @@ function useTiming(isOpen: boolean) {
   return revealMs;
 }
 
-function Recognise({ screen, today, mode, items, cards, isAi, onRecognise, onLookup, onFlag, onMore, top, isOpen, open }: SideProps) {
+function Recognise({ screen, today, mode, items, cards, isAi, onRecognise, onLookup, onUndo, onFlag, onMore, top, isOpen, open }: SideProps) {
   const { sentence, targets, dir } = screen;
   const key = `review:${screen.id}`;
   const heard = useSound(key);
@@ -133,7 +135,7 @@ function Recognise({ screen, today, mode, items, cards, isAi, onRecognise, onLoo
         />
         <div className="answer-ko">
           <p className="ko"><span data-learn>{sentence.ko}</span>{isAi && <AiMark />}</p>
-          {opened && <Gloss opened={opened} lang={sentence.lang} note={cards && ((item) => nextNote(item, dir === 'read' ? 'read' : 'listen', cards, today))} />}
+          {opened && <Gloss opened={opened} lang={sentence.lang} note={cards && ((item) => nextNote(item, dir === 'read' ? 'read' : 'listen', cards, today))} undo={onUndo && { dir, run: onUndo }} />}
         </div>
       </div>
       <div className="pick">

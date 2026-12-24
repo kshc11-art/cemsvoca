@@ -12,6 +12,7 @@ import { courseName, dateText, dayOfIso, dayText, examName, farText, isoOf, item
 import { groupPacks, previewOf } from '../../src/ui/imports.ts';
 import { findRanges, groupsOf, piecesOf } from '../../src/ui/parts/pieces.ts';
 import { lastRead, markedPieces, openingOf, readMinutes } from '../../src/ui/reading.ts';
+import { keyProblem, rowsOf, tokenUrl } from '../../src/ui/receive.ts';
 import { ace, runDay, save, world, type World } from '../engine/helpers.ts';
 import { failAt, newDevice, openApp, sorted } from '../store/device.ts';
 import { entry, file, manyEntries } from '../store/lib.ts';
@@ -43,6 +44,20 @@ test('읽는 글의 줄: 조각을 이으면 그 줄이고, 떨어진 표현과 
   assert.deepEqual(list.filter((p) => p.look).map((p) => [p.text, p.look, p.key, p.isOpen]), [['put', 'picked', 'b', false], ['off', 'found', 'a', true]]);
   assert.deepEqual(markedPieces(text, marks, [], 7, 19).map((p) => p.text), ['it ', 'off', ' until']);
   assert.deepEqual(markedPieces(text, []).map((p) => p.text), [text]);
+});
+
+test('자료의 열쇠: 저장소 하나로 좁힐 수 있는 종류만 받고, 만드는 화면은 저장소만 빼고 채워져 열린다', () => {
+  assert.deepEqual([' github_pat_11ABC\n', 'ghp_abc', 'gho_abc', 'https://github.com', ''].map(keyProblem), [null, 'wide', 'wide', 'other', 'other']);
+  const at = (minute: number) => new URL(tokenUrl({ repo: 'someone/some-data', dir: 'for-app' }, new Date(2026, 11, 24, 9, minute))).searchParams;
+  assert.deepEqual(Object.fromEntries(at(5)), { name: 'CEMS 2026-12-24 0905', description: 'Only select repositories → some-data / Generate token / 나온 글자 복사', expires_in: '365', contents: 'read' });
+  assert.notEqual(at(5).get('name'), at(6).get('name'), '같은 이름의 열쇠는 만들 수 없다');
+});
+
+test('자료의 줄은 목록 파일의 차례로, 거기에 없는 파일은 뒤에 나온다', () => {
+  const files = ['a.lib.json', 'b.packs.json', 'c.cemslib'].map((name) => ({ name, path: `for-app/${name}`, size: 1, sha: name }));
+  const row = (name: string) => ({ name, kind: 'lib' as const, lang: 'en' as const, title: name, count: 1, madeAt: '2026-12-24' });
+  assert.deepEqual(rowsOf({ got: {}, files, index: { format: 'cems-feed-1', madeAt: '', files: [row('c.cemslib'), row('b.packs.json'), row('없는 것.cemslib')] } }).map((r) => r.file.name), ['c.cemslib', 'b.packs.json', 'a.lib.json']);
+  assert.deepEqual([rowsOf(undefined), rowsOf({ got: {} })], [[], []]);
 });
 
 test('제목 없는 글의 이름: 첫 문장을 단어 사이에서 줄인다', () => {

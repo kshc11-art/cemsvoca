@@ -1,6 +1,7 @@
 import type { Card, Changes, DayState, PracticeState } from './types.ts';
 import { settle } from './lesson.ts';
-import { cardKey, keyOf, notedIn } from './util.ts';
+import { cardKey, courseOf, keyOf, newProgress, notedIn } from './util.ts';
+import { usablePack } from './plan.ts';
 
 type Host = Pick<DayState, 'cards' | 'items' | 'screens' | 'changes'>;
 
@@ -83,9 +84,12 @@ function withNoted(d: DayState, ch: Changes): DayState {
  * 읽고 있던 글이면 다음 단계로 넘어간다. 그날의 다음 글은 다시 정하지 않는다(다음 학습일에 나온다)
  */
 function withoutPacks(d: DayState, ch: Changes): DayState {
-  const gone = (ch.removedPacks ?? []).filter((id) => d.packs[id] || d.nextPack === id || d.stages.some((st) => st.pack === id));
-  if (!gone.length) return d;
+  const removed = (ch.removedPacks ?? []).filter((id) => !d.gone?.includes(id));
+  if (!removed.length) return d;
+  const gone = removed.filter((id) => d.packs[id] || d.nextPack === id || d.stages.some((st) => st.pack === id));
   const next = structuredClone(d);
+  next.gone = [...(next.gone ?? []), ...removed];
+  if (!gone.length) return next;
   const here = next.phase === 'lesson' && next.stageAt >= 0 && gone.includes(next.stages[next.stageAt]!.pack);
   for (const id of gone) {
     delete next.packs[id];
@@ -108,9 +112,40 @@ function withoutPacks(d: DayState, ch: Changes): DayState {
   return next;
 }
 
+/**
+ * 읽는 날에 아직 아무 글도 읽지 않았고 읽을 새 글도 없을 때 넣은 글은 오늘의 글이 된다(4.6).
+ * 잘못 넣은 글을 지우고 다시 넣은 날, 글 없이 시작한 날에 다음 학습일까지 기다리지 않게 한다.
+ * 그 때문에 닫혔던 하루는 다시 열린다: 읽은 것도 판정한 것도 지우지 않고, 글을 읽으면 다시 완료가 된다
+ */
+function withNewText(d: DayState, ch: Changes): DayState {
+  if (!d.course?.endsWith('.reading') || d.more || d.nextPack || d.read?.some((r) => !r.again)) return d;
+  if (Object.values(d.progress).some((p) => p.status === 'active')) return d;
+  const fresh = (ch.packs ?? [])
+    .filter((p) => courseOf(p) === d.course && usablePack(p) && !d.packs[p.id])
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || (a.id < b.id ? -1 : 1));
+  const pack = fresh[0];
+  if (!pack) return d;
+  const next = structuredClone(d);
+  next.packs[pack.id] = structuredClone(pack);
+  next.progress[pack.id] = newProgress(pack.id);
+  for (const it of pack.items) next.items[it.id] ??= it;
+  next.nextPack = pack.id;
+  next.packLeft += fresh.length;
+  if (next.phase === 'done' || next.phase === 'lesson') {
+    if (next.phase === 'done') {
+      next.phase = 'lesson';
+      next.record.done = false;
+    }
+    next.seq++;
+    settle(next);
+    next.changes.day = next.record;
+  }
+  return next;
+}
+
 export function applyToDay(d: DayState, ch: Changes): DayState {
   // 복습이 닫힌 후에는 남은 화면이 '더 하기'로만 나온다. 그때도 앞의 화면만 고친다
-  const folded = withoutPacks(withNoted(fold(d, ch, d.phase === 'review' ? d.screenAt : d.screenAt - 1)?.next ?? d, ch), ch);
+  const folded = withNewText(withoutPacks(withNoted(fold(d, ch, d.phase === 'review' ? d.screenAt : d.screenAt - 1)?.next ?? d, ch), ch), ch);
   // 하루 도중에 낱말 덱을 끄거나 지우면 남은 낱말 확인을 내지 않는다. 이미 모른다고 한 낱말은 그대로 복습에 들어온다
   const id = folded.check?.deck.id;
   const off = id !== undefined && ((ch.decks ?? []).some((x) => x.id === id && !x.on) || (ch.removedDecks ?? []).includes(id));

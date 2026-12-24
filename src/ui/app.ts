@@ -15,9 +15,10 @@ import { StoreError } from '../store/index.ts';
 import { allowReload } from '../pwa.ts';
 import { addLog, applyChanges, NO_CHANGES } from './changes.ts';
 import { createFeeder } from './feed.ts';
+import { createReceiver, isBackForKey, NOT_RECEIVED, type ReceiveState } from './receive.ts';
 import { sound } from './sound.ts';
 
-export type View = 'home' | 'day' | 'notebook' | 'practice' | 'settings' | 'texts';
+export type View = 'home' | 'day' | 'notebook' | 'practice' | 'settings' | 'texts' | 'key';
 
 /** 영어 글 읽기의 과정. 묶음이 없어도 켤 수 있는 과정은 이것뿐이다 */
 export const READING = 'en.reading';
@@ -32,6 +33,8 @@ export type AppState = {
   recent: LogEntry[];
   day: DayState | null;
   practice: PracticeState | null;
+  /** 자료 바로 받기 */
+  receive: ReceiveState;
   /** 화면을 다시 보게 된 시각. 날짜가 바뀌면 홈을 다시 그린다 */
   now: Clock;
 };
@@ -105,7 +108,7 @@ export function partnerLines(step: Extract<Step, { kind: 'role' }>) {
 }
 
 export function createApp(store: Store) {
-  let state: AppState = { phase: 'loading', trouble: null, view: 'home', snapshot: EMPTY, recent: [], day: null, practice: null, now: clock() };
+  let state: AppState = { phase: 'loading', trouble: null, view: 'home', snapshot: EMPTY, recent: [], day: null, practice: null, receive: NOT_RECEIVED, now: clock() };
   /** 하루나 연습의 화면을 마지막으로 누른 시각 */
   let touchedAt = 0;
   const feeder = createFeeder(store.library);
@@ -125,6 +128,15 @@ export function createApp(store: Store) {
     else set({ trouble: code });
   };
 
+  const receiver = createReceiver({
+    store,
+    get: () => ({ receive: state.receive, feed: state.snapshot.settings.feed }),
+    set: (part) => set({ receive: { ...state.receive, ...part } }),
+    onList: (feed) => set({ snapshot: { ...state.snapshot, settings: { ...state.snapshot.settings, feed } } }),
+    onReceived: () => refresh(),
+    hold: (isBusy) => allowReload(!isBusy && state.view === 'home'),
+  });
+
   const saved = () => { if (state.trouble && state.trouble !== 'stale') set({ trouble: null }); };
 
   async function load(trouble: StoreErrorCode | null = null): Promise<void> {
@@ -135,6 +147,10 @@ export function createApp(store: Store) {
       set({ phase: 'ready', trouble, view: 'home', now: c, ...loaded });
       closeOldDay();
       allowReload(true);
+      void receiver.start((ms) => studyDay({ ...c, ms }) === studyDay(c)).then(() => {
+        // GitHub에서 열쇠를 만드는 동안 앱이 닫혔다
+        if (state.receive.hint === null && state.view === 'home' && isBackForKey()) show('key');
+      });
     } catch (error) {
       set({ phase: 'blocked', trouble: error instanceof StoreError ? error.code : 'failed' });
     }
@@ -214,7 +230,8 @@ export function createApp(store: Store) {
     set({ view, now });
     if (view === 'home' || view === 'notebook' || view === 'texts') closeOldDay();
     void freshen();
-    allowReload(view === 'home');
+    if (view === 'home') receiver.clear();
+    allowReload(view === 'home' && !state.receive.busy);
   }
 
   function playOpening(day: DayState): void {
@@ -278,6 +295,11 @@ export function createApp(store: Store) {
       this.move(at, { type: 'stop' });
       set({ view: 'day', now: clock() });
     },
+    /** 이 사건이 지금 무엇을 바꾸는지. 되돌릴 것이 있을 때만 [취소]를 보이는 데 쓴다: 되돌릴 수 있는 조건은 엔진만 안다 */
+    canMove(e: DayMove): boolean {
+      const { day } = state;
+      return day !== null && dispatch(day, { ...e, at: day.seq } as DayEvent, clock()) !== day;
+    },
     /** at: 누른 화면의 seq. 같은 화면을 두 번 눌러도 한 번만 반영된다. 화면이 바뀌면 그 화면의 소리를 낸다 */
     move(at: number, e: DayMove): DayState | null {
       if (leaveOldDay()) return null;
@@ -287,7 +309,8 @@ export function createApp(store: Store) {
       const next = dispatch(day, { ...e, at } as DayEvent, clock());
       if (next === day) return day;
       setDay(next);
-      if (next.seq !== day.seq) {
+      // 잘못 연 뜻을 되돌려도 보던 화면이다
+      if (next.seq !== day.seq && e.type !== 'undo') {
         if (next.phase === 'done') sound.reset();
         else playOpening(next);
       }
@@ -348,7 +371,8 @@ export function createApp(store: Store) {
         packs.push(applyFound(pack, findInText(pack, state.snapshot, rows.filter((e) => e.kind !== 'word')), state.snapshot));
       }
       const { courses } = state.snapshot.settings;
-      commit({ ...NO_CHANGES, packs, settings: courses.includes(READING) ? null : { courses: [...courses, READING] } });
+      // 읽을 글이 없던 날에 넣은 글은 오늘의 글이 된다
+      commitToDay({ ...NO_CHANGES, packs, settings: courses.includes(READING) ? null : { courses: [...courses, READING] } });
       void freshen();
     },
     /** 글만 지운다. 만난 항목, 카드, 읽은 속도는 남는다 */
@@ -391,6 +415,7 @@ export function createApp(store: Store) {
     },
 
     // ── 자료 ──
+    receive: receiver,
     async importPacks(text: string): Promise<ImportResult> {
       const result = await store.importPacks(text);
       if (result.ok) await refresh();

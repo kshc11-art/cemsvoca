@@ -73,7 +73,7 @@ export function Home() {
         foot={
           <div className="foot-stack">
             {isDone ? <Button label={day ? '오늘 기록' : '더 하기'} size="lg" variant="secondary" width="100%" onClick={() => app.openDay()} />
-              : <Button label={isGoing ? '이어 하기' : '오늘 시작'} size="lg" variant="primary" width="100%" isDisabled={!course && !words && !home.dueItems} onClick={() => app.openDay()} />}
+              : <Button label={isGoing ? '이어 하기' : '오늘 시작'} size="lg" variant="primary" width="100%" isDisabled={!course && !words && !home.dueItems && !waiting(snapshot, today)} onClick={() => app.openDay()} />}
             {open && <Button label="오늘은 여기까지" size="md" variant="ghost" width="100%" onClick={() => app.endDay(open.seq)} />}
           </div>
         }

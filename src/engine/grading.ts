@@ -4,7 +4,7 @@ import { ymd } from './day.ts';
 import { grade, retrievability } from './memory.ts';
 import { cardKey, keyOf, must } from './util.ts';
 
-type LogExtra = Pick<LogEntry, 'screen' | 'targets' | 'hinted' | 'sentenceRef' | 'sentenceShown' | 'revealMs' | 'totalMs' | 'plays' | 'due' | 'peeked'>;
+type LogExtra = Pick<LogEntry, 'screen' | 'targets' | 'hinted' | 'sentenceRef' | 'sentenceShown' | 'revealMs' | 'totalMs' | 'plays' | 'due' | 'peeked' | 'undoes'>;
 
 /** 판정을 받아 적는 곳: 하루(DayState)와 연습(PracticeState)이 함께 쓴다 */
 export type Board = Pick<DayState, 'day' | 'cards' | 'items' | 'changes' | 'logBase' | 'logN' | 'record'> & Pick<Partial<DayState>, 'elsewhere'>;
@@ -131,6 +131,48 @@ export function evidence(d: Board & Pick<DayState, 'tally'>, c: Clock, itemId: s
     return;
   }
   graded(d, c, before, 1, src);
+}
+
+type Undoing = Board & Pick<DayState, 'tally'> & Pick<Partial<DayState>, 'undo'>;
+
+/**
+ * 뜻을 열거나 선택해 카드를 바꾸는 일(evidence)을 하고, 그날 되돌릴 수 있게 전의 모습을 적어 둔다.
+ * 같은 카드는 그날의 첫 바뀜만 적는다
+ */
+export function evidenceWithUndo(d: Undoing, c: Clock, itemId: string, dir: Dir, priority: 1 | 3, srcRef: string | undefined): void {
+  const key = keyOf(itemId, dir);
+  const before = d.cards[key];
+  const n = d.logN;
+  evidence(d, c, itemId, dir, priority, srcRef, 'lookup');
+  const after = d.cards[key];
+  if (!after || after === before || d.undo?.[key]) return;
+  (d.undo ??= {})[key] = { before: before ?? null, after, ...(d.logN > n ? { log: `${d.day}:${d.logBase}:${d.logN}` } : {}) };
+}
+
+/**
+ * 잘못 연 뜻을 되돌린다(5.4). 카드가 그때 바뀐 모습 그대로일 때만이다: 그 뒤에 다른 판정이 있었으면 되돌리지 않는다.
+ * 없던 카드였으면 그 후보를 지우고, 있던 카드였으면 전의 모습으로 되돌린다(그 사이에 낸 문장의 기록은 남긴다).
+ * 기억이 바뀌었던 것이면 기록에 되돌림 한 줄을 더한다. 기록은 지우지 않는다
+ */
+export function undoEvidence(d: Undoing, c: Clock, key: string): boolean {
+  const u = d.undo?.[key];
+  const cur = d.cards[key];
+  if (!u || !cur) return false;
+  const same = cur.status === u.after.status && cur.s === u.after.s && cur.reps === u.after.reps && cur.dueDay === u.after.dueDay && cur.lastMs === u.after.lastMs && cur.evidenceAt.length === u.after.evidenceAt.length;
+  delete d.undo![key];
+  if (!same) return false;
+  if (u.before === null) {
+    if (cur.status !== 'candidate') return false;
+    delete d.cards[key];
+    d.changes.cards = d.changes.cards.filter((x) => cardKey(x) !== key);
+    d.changes.removedCards.push({ itemId: cur.itemId, dir: cur.dir });
+    d.tally.added = Math.max(0, d.tally.added - 1);
+    return true;
+  }
+  const restored: Card = { ...u.before, shown: cur.shown, ...(cur.lastRef !== undefined ? { lastRef: cur.lastRef } : {}) };
+  putCard(d, restored);
+  if (restored.s !== cur.s || restored.reps !== cur.reps) log(d, c, cur, restored, 'undo', undefined, true, u.log ? { undoes: u.log } : {});
+  return true;
 }
 
 /** 써 보기 '됐음': 꺼내 쓰기 카드가 있을 때만 '알았음' */

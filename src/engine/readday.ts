@@ -1,7 +1,7 @@
 // 읽는 날의 사건(4.6): 뜻을 엶, 뜻 선택과 바꾸기, 거두기, 뜻 입력, 다 읽음, 끊어 읽기의 다음
 import type { Clock, DayEvent, DayState, Item, Line, Pack, PackProgress, Range } from './types.ts';
 import { cardKey, keyOf, lineRef, must } from './util.ts';
-import { evidence, putCard } from './grading.ts';
+import { evidenceWithUndo, putCard, undoEvidence } from './grading.ts';
 import { current, wordsIn } from './lesson.ts';
 import { TEXT } from './reading.ts';
 import { wordsOf } from './forms.ts';
@@ -33,7 +33,7 @@ function hang(d: DayState, c: Clock, pack: Pack, p: PackProgress, lineAt: number
     if (met) p.relookups++;
     if (!first) p.notFirst = (p.notFirst ?? 0) + 1;
   }
-  if (!item.name) evidence(d, c, item.id, 'read', 3, lineRef(pack.id, line.id), 'lookup');
+  if (!item.name) evidenceWithUndo(d, c, item.id, 'read', 3, lineRef(pack.id, line.id));
   d.changes.progress.push(p);
 }
 
@@ -47,7 +47,7 @@ const openKey = (pack: Pack, line: Line, at: number | ''): string => `open:${lin
  * 이 줄의 r에서 이 글을 읽다가 선택한 뜻을 거둔다(keep은 남긴다). 카드가 되기 전의 후보만이다: 복습한 기록은 지우지 않는다.
  * 이 자리에서 생긴 항목은 함께 없어지고, 넣을 때 찾은 표현과 전에 만난 말은 걸린 채로 남는다
  */
-function takeBack(d: DayState, pack: Pack, line: Line, r: Range[], keep?: string): boolean {
+function takeBack(d: DayState, c: Clock, pack: Pack, line: Line, r: Range[], keep?: string): boolean {
   let any = false;
   const drop = (sp: Line['spans'][number]) => {
     line.spans.splice(line.spans.indexOf(sp), 1);
@@ -64,7 +64,9 @@ function takeBack(d: DayState, pack: Pack, line: Line, r: Range[], keep?: string
     const hung = d.looked.includes(hungKey(pack, line, sp.item, sp.r));
     const made = raised !== undefined || (!noted && (hung || item?.by === 'dict' || item?.by === 'user' || (item?.kind === 'word' && !d.met.includes(sp.item))));
     if (card?.status !== 'candidate') {
-      // 복습 중이거나 쉬어 가는 말: 기록(오늘 적힌 몰랐음도)은 그대로 두고 오늘 건 표시만 거둔다
+      // 복습 중이거나 쉬어 가는 말: 오늘 이 선택으로 적힌 판정은 되돌리고(그 뒤에 다른 판정이 없을 때), 오늘 건 표시를 거둔다
+      const undone = card !== undefined && undoEvidence(d, c, key);
+      if (undone) any = true;
       if (!hung) continue;
       drop(sp);
       d.looked = d.looked.filter((x) => x !== hungKey(pack, line, sp.item, sp.r));
@@ -92,6 +94,7 @@ function takeBack(d: DayState, pack: Pack, line: Line, r: Range[], keep?: string
       any = true;
       continue;
     }
+    delete d.undo?.[key];
     delete d.cards[key];
     d.changes.cards = d.changes.cards.filter((x) => cardKey(x) !== key);
     d.changes.removedCards.push({ itemId: sp.item, dir: 'read' });
@@ -147,7 +150,7 @@ export function readEvent(d: DayState, e: DayEvent, c: Clock, pack: Pack, p: Pac
     }
     if (!item) return false;
     // 같은 자리에서 앞서 선택한 다른 뜻은 이 뜻으로 바뀐다
-    takeBack(d, pack, line, sense.r, item.id);
+    takeBack(d, c, pack, line, sense.r, item.id);
     hang(d, c, pack, p, e.line, item, sense.r, (e.rank ?? 0) === 0);
     d.seq++;
     return true;
@@ -166,7 +169,7 @@ export function readEvent(d: DayState, e: DayEvent, c: Clock, pack: Pack, p: Pac
     const marks = p.unknown ?? [];
     const at = marks.findIndex((u) => u.line === line.id && u.r[0] === e.word[0]);
     if (at >= 0) marks.splice(at, 1);
-    if (!takeBack(d, pack, line, [e.word]) && at < 0) return false;
+    if (!takeBack(d, c, pack, line, [e.word]) && at < 0) return false;
     d.changes.progress.push(p);
     d.seq++;
     return true;
@@ -189,7 +192,7 @@ export function readEvent(d: DayState, e: DayEvent, c: Clock, pack: Pack, p: Pac
     if (at >= 0) marks.splice(at, 1);
     const lemma = e.lemma.trim() || tok.text;
     const item: Item = { id: `${pack.lang}:${libKey(pack.lang, lemma)}:m${c.ms.toString(36)}`, rev: 1, kind: /\s/.test(lemma) ? 'expr' : 'word', lemma, ko, by: 'user', lang: pack.lang, met: d.day };
-    takeBack(d, pack, line, [e.r], item.id);
+    takeBack(d, c, pack, line, [e.r], item.id);
     hang(d, c, pack, p, e.line, item, [e.r], true);
     d.seq++;
     return true;

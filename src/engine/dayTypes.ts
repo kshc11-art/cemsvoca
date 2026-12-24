@@ -114,6 +114,8 @@ export type DayEvent = { at: number } & (
   | { type: 'open'; line: number; word: [number, number] }
   /** 그 자리에서 선택한 뜻이나 표시를 거둠. 카드가 되기 전의 후보만 */
   | { type: 'unpick'; line: number; word: [number, number] }
+  /** 잘못 연 뜻을 되돌림(대화의 줄 보기와 복습 화면에서 연 것. 읽는 글은 unpick이 함께 한다). 그날, 그 뒤에 다른 판정이 없을 때만 */
+  | { type: 'undo'; itemId: string; dir: Dir }
   | { type: 'read'; activeMs: number; upTo?: number }
   | { type: 'stop' }
   | { type: 'more' }
@@ -257,6 +259,13 @@ export type DayState = {
   read?: { packId: string; again: boolean; words: number; wpm: number | null; lastWpm: number | null; lookups: number }[];
   /** 오늘 아침 14학습일이 지나 빠진 후보의 수 */
   fellOut?: number;
+  /**
+   * 잘못 연 뜻 되돌리기(0.5.0): 오늘 뜻을 열거나 선택해 카드가 바뀌기 전의 모습(없었으면 null)과 바뀐 뒤의 모습, 그때 적힌 기록의 id.
+   * 그날 안에, 카드가 그 바뀐 모습 그대로일 때만(그 뒤에 다른 판정이 없을 때) 되돌리고, 기억이 바뀌었으면 기록에 되돌림 한 줄(src 'undo')을 더한다
+   */
+  undo?: Record<string, { before: Card | null; after: Card; log?: string }>;
+  /** 하루가 열려 있는 동안 지운 글. 복습 화면이 그 글의 문장을 들고 있을 수 있다: 거기서 뜻을 열면 그 문장을 교체 문장으로 남긴다 */
+  gone?: string[];
   /** 저장되어 있지만 오늘의 하루가 싣지 않은 카드의 열쇠. 이 열쇠에는 카드를 가져오지 않고는 쓰지 않는다(putCard) */
   elsewhere?: string[];
   /** 복습한 카드를 지우려다 막힌 것(guardRemovals). 비어 있어야 한다: 시험은 이것이 생기면 실패한다 */

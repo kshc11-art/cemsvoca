@@ -76,7 +76,7 @@ export const table = () => workbook({
 
 /** 설정의 [가져오기]로 파일 하나를 넣는다 */
 export async function pick(page, name, bytes) {
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: /^가져오기/ }).tap()]);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: /^파일에서 가져오기/ }).tap()]);
   await chooser.setFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(bytes) });
 }
 

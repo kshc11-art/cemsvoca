@@ -2,6 +2,7 @@
 // 저장소의 문제는 StoreError로 던지고, 파일의 문제(틀린 묶음, 틀린 백업)는 값으로 돌려준다.
 import { cardKey, guardRemovals, studyDay, ymd } from '../engine/index.ts';
 import type { Card, Changes, Clock, DayState, LogEntry, Pack, PracticeState, Settings, Snapshot, Upload } from '../engine/index.ts';
+import type { FeedState, Secrets } from '../engine/feedTypes.ts';
 import { ALL, ask, LONG_WORK_MS, StoreError, transact, type StoreName } from './db.ts';
 import { itemOf, packsIn, putChecked, putNewer, type ImportResult, type ItemRow } from './packs.ts';
 import { pack, unpack, type BackupError, type Rows } from './backup.ts';
@@ -21,14 +22,23 @@ const NOTHING: Changes = { cards: [], removedCards: [], progress: [], day: null,
 const FIRST: Settings = { courses: [], minutes: 20, levels: {} };
 const MAIN = 'main';
 const REV = 'rev';
+/**
+ * 열쇠의 줄. settings 저장소에 'main'과 따로 둔다: 설정은 화면과 하루와 백업으로 돌아다니고, 0.4.0의 백업은 'main'을 그대로 옮긴다.
+ * 이 줄은 secrets의 함수만 읽고 쓴다
+ */
+const SECRETS = 'secrets';
 const BACKUP_MAX = 200_000_000;
 
 const read = <T>(tx: IDBTransaction, name: StoreName) => ask<T[]>(tx.objectStore(name).getAll());
-const settingsIn = ({ name: _name, ...rest }: Settings): Settings => rest;
+/** 설정으로 다뤄도 되는 칸. 열쇠가 섞여 들어와도 여기서 떨어진다 */
+const settingsIn = ({ name: _name, secrets: _secrets, ...rest }: Settings): Settings => rest;
 
 async function readSettings(tx: IDBTransaction): Promise<Settings> {
   return settingsIn((await ask<Settings | undefined>(tx.objectStore('settings').get(MAIN))) ?? FIRST);
 }
+
+const keysIn = ({ name: _name, ...keys }: Secrets & { name?: string } = {}): Secrets => keys;
+const readSecrets = async (tx: IDBTransaction): Promise<Secrets> => keysIn(await ask(tx.objectStore('settings').get(SECRETS)));
 
 async function readRev(tx: IDBTransaction): Promise<number> {
   return (await ask<{ n: number } | undefined>(tx.objectStore('running').get(REV)))?.n ?? 0;
@@ -63,7 +73,7 @@ async function putChanges(tx: IDBTransaction, changes: Changes): Promise<void> {
     const old = await ask<ItemRow | undefined>(tx.objectStore('items').get(item.id));
     put('items', [{ ...item, lang: item.lang ?? old?.lang }]);
   }
-  if (changes.settings) put('settings', [{ ...(await readSettings(tx)), ...changes.settings, name: MAIN }]);
+  if (changes.settings) put('settings', [{ ...settingsIn({ ...(await readSettings(tx)), ...changes.settings }), name: MAIN }]);
   const log = tx.objectStore('log');
   for (const entry of changes.log) {
     if ((await ask(log.index('id').getKey(entry.id))) === undefined) log.add(entry); // 이미 있는 기록은 고치지 않는다.
@@ -155,6 +165,20 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     /** 자료실. 행은 Snapshot에 싣지 않는다 */
     library: createLibrary({ run, inOrder }),
 
+    /** 열쇠. 설정, 백업, 하루의 어디에도 들어가지 않는다 */
+    secrets: {
+      /** 화면에 보일 것: 있는 열쇠마다 끝 네 글자 */
+      hints: (): Promise<Secrets> => run('readonly', ['settings'], async (tx) => Object.fromEntries(Object.entries(await readSecrets(tx)).map(([name, key]) => [name, key.slice(-4)]))),
+      /** 요청을 보내기 바로 전에만 부른다. 화면의 상태나 오류에 두지 않는다 */
+      get: (name: keyof Secrets): Promise<string | null> => run('readonly', ['settings'], async (tx) => (await readSecrets(tx))[name] ?? null),
+      /** null이나 빈칸이면 지운다 */
+      set: (name: keyof Secrets, key: string | null): Promise<void> => inOrder(() => run('readwrite', ['settings'], async (tx) => {
+        const { [name]: _old, ...rest } = await readSecrets(tx);
+        const value = key?.trim();
+        tx.objectStore('settings').put({ ...rest, ...(value && { [name]: value }), name: SECRETS });
+      })),
+    },
+
     /** 앱을 열 때와, 저장이 'stale'로 거절되었을 때. 내장 묶음이 없거나 옛 판이면 먼저 넣는다. */
     async loadSnapshot(): Promise<Loaded> {
       await flush().catch((error: StoreError) => { if (error.code !== 'stale') throw error; });
@@ -179,6 +203,17 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     saveChanges: (changes: Changes, running: Partial<Running> = {}): Promise<void> => save(changes, running),
 
     saveSettings: (settings: Partial<Settings>): Promise<void> => save({ ...NOTHING, settings }, {}),
+
+    /**
+     * 받은 자료의 기록(Settings.feed)만 읽고 고쳐 쓴다. 학습의 계산과 상관없으므로 저장 번호를 올리지 않는다:
+     * 받는 동안 열려 있던 다른 창의 저장이 'stale'이 되지 않는다. 바뀐 것을 돌려준다
+     */
+    updateFeed: (change: (old: FeedState) => FeedState): Promise<FeedState> => inOrder(() => run('readwrite', ['settings'], async (tx) => {
+      const settings = await readSettings(tx);
+      const feed = change(settings.feed ?? { got: {} });
+      tx.objectStore('settings').put({ ...settings, feed, name: MAIN });
+      return feed;
+    })),
 
     /** 그 학습일부터의 기록 */
     logSince,
@@ -219,12 +254,14 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
         await inOrder(() => run('readwrite', ALL, async (tx) => {
           const rev = await readRev(tx);
           const mine = (await readSettings(tx)).ai;
+          const secrets = await readSecrets(tx);
           for (const name of ALL) tx.objectStore(name).clear();
           for (const [name, list] of Object.entries(rows)) for (const row of list) tx.objectStore(name).put(row);
           for (const entry of log) tx.objectStore('log').add(entry);
           // 열쇠는 백업에 없으므로 이 기기의 것을 남긴다.
           const ai = mine?.key ? { ...(settings.ai as Settings['ai']), key: mine.key } : settings.ai;
-          tx.objectStore('settings').put({ ...settings, ...(ai ? { ai } : {}), name: MAIN });
+          tx.objectStore('settings').put({ ...settingsIn({ ...settings, ...(ai ? { ai } : {}) } as Settings), name: MAIN });
+          if (Object.keys(secrets).length) tx.objectStore('settings').put({ ...secrets, name: SECRETS });
           tx.objectStore('running').put({ name: REV, n: rev + 1 });
         }, LONG_WORK_MS));
       } catch (error) {
