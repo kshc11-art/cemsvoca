@@ -1,11 +1,13 @@
-// 덱 시트: 무엇을 공부할지 켜고 끈다. 과정(대화)과 단어 덱의 목록, 켜진 단어 덱의 진행과 목표일, [새 덱].
+// 덱 시트: 무엇을 공부할지 켜고 끈다. 과정(대화)과 단어 덱의 목록, 켜진 단어 덱의 진행과 목표일, 이름 수정과 삭제, [새 덱].
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { Switch } from '@astryxdesign/core/Switch';
-import type { Deck, DeckStatus, Lang } from '../../engine/index.ts';
-import { deckQuery, deckStatus, notebook, resumeItem, setDeck } from '../../engine/index.ts';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import type { Changes, Clock, Deck, DeckStatus, Lang, Snapshot } from '../../engine/index.ts';
+import { deckQuery, deckStatus, notebook, removeDeck, resumeItem, setDeck } from '../../engine/index.ts';
 import { todayIn, useApp, useAppState } from '../app.ts';
 import { NO_CHANGES } from '../changes.ts';
 import { queryText } from '../decks.ts';
@@ -35,6 +37,7 @@ function Body({ isOpen, onClose, newIn, onImport }: Props) {
   const app = useApp();
   const { snapshot, day, now } = useAppState();
   const [isNew, setNew] = useState(newIn !== undefined);
+  const [editing, setEditing] = useState<string | null>(null);
   const today = todayIn(snapshot, now);
   const decks = (snapshot.decks ?? []).filter((d) => d.kind === 'words').sort((a, b) => a.order - b.order);
   const courses = useMemo(() => coursesIn(snapshot.packs), [snapshot.packs]);
@@ -53,6 +56,8 @@ function Body({ isOpen, onClose, newIn, onImport }: Props) {
   const courseNote = (id: string) => (!started || courses.length > 1 ? '' : chosen.includes(id) ? (started.course === id ? '' : ' · 내일부터') : started.course === id ? ' · 오늘까지' : '');
 
   if (isNew) return <NewDeck isOpen={isOpen} lang={newIn} onBack={() => setNew(false)} onClose={onClose} />;
+  const edited = decks.find((d) => d.id === editing);
+  if (edited) return <EditDeck isOpen={isOpen} deck={edited} onBack={() => setEditing(null)} onClose={onClose} />;
   return (
     <Sheet
       isOpen={isOpen} onClose={onClose} label="덱" height="tall" head={<SheetTitle>덱</SheetTitle>}
@@ -73,20 +78,22 @@ function Body({ isOpen, onClose, newIn, onImport }: Props) {
       </section>
       <section className="group">
         <h3>단어</h3>
-        {(snapshot.uploads ?? []).length === 0 ? (
-          <div className="deck deck-none"><p>단어 자료 없음</p><Button label="가져오기" variant="secondary" size="sm" onClick={onImport} /></div>
-        ) : decks.length === 0 ? <p className="note">만든 덱 없음</p> : (
+        {(snapshot.uploads ?? []).length === 0
+          ? <div className="deck deck-none"><p>단어 자료 없음</p><Button label="가져오기" variant="secondary" size="sm" onClick={onImport} /></div>
+          : decks.length === 0 && <p className="note">만든 덱 없음</p>}
+        {decks.length > 0 && (
           <ul className="decks">
             {decks.map((deck) => {
               const m = members.get(deck.id);
               const status = m ? deckStatus(snapshot, deck, m, now) : null;
               return (
                 <li key={deck.id} className="deck" data-on={deck.on || undefined}>
-                  <div data-learn>
+                  <div className="deck-row" data-learn>
                     <Switch
                       label={deck.name} description={status ? `${num(status.total - status.unseen)} / ${num(status.total)}` : '세는 중'} labelPosition="start" labelSpacing="spread" width="100%"
                       value={deck.on} isLoading={busy === deck.id} onChange={(on) => { void change(deck.id, { on }); }}
                     />
+                    <IconButton label={`${deck.name} 수정`} icon={<Icon name="more" size={20} />} variant="ghost" size="sm" onClick={() => setEditing(deck.id)} />
                   </div>
                   {deck.on && (status ? <Detail deck={deck} status={status} isLater={isLater(deck)} today={today} isBusy={busy !== null} onChange={(patch) => { void change(deck.id, patch); }} /> : <Spinner size="sm" />)}
                 </li>
@@ -128,6 +135,37 @@ function Detail({ deck, status: st, isLater, today, isBusy, onChange }: DetailPr
         </div>
       )}
     </div>
+  );
+}
+
+/** 이름을 고치거나 덱을 지운다. 과정(대화)에는 이 화면이 없다 */
+function EditDeck({ isOpen, deck, onBack, onClose }: { isOpen: boolean; deck: Deck; onBack: () => void; onClose: () => void }) {
+  const app = useApp();
+  const { snapshot } = useAppState();
+  const [name, setName] = useState(deck.name);
+  const [isAsking, setAsking] = useState(false);
+  const [isBusy, setBusy] = useState(false);
+  const change = async (make: (s: Snapshot, c: Clock) => Changes) => {
+    setBusy(true);
+    await app.changeDecks(make);
+    onBack();
+  };
+  const next = name.trim();
+  return (
+    <Sheet
+      isOpen={isOpen} onClose={onClose} label="덱 수정" height="tall" head={<SheetTitle onBack={{ label: '덱 목록', onPress: onBack }}>덱 수정</SheetTitle>}
+      foot={<Button label="저장" size="lg" variant="primary" width="100%" isLoading={isBusy} isDisabled={!next || next === deck.name} onClick={() => { void change((s, c) => setDeck(s, deck.id, { name: next }, c)); }} />}
+    >
+      <div className="deck-form">
+        <TextInput label="이름" value={name} onChange={setName} width="100%" autoCapitalize="off" hasAutoCorrect={false} data-learn />
+        <p className="deck-what">{queryText(deck, snapshot.uploads ?? [])}</p>
+        <Button label="덱 삭제" variant="secondary" size="md" isDisabled={isBusy} onClick={() => setAsking(true)} />
+      </div>
+      <AlertDialog
+        isOpen={isAsking} onOpenChange={(open) => { setAsking(open); }} title="덱 삭제" description="복습 중인 표현은 그대로" actionLabel="삭제" cancelLabel="취소"
+        onAction={() => { setAsking(false); void change((s) => removeDeck(s, deck.id)); }}
+      />
+    </Sheet>
   );
 }
 

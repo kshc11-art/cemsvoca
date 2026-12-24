@@ -1,4 +1,4 @@
-// 덱 시트: 늦은 덱의 세 가지 방법, 단어 덱만 켠 날, 하나만 켜기, 보류 되돌리기, 가져온 직후의 덱.
+// 덱 시트: 늦은 덱의 세 가지 방법, 단어 덱만 켠 날, 하나만 켜기, 보류 되돌리기, 가져온 직후의 덱, 이름 수정과 삭제.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { LIMIT, reopen, use } from './lib/day.mjs';
@@ -111,4 +111,83 @@ test('보류한 단어는 덱 시트에서 한 번에 되돌린다. 자료를 �
   assert.deepEqual((await rowsIn(page, 'cards')).map((c) => c.status), ['candidate']);
   await sheet(page).getByRole('button', { name: '닫기' }).tap();
   await sheetGone(page);
+});
+
+test('덱 수정: 이름을 바꾸고, 지우면 끈 것과 같으며 복습은 남는다. 과정은 지울 수 없다', LIMIT, async () => {
+  const phone = await kit.phone();
+  let page = await phone.open();
+  await begin(page, english(), chinese());
+  await newDeck(page);
+  await closeSheet(page);
+  await press(page, '오늘 시작');
+  await settled(page);
+  await press(page, '답 보기');
+  await settled(page);
+  await page.getByRole('button', { name: /^몰랐음/ }).tap();
+  await settled(page);
+  await press(page, '홈으로');
+
+  await deckSheet(page);
+  assert.equal(await inSheet(page, '중국어 대화 수정').count(), 0);
+  await inSheet(page, '영어 표현 수정').tap();
+  const save = inSheet(page, '저장');
+  assert.ok(await save.isDisabled(), '바뀐 것이 없으면 저장할 것도 없다');
+  await sheet(page).getByLabel('이름').fill('   ');
+  assert.ok(await save.isDisabled());
+  await sheet(page).getByLabel('이름').fill(' 여행 표현 ');
+  await save.tap();
+  await sheet(page).getByRole('switch', { name: '여행 표현' }).waitFor();
+  await closeSheet(page);
+  await page.getByRole('button', { name: /여행 표현.*1 \/ 10/ }).waitFor();
+
+  const kept = async () => Promise.all(['cards', 'log', 'days'].map((name) => rowsIn(page, name)).concat(rowsIn(page, 'items').then((list) => list.filter((it) => it.by === 'library'))));
+  const before = await kept();
+  await deckSheet(page);
+  await inSheet(page, '여행 표현 수정').tap();
+  await inSheet(page, '덱 삭제').tap();
+  await page.getByRole('alertdialog').getByText('복습 중인 표현은 그대로').waitFor();
+  await page.getByRole('alertdialog').getByRole('button', { name: '취소' }).tap();
+  await page.getByRole('alertdialog').waitFor({ state: 'hidden' });
+  assert.equal((await rowsIn(page, 'decks')).length, 1);
+  await inSheet(page, '덱 삭제').tap();
+  await page.getByRole('alertdialog').getByRole('button', { name: '삭제' }).tap();
+  await sheet(page).getByText('만든 덱 없음').waitFor();
+  await closeSheet(page);
+  assert.equal(await page.getByRole('button', { name: /여행 표현/ }).count(), 0);
+  assert.deepEqual([await rowsIn(page, 'decks'), await kept()], [[], before]);
+
+  // 다음 날: 단어 확인은 없고, 몰랐던 단어는 복습에 나온다. 다시 열어도 덱은 없다.
+  await press(page, '오늘은 여기까지');
+  await page.locator('.receipt').waitFor();
+  await setTime(phone, '2026-12-25T09:00');
+  page = await reopen(phone, page);
+  await page.locator('.home-date').waitFor();
+  assert.deepEqual(await page.locator('.timebar b').allTextContents(), ['복습', '대화', '써 보기']);
+  await press(page, '오늘 시작');
+  await settled(page);
+  assert.match(await page.locator('.words .vh').textContent(), /give up/);
+  assert.equal(await page.getByText(/번째$/).count(), 0);
+});
+
+test('자료를 지운 후에도 남은 덱을 끄거나 지울 수 있다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await begin(page, english());
+  await newDeck(page);
+  await closeSheet(page);
+  await press(page, '설정');
+  await settled(page);
+  await page.getByRole('button', { name: /영어 단어 자료/ }).tap();
+  await page.getByRole('alertdialog').getByRole('button', { name: '삭제' }).tap();
+  await page.locator('.set-report').getByText('영어 단어 자료 삭제').last().waitFor();
+  await sheetGone(page);
+  await press(page, '홈으로');
+  await page.getByRole('button', { name: /영어 표현.*자료 없음/ }).tap();
+  await sheet(page).getByText('단어 자료 없음').waitFor();
+  await inSheet(page, '영어 표현 수정').tap();
+  await inSheet(page, '덱 삭제').tap();
+  await page.getByRole('alertdialog').getByRole('button', { name: '삭제' }).tap();
+  await inSheet(page, '영어 표현 수정').waitFor({ state: 'detached' });
+  await closeSheet(page);
+  assert.deepEqual(await rowsIn(page, 'decks'), []);
 });

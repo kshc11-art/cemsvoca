@@ -54,6 +54,18 @@ async function newScreens(page) {
   await inSheet(page, '만들기').tap();
   await sheet(page).locator('.deck-late').waitFor();
   await check('늦은 덱');
+  // 긴 이름도 덱 시트와 홈에서 넘치지 않는다.
+  await inSheet(page, '영어 표현 수정').tap();
+  await sheet(page).getByLabel('이름').fill('2027년 봄 여행에서 쓸 영어 표현과 숙어 모음');
+  await check('덱 수정');
+  await inSheet(page, '덱 삭제').tap();
+  await page.getByRole('alertdialog').waitFor();
+  await check('덱 삭제 확인');
+  await page.getByRole('alertdialog').getByRole('button', { name: '취소' }).tap();
+  await page.getByRole('alertdialog').waitFor({ state: 'hidden' });
+  await inSheet(page, '저장').tap();
+  await sheet(page).locator('.deck-late').waitFor();
+  await check('긴 이름의 덱');
   await closeSheet(page);
   await check('홈');
   await press(page, '오늘 시작');

@@ -163,6 +163,7 @@ button.word:active { background: var(--color-accent-muted); }
 .leader { display: flex; align-items: center; gap: 10px; inline-size: 100%; min-block-size: 48px; font-size: var(--font-size-base); }
 .leader > span { font-weight: 600; }
 .leader > b { font-weight: 600; }
+html:not([data-text='large']) .leader > :is(b, small) { flex: none; white-space: nowrap; }
 .leader > .icon { margin-inline: -4px -4px; color: var(--color-text-secondary); }
 .leader:active { color: var(--color-text-accent); }
 

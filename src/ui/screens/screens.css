@@ -332,6 +332,8 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .decks { display: grid; }
 .deck { padding-block: 10px; border-block-end: 1px solid var(--color-border); }
 .deck:last-child { border-block-end: 0; }
+.deck-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; }
+.deck-row > button { margin-inline-end: -12px; color: var(--color-text-secondary); }
 .deck .astryx-switch-label { font-size: var(--font-size-base); font-weight: 600; color: var(--color-text-primary); }
 .deck-none { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .deck-more, .decks, .deck-form { grid-template-columns: minmax(0, 1fr); }
