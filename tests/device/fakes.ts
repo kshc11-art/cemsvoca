@@ -1,0 +1,168 @@
+// 아이폰의 음성, 마이크, 화면 켜 두기의 대역. tests/check/flow.mjs의 대역처럼 실제로 겪는 함정을 함께 넣는다.
+import { mock } from 'node:test';
+
+const put = (name: string, value: unknown) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+
+/** 시간을 조금씩 흘리며 사이마다 약속을 처리한다. */
+export async function pass(ms: number): Promise<void> {
+  for (let left = ms; left > 0; left -= 50) {
+    mock.timers.tick(Math.min(50, left));
+    await new Promise((done) => { setImmediate(done); });
+  }
+}
+
+export type Voice = { name: string; lang: string; localService: boolean; voiceURI: string };
+export const voice = (name: string, lang: string, novelty = false): Voice => ({
+  name, lang, localService: true, voiceURI: novelty ? `com.apple.eloquence.${lang}.${name}` : `com.apple.voice.compact.${lang}.${name}`,
+});
+export const IPHONE_VOICES = [voice('Eddy', 'zh-TW', true), voice('Tingting', 'zh-CN'), voice('Meijia', 'zh-TW'), voice('Albert', 'en-US', true), voice('Samantha', 'en-US')];
+
+// 소리 없는 파일은 앱에서 하나를 계속 쓰므로 기기를 바꿔도 남는다.
+const audios = new Set<{ loop: boolean; playing: boolean }>();
+
+class Utterance {
+  text: string;
+  lang = '';
+  rate = 1;
+  voice: Voice | null = null;
+  onstart: (() => void) | null = null;
+  onend: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  constructor(text: string) { this.text = text; }
+}
+
+export type PhoneOptions = {
+  voices?: Voice[];
+  /** 음성 목록이 채워지는 시각(ms) */
+  voicesAt?: number;
+  lineMs?: number;
+  /** 종료 신호가 없는 줄. 시작 신호는 옴 */
+  noEnd?: number[];
+  /** 아무 신호도 없는 줄 */
+  dead?: number[];
+  paused?: boolean;
+  noSynth?: boolean;
+  mic?: 'denied' | 'busy' | 'none' | { delay: number };
+  recorder?: 'none' | 'throws' | 'empty' | 'error' | 'no-stop';
+  noAudioSession?: boolean;
+};
+
+let clock = 0;
+/** 새 기기 하나를 globalThis에 놓는다. 시간은 mock.timers가 맡는다. */
+export function phone(o: PhoneOptions = {}) {
+  mock.timers.reset();
+  clock += 10_000_000;
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: clock });
+  const t0 = Date.now();
+  const log = {
+    spoken: [] as { text: string; lang: string; voice: string | null; rate: number; at: number; session: string; silence: boolean; mic: number }[],
+    swallowed: 0, resumed: 0, liveMic: 0, micOpened: 0, played: [] as string[], recorded: 0,
+  };
+  const session = { type: 'auto' };
+  audios.forEach((a) => { a.playing = false; });
+  const silence = () => [...audios].some((a) => a.loop && a.playing);
+
+  let current: { u: Utterance; timer: ReturnType<typeof setTimeout> | undefined } | null = null;
+  let cancelledAt = -Infinity;
+  const synth = {
+    paused: o.paused ?? false,
+    getVoices: () => (Date.now() - t0 >= (o.voicesAt ?? 0) ? o.voices ?? IPHONE_VOICES : []),
+    resume() { synth.paused = false; log.resumed += 1; },
+    speak(u: Utterance) {
+      if (current) throw new Error('두 발화가 겹침');
+      if (Date.now() - cancelledAt < 100) { log.swallowed += 1; return; } // cancel() 직후의 speak()는 삼켜진다.
+      const n = log.spoken.length;
+      log.spoken.push({ text: u.text, lang: u.lang, voice: u.voice?.name ?? null, rate: u.rate, at: Date.now() - t0, session: session.type, silence: silence(), mic: log.liveMic });
+      current = { u, timer: undefined };
+      if (synth.paused || o.dead?.includes(n)) return;
+      queueMicrotask(() => u.onstart?.());
+      if (o.noEnd?.includes(n)) return;
+      current.timer = setTimeout(() => { current = null; u.onend?.(); }, o.lineMs ?? 500);
+    },
+    cancel() {
+      cancelledAt = Date.now();
+      if (!current) return;
+      const { u, timer } = current;
+      clearTimeout(timer);
+      current = null;
+      setTimeout(() => u.onerror?.(), 0);
+    },
+  };
+
+  class FakeAudio extends EventTarget {
+    src: string;
+    loop = false;
+    playing = false;
+    currentTime = 0;
+    error: unknown = null;
+    #timer: ReturnType<typeof setTimeout> | undefined;
+    constructor(src: string) { super(); this.src = src; audios.add(this); }
+    async play() {
+      this.playing = true;
+      if (this.loop) return;
+      log.played.push(session.type);
+      clearTimeout(this.#timer);
+      this.#timer = setTimeout(() => { this.playing = false; this.dispatchEvent(new Event('ended')); }, 800);
+    }
+    pause() { this.playing = false; clearTimeout(this.#timer); }
+  }
+
+  class Recorder extends EventTarget {
+    static isTypeSupported(type: string) { return type.startsWith('audio/mp4'); }
+    mimeType: string;
+    state = 'inactive';
+    constructor(_stream: unknown, { mimeType = '' }: { mimeType?: string } = {}) {
+      super();
+      if (o.recorder === 'throws') throw new DOMException('', 'NotSupportedError');
+      this.mimeType = mimeType;
+    }
+    start() {
+      this.state = 'recording';
+      log.recorded += 1;
+      if (o.recorder === 'error') setTimeout(() => this.dispatchEvent(new Event('error')), 100);
+    }
+    stop() {
+      this.state = 'inactive';
+      if (o.recorder === 'no-stop') return;
+      setTimeout(() => {
+        this.dispatchEvent(Object.assign(new Event('dataavailable'), { data: new Blob(o.recorder === 'empty' ? [] : ['sound'], { type: this.mimeType }) }));
+        this.dispatchEvent(new Event('stop'));
+      }, 0);
+    }
+  }
+
+  const getUserMedia = async () => {
+    if (o.mic === 'denied') throw new DOMException('', 'NotAllowedError');
+    if (o.mic === 'busy') throw new DOMException('', 'NotReadableError');
+    if (typeof o.mic === 'object') await new Promise((done) => { setTimeout(done, (o.mic as { delay: number }).delay); });
+    log.liveMic += 1;
+    log.micOpened += 1;
+    const track = Object.assign(new EventTarget(), { live: true, stop() { if (track.live) { track.live = false; log.liveMic -= 1; } } });
+    lastTrack = track;
+    return { getTracks: () => [track] };
+  };
+  let lastTrack: EventTarget | null = null;
+
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  const nav: Record<string, unknown> = { mediaDevices: o.mic === 'none' ? undefined : { getUserMedia } };
+  if (!o.noAudioSession) nav.audioSession = session;
+  put('navigator', nav);
+  put('document', doc);
+  put('speechSynthesis', o.noSynth ? undefined : synth);
+  put('SpeechSynthesisUtterance', Utterance);
+  put('Audio', FakeAudio);
+  put('MediaRecorder', o.recorder === 'none' ? undefined : Recorder);
+  return {
+    log, session, silence, nav, doc,
+    endTrack: () => lastTrack?.dispatchEvent(new Event('ended')),
+    show(state: 'visible' | 'hidden') { doc.visibilityState = state; doc.dispatchEvent(new Event('visibilitychange')); },
+  };
+}
+
+/** 약속이 아직 진행 중인지 본다. */
+export async function settled<T>(p: Promise<T>): Promise<{ value: T } | null> {
+  let out: { value: T } | null = null;
+  void p.then((value) => { out = { value }; });
+  await new Promise((done) => { setImmediate(done); });
+  return out;
+}
