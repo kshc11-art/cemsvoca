@@ -1,5 +1,5 @@
 {
- "format":"cems-pack-1","id":"zh.d.orig-0004","rev":1,"lang":"zh-TW","kind":"dialogue",
+ "format":"cems-pack-1","id":"zh.d.orig-0004","rev":2,"lang":"zh-TW","kind":"dialogue",
  "title":"吃牛肉麵","titleKo":"식당에서 주문","level":1,"order":4,"scene":"receipt","source":{"type":"original","name":"자체 작성","license":"repo","private":false},"heldOut":false,"coverage":"all",
  "speakers":[{"id":"A","name":"老闆","roleKo":"식당 주인"},{"id":"B","name":"客人","roleKo":"손님"}],
  "lines":[
@@ -37,7 +37,7 @@
   {"id":"zh:來:o1","kind":"word","lemma":"來","read":"lái","ko":"오다","rev":1,"pos":"V","note":"馬上來는 주문한 것을 금방 가져다준다는 가게 말"},
   {"id":"zh:老闆:o1","kind":"word","lemma":"老闆","read":"lǎobǎn","ko":"사장님(가게 주인)","rev":1,"pos":"N"},
   {"id":"zh:買單:o1","kind":"expr","lemma":"買單","read":"mǎidān","ko":"계산이요, 계산할게요","rev":1},
-  {"id":"zh:總共:o1","kind":"word","lemma":"總共","read":"zǒnggòng","ko":"모두, 합해서","rev":1,"pos":"Adv"},
+  {"id":"zh:總共:o1","kind":"word","lemma":"總共","read":"zǒnggòng","ko":"모두, 합해서, 총","rev":2,"pos":"Adv"},
   {"id":"zh:一百五十:o1","kind":"word","lemma":"一百五十","read":"yìbǎi wǔshí","ko":"백오십, 150","rev":1,"pos":"Num"},
   {"id":"zh:不要…:o1","kind":"pattern","lemma":"不要…","read":"bú yào …","ko":"…은 빼 주세요, …은 넣지 마세요","rev":1}
  ],

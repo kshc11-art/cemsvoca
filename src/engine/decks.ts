@@ -277,7 +277,8 @@ export function sameMeaning(a: string, b: string): boolean {
 
 export function mergeAliases(s: Snapshot): { items: Item[]; cards: Card[]; removedCards: CardKey[]; marks: Mark[]; carried: { from: CardKey; to: CardKey }[] } {
   const none = { items: [] as Item[], cards: [] as Card[], removedCards: [] as CardKey[], marks: [] as Mark[], carried: [] as { from: CardKey; to: CardKey }[] };
-  const own = new Set(s.items.map((it) => it.id));
+  // 묶음 밖에서 온 항목(자료실, 사전, 직접 넣은 뜻)의 ID. 저장소의 items에는 내장 묶음과 가져온 묶음의 항목도 들어 있으므로 by로 가른다
+  const own = new Set(s.items.filter((it) => isLib(it) || it.by === 'dict' || it.by === 'user').map((it) => it.id));
   const libs = s.items.filter((it) => isLib(it) && !aliasId(it) && it.lang !== undefined && it.kind !== 'pattern');
   if (!libs.length) return none;
   const started = startedPacks(s);

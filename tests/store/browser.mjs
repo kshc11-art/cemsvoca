@@ -297,3 +297,42 @@ test('자료실: 지어낸 20,000행의 저장, 찾기, 덱의 시간과 도중�
   await page.evaluate(() => window.press());
   assert.deepEqual(phone.errors, []);
 });
+
+test('카드 5,000장: 복습 하나, 후보 열, 후보 서른의 지움, 옮기며 지움을 저장하는 시간', LIMIT, async (t) => {
+  const page = await open();
+  await begin(page);
+  const time = await page.evaluate(async () => {
+    const { store } = window.cems;
+    const nothing = { cards: [], removedCards: [], progress: [], day: null, log: [], flags: [], marks: [], settings: null };
+    const shown = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`p/L${i}`, { day: 20_990 + i, n: 1 }]));
+    const learnt = (i, o = {}) => ({ itemId: `en:w${i}:uw1`, dir: 'read', status: 'active', evidenceAt: [20_900], srcRef: `v:en:w${i}:uw1:1`, s: 10, d: 5, reps: 4, lapses: 0, dueDay: 21_010, lastDay: 20_999, shown, ...o });
+    const blank = (i) => ({ itemId: `en:w${i}:uw1`, dir: 'read', status: 'candidate', evidenceAt: [21_000], reps: 0, lapses: 0, shown: {} });
+    const key = (i) => ({ itemId: `en:w${i}:uw1`, dir: 'read' });
+    await store.saveChanges({ ...nothing, cards: Array.from({ length: 5000 }, (_, i) => learnt(i)) });
+    const out = {};
+    let n = 10_000;
+    const median = async (name, make) => {
+      const all = [];
+      for (let i = 0; i < 25; i += 1) {
+        const change = await make(i);
+        const from = performance.now();
+        await store.saveChanges({ ...nothing, ...change }, { day: window.day });
+        all.push(performance.now() - from);
+      }
+      out[name] = Math.round(all.sort((a, b) => a - b)[12] * 10) / 10;
+    };
+    const log = (i) => ({ id: `t:${n}:${i}`, ts: i, day: 21_000, ymd: 20270701, tz: 540, itemId: `en:w${i}:uw1`, dir: 'read', kind: 'word', src: 'review', changed: true, first: true });
+    const fresh = (size) => Array.from({ length: size }, () => { n += 1; return n; });
+    await median('복습', (i) => ({ cards: [learnt(i, { reps: 5 })], log: [log(i)] }));
+    await median('후보 10', () => ({ cards: fresh(10).map(blank) }));
+    await median('후보 30 지움', async () => { const ids = fresh(30); await store.saveChanges({ ...nothing, cards: ids.map(blank) }); return { removedCards: ids.map(key) }; });
+    await median('5장 옮김', (i) => { const ids = fresh(5); const from = ids.map((_, k) => 4999 - i * 5 - k); return { cards: ids.map((id) => learnt(id)), removedCards: from.map(key), carried: from.map((x, k) => ({ from: key(x), to: key(ids[k]) })) }; });
+    out.cards = (await store.loadSnapshot()).snapshot.cards.length;
+    return out;
+  });
+  t.diagnostic(JSON.stringify(time));
+  assert.equal(time.cards, 5000 + 250, '옮긴 카드는 수가 그대로다');
+  const slow = process.env.CI ? 3 : 1;
+  assert.ok(time['복습'] < 50 * slow && time['후보 10'] < 50 * slow && time['후보 30 지움'] < 100 * slow && time['5장 옮김'] < 50 * slow, JSON.stringify(time));
+  assert.deepEqual(phone.errors, []);
+});
