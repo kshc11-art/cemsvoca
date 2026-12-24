@@ -5,6 +5,7 @@ import { cardsOn, emptyChanges, startedPacks, textChoice, todayOf } from './plan
 import { findForm, isZh, libKey, tonelessRead } from './libkeys.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
 import { cardKey } from './util.ts';
+import { findInflected } from './forms.ts';
 
 /** 낱말 덱이 켜진 날의 배분과 어림값(계획 1.9) */
 export const WORDS = {
@@ -64,9 +65,10 @@ export function promote(e: LibEntry, src: string, day?: number): { item: Item; v
   if (e.extra) item.extra = e.extra;
   if (e.check) item.check = true;
   if (day !== undefined) item.met = day;
-  const variants = e.ex.filter((x) => !x.bad).map((x, i): Variant => {
-    const v: Variant = { id: `v:${e.id}:${i + 1}`, item: e.id, text: x.text, ko: x.ko ?? '', r: x.at ? [x.at] : findForm(e.lang, e.lemma, x.text) ?? [], origin: x.ai ? 'ai' : 'user' };
-    return v;
+  // 표현의 자리를 찾지 못한 예문은 문장으로 쓰지 않는다: 자리 없는 문장은 화면이 밑줄을 그을 수 없다. 번호는 예문의 순서 그대로다
+  const variants = e.ex.flatMap((x, i): Variant[] => {
+    const r = x.bad ? null : x.at ? [x.at] : findForm(e.lang, e.lemma, x.text) ?? findInflected(e.lang, e.lemma, x.text);
+    return r?.length ? [{ id: `v:${e.id}:${i + 1}`, item: e.id, text: x.text, ko: x.ko ?? '', r, origin: x.ai ? 'ai' : 'user' }] : [];
   });
   return { item, variants };
 }

@@ -115,3 +115,16 @@ export function phraseKeysOf(pack: Pack): string[] {
   for (const line of pack.lines) for (const t of wordsOf(line.text)) for (const k of phraseKeys(pack.lang, line.text, t.at)) out.add(k.key);
   return [...out];
 }
+
+/** 예문에서 표현의 자리: 첫 단어의 활용을 허용한다(ran out of → run out of). 없으면 null */
+export function findInflected(lang: Lang, lemma: string, text: string): Range[] | null {
+  if (lang !== 'en') return null;
+  const want = wordsOf(lemma).map((t) => libKey(lang, t.text));
+  const toks = wordsOf(text);
+  if (!want.length) return null;
+  for (let i = 0; i + want.length <= toks.length; i++) {
+    if (!lemmaKeys(lang, toks[i]!.text).includes(want[0]!)) continue;
+    if (want.slice(1).every((w, k) => libKey(lang, toks[i + k + 1]!.text) === w)) return [[toks[i]!.at, toks[i + want.length - 1]!.end]];
+  }
+  return null;
+}
