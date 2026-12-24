@@ -181,13 +181,19 @@ function restFoot(step) {
   setTimeout(() => { foot.inert = false; }, FOOT_REST_MS);
 }
 
-const goNext = () => go(STEPS[STEPS.indexOf(state.step) + 1] ?? 'result');
+// 결과에서 '다시'로 온 단계는 마치면 결과로 돌아간다.
+function goNext() {
+  const next = state.only ? 'result' : STEPS[STEPS.indexOf(state.step) + 1] ?? 'result';
+  delete state.only;
+  return go(next);
+}
 
 function leave() {
   turn += 1;
   stopSpeech();
   stopMic();
   stopAudio();
+  closeSound();
 }
 
 function showProgress(step) {
@@ -206,6 +212,38 @@ async function askPersist() {
 }
 
 // ---------- 음성 ----------
+
+// iOS는 무음 모드에서 음성 합성만 막는다. 재생 방식을 미디어로 바꾸고, 바꿀 수 없는 옛 iOS를 위해 소리 없는 파일을 함께 튼다.
+let silence = null;
+
+function setSession(type) {
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = type;
+  } catch { /* 지원하지 않는 값이면 그대로 둔다. */ }
+}
+
+function silentFile() {
+  const size = 8000;
+  const wav = new DataView(new ArrayBuffer(44 + size));
+  const text = (at, value) => [...value].forEach((char, i) => wav.setUint8(at + i, char.charCodeAt(0)));
+  text(0, 'RIFF'); wav.setUint32(4, 36 + size, true); text(8, 'WAVEfmt ');
+  wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 1, true);
+  wav.setUint32(24, 8000, true); wav.setUint32(28, 8000, true); wav.setUint16(32, 1, true); wav.setUint16(34, 8, true);
+  text(36, 'data'); wav.setUint32(40, size, true);
+  new Uint8Array(wav.buffer, 44).fill(128);
+  return URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }));
+}
+
+function openSound() { // 누른 순간에 불러야 한다.
+  setSession('playback');
+  silence ??= Object.assign(new Audio(silentFile()), { loop: true });
+  silence.play().catch(() => {});
+}
+
+function closeSound() {
+  silence?.pause();
+  setSession('auto');
+}
 
 const synth = window.speechSynthesis;
 let utterance = null; // 붙들어 두지 않으면 iOS가 종료 신호를 잃는다.
@@ -245,6 +283,7 @@ function speakLine(text, lang) {
     mine.onend = () => finish(true);
     mine.onerror = () => finish(false);
     utterance = mine;
+    if (synth.paused) synth.resume(); // 앱을 오갔다 오면 멈춘 채일 수 있다.
     synth.speak(mine);
   });
 }
@@ -253,6 +292,7 @@ function speakLine(text, lang) {
 async function playLines(texts, lang, onLine = () => {}) {
   const mine = turn;
   let played = 0;
+  openSound();
   const rest = cancelledAt + 250 - Date.now(); // cancel() 직후의 speak()는 삼켜질 수 있다.
   if (rest > 0) await sleep(rest);
   for (const [i, text] of texts.entries()) {
@@ -262,7 +302,9 @@ async function playLines(texts, lang, onLine = () => {}) {
     if (await speakLine(text, lang)) played += 1;
     onLine(-1);
   }
-  return mine === turn ? played : null;
+  if (mine !== turn) return null;
+  closeSound();
+  return played;
 }
 
 const VOICE_STEPS = { zh: 'zh-TW', en: 'en-US' };
@@ -344,6 +386,8 @@ function recordProblem(error) {
 async function recordVoice() {
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw 'unsupported';
   const mine = turn;
+  silence?.pause();
+  setSession('play-and-record');
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   if (mine !== turn) {
     stream.getTracks().forEach((track) => track.stop());
@@ -372,7 +416,10 @@ async function recordVoice() {
     if (!blob.size) throw new Error('빈 녹음');
     return mine === turn ? blob : null;
   } finally {
-    if (mine === turn) stopMic();
+    if (mine === turn) {
+      stopMic();
+      setSession('auto');
+    }
   }
 }
 
@@ -561,6 +608,16 @@ function showResults({ aiPending = false } = {}) {
       if (row.detail) value.append(make('span', 'detail', row.detail));
     }
     li.append(make('span', 'name', row.label), value);
+    if (STEPS.includes(row.step) && row.verdict !== 'pass') {
+      const again = make('button', 'again', '다시');
+      again.type = 'button';
+      again.setAttribute('aria-label', `${row.label} 다시`);
+      again.addEventListener('click', () => {
+        state.only = true;
+        go(row.step);
+      });
+      li.append(again);
+    }
     return li;
   }));
 }
@@ -700,8 +757,8 @@ async function boot() {
 
   state = saved;
   const navType = performance.getEntriesByType('navigation')[0]?.type;
-  if (saved.step === 'keep' && reopenOk({ savedRunId: saved.runId, currentRunId: runId, navType })) {
-    state.keep = { ...saved.keep, ok: true };
+  if (['keep', 'result'].includes(saved.step) && !saved.keep?.ok && storageOk && reopenOk({ savedRunId: saved.runId, currentRunId: runId, navType })) {
+    state.keep = { ...saved.keep, ok: true, skipped: false };
     return go('result', { focus: false });
   }
   return go(saved.step, { focus: false, reopened: true });
