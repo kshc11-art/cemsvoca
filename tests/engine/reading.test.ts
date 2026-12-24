@@ -916,6 +916,11 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): void {
   const dict: DictEntry[] = [{ key: 'harbour', ko: ['항구', '피난처'] }, { key: 'shed', ko: ['헛간'] }, { key: 'roof', ko: ['지붕'] }, { key: 'bean', ko: ['콩'] }, { key: 'neighbour', ko: ['이웃'] }];
   save(w, makeDeck(w.s, { name: '영어', kind: 'words', on: true, query: { lang: 'en' } }, at(DAY)));
   const deck = w.s.decks![0]!;
+  // 중국어 덱: 대화에 나오는 말과 같은 말(뜻이 같은 것과 다른 것)과 대화에 없는 말
+  save(w, makeDeck(w.s, { name: '중국어', kind: 'words', on: true, query: { lang: 'zh-TW' } }, at(DAY, 1)));
+  const zhDeck = w.s.decks![1]!;
+  const inTalk = builtin().flatMap((p) => p.items).filter((it, i, all) => it.kind === 'word' && !it.name && all.findIndex((x) => x.lemma === it.lemma) === i).slice(0, 24);
+  const zhWords: LibEntry[] = [...inTalk.map((it, i): LibEntry => { const e: LibEntry = { id: `zh:${it.lemma}:uw1`, rev: 1, lang: 'zh-TW', kind: 'word', lemma: it.lemma, key: it.lemma, read: it.read, ko: i % 2 ? it.ko : `다른 뜻 ${i}`, attrs: {}, ex: [{ text: `我們今天也說${it.lemma}這個詞。`, ko: '번역' }], tags: [], upload: 'u', n: i }; return { ...e, tags: tagsOf(e) }; }), ...Array.from({ length: 30 }, (_, i) => zhWord(i))];
   // 글마다 덱의 말 넷(이미 배운 것과 아직 안 나온 것이 섞인다)과 자료실의 표현 하나
   const textOf = (n: number) => `${story(n)}\n\nNobody expected the ${words[(n * 5) % 120]!.lemma} or the ${words[(n * 5 + 40) % 120]!.lemma} near the ${words[(n * 7 + 3) % 120]!.lemma}, and the ${words[n % 120]!.lemma} was gone. They did not ${['give up', 'come back', 'take it for granted'][n % 3]} that year.`;
   // 자리마다 지금 선택되어 있는 뜻: 같은 자리에 다른 뜻을 선택하면 바뀌고, 거두면 없어진다
@@ -924,8 +929,8 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): void {
   for (let i = 0; i < days; i++) {
     const day = DAY + i;
     if (i % 2 === 0) paste(w, textOf(i / 2), lib, i);
-    w.s.feed = { [deck.id]: words.filter((e) => !w.s.items.some((it) => it.id === e.id)).slice(0, 60) };
-    w.s.counts = { [deck.id]: { total: 120, unseen: w.s.feed[deck.id]!.length } };
+    w.s.feed = { [deck.id]: words.filter((e) => !w.s.items.some((it) => it.id === e.id)).slice(0, 60), [zhDeck.id]: zhWords.filter((e) => !w.s.items.some((it) => it.id === e.id)) };
+    w.s.counts = { [deck.id]: { total: 120, unseen: w.s.feed[deck.id]!.length }, [zhDeck.id]: { total: zhWords.length, unseen: w.s.feed[zhDeck.id]!.length } };
     runDay(w, day, (step) => {
       if (step.kind === 'review') return step.screen.dir === 'produce' ? { e: { type: 'produce', result: next() < 0.3 ? 'missed' : 'known' }, secs: 15 } : { e: { type: 'review', missed: step.screen.targets.filter(() => next() < 0.3).map((t) => t.item.id), replayed: false }, secs: 9 };
       return ace(step, undefined as never);
@@ -959,7 +964,14 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): void {
     });
     // ① 복습한 카드는 남아 있고 횟수가 줄지 않는다
     const now = new Map(w.s.cards.filter((c) => c.s !== undefined).map((c) => [cardKey(c), c.reps]));
-    for (const [key, reps] of reviewed) assert.ok((now.get(key) ?? -1) >= reps, `${i + 1}일째: 복습한 카드가 사라짐 ${key} ${reps} → ${JSON.stringify(w.s.cards.find((c) => cardKey(c) === key))}`);
+    for (const [key, reps] of reviewed) {
+      // 합쳐졌으면 그 기억은 같은 뜻의 항목 아래에 있다
+      const [id, dir] = key.split('|') as [string, string];
+      const it = w.s.items.find((x) => x.id === id);
+      const to = it?.aliasOf && it.aliasOf !== id ? `${it.aliasOf}|${dir}` : key;
+      assert.ok((now.get(to) ?? -1) >= reps, `${i + 1}일째: 복습한 카드가 사라짐 ${key} ${reps} → ${JSON.stringify(w.s.cards.find((c) => cardKey(c) === to))}`);
+      if (to !== key) assert.ok(sameMeaning(it!.ko, w.s.packs.flatMap((p) => p.items).find((x) => x.id === it!.aliasOf)!.ko), `${i + 1}일째: 뜻이 다른 항목으로 합쳐짐 ${key}`);
+    }
     reviewed = now;
     assert.deepEqual(w.s.items.filter((it) => it.aliasOf === it.id), [], `${i + 1}일째: 스스로를 가리키는 항목`);
     // ② 지금 선택되어 있는 말은 카드이거나(후보, 복습 중, 보류) 빠진 것으로 적혀 있다

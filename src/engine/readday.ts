@@ -16,6 +16,8 @@ function hang(d: DayState, c: Clock, pack: Pack, p: PackProgress, lineAt: number
     // 오늘 선택해 건 자리: 거둘 때 이 표시만 없앤다(넣을 때 찾아 건 것은 남는다)
     d.looked.push(hungKey(pack, line, item.id, r));
   }
+  // 오늘 이 자리에서 선택했다는 표시: 한 곳을 거둘 때 카드의 문장을 옮길 다른 곳을 찾는 데 쓴다
+  if (!d.looked.includes(pickedKey(pack, line, item.id, r))) d.looked.push(pickedKey(pack, line, item.id, r));
   if (!pack.items.some((it) => it.id === item.id)) pack.items.push(item);
   (d.changes.packs ??= []).push(pack);
   const met = d.items[item.id] !== undefined && d.met.includes(item.id);
@@ -35,6 +37,7 @@ function hang(d: DayState, c: Clock, pack: Pack, p: PackProgress, lineAt: number
   d.changes.progress.push(p);
 }
 
+const pickedKey = (pack: Pack, line: Line, itemId: string, r: Range[]): string => `picked:${lineRef(pack.id, line.id)}:${itemId}:${r.join(';')}`;
 const hungKey = (pack: Pack, line: Line, itemId: string, r: Range[]): string => `hung:${lineRef(pack.id, line.id)}:${itemId}:${r.join(';')}`;
 
 /** 뜻을 연 자리: 하루에 한 번만 센다 */
@@ -69,12 +72,19 @@ function takeBack(d: DayState, pack: Pack, line: Line, r: Range[], keep?: string
       continue;
     }
     const here = card.srcRef === lineRef(pack.id, line.id);
-    const other = pack.lines.find((l) => l.spans.some((x) => x.item === sp.item && x !== sp));
-    if (!card.srcRef?.startsWith(`${pack.id}/`) || (!here && made) || (here && made && other)) {
-      // 카드는 다른 글이나 다른 줄에서도 찾아본 것이다: 오늘 선택해 건 이 자리의 표시만 거두고, 카드의 문장이 이 줄이었으면 다른 줄로 옮긴다
-      if (!made || !d.looked.includes(sp.item)) continue;
+    d.looked = d.looked.filter((x) => x !== pickedKey(pack, line, sp.item, sp.r) && x !== hungKey(pack, line, sp.item, sp.r));
+    if (!here) {
+      // 카드의 문장은 다른 글이나 다른 줄이다: 카드는 두고 오늘 건 이 자리의 표시만 거둔다
+      if (!hung) continue;
       drop(sp);
-      if (here && other) putCard(d, { ...card, srcRef: lineRef(pack.id, other.id) });
+      any = true;
+      continue;
+    }
+    // 오늘 같은 글의 다른 곳에서도 선택했으면 카드는 남고 처음 묻는 문장이 그곳으로 옮겨 간다
+    const other = pack.lines.find((l) => l !== line && l.spans.some((x) => x.item === sp.item && d.looked.includes(pickedKey(pack, l, x.item, x.r))));
+    if (other) {
+      if (made) drop(sp);
+      putCard(d, { ...card, srcRef: lineRef(pack.id, other.id) });
       any = true;
       continue;
     }
