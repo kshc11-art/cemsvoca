@@ -156,6 +156,8 @@ export function homeSummary(s: Snapshot, c: Clock): {
   /** words: 낱말 확인의 예상 시간(분). 낱말 덱이 없으면 0 */
   minutes: { review: number; text: number; tryout: number; words: number };
   dueItems: number;
+  /** 오늘 복습에 처음 나오는 기다리던 말의 수 */
+  newItems: number;
   pack: { id: string; title: string; titleKo: string | null; studyDay: number; stepLabel: string } | null;
   /** 오늘 그 묶음을 마치면 이어서 시작할 수 있는 다음 묶음(시간이 남을 때) */
   then: { id: string; title: string } | null;
@@ -216,8 +218,10 @@ export function homeSummary(s: Snapshot, c: Clock): {
   }
   return {
     course: d.course,
-    minutes: { review: Math.round(reviewSecs / 60), text: mins('text'), tryout: mins('tryout'), words: Math.round(checkSecs / 60) },
+    // 복습 화면이 하나라도 있으면 0분이라 하지 않는다(기다리는 말 하나는 반 분이 안 된다)
+    minutes: { review: reviewSecs > 0 ? Math.max(1, Math.round(reviewSecs / 60)) : 0, text: mins('text'), tryout: mins('tryout'), words: Math.round(checkSecs / 60) },
     dueItems: dueOn(s, c),
+    newItems: new Set(d.screens.flatMap((sc) => sc.targets).filter((k) => d.cards[k]?.status === 'candidate').map((k) => d.cards[k]!.itemId)).size,
     pack: pack && p && first
       ? { id: pack.id, title: pack.title, titleKo: pack.titleKo ?? null, studyDay: p.days + (p.lastDay === day ? 0 : 1), stepLabel: stageLabel(first, pack) }
       : null,

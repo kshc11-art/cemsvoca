@@ -169,6 +169,10 @@ function tryStartPack(d: DayState): boolean {
   d.extra = worked;
   d.nextPack = null;
   d.packLeft--;
+  if (d.unread) {
+    d.unread = d.unread.filter((id) => id !== pack.id);
+    d.packLeft = d.unread.length;
+  }
   d.stageAt = -1;
   return true;
 }

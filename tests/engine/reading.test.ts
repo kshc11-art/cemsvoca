@@ -1496,7 +1496,7 @@ test('되돌리지 않는 때: 다음 날, 그 뒤에 다른 판정이 있을 �
   const other: Card = { ...d.cards['en:harbour:uw1|read']!, reps: 5, s: 1.5, lastMs: 123 };
   d = { ...d, cards: { ...d.cards, 'en:harbour:uw1|read': other } };
   const tried = dispatch(d, { type: 'unpick', line: 0, word: [a, a + 7], at: d.seq }, at(DAY, 9));
-  assert.equal(tried, d, '되돌릴 것이 없다: 카드는 그대로이고 넣을 때 걸린 표시도 남는다');
+  assert.deepEqual([tried.cards['en:harbour:uw1|read'], tried.changes.log, tried.changes.cards], [other, [], []], '선택은 거두어지지만 그 뒤의 판정이 있어 카드는 그대로다');
   // 쉬어 가던 말
   const w3 = world([]);
   w3.s.settings.courses = [EN];
@@ -1574,7 +1574,7 @@ test('읽은 것이 없는 읽는 날에 넣은 글은 오늘의 글이 된다: 
   const w3 = readingWorld(1);
   const done = runDay(w3, DAY, ace).d;
   const late = applyToDay(done, { ...NO_CHANGES, packs: planText(story(2), '늦은 글', w3.s, at(DAY, 500)).packs });
-  assert.equal(late, done);
+  assert.deepEqual([late.phase, late.nextPack, late.record.done, late.packLeft], ['done', null, true, 1], '오늘은 그대로이고 읽을 글의 수만 는다');
   // 대화를 하는 날에는 넣은 글이 끼어들지 않는다
   const w4 = world(builtin());
   const talk = startDay(w4.s, at(DAY));

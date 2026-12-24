@@ -119,7 +119,7 @@ export function planText(text: string, title: string, s: Snapshot, c: Clock): Te
   // 영어의 흔한 말이 적다는 것만으로는 막지 않는다: 조리법이나 제목의 목록 같은 짧은 영어가 걸린다
   const count = (re: RegExp) => clean.match(re)?.length ?? 0;
   const english = count(/\b(?:the|and|of|to|is|that|it|was|for|with|this|are|from|have|not|but|they|you|his|her|were|had|by|at)\b/gi);
-  const other = count(/\b(?:le|la|les|des|et|est|une|dans|pour|que|qui|avec|der|die|das|und|ist|nicht|dem|den|mit|auf|el|los|las|por|para|una|del)\b/gi);
+  const other = count(/\b(?:le|les|des|et|est|une|dans|que|qui|avec|der|das|und|ist|nicht|dem|mit|auf|por|para|una)\b/gi);
   if (other > words * 0.08 && english < other) return { packs: [], words, problem: 'not-english' };
   const paras = parasOf(clean);
   const units = paras.map((p) => sentencesOf(p));

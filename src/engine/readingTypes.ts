@@ -52,7 +52,20 @@ export type DictStore = {
   dict(keys: string[]): Promise<DictEntry[]>;
 };
 
-// 읽기의 하루: 단계는 Stage(READ, CHUNK, again), 화면은 ReadStep, 사건은 DayEvent의 pick, gloss, read, next(dayTypes.ts)
+// 읽기의 하루: 단계는 Stage(READ, CHUNK, again), 사건은 DayEvent의 pick, gloss, read, next(dayTypes.ts)
+
+/**
+ * 읽기(5.18). Step에 넣지 않고 readOf()로 준다: 읽기 단계에서는 stepOf()를 쓸 수 없다.
+ * read: 글 전체를 시간을 재며 읽는다. again은 전에 읽은 글, para는 이어 읽을 문단(1부터), lastWpm은 이 글의 지난 속도.
+ * chunk: 끊어 읽을 문장 하나와 덩어리가 시작하는 글자 위치
+ */
+export type ReadStep =
+  | { kind: 'read'; pack: Pack; again: boolean; para: number; words: number; lastWpm: number | null }
+  | { kind: 'chunk'; pack: Pack; line: number; cuts: number[]; index: number; total: number };
+
+/** 오늘 한 선택 하나. r이 있으면 읽는 글의 자리(범위들을 `;`로 이은 것), hung은 그 선택이 줄에 새로 건 표시라는 뜻(거두면 없앤다) */
+export type Act = { key: string; ref: string; r?: string; hung?: true };
+
 
 // ── 고치기 ────────────────────────────────────────────────
 
