@@ -238,8 +238,9 @@ export type Settings = {
   lastBackupAt?: number;
   notebook?: { filter: Filter; sort: 'due' | 'recent' };
   ai?: { provider?: string; model?: string; key?: string };
-  /** 자료 바로 받기(0.5.0)에서 받은 것과 마지막 목록, 열쇠들. 형은 feedTypes.ts. 아직 쓰는 코드가 없다: secrets를 쓰기 전에 백업이 빼야 한다 */
+  /** 자료 바로 받기(0.5.0)에서 받은 것과 마지막 목록. 형은 feedTypes.ts */
   feed?: FeedState;
+  /** 쓰지 않는다: 열쇠는 설정이 아니라 제 줄에 있다. 이 칸이 든 옛 모양이 와도 읽는 쪽이 뗀다 */
   secrets?: Secrets;
 };
 
@@ -253,7 +254,10 @@ export type LogEntry = {
   itemId: string;
   dir: Dir;
   kind: Item['kind'];
-  src: 'review' | 'lookup' | 'tryout' | 'other' | 'practice';
+  /** undo: 잘못 선택한 뜻의 판정을 그날 되돌림(0.5.0). 그 줄은 undoes가 가리키는 줄을 없던 것으로 한다. 0.4.0까지의 앱은 이 줄을 건너뛰고 되돌린 판정을 곡선과 '최근에 틀린 것'에 그대로 보인다(카드는 맞다) */
+  src: 'review' | 'lookup' | 'tryout' | 'other' | 'practice' | 'undo';
+  /** 이 줄이 되돌린 기록의 id */
+  undoes?: string;
   /** 연습 판정 때 기한이 된 카드였는지 */
   due?: boolean;
   /** 뜻을 본 날이어서 3을 2로 낮춰 계산했는지 */

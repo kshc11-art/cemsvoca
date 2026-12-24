@@ -7,7 +7,7 @@ import { applyToDay, checkOf, deckOfDay, dispatch, homeSummary, makeDeck, markIt
 import { TEXT, applyFound, chunkLines, cutsOf, findInText, lookup, lookupKeys, planText, sentencesOf } from '../../src/engine/reading.ts';
 import { countWords, lemmaKeys, phraseKeys, phraseKeysOf } from '../../src/engine/forms.ts';
 import { ZH, ace, at, beginner, builtin, rng, runDay, save, world } from './helpers.ts';
-import { adopt, cardKey, checkPack, dueOn, titleOf } from '../../src/engine/index.ts';
+import { adopt, cardKey, checkPack, dueOn, memoryOf, titleOf } from '../../src/engine/index.ts';
 import { sameMeaning } from '../../src/engine/decks.ts';
 import { buildIndex } from '../../src/engine/sentences.ts';
 import { buildReview } from '../../src/engine/review.ts';
@@ -1037,8 +1037,11 @@ function keptMemory(w: ReturnType<typeof world>, before: Card | undefined, label
   assert.ok(now && now.s !== undefined, `${label}: 복습한 카드가 사라지거나 비었다`);
   const logs = w.log.filter((e) => e.itemId === before.itemId && e.dir === before.dir && e.changed);
   assert.ok(now.reps === before.reps || now.reps === before.reps + 1, `${label}: 횟수 ${before.reps} → ${now.reps}`);
-  if (now.reps === before.reps) assert.deepEqual([now.s, now.d, logs.length], [before.s, before.d, 0], `${label}: 판정 없이 기억이 바뀜`);
-  else assert.deepEqual([logs.length, logs[0]!.sBefore, logs[0]!.sAfter], [1, before.s, now.s], `${label}: 판정과 기록이 맞지 않음`);
+  // 되돌린 판정은 판정 한 줄과 되돌림 한 줄로 남는다
+  const undone = new Set(logs.flatMap((e) => (e.src === 'undo' && e.undoes ? [e.undoes] : [])));
+  const live = logs.filter((e) => e.src !== 'undo' && !undone.has(e.id));
+  if (now.reps === before.reps) assert.deepEqual([now.s, now.d, live.length], [before.s, before.d, 0], `${label}: 판정 없이 기억이 바뀜`);
+  else assert.deepEqual([live.length, live[0]!.sBefore, live[0]!.sAfter], [1, before.s, now.s], `${label}: 판정과 기록이 맞지 않음`);
   return now;
 }
 
@@ -1433,4 +1436,99 @@ test('0.3.0이 합친 기록: 뜻이 겹치지 않는 합치기는 풀고, 덱�
   // 이런 기록이 없던 사람의 하루는 한 글자도 다르지 않다
   const plain = world(builtin());
   assert.deepEqual([startDay(plain.s, at(DAY)).changes.items, startDay(plain.s, at(DAY)).changes.cards], [undefined, []]);
+});
+
+// ── 잘못 선택한 뜻의 '몰랐음' 되돌리기(0.5.0) ──────────────────
+
+test('복습 중인 말의 뜻을 잘못 선택했다가 그날 거두면 판정도 되돌아간다. 기록은 지우지 않고 되돌림 한 줄을 더한다', () => {
+  const w = world([]);
+  w.s.settings.courses = [EN];
+  const card = learned(w, libRow('harbour', '항구'));
+  paste(w, story(0));
+  let d = startDay(w.s, at(DAY));
+  save(w, d.changes);
+  const send = (e: object, n = d.seq + 1) => { const next = dispatch(d, { ...e, at: d.seq } as Parameters<typeof dispatch>[1], at(DAY, n)); const moved = next !== d; d = next; if (moved) save(w, d.changes); return moved; };
+  const pack = readOf(d)!.pack;
+  const a = pack.lines[0]!.text.indexOf('harbour');
+  const sense = () => lookup(d.packs[pack.id]!, 0, a, w.s, [], []).senses[0]!;
+  send({ type: 'pick', line: 0, sense: sense(), rank: 0 });
+  const missed = w.s.cards[0]!;
+  assert.deepEqual([missed.reps, missed.lastGrade, missed.dueDay], [4, 1, DAY + 1]);
+  // 저장해 둔 하루를 닫았다 열어도 되돌릴 수 있다
+  d = JSON.parse(JSON.stringify(d));
+  assert.ok(send({ type: 'unpick', line: 0, word: [a, a + 7] }));
+  const back = w.s.cards[0]!;
+  assert.deepEqual({ ...back, shown: card.shown }, card, '판정 전의 카드');
+  assert.equal(d.struck, undefined);
+  const logs = w.log.filter((e) => e.itemId === card.itemId);
+  assert.deepEqual(logs.map((e) => [e.src, e.grade, e.changed, e.sBefore, e.sAfter, e.undoes]), [['lookup', 1, true, card.s, missed.s, undefined], ['undo', undefined, true, missed.s, card.s, logs[0]!.id]]);
+  // 기억 곡선과 '최근에 틀린 것'은 되돌린 판정을 세지 않는다
+  assert.equal(memoryOf(back.itemId, w.s, w.log, at(DAY, 99))!.reviews.length, 0);
+  assert.equal(notebook(w.s, w.log, { recent: 'missed' }, 'recent', at(DAY, 99)).rows.length, 0);
+  // 한 번 되돌린 것을 또 되돌리지 않는다
+  assert.equal(send({ type: 'undo', itemId: card.itemId, dir: 'read' }), false);
+  // 다시 선택하면 다시 적힌다
+  send({ type: 'pick', line: 0, sense: sense(), rank: 0 });
+  assert.equal(w.s.cards[0]!.reps, 4);
+});
+
+test('되돌리지 않는 때: 다음 날, 그 뒤에 다른 판정이 있을 때. 쉬어 가던 말은 다시 쉬어 가는 모습으로 돌아간다', () => {
+  // 다음 날
+  const w = world([]);
+  w.s.settings.courses = [EN];
+  const card = learned(w, libRow('harbour', '항구'));
+  paste(w, story(0));
+  runDay(w, DAY, ace, { read: (r) => (r.kind === 'chunk' ? { e: { type: 'next' }, secs: 5 } : { before: [{ type: 'pick', line: 0, sense: lookup(r.pack, 0, r.pack.lines[0]!.text.indexOf('harbour'), w.s, [], []).senses[0]!, rank: 0 }], e: { type: 'read', activeMs: 60_000 }, secs: 60 }) });
+  const d1 = startDay(w.s, at(DAY + 1));
+  assert.equal(d1.undo, undefined);
+  assert.equal(dispatch(d1, { type: 'undo', itemId: card.itemId, dir: 'read', at: d1.seq }, at(DAY + 1, 5)), d1);
+  assert.equal(w.s.cards[0]!.reps, 4);
+  // 그 뒤에 다른 판정(연습)이 끼었다
+  const w2 = world([]);
+  w2.s.settings.courses = [EN];
+  learned(w2, libRow('harbour', '항구'));
+  paste(w2, story(0));
+  let d = startDay(w2.s, at(DAY));
+  const a = readOf(d)!.pack.lines[0]!.text.indexOf('harbour');
+  d = dispatch(d, { type: 'pick', line: 0, sense: lookup(readOf(d)!.pack, 0, a, w2.s, [], []).senses[0]!, rank: 0, at: d.seq }, at(DAY, 3));
+  const other: Card = { ...d.cards['en:harbour:uw1|read']!, reps: 5, s: 1.5, lastMs: 123 };
+  d = { ...d, cards: { ...d.cards, 'en:harbour:uw1|read': other } };
+  const tried = dispatch(d, { type: 'unpick', line: 0, word: [a, a + 7], at: d.seq }, at(DAY, 9));
+  assert.equal(tried, d, '되돌릴 것이 없다: 카드는 그대로이고 넣을 때 걸린 표시도 남는다');
+  // 쉬어 가던 말
+  const w3 = world([]);
+  w3.s.settings.courses = [EN];
+  const held = learned(w3, libRow('harbour', '항구'), { status: 'suspended', heldBy: 'user', lapses: 2 });
+  paste(w3, story(0));
+  let d3 = startDay(w3.s, at(DAY));
+  d3 = dispatch(d3, { type: 'pick', line: 0, sense: lookup(readOf(d3)!.pack, 0, a, w3.s, [], []).senses[0]!, rank: 0, at: d3.seq }, at(DAY, 3));
+  assert.equal(d3.cards['en:harbour:uw1|read']!.status, 'active');
+  d3 = dispatch(d3, { type: 'unpick', line: 0, word: [a, a + 7], at: d3.seq }, at(DAY, 4));
+  assert.deepEqual(d3.cards['en:harbour:uw1|read'], held);
+  assert.equal(d3.changes.log.length, 0, '기억이 바뀌지 않은 되돌림은 기록에 적지 않는다');
+});
+
+test('대화의 줄 보기에서 잘못 연 뜻도 그날 되돌린다: 복습 중인 말은 판정이, 새로 생긴 후보는 후보가 없어진다', () => {
+  const w = world(builtin().slice(0, 1));
+  const pack = w.s.packs[0]!;
+  const [known, fresh] = pack.lines[0]!.spans.map((sp) => pack.items.find((it) => it.id === sp.item)!).filter((it) => it.kind === 'word' && !it.name);
+  const card: Card = { itemId: known!.id, dir: 'listen', status: 'active', evidenceAt: [DAY - 9], srcRef: `${pack.id}/${pack.lines[0]!.id}`, s: 12.5, d: 5, dueDay: DAY + 9, lastDay: DAY - 3, reps: 3, lapses: 0, shown: {} };
+  w.s.cards.push(card);
+  let d = startDay(w.s, at(DAY));
+  save(w, d.changes);
+  const send = (e: object) => { const next = dispatch(d, { ...e, at: d.seq } as Parameters<typeof dispatch>[1], at(DAY, d.seq + 1)); const moved = next !== d; d = next; if (moved) save(w, d.changes); return moved; };
+  while (stepOf(d).kind !== 'lines') send(stepOf(d).kind === 'questions' ? { type: 'answers', picked: [] } : { type: 'next' });
+  const pos = (id: string) => pack.lines[0]!.spans.find((sp) => sp.item === id)!.r[0]![0];
+  send({ type: 'lookup', itemId: known!.id, line: 0, pos: pos(known!.id) });
+  send({ type: 'lookup', itemId: fresh!.id, line: 0, pos: pos(fresh!.id) });
+  assert.deepEqual(w.s.cards.map((c) => [c.itemId, c.status, c.reps]).sort(), [[fresh!.id, 'candidate', 0], [known!.id, 'active', 4]].sort());
+  assert.ok(send({ type: 'undo', itemId: known!.id, dir: 'listen' }));
+  assert.ok(send({ type: 'undo', itemId: fresh!.id, dir: 'listen' }));
+  assert.deepEqual(w.s.cards, [card]);
+  assert.deepEqual(w.log.map((e) => e.src), ['lookup', 'undo']);
+  assert.equal(d.tally.added, 0);
+  assert.equal(d.struck, undefined);
+  // 하루는 끝까지 간다
+  for (let i = 0; i < 300 && d.phase !== 'done'; i++) { const s = stepOf(d); send(s.kind === 'role' ? { type: 'role', ok: true } : s.kind === 'tryout' ? { type: 'tryout', result: 'ok' } : s.kind === 'review' ? { type: 'review', missed: [], replayed: false } : { type: 'next' }); }
+  assert.equal(d.phase, 'done');
 });

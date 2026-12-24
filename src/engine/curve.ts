@@ -50,8 +50,10 @@ export function memoryOf(itemId: string, s: Snapshot, log: LogEntry[], c: Clock,
   const card = order.map((x) => cards.find((k) => k.itemId === ids[0] && k.dir === x)).find((k) => k);
   if (!card) return null;
   const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags, s.items);
+  // 되돌린 판정(undo 줄이 가리키는 줄)은 없던 것이다
+  const undone = new Set(log.flatMap((e) => (e.src === 'undo' && e.undoes ? [e.undoes] : [])));
   const done = log
-    .filter((e) => ids.includes(e.itemId) && e.dir === card.dir && e.changed && e.grade !== undefined && e.sAfter !== undefined)
+    .filter((e) => ids.includes(e.itemId) && e.dir === card.dir && e.changed && e.grade !== undefined && e.sAfter !== undefined && !undone.has(e.id))
     .sort((a, b) => a.day - b.day || a.ts - b.ts);
   const reviews = done.map((e) => ({ day: e.day, grade: e.grade! }));
   const curve: CurvePoint[] = [];
