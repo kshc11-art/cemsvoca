@@ -45,30 +45,41 @@ export type GradeHow = {
   show: boolean;
 };
 
+/** 지금 '몰랐음'이면 쉬어 가게 되는 카드인지(5.9) */
+export function holdsOnMiss(card: Card, counts: boolean): boolean {
+  return counts && card.lapses + 1 >= SUSPEND_MISSES;
+}
+
 /** 문장 화면의 판정 하나(5.4, 5.5). 기한 전의 성공은 상태를 바꾸지 않는다 */
-export function reviewGrade(d: Board, c: Clock, key: string, g: Grade, screen: PlannedScreen, screenNo: number, extra: LogExtra, how: GradeHow): { changed: boolean; wasNew: boolean } {
+export function reviewGrade(d: Board, c: Clock, key: string, g: Grade, screen: PlannedScreen, screenNo: number, extra: LogExtra, how: GradeHow): { changed: boolean; wasNew: boolean; held: boolean } {
   const before = must(d.cards[key]);
   const res = grade(before, g, d.day, 'ignore');
   const ref = screen.sentence.ref;
   const n = (before.shown[ref]?.n ?? 0) + (how.show ? 1 : 0);
-  const card: Card = how.show ? { ...res.card, shown: { ...before.shown, [ref]: { day: d.day, n } }, lastRef: ref } : res.card;
-  if (res.changed) {
-    card.lastMs = c.ms;
+  let card: Card = how.show ? { ...res.card, shown: { ...before.shown, [ref]: { day: d.day, n } }, lastRef: ref } : res.card;
+  if (res.changed) card.lastMs = c.ms;
+  // 뜻 표시는 그다음 답 한 번에만 쓴다. 상태가 바뀌지 않은 답이어도 지운다
+  if (card.hinted) {
+    if (card === before) card = { ...before };
     delete card.hinted;
   }
-  if (g === 1 && how.countMiss) {
-    card.lapses = before.lapses + 1;
-    if (card.lapses >= SUSPEND_MISSES) {
+  if (how.countMiss) {
+    // 이어진 '몰랐음'만 센다. 전체로 세면 오래 본 표현이 모두 언젠가 쉬어 가게 된다
+    if (g === 1) card.lapses = before.lapses + 1;
+    else if (g === 3 && res.changed && before.lapses > 0) card.lapses = 0;
+    if (holdsOnMiss(before, how.countMiss) && g === 1) {
       card.status = 'suspended';
       card.heldBy = 'misses';
+      card.heldDay = d.day;
     }
   }
   if (how.show || card !== before) putCard(d, card);
-  log(d, c, before, card, how.src, g, res.changed, {
+  // 뜻을 본 날의 '알았음'은 계산한 대로 2로 적는다
+  log(d, c, before, card, how.src, res.peeked ? 2 : g, res.changed, {
     ...extra, screen: screenNo, targets: screen.targets.length, hinted: screen.hinted || undefined,
     sentenceRef: ref, sentenceShown: n, peeked: res.peeked || undefined,
   });
-  return { changed: res.changed, wasNew: res.changed && before.status === 'candidate' };
+  return { changed: res.changed, wasNew: res.changed && before.status === 'candidate', held: card.status === 'suspended' };
 }
 
 /** '다른 말로 함': 상태는 그대로, 카드는 다음 날 뜻과 함께 다시 나온다(5.5) */
@@ -85,7 +96,7 @@ export function saidOtherwise(d: Board, c: Clock, key: string, screen: PlannedSc
 
 /**
  * 막혔다는 증거 하나(5.9): 카드가 없으면 후보, 후보면 증거 추가, 카드면 '몰랐음',
- * 보류된 카드는 뜻을 열어 봤을 때만 풀고 다음 날 예정으로 둔다.
+ * 보류된 카드는 풀고 다음 날 예정으로 둔다.
  */
 export function evidence(d: Board & Pick<DayState, 'tally'>, c: Clock, itemId: string, dir: Dir, priority: 1 | 3, srcRef: string | undefined, src: 'lookup' | 'tryout'): void {
   const key = keyOf(itemId, dir);
@@ -103,8 +114,8 @@ export function evidence(d: Board & Pick<DayState, 'tally'>, c: Clock, itemId: s
     return;
   }
   if (before.status === 'suspended') {
-    if (src !== 'lookup') return;
-    const { heldBy: _, ...rest } = before;
+    // 뜻을 열어 보거나 써 보기에서 막힌 것은 다시 필요하다는 증거다. 풀어서 다음 날 예정으로 둔다
+    const { heldBy: _, heldDay: _d, checkDay: _c, ...rest } = before;
     const card: Card = { ...rest, status: before.s === undefined ? 'candidate' : 'active', lapses: 0 };
     if (card.status === 'active') card.dueDay = d.day + 1;
     else card.evidenceAt = [d.day];

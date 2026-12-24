@@ -1,6 +1,6 @@
 import type { Card, Changes, Clock, Dir, Facets, Filter, Item, LogEntry, Mark, Pack, Row, Snapshot, Status } from './types.ts';
 import { isDue, nextDay } from './memory.ts';
-import { emptyChanges, startedPacks, todayOf } from './plan.ts';
+import { emptyChanges, rested, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
 import { courseOf, lineRef } from './util.ts';
 
@@ -140,7 +140,7 @@ export function notebook(s: Snapshot, recent: LogEntry[], f: Filter, sort: 'due'
 export function notebookCounts(s: Snapshot, today: number): { all: number; due: number } {
   const met = metItems(s);
   const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags);
-  return { all: met.size, due: new Set(s.cards.filter((c) => isDue(c, today) && met.has(c.itemId) && hasSentence(c, index)).map((c) => c.itemId)).size };
+  return { all: met.size, due: new Set(s.cards.filter((c) => (isDue(c, today) || rested(c, today)) && met.has(c.itemId) && hasSentence(c, index)).map((c) => c.itemId)).size };
 }
 
 /** 필터에 맞는 항목과 그 카드(연습의 대상) */

@@ -4,7 +4,8 @@ import { dueAfter, isDue, nextDay } from './memory.ts';
 import { cardKey, keyOf, must, stageLabel, stepLabel } from './util.ts';
 import { current, liveTargets, ownLines } from './lesson.ts';
 import { canMore } from './session.ts';
-import { startDay, startedPacks, todayOf } from './plan.ts';
+import { holdsOnMiss } from './grading.ts';
+import { rested, startDay, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
 import { notebookCounts } from './notebook.ts';
 
@@ -30,7 +31,9 @@ export function stepOf(d: DayState): Step {
     if (!item) continue;
     const card = d.cards[keyOf(id, 'produce')] ?? null;
     const live = card?.status === 'active';
-    targets.push({ item, card, ifOk: live ? dueAfter(card, 3, d.day) : null, ifStuck: live ? dueAfter(card, 1, d.day) : null });
+    // 쉬어 가던 표현은 막히면 풀려 다음 날 예정이 된다
+    const stuck = live ? dueAfter(card, 1, d.day) : card?.status === 'suspended' && card.s !== undefined ? d.day + 1 : null;
+    targets.push({ item, card, ifOk: live ? dueAfter(card, 3, d.day) : null, ifStuck: stuck });
   }
   return { kind: 'tryout', pack, tryout, targets };
 }
@@ -42,7 +45,11 @@ function screenOf(d: DayState, i: number): ReviewScreen {
     targets: liveTargets(d, i).map((key) => {
       const card = must(d.cards[key]);
       const partly = dueAfter(card, 2, d.day, 'ignore');
-      return { item: must(d.items[card.itemId]), card, ifKnown: s.hinted ? partly : dueAfter(card, 3, d.day, 'ignore'), ifPartly: partly, ifMissed: dueAfter(card, 1, d.day, 'ignore') };
+      const holds = holdsOnMiss(card, true);
+      return {
+        item: must(d.items[card.itemId]), card, ifKnown: s.hinted ? partly : dueAfter(card, 3, d.day, 'ignore'), ifPartly: partly,
+        ifMissed: holds ? null : dueAfter(card, 1, d.day, 'ignore'), heldIfMissed: holds,
+      };
     }),
   };
 }
@@ -65,6 +72,7 @@ function summaryOf(d: DayState): DaySummary {
     secs: d.record.secs,
     tryouts: { ok: d.tally.ok, other: d.tally.other, stuck: d.tally.stuck },
     forecast: counts.map((count, i) => ({ day: d.day + i + 1, count })),
+    held: (d.heldToday ?? []).flatMap((id) => (d.items[id] ? [d.items[id]] : [])),
     tomorrowStep: active ? stepLabel(active.step === 'R2' && !active.short ? 'D4' : active.step) : d.packLeft > 0 ? '새 대화' : null,
     noNewPack: d.course !== null && !active && d.packLeft === 0,
     canMore: canMore(d),
@@ -77,6 +85,17 @@ const baseSecs = { D1: 40, D2: 0, D3: 20, D4: 10, D5: 10 };
 function stageSecs(st: Stage, pack: Pack): number {
   if (st.sec === 'text') return pack.lines.length * lineSecs[st.kind] + baseSecs[st.kind];
   return st.kind === 'role' ? ownLines(pack, st.speaker).length * 15 : 30;
+}
+
+/**
+ * 기한인 표현의 수: 지금의 자료로 오늘(ahead 0)이나 그 후의 날에 복습에 나올 표현을 센다.
+ * 방향이 여럿이어도 표현 하나로 세고, 그날 돌아오는 쉬어 가던 표현을 넣으며, 쓸 문장이 없는 카드는 뺀다.
+ * 홈의 '오늘 기한'과 '내일 기한'은 이 함수 하나로 센다.
+ */
+export function dueOn(s: Snapshot, c: Clock, ahead = 0): number {
+  const day = todayOf(s, c) + ahead;
+  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags);
+  return new Set(s.cards.filter((x) => (isDue(x, day) || rested(x, day)) && hasSentence(x, index)).map((x) => x.itemId)).size;
 }
 
 /** 홈 화면의 오늘 요약. 하루를 시작했을 때의 계획을 그대로 읽는다 */
@@ -92,7 +111,6 @@ export function homeSummary(s: Snapshot, c: Clock): {
 } {
   const d = startDay(s, c);
   const day = todayOf(s, c);
-  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags);
   // 오늘 차례가 될 수 있는 단계만 센다: 새 상황은 다시 듣는 날이나 줄여 가는 묶음에서만 나온다
   const reachable = (st: Stage) => {
     if (st.sec === 'text' || st.kind === 'role') return true;
@@ -109,7 +127,7 @@ export function homeSummary(s: Snapshot, c: Clock): {
   return {
     course: d.course,
     minutes: { review: Math.round(reviewSecs / 60), text: mins('text'), tryout: mins('tryout') },
-    dueItems: s.cards.filter((x) => isDue(x, day) && !d.noSentence.includes(cardKey(x)) && (d.cards[cardKey(x)] !== undefined || hasSentence(x, index))).length,
+    dueItems: dueOn(s, c),
     pack: pack && p && first
       ? { id: pack.id, title: pack.title, titleKo: pack.titleKo ?? null, studyDay: p.days + (p.lastDay === day ? 0 : 1), stepLabel: stageLabel(first, pack) }
       : null,

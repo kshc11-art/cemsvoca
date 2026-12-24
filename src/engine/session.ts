@@ -1,5 +1,5 @@
 import type { Clock, DayEvent, DayState, Grade, Sentence } from './types.ts';
-import { STEP_MAX_SECS } from './constants.ts';
+import { REVIEW_STEP_MAX_SECS, STEP_MAX_SECS } from './constants.ts';
 import { cardKey, keyOf, lastByKey, lineRef, must } from './util.ts';
 import { lineSentence } from './sentences.ts';
 import { gloss } from './candidates.ts';
@@ -18,7 +18,7 @@ export function dispatch(d0: DayState, e: DayEvent, c: Clock): DayState {
   const d = structuredClone(d0);
   d.changes = emptyChanges();
   if (d.phase !== 'done') {
-    const dt = Math.min(STEP_MAX_SECS, Math.max(0, (c.ms - d.lastMs) / 1000));
+    const dt = Math.min(d.phase === 'review' ? REVIEW_STEP_MAX_SECS : STEP_MAX_SECS, Math.max(0, (c.ms - d.lastMs) / 1000));
     d.record.secs[d.phase === 'review' ? 'review' : current(d).st.sec] += dt;
   }
   d.lastMs = c.ms;
@@ -56,7 +56,8 @@ function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
   const no = d.record.screens + 1;
   const extra = { revealMs: 'revealMs' in e ? e.revealMs : undefined, plays: 'plays' in e ? e.plays : undefined, totalMs: stayMs };
   const how = { src: 'review', countMiss: true, show: true } as const;
-  const tally = (g: Grade, r: { wasNew: boolean }) => {
+  const tally = (g: Grade, r: { wasNew: boolean; held: boolean }, itemId: string) => {
+    if (r.held) d.heldToday = [...new Set([...(d.heldToday ?? []), itemId])];
     if (r.wasNew) d.record.newCards++;
     d.tally[g === 1 ? 'missed' : 'known']++;
     d.record.reviewed++;
@@ -78,7 +79,7 @@ function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
       const missed = new Set(e.missed);
       for (const key of live) {
         const g: Grade = missed.has(card(key).itemId) ? 1 : e.replayed && screen.dir === 'listen' ? 2 : 3;
-        tally(g, reviewGrade(d, c, key, g, screen, no, extra, how));
+        tally(g, reviewGrade(d, c, key, g, screen, no, extra, how), card(key).itemId);
       }
       return close(true);
     }
@@ -89,7 +90,7 @@ function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
         else {
           // 앞면에 뜻을 함께 보여 준 화면의 '알았음'은 '겨우'로 기록한다(5.5)
           const g: Grade = e.result === 'missed' ? 1 : e.result === 'partly' || screen.hinted ? 2 : 3;
-          tally(g, reviewGrade(d, c, key, g, screen, no, extra, how));
+          tally(g, reviewGrade(d, c, key, g, screen, no, extra, how), card(key).itemId);
         }
       }
       return close(true);
@@ -112,12 +113,18 @@ function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
   }
 }
 
-/** 뜻을 열어 봄(5.9). 같은 항목은 하루에 한 번만 센다 */
+const tapKey = (itemId: string) => `tap:${itemId}`;
+
+/**
+ * 뜻을 열어 봄(5.9). 하루에 한 번만 세되 후보가 되는 항목마다 센다:
+ * 낱말을 한 번 열었어도 다른 줄에서 그 낱말이 표현·문형의 일부이면 표현·문형은 새로 후보가 된다.
+ */
 function lookup(d: DayState, c: Clock, sentence: Sentence, e: Ev<'lookup'>, dir: 'listen' | 'read'): boolean {
   const shown = gloss(sentence, e.itemId, e.pos, d.items);
-  if (!shown.length || d.looked.includes(e.itemId)) return false;
-  d.looked.push(e.itemId);
-  for (const g of shown) if (g.candidate) evidence(d, c, g.item.id, dir, 3, sentence.ref, 'lookup');
+  const fresh = shown.filter((g) => g.candidate && !d.looked.includes(g.item.id));
+  if (!shown.length || (!fresh.length && d.looked.includes(tapKey(e.itemId)))) return false;
+  d.looked.push(...new Set([tapKey(e.itemId), ...fresh.map((g) => g.item.id)]));
+  for (const g of fresh) evidence(d, c, g.item.id, dir, 3, sentence.ref, 'lookup');
   return true;
 }
 
@@ -138,7 +145,7 @@ function lesson(d: DayState, e: DayEvent, c: Clock): boolean {
     if (e.type === 'lookup') {
       if (st.kind !== 'D2' || st.replay || e.line !== d.pos) return false;
       const name = d.items[e.itemId]?.name === true;
-      const fresh = !d.looked.includes(e.itemId);
+      const fresh = !d.looked.includes(tapKey(e.itemId)) && !d.looked.includes(e.itemId);
       if (!lookup(d, c, lineSentence(pack, must(pack.lines[d.pos])), e, pack.kind === 'reading' ? 'read' : 'listen')) return false;
       if (fresh && !name) {
         p.lookups++;

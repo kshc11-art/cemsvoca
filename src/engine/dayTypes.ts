@@ -44,6 +44,8 @@ export type ReviewTarget = {
   ifKnown: number | null;
   ifPartly: number | null;
   ifMissed: number | null;
+  /** 지금 '몰랐음'이면 날짜가 정해지지 않고 쉬어 가게 됨(5.9). 이때 ifMissed는 null */
+  heldIfMissed: boolean;
 };
 
 export type ReviewScreen = {
@@ -97,6 +99,8 @@ export type DaySummary = {
   tryouts: { ok: number; other: number; stuck: number };
   /** 앞으로 14일의 날짜별 복습 항목 수 */
   forecast: { day: number; count: number }[];
+  /** 오늘 '몰랐음'이 이어져 쉬어 가게 된 표현. forecast에는 들어 있지 않다 */
+  held: Item[];
   tomorrowStep: string | null;
   /** 시작하지 않은 묶음이 없음(5.10의 '새 글 없음') */
   noNewPack: boolean;
@@ -175,6 +179,8 @@ export type DayState = {
   cards: Record<string, Card>;
   /** 쓸 문장이 남지 않아 예정에 세지 않는 카드(6.4) */
   noSentence: string[];
+  /** 오늘 쉬어 가게 된 표현 */
+  heldToday?: string[];
   progress: Record<string, PackProgress>;
   /** 이전 묶음에서 이미 만난 항목(재조회율) */
   met: string[];
@@ -252,6 +258,7 @@ export type PracticeState = {
   missedNoCard: string[];
   /** 판정한 카드 가운데 내일 다시 묻는 것 */
   tomorrow: string[];
+  heldNow?: string[];
   /** 카드가 없는 항목은 여기에만 있는 빈 카드로 다룬다(outside) */
   cards: Record<string, Card>;
   outside: string[];
@@ -262,7 +269,7 @@ export type PracticeState = {
 
 export type PracticeStep =
   | { kind: 'review'; screen: ReviewScreen; index: number; total: number }
-  | { kind: 'done'; summary: { known: number; missed: number; counted: number; tomorrow: number; missedNoCard: Item[]; canMore: boolean } };
+  | { kind: 'done'; summary: { known: number; missed: number; counted: number; tomorrow: number; held: Item[]; missedNoCard: Item[]; canMore: boolean } };
 
 export type PracticeEvent = { at: number } & (
   | { type: 'review'; missed: string[]; replayed: boolean; revealMs?: number; plays?: number }
