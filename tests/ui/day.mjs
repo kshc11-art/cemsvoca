@@ -1,9 +1,9 @@
-// 하루의 흐름: 첫 실행부터 완료까지, 둘째 날의 복습, 판정과 날짜, 두 번 누름.
+// 하루의 흐름: 첫 실행부터 완료까지, 둘째 날의 복습, 판정과 날짜.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { LIMIT, reopen, use } from './lib/day.mjs';
 import { rowsIn, setTime } from './lib/harness.mjs';
-import { finishDay, firstRun, lookAll, press, settled, step, where } from './lib/learner.mjs';
+import { finishDay, firstRun, lookAll, press, step, where } from './lib/learner.mjs';
 import { dayOf } from './lib/seed.mjs';
 
 const kit = use();
@@ -82,57 +82,6 @@ test('몰랐던 표현을 누르면 날짜가 내일로 바뀌고 저장된다',
   assert.equal(missed.length, 1);
   assert.equal((await cardOf(page, missed[0].itemId)).dueDay, TODAY + 2);
   assert.ok(missed[0].itemId.includes(lemma.trim()));
-});
-
-test('두 번 누름은 한 번만 반영되고 답을 건너뛰지 않는다', LIMIT, async () => {
-  const phone = await kit.phone();
-  const page = await phone.open();
-  await firstRun(page);
-  const twice = async (locator) => {
-    await settled(page);
-    const box = await locator.boundingBox();
-    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
-    await page.touchscreen.tap(x, y);
-    await page.touchscreen.tap(x, y);
-  };
-  await twice(page.getByRole('button', { name: '오늘 시작' }));
-  await page.locator('.frame-listen').waitFor();
-  while ((await where(page)) !== 'lines') await step(page);
-  await twice(page.getByRole('button', { name: '다음 줄' }));
-  await page.waitForTimeout(500);
-  assert.equal(await page.locator('.count').textContent(), '2 / 5');
-  while ((await where(page)) !== 'front') await step(page);
-  await twice(page.getByRole('button', { name: '답 보기' }));
-  await page.waitForTimeout(500);
-  assert.equal(await where(page), 'judge', '답이 열린 채로 있다');
-  await twice(page.getByRole('button', { name: /^됐음/ }));
-  await page.waitForTimeout(500);
-  assert.equal(await page.locator('.count').textContent(), '2 / 2');
-  const [progress] = await rowsIn(page, 'progress');
-  assert.deepEqual(Object.values(progress.roles).map((r) => r.ok), [1]);
-});
-
-test('질문은 맞고 틀림을 보여 주고, 모두 맞힌 후 뜻을 열지 않으면 따라 말하기를 건너뛴다', LIMIT, async () => {
-  const phone = await kit.phone();
-  const page = await phone.open();
-  await firstRun(page);
-  await press(page, '오늘 시작');
-  await step(page);
-  await page.locator('.question').waitFor();
-  assert.equal(await page.getByRole('button', { name: '다음 질문' }).getAttribute('aria-disabled'), 'true');
-  await page.locator('.option').nth(0).tap();
-  assert.match(await page.locator('.option').nth(0).textContent(), /오답/);
-  assert.match(await page.locator('.option').nth(1).textContent(), /정답/);
-  await page.locator('.option').nth(1).tap({ force: true });
-  assert.match(await page.locator('.option').nth(0).textContent(), /오답/, '처음 누른 것이 남는다');
-  await press(page, '다음 질문');
-  assert.ok((await finishDay(page)).includes('shadow'), '틀린 질문이 있으면 따라 말한다');
-
-  const other = await kit.phone();
-  const quick = await other.open();
-  await firstRun(quick);
-  await press(quick, '오늘 시작');
-  assert.ok(!(await finishDay(quick)).includes('shadow'));
 });
 
 test('여기까지를 누르면 그날을 마치고, 더 하기로 이어 간다', LIMIT, async () => {

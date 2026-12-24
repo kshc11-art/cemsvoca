@@ -16,7 +16,7 @@ export function Root({ app }: { app: App }) {
     document.addEventListener('visibilitychange', wake);
     return () => document.removeEventListener('visibilitychange', wake);
   }, [app]);
-  return <AppContext value={app}><TextSize /><Screens /><Trouble /></AppContext>;
+  return <AppContext value={app}><div className="app"><TextSize /><Trouble /><Screens /></div></AppContext>;
 }
 
 const LARGE_PX = 25; // 본문 17px의 1.5배쯤

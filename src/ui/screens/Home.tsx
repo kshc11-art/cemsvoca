@@ -29,7 +29,6 @@ export function Home() {
     ? { review: Math.round(record.secs.review / 60), text: Math.round(record.secs.text / 60), tryout: Math.round(record.secs.tryout / 60) }
     : home.minutes;
   const total = parts.review + parts.text + parts.tryout;
-  const fresh = isDone ? 0 : newToday(snapshot, today);
   const step = open ? stepOf(open) : null;
   const end = isDone && day ? stepOf(day) : null;
   const ahead = end?.kind === 'done' ? end.summary.forecast[0]?.count ?? 0 : null;
@@ -62,7 +61,7 @@ export function Home() {
       <section className="home-plan" aria-label="오늘 분량">
         <div className="home-sum">
           <h2>{isDone ? '오늘 완료' : open ? '남은 시간' : '오늘'}{total > 0 && ` ${total}분`}</h2>
-          {ahead !== null ? <p>내일 기한 <b>{ahead}</b></p> : <p>{home.notebook.due > 0 || (!fresh && home.notebook.all > 0) ? <>오늘 기한 <b>{home.notebook.due}</b></> : null}{home.notebook.due > 0 && fresh > 0 && ' · '}{fresh > 0 && <>새 표현 <b>{fresh}</b></>}</p>}
+          <Counts list={ahead !== null ? [['내일 기한', ahead], ['대기', waiting(snapshot, today + 1)]] : [['오늘 기한', home.notebook.due], ['새 표현', isDone ? 0 : waiting(snapshot, today)]]} isEmpty={home.notebook.all === 0} />
         </div>
         <ul className="timebar">
           {(Object.keys(NAMES) as (keyof typeof NAMES)[]).map((k) => (
@@ -83,8 +82,15 @@ const doneDays = (s: Snapshot, packId: string) => {
   return days ? `${days}일째` : null;
 };
 
-/** 오늘 처음 물을 수 있는 표현: 어제까지 뜻을 열어 본 것 */
-const newToday = (s: Snapshot, today: number) => new Set(s.cards.filter((c) => c.status === 'candidate' && Math.min(...c.evidenceAt) < today).map((c) => c.itemId)).size;
+/** 그날 처음 물을 수 있는 표현: 그 전날까지 뜻을 열어 본 것 */
+const waiting = (s: Snapshot, day: number) => new Set(s.cards.filter((c) => c.status === 'candidate' && Math.min(...c.evidenceAt) < day).map((c) => c.itemId)).size;
+
+/** 0은 빼고 보인다. 모두 0이면 첫째만 남긴다 */
+function Counts({ list, isEmpty }: { list: [name: string, n: number][]; isEmpty: boolean }) {
+  if (isEmpty) return null;
+  const some = list.filter(([, n]) => n > 0);
+  return <p>{(some.length ? some : list.slice(0, 1)).map(([name, n]) => <span key={name}>{name} <b>{n}</b></span>)}</p>;
+}
 
 function isExhausted(s: Snapshot, course: string | null): boolean {
   const mine = s.packs.filter((p) => courseOf(p) === course && !p.heldOut && !p.draft);

@@ -151,7 +151,7 @@ button.word:active { background: var(--color-accent-muted); }
 .turn-now { display: grid; gap: 12px; margin: 6px -8px; padding: 14px 16px 10px; border-radius: 16px; background: var(--color-background-surface); }
 .turn-now .turn-who { font-size: var(--font-size-base); }
 .turn-ko { display: flex; align-items: center; min-block-size: 44px; }
-.turn-ko > button { margin-inline-start: calc(var(--spacing-3) * -1); }
+.turn-ko > button { color: var(--color-text-accent); margin-inline-start: calc(var(--spacing-3) * -1); }
 
 /* ── 점선 줄 ─────────────────────────────────────── */
 

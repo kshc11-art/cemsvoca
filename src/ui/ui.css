@@ -1,5 +1,7 @@
 /* 화면의 모양. 색, 글자 크기, 간격, 모서리는 테마의 변수로만 쓴다. */
 
+html { touch-action: manipulation; }
+
 .vh {
   position: absolute;
   inline-size: 1px;
@@ -47,11 +49,15 @@ button.word, .due-main, .option, .leader, .round, .turn-text, .nb-row > button, 
 
 /* ── 틀 ─────────────────────────────────────────── */
 
+.app { display: flex; flex-direction: column; block-size: 100dvh; }
+
 .frame {
   --gutter: 20px;
   display: flex;
   flex-direction: column;
-  block-size: 100dvh;
+  flex: 1 1 0;
+  min-block-size: 0;
+  inline-size: 100%;
   max-inline-size: 520px;
   margin-inline: auto;
   padding-block-start: var(--safe-top);

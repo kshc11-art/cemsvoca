@@ -20,9 +20,9 @@ type Def = {
 
 const SCENES: Record<string, Def> = {
   cup: { Art: Cup, box: [28, -40, 288, 440], at: { x: 66, y: 142, w: 182, turn: -2.5 } },
-  namecard: { Art: Namecard, Front: NamecardFront, Blank: NamecardBlank, box: [4, 32, 332, 376], at: { x: 54, y: 150, w: 232, turn: -2 } },
-  ticket: { Art: Bus, box: [4, 14, 332, 394], at: { x: 48, y: 196, w: 244, turn: -3 } },
-  receipt: { Art: Bowl, box: [8, -8, 340, 414], at: { x: 58, y: 214, w: 206, turn: -3 } },
+  namecard: { Art: Namecard, Front: NamecardFront, Blank: NamecardBlank, box: [22, 38, 296, 368], at: { x: 54, y: 150, w: 232, turn: -2 } },
+  ticket: { Art: Bus, box: [6, 18, 328, 388], at: { x: 48, y: 196, w: 244, turn: -3 } },
+  receipt: { Art: Bowl, box: [16, -6, 328, 410], at: { x: 58, y: 214, w: 206, turn: -3 } },
 };
 
 const known = (scene: string | undefined) => (scene && Object.hasOwn(SCENES, scene) ? SCENES[scene]! : null);
@@ -59,7 +59,7 @@ export function Scene({ scene, label, stamp }: { scene?: string; label: SceneLab
   const pct = (n: number, of: number) => `${((n / of) * 100).toFixed(2)}%`;
   return (
     <div className="scene">
-      <div className="scene-box" style={{ aspectRatio: `${w} / ${h}` }}>
+      <div className="scene-box" style={{ ['--shape' as string]: w / h }}>
         <svg className="scene-art" viewBox={view(def.box)} aria-hidden="true"><def.Art /></svg>
         <div className="scene-tag" style={{ insetInlineStart: pct(def.at.x - x, w), insetBlockStart: pct(def.at.y - y, h), inlineSize: pct(def.at.w, w), rotate: `${def.at.turn}deg` }}>
           <Tag scene={scene!} label={label} stamp={stamp} />

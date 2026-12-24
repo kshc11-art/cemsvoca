@@ -1,4 +1,4 @@
-// 소스에 적힌 문구 전체의 규칙. 화면에 잘 나오지 않는 오류 문구까지 본다. 그려진 화면은 tests/ui/look.mjs가 본다.
+// 소스에 적힌 문구 전체의 규칙. 화면에 잘 나오지 않는 오류 문구까지 본다. 그려진 화면은 tests/ui/look.mjs와 screens.mjs가 본다.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';

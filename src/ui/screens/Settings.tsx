@@ -54,7 +54,7 @@ export function Settings() {
     void pickFile().then(async (file) => {
       if (!file.ok) return file.error === 'unreadable' ? setReport({ of: 'packs', text: '파일 읽기 안 됨' }) : undefined;
       const result = await app.importPacks(file.text);
-      setReport({ of: 'packs', ...(result.ok ? { text: `묶음 ${result.packs.length}개`, packs: result } : { text: '묶음 파일 아님 · 자료 그대로' }) });
+      setReport({ of: 'packs', ...(result.ok ? { text: `파일의 묶음 ${result.packs.length}개`, packs: result } : { text: '묶음 파일 아님 · 자료 그대로' }) });
     }).catch(failed('packs'));
   };
   const said = (of: Report['of']) => (report?.of === of ? report.text : null);

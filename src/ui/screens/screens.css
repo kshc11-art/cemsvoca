@@ -128,7 +128,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .home-plan { display: grid; padding: 18px var(--gutter) 0; }
 .home-sum { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px; }
 .home-sum h2 { font-size: var(--font-size-xl); font-weight: 700; line-height: 1.4; }
-.home-sum p { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
+.home-sum p { display: flex; gap: 12px; font-size: var(--font-size-sm); color: var(--color-text-secondary); }
 .home-sum b { font-weight: 600; color: var(--color-text-primary); }
 
 .timebar { display: flex; gap: 6px; margin-block: 10px 6px; }
@@ -141,14 +141,14 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .timebar span { color: var(--color-text-secondary); }
 
 /* 오늘의 물건: 남는 높이에 맞춰 커지고, 바닥은 늘 같은 선에 놓인다. */
-.scene { flex: 1 1 0; min-block-size: 0; display: grid; justify-items: center; align-items: end; padding-block-end: 18px; }
-.scene-box { position: relative; block-size: 100%; max-inline-size: 100%; container-type: size; margin-block-start: -24px; }
+.scene { flex: 1 1 0; min-block-size: 0; container-type: size; display: grid; justify-items: center; align-items: end; padding-block-end: 18px; }
+.scene-box { position: relative; container-type: size; aspect-ratio: var(--shape); inline-size: min(96cqi, (100cqb + 12px) * var(--shape)); }
 .scene-art { display: block; inline-size: 100%; block-size: 100%; overflow: visible; }
 .scene-front { position: absolute; inset: 0; }
 .scene-tag { position: absolute; }
 .scene-none { align-self: center; font-size: var(--font-size-lg); }
 .scene-plain { align-items: center; }
-.scene-plain .tag { inline-size: min(280px, 100%); font-size: 100px; }
+.scene-plain .tag { inline-size: min(280px, 100%); }
 
 .tag {
   position: relative;
@@ -239,7 +239,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 
 /* ── 시트 ───────────────────────────────────────── */
 
-.sheet { display: flex; flex-direction: column; padding: 12px 24px 16px; }
+.sheet { display: flex; flex-direction: column; word-break: keep-all; overflow-wrap: anywhere; padding: 12px 24px 16px; }
 .sheet-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .sheet-title { min-inline-size: 0; padding-block-start: 6px; }
 .sheet-title h2 { font-size: var(--font-size-xl); font-weight: 700; line-height: 1.4; }
@@ -300,42 +300,42 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 /* ── 큰 글자 ─────────────────────────────────────── */
 
 /* 아래 단추가 여럿이면 화면을 가리지 않게 내용과 함께 움직인다. */
-[data-text='large'] .frame:has(.results, .foot-stack) { overflow-y: auto; }
-[data-text='large'] .frame:has(.results, .foot-stack) .frame-main { flex: 1 0 auto; overflow: visible; }
-[data-text='large'] .frame:has(.results, .foot-stack) .frame-foot { max-block-size: none; overflow: visible; }
+[data-text='large'] .frame:has(.results, .foot-stack > :nth-child(2)) { overflow-y: auto; }
+[data-text='large'] .frame:has(.results, .foot-stack > :nth-child(2)) .frame-main { flex: 1 0 auto; overflow: visible; }
+[data-text='large'] .frame:has(.results, .foot-stack > :nth-child(2)) .frame-foot { max-block-size: none; overflow: visible; }
 /* 이름표가 물건보다 커지므로 물건 아래로 내린다. */
 [data-text='large'] .home-scene { flex: 1 0 auto; }
-[data-text='large'] .scene { flex: none; padding-block-end: 28px; }
-[data-text='large'] .scene-box { display: grid; justify-items: center; inline-size: 100%; block-size: auto; aspect-ratio: auto !important; container-type: normal; margin: 12px 0 0; }
+[data-text='large'] .scene { flex: none; container-type: normal; padding-block-end: 28px; }
+[data-text='large'] .scene-box { display: grid; justify-items: center; inline-size: 100%; aspect-ratio: auto; container-type: normal; margin-block-start: 12px; }
 [data-text='large'] .scene-box .scene-art { position: static; grid-area: 1 / 1; block-size: 190px; }
 [data-text='large'] .scene-tag { position: relative; grid-area: 2 / 1; inset: auto !important; inline-size: 100% !important; margin-block-start: -28px; }
 [data-text='large'] .timebar { flex-direction: column; }
 [data-text='large'] .timebar li { grid-template-columns: 1fr auto; min-inline-size: 0; }
 [data-text='large'] .timebar i { grid-column: 1 / -1; }
+[data-text='large'] .stamp { inset: auto -4px -10px auto; inline-size: 104px; }
 [data-text='large'] .first-scene { flex: 1 0 260px; }
 [data-text='large'] .nb-list:not([data-long]) :is(.nb-word, .nb-ko) { white-space: normal; }
 
 /* ── 저장소의 문제 ───────────────────────────────── */
 
 .trouble {
-  position: fixed;
-  inset: calc(var(--safe-top) + 8px) 12px auto;
-  z-index: 10;
+  flex: none;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  max-inline-size: 496px;
-  margin-inline: auto;
+  inline-size: min(496px, 100% - 24px);
+  margin: calc(var(--safe-top) + 8px) auto 8px;
   padding: 10px 10px 10px 16px;
   border-radius: 14px;
   background: var(--color-error-muted);
   color: var(--color-text-primary);
-  box-shadow: 0 8px 24px #00140d33;
 }
 .trouble p { display: grid; font-size: var(--font-size-sm); }
 .trouble b { color: var(--color-text-error); }
-.trouble[data-whole] { inset-block-start: 40dvh; flex-direction: column; background: none; box-shadow: none; text-align: center; }
+.trouble[data-whole] { margin-block: auto; flex-direction: column; background: none; text-align: center; }
+/* 알림이 상태 표시줄을 피하므로 화면은 한 번 더 피하지 않는다. */
+.trouble:not([data-whole]) ~ .frame { --safe-top: 0px; }
 
 @media (prefers-reduced-motion: reduce) {
   .frame-body, .receipt-paper, .gloss, .spoken[data-open] .spoken-answer { animation-name: fade; }

@@ -39,6 +39,7 @@ const look = () => {
     if (!shown(el) || el.closest('.vh') || el.disabled) continue;
     const name = el.getAttribute('aria-label') ?? el.labels?.[0]?.textContent ?? el.textContent;
     if (!name.trim()) say('이름 없음', el);
+    if (el.matches('input,textarea') && parseFloat(getComputedStyle(el).fontSize) < 16) say('16px보다 작은 입력 칸은 아이폰이 화면을 키움', el);
     const box = (el.closest('.astryx-text-input,.astryx-text-area,.astryx-selectable-card') ?? el).getBoundingClientRect();
     if (!box.width) continue;
     // 가운데에서 21px 떨어진 네 곳이 같은 단추에 닿으면 44px이다. 가려진 곳은 보지 않는다.

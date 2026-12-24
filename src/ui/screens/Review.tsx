@@ -1,5 +1,6 @@
 // 복습 화면 하나. 하루의 복습과 표현장의 연습이 함께 쓴다.
 import { useEffect, useMemo, useState } from 'react';
+import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { useAnnounce } from '@astryxdesign/core/hooks';
@@ -147,7 +148,7 @@ function Recognise({ screen, today, mode, items, cards, onRecognise, onLookup, o
       <div className="pick">
         <div className="pick-head">
           <h2 className="label">{targets.length ? '몰랐던 표현 선택' : ''}</h2>
-          <Button label="문장 신고" variant="ghost" size="sm" onClick={onFlag} />
+          <FlagButton onFlag={onFlag} />
           <IconButton label="문장 듣기" icon={<Icon name="sound" />} variant="ghost" size="sm" onClick={play} />
         </div>
         {trouble && <p className="note" role="status">{trouble}</p>}
@@ -208,11 +209,25 @@ function Produce({ screen, today, mode, onProduce, onFlag, onMore, top, isOpen, 
       {isOpen && (
         <div className="card-acts">
           {target && <Button label="표현 자세히" variant="ghost" size="sm" onClick={() => onMore(target.item.id)} />}
-          <Button label="문장 신고" variant="ghost" size="sm" onClick={onFlag} />
+          <FlagButton onFlag={onFlag} />
           {trouble && <p className="note" role="status">{trouble}</p>}
         </div>
       )}
     </Frame>
+  );
+}
+
+/** 신고한 문장은 다시 나오지 않고 되돌리는 곳이 없으므로 한 번 확인한다 */
+function FlagButton({ onFlag }: { onFlag: () => void }) {
+  const [isAsking, setAsking] = useState(false);
+  return (
+    <>
+      <Button label="문장 신고" variant="ghost" size="sm" onClick={() => setAsking(true)} />
+      <AlertDialog
+        isOpen={isAsking} onOpenChange={(open) => { setAsking(open); }} title="문장 신고" description="잘못된 문장으로 기록, 복습에서 제외. 이번 판정은 기록 안 함"
+        actionLabel="신고" cancelLabel="취소" onAction={() => { setAsking(false); onFlag(); }}
+      />
+    </>
   );
 }
 
