@@ -15,7 +15,7 @@ import { StoreError } from '../store/index.ts';
 import { allowReload } from '../pwa.ts';
 import { addLog, applyChanges, NO_CHANGES } from './changes.ts';
 import { createFeeder, type Feed } from './feed.ts';
-import { createReceiver, isBackForKey, NOT_RECEIVED, type ReceiveState } from './receive.ts';
+import { backForKey, createReceiver, NOT_RECEIVED, type ReceiveState } from './receive.ts';
 import { sound } from './sound.ts';
 
 export type View = 'home' | 'day' | 'notebook' | 'practice' | 'settings' | 'texts' | 'key';
@@ -177,9 +177,11 @@ export function createApp(store: Store) {
         allowReload(true);
       });
       const c = clock();
-      void receiver.start((ms) => studyDay({ ...c, ms }) === studyDay(c)).then(() => {
-        // GitHub에서 열쇠를 만드는 동안 앱이 닫혔다
-        if (state.receive.hint === null && state.view === 'home' && isBackForKey()) show('key');
+      const errand = backForKey();
+      void receiver.start().then(() => {
+        // GitHub에서 열쇠를 만들거나 고치는 동안 앱이 닫혔다
+        if (errand && state.view === 'home') show('key');
+        return receiver.lookToday((ms) => studyDay({ ...c, ms }) === studyDay(c), errand === 'fix');
       });
     } catch (error) {
       set({ phase: 'blocked', trouble: error instanceof StoreError ? error.code : 'failed' });
@@ -310,6 +312,7 @@ export function createApp(store: Store) {
       set({ now: clock() });
       void freshen();
       if (state.view !== 'day' && state.view !== 'practice') closeOldDay();
+      if (state.view === 'settings' || (state.view === 'key' && state.receive.trouble)) receiver.glance();
     },
 
     /** 저장하지 못한 것을 다시 저장 */
@@ -478,6 +481,8 @@ export function createApp(store: Store) {
         isIn = result.ok;
         // 복원은 되었는데 다시 읽지 못했으면 옛 자료로 이어 가지 않고 처음부터 연다
         if (result.ok) await refresh().catch(() => load());
+        // 백업에 든 목록과 만료일은 이 기기의 열쇠의 것이 아닐 수 있다
+        if (result.ok) receiver.glance();
         return result;
       } finally {
         if (!isIn) isOutdated = false;

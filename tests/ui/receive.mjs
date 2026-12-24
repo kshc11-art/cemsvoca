@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import test, { afterEach, beforeEach } from 'node:test';
 import { builtinPacks } from '../../src/content/index.ts';
 import { FEED } from '../../src/engine/index.ts';
-import { DIR, KEY, REPO, startGithub } from '../store/github.ts';
+import { KEY, REPO, startGithub } from '../store/github.ts';
+import { entry, file } from '../store/lib.ts';
 import { audit } from './lib/audit.mjs';
-import { LIMIT, reopen, use } from './lib/day.mjs';
+import { LIMIT, reopen, use, wake } from './lib/day.mjs';
 import { rowsIn, setTextSize, setTime } from './lib/harness.mjs';
-import { firstRun, press, settled } from './lib/learner.mjs';
+import { firstRun, press, settled, step, where } from './lib/learner.mjs';
 import { chinese, english, packed } from './lib/library.mjs';
 import { sheetGone } from './lib/notebook.mjs';
 
@@ -229,6 +230,203 @@ test('GitHub에 다녀오는 동안 앱이 닫혔으면 열쇠 화면으로 다�
   page = await reopen(phone, page);
   await page.locator('.home-date').waitFor();
   assert.equal(await page.locator('.home-date').count(), 1, '열쇠를 넣은 후에는 홈으로 열린다');
+});
+
+const stored = async (page) => (await rowsIn(page, 'settings')).find((r) => r.name === 'secrets')?.github ?? null;
+/** GitHub으로 나갔다가 앱이 닫힌 후 다시 엶 */
+async function awayAndBack(phone, page, name) {
+  await phone.context.route('https://github.com/**', (route) => route.fulfill({ body: 'made up', contentType: 'text/html' }));
+  const [other] = await Promise.all([phone.context.waitForEvent('page'), page.getByRole('link', { name }).tap()]);
+  await other.waitForLoadState();
+  await other.close();
+  phone.external.splice(0, phone.external.length, ...phone.external.filter((u) => !u.startsWith('https://github.com/')));
+  return reopen(phone, page);
+}
+
+test('목록을 본 뒤에 새 파일이 올라왔으면 [받기]가 목록을 다시 보고 새것을 받는다. 없어진 파일은 줄이 없어지고 까닭이 나온다', LIMIT, async () => {
+  const phone = await newPhone();
+  const page = await phone.open();
+  await enter(page);
+  await press(page, '닫기');
+  await settled(page);
+  github.files['zh.cemslib'] = packed(chinese((list) => list.slice(1)));
+  github.files['index.json'] = index(LISTED.map((f) => (f.name === 'zh.cemslib' ? { ...f, count: 7, madeAt: '2026-12-25' } : f)));
+  await press(page, '중국어 단어 받기');
+  await row(page, '중국어 단어').getByText('새로 7').waitFor();
+  assert.equal(await row(page, '중국어 단어').locator('.feed-line').textContent(), '7개 · 받음 12.24.');
+  assert.equal(await row(page, '중국어 단어').locator('.why').count(), 0);
+  // 폴더에서 없어진 파일은 열쇠의 탓이 아니다
+  delete github.files['en.cemslib'];
+  github.files['index.json'] = index(LISTED.slice(1));
+  await press(page, '영어 단어 받기');
+  await page.getByText('영어 단어 · 올린 곳에 없음').waitFor();
+  assert.equal(await row(page, '영어 단어').count(), 0);
+  assert.equal(await page.getByText(/Repository access/).count(), 0);
+  await audit(page, '없어진 자료');
+  // 정말로 깨져 오는 파일은 되풀이해 묻지 않는다
+  github.trouble = 'stale';
+  const asked = github.seen.length;
+  await press(page, '교재 대화 받기');
+  await row(page, '교재 대화').getByText('받다가 끊김').waitFor();
+  assert.ok(github.seen.length - asked <= 4, `${github.seen.length - asked}번 물음`);
+  github.trouble = null;
+  // 설정을 열어 둔 채 다음 날 다시 보면 목록을 본다
+  github.files['talks.packs.json'] = JSON.stringify({ format: 'cems-bundle-1', packs: [talk, { ...talk, id: 'zh.d.made-up-3' }] });
+  github.files['index.json'] = index([LISTED[1], { ...LISTED[2], count: 2 }]);
+  await setTime(phone, '2026-12-25T09:00');
+  await wake(page);
+  await page.getByText(/^2편/).waitFor();
+});
+
+test('열쇠를 지우지 못했으면 지웠다고 하지 않는다', LIMIT, async () => {
+  const phone = await newPhone();
+  const page = await phone.open();
+  await enter(page);
+  await press(page, '닫기');
+  await settled(page);
+  await page.evaluate(() => {
+    const real = IDBObjectStore.prototype.delete;
+    window.mend = () => { IDBObjectStore.prototype.delete = real; };
+    IDBObjectStore.prototype.delete = function (...a) { if (this.name === 'settings') throw new DOMException('', 'UnknownError'); return real.apply(this, a); };
+  });
+  const forget = async () => { await press(page, '열쇠 삭제'); await page.getByRole('alertdialog').getByRole('button', { name: '삭제', exact: true }).tap(); await sheetGone(page); };
+  await forget();
+  await page.getByText('삭제 안 됨').waitFor();
+  assert.deepEqual([await stored(page), await page.getByText(`열쇠 …${KEY.slice(-4)}`).count()], [KEY, 1]);
+  await audit(page, '지우지 못한 열쇠');
+  await page.evaluate(() => window.mend());
+  await forget();
+  await page.getByRole('button', { name: /^자료 받기/ }).waitFor();
+  assert.equal(await stored(page), null);
+});
+
+test('새 열쇠는 목록을 연 후에만 쓰던 열쇠를 바꾼다. 어느 때나 지울 수 있고, 보이는 만료일은 그 열쇠의 것이다', LIMIT, async () => {
+  const phone = await newPhone();
+  let page = await phone.open();
+  github.expires = '2027-01-03 05:12:34 UTC';
+  await enter(page);
+  await press(page, '닫기');
+  await settled(page);
+  await press(page, '새로 넣기');
+  await settled(page);
+  const isKept = async (what) => {
+    await page.getByText(`쓰던 열쇠 …${KEY.slice(-4)} 그대로`).waitFor();
+    assert.equal(await stored(page), KEY, what);
+  };
+  // 글자가 빠진 열쇠, 저장소를 정하지 않은 열쇠, 확인하지 못한 열쇠
+  await paste(page, KEY.slice(0, -4));
+  await page.getByText('열쇠가 맞지 않음').waitFor();
+  await isKept('빠진 글자');
+  await audit(page, '바꾸지 않은 열쇠');
+  github.status = 404;
+  await paste(page, 'github_pat_anotherMadeUpKey');
+  await page.getByText('자료 저장소가 열리지 않음').waitFor();
+  await isKept('안 열림');
+  github.status = 0;
+  github.drops = 99;
+  await paste(page, 'github_pat_anotherMadeUpKey');
+  await page.getByText('연결 없음').waitFor();
+  await isKept('확인 못 함');
+  github.drops = 0;
+  await page.getByRole('button', { name: '설정으로' }).tap();
+  await settled(page);
+  await page.locator('.feed-soon', { hasText: '만료 1.3.' }).waitFor();
+  await press(page, '영어 단어 받기');
+  await row(page, '영어 단어').getByText('새로 24').waitFor();
+  // 만료가 다가온 열쇠를 지움
+  await press(page, '새로 넣기');
+  await settled(page);
+  await press(page, '열쇠 삭제');
+  await page.getByRole('alertdialog').getByRole('button', { name: '삭제', exact: true }).tap();
+  await sheetGone(page);
+  assert.equal(await stored(page), null);
+  // 처음 넣는 열쇠가 틀리면 저장하지 않는다. 막힌 열쇠는 저장하고, 거기서도 지울 수 있다
+  await paste(page, KEY.slice(0, -4));
+  await page.getByText('열쇠가 맞지 않음').waitFor();
+  assert.equal(await stored(page), null);
+  // 만료일은 앞 열쇠의 것을 보이지 않는다
+  github.status = 503;
+  await paste(page, KEY);
+  await page.getByRole('heading', { name: 'GitHub이 답하지 않음' }).waitFor();
+  await page.getByRole('button', { name: '설정으로' }).tap();
+  await settled(page);
+  assert.equal(await page.locator('.feed-soon').count(), 0);
+  assert.equal(await page.getByRole('button', { name: '열쇠 삭제' }).count(), 1);
+  await audit(page, '확인하지 못한 열쇠의 줄');
+  // 쓰던 열쇠가 만료됨
+  github.status = 401;
+  await press(page, '다시 확인');
+  await page.getByText('열쇠가 맞지 않음').waitFor();
+  await press(page, '고치기');
+  await settled(page);
+  assert.equal(await page.getByRole('button', { name: '열쇠 삭제' }).count(), 1);
+  page = await awayAndBack(phone, page, 'GitHub 열기');
+  await page.getByRole('heading', { name: '자료 저장소의 열쇠' }).waitFor();
+});
+
+test('막힌 열쇠를 GitHub에서 고치고 돌아오면, 앱이 닫혔어도 열쇠 화면에서 확인까지 되어 있다', LIMIT, async () => {
+  const phone = await newPhone();
+  let page = await phone.open();
+  await firstRun(page);
+  await settings(page);
+  await keyScreen(page);
+  github.status = 404;
+  await paste(page, KEY);
+  await page.getByRole('heading', { name: '자료 저장소가 열리지 않음' }).waitFor();
+  await settled(page);
+  await page.getByText(/CEMS … → Edit/).waitFor();
+  page = await awayAndBack(phone, page, 'GitHub에서 고치기');
+  await page.getByRole('heading', { name: '자료 저장소가 열리지 않음' }).waitFor();
+  await settled(page);
+  github.status = 0;
+  // 앱이 열려 있었으면 돌아온 것만으로 다시 확인한다
+  await wake(page);
+  await page.getByRole('heading', { name: '열쇠 맞음' }).waitFor();
+  await settled(page);
+  await press(page, '닫기');
+  page = await reopen(phone, page);
+  await page.locator('.home-date').waitFor();
+});
+
+test('받은 중국어 자료가 많아도 화면이 멈추지 않는다: 글꼴 조각을 한 번만 셈한다', { timeout: 90_000 }, async () => {
+  const phone = await newPhone();
+  // 실제 자료만 한 글자 수(예문 8,000줄, 한 줄 40자)
+  const word = (n) => String.fromCodePoint(0x4e00 + (n % 3000), 0x5e00 + Math.floor(n / 3000));
+  const chars = (n) => word(n) + String.fromCodePoint(...Array.from({ length: 38 }, (_, i) => 0x4e00 + ((n * 41 + i * 7) % 3000)));
+  github.files['zh.cemslib'] = packed(file(Array.from({ length: 8000 }, (_, i) => entry(word(i), { lang: 'zh-TW', read: 'x', ex: [{ text: chars(i), ko: '뜻' }] })), { lang: 'zh-TW', name: '긴 자료' }));
+  const page = await phone.open();
+  await enter(page);
+  await press(page, '중국어 단어 받기');
+  await row(page, '중국어 단어').getByText('새로 8,000').waitFor({ timeout: 40_000 });
+  await row(page, '중국어 단어').getByText('저장', { exact: true }).waitFor({ timeout: 40_000 });
+  await page.evaluate(() => { window.blocks = []; new PerformanceObserver((list) => { for (const e of list.getEntries()) window.blocks.push(Math.round(e.duration)); }).observe({ type: 'longtask' }); });
+  await press(page, '닫기');
+  await page.getByRole('heading', { name: '설정' }).waitFor();
+  await page.waitForTimeout(500);
+  const longest = Math.max(0, ...await page.evaluate(() => window.blocks));
+  assert.ok(longest < (process.env.CI ? 900 : 300), `가장 긴 멈춤 ${longest}ms`);
+});
+
+test('좁은 화면(320px): 저장소의 이름과 뜻이 두 줄로 나뉘지 않는다', LIMIT, async () => {
+  const phone = await newPhone({ viewport: { width: 320, height: 568 }, screen: { width: 320, height: 568 } });
+  const page = await phone.open();
+  await firstRun(page);
+  await settings(page);
+  await keyScreen(page);
+  const lines = (locator) => locator.evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); return new Set([...r.getClientRects()].map((b) => Math.round(b.top))).size; });
+  assert.equal(await lines(page.locator('.key-select u')), 1);
+  await audit(page, '좁은 열쇠 화면');
+  await page.getByRole('button', { name: '설정으로' }).tap();
+  await settled(page);
+  await press(page, '홈으로');
+  await settled(page);
+  await press(page, '오늘 시작');
+  while ((await where(page)) !== 'lines') await step(page);
+  await settled(page);
+  await page.locator('.turn-now button.word').first().tap();
+  await page.locator('.gloss').getByRole('button', { name: /취소$/ }).waitFor();
+  assert.equal(await lines(page.locator('.gloss-ko')), 1);
+  await audit(page, '좁은 뜻');
 });
 
 for (const [name, prepare] of [['글자 200%', (p) => p.context.addInitScript(() => addEventListener('DOMContentLoaded', () => { document.documentElement.style.fontSize = '200%'; }))], ['손쉬운 사용의 가장 큰 글자', (p) => setTextSize(p, 53)]]) {

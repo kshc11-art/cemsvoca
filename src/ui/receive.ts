@@ -2,7 +2,7 @@
 import type { FeedFile, FeedPlace, FeedProblem, FeedRow, FeedState } from '../engine/feedTypes.ts';
 import type { Lang } from '../engine/index.ts';
 import { FEED, feedRows } from '../engine/index.ts';
-import { keepAwake } from '../device/index.ts';
+import { githubFeed, keepAwake } from '../device/index.ts';
 import type { Glyphs } from '../pwa.ts';
 import type { ImportResult, Received } from '../store/index.ts';
 import { StoreError } from '../store/index.ts';
@@ -10,7 +10,7 @@ import type { Store } from '../store/store.ts';
 import { APP_VERSION } from '../version.ts';
 import { glyphsOfEntries, troubleOf } from './imports.ts';
 
-export type Trouble = { problem: FeedProblem | 'rejected' | 'full' | 'failed'; detail: string; /** rejected: 파일의 검사가 말한 것 */ text?: string };
+export type Trouble = { problem: FeedProblem | 'rejected' | 'full' | 'failed' | 'kept' | 'gone'; detail: string; /** rejected: 파일의 검사가 말한 것 */ text?: string };
 export type Done =
   | { ok: true; kind: 'lib'; lang: Lang; counts: { added: number; changed: number; same: number }; glyphs: Glyphs }
   | { ok: true; kind: 'packs'; result: Extract<ImportResult, { ok: true }> }
@@ -21,12 +21,16 @@ export type ReceiveState = {
   isLooking: boolean;
   /** 받는 중인 파일의 경로 */
   busy: string | null;
-  /** 목록을 보지 못한 까닭 */
+  /** 목록을 보지 못한 까닭. 저장된 열쇠의 것이다 */
   trouble: Trouble | null;
+  /** 방금 넣었으나 저장하지 않은 열쇠: 끝 네 글자와 까닭(확인하는 동안은 null) */
+  tried: { hint: string; trouble: Trouble | null } | null;
+  /** 받으려던 사이에 올린 곳에서 없어진 자료의 이름 */
+  gone: string | null;
   /** 이번에 받은 결과. 경로마다 */
   done: Record<string, Done>;
 };
-export const NOT_RECEIVED: ReceiveState = { hint: null, isLooking: false, busy: null, trouble: null, done: {} };
+export const NOT_RECEIVED: ReceiveState = { hint: null, isLooking: false, busy: null, trouble: null, tried: null, gone: null, done: {} };
 
 export const placeOf = (feed: FeedState | undefined): FeedPlace => ({ ...FEED, ...(feed?.repo && { repo: feed.repo }) });
 /** 화면의 줄. 목록 파일에 적힌 차례로, 거기에 없는 것은 뒤에 */
@@ -74,17 +78,26 @@ export function troubleText({ problem, detail, text }: Trouble, { repo }: FeedPl
     case 'rejected': return { title: text ?? '손상된 파일', todo: '바뀐 것 없음' };
     case 'full': return { title: '저장 공간 부족', todo: '바뀐 것 없음' };
     case 'failed': return { title: '저장 안 됨', todo: '바뀐 것 없음' };
+    case 'kept': return { title: '삭제 안 됨', todo: '열쇠 그대로' };
+    case 'gone': return { title: '올린 곳에 없음', todo: '바뀐 것 없음' };
   }
 }
 /** 열쇠를 고쳐야 풀리는 일 */
 export const isKeyTrouble = (t: Trouble | null): boolean => t?.problem === 'bad-key' || t?.problem === 'not-found' || t?.problem === 'no-key';
 
-/** GitHub으로 나간 때. 그 사이에 앱이 닫혔으면 열쇠 화면으로 다시 연다 */
+/**
+ * GitHub으로 나간 때와 까닭. 그 사이에 앱이 닫혔으면 열쇠 화면으로 다시 연다.
+ * new: 새 열쇠를 만들러(돌아오면 붙여 넣는다). fix: 저장된 열쇠를 고치러(돌아오면 확인한다)
+ */
+export type Errand = 'new' | 'fix';
 const LEFT = 'cems.key';
 const LEFT_MS = 3_600_000;
 const memory = () => { try { return globalThis.localStorage as Storage | undefined; } catch { return undefined; } };
-export const leaveForKey = (isOut: boolean): void => { try { if (isOut) memory()?.setItem(LEFT, String(Date.now())); else memory()?.removeItem(LEFT); } catch { /* 저장이 막힌 창 */ } };
-export const isBackForKey = (): boolean => { const at = Number(memory()?.getItem(LEFT) ?? 0); return at > 0 && Date.now() - at < LEFT_MS; };
+export const leaveForKey = (errand: Errand | null): void => { try { if (errand) memory()?.setItem(LEFT, `${errand}:${Date.now()}`); else memory()?.removeItem(LEFT); } catch { /* 저장이 막힌 창 */ } };
+export function backForKey(): Errand | null {
+  const [errand, at] = (memory()?.getItem(LEFT) ?? '').split(':');
+  return (errand === 'new' || errand === 'fix') && Date.now() - Number(at) < LEFT_MS ? errand : null;
+}
 
 const LOOK_AGAIN_MS = 60_000;
 
@@ -101,6 +114,8 @@ type Host = {
 };
 
 export function createReceiver({ store, get, set, onList, onReceived, hold }: Host) {
+  /** 저장하기 전의 열쇠를 물어보는 데만 쓴다. 저장된 열쇠로 하는 일은 store.feed가 한다 */
+  const source = githubFeed();
   const troubleIn = (error: unknown): Trouble => ({ problem: error instanceof StoreError && error.code === 'full' ? 'full' : 'failed', detail: '' });
 
   /** 목록을 본다. 실패해도 마지막 목록은 남는다 */
@@ -117,63 +132,96 @@ export function createReceiver({ store, get, set, onList, onReceived, hold }: Ho
     return trouble === null;
   }
 
-  async function receive(file: FeedFile): Promise<void> {
-    if (!store.feed || get().receive.busy) return;
-    const { [file.path]: _old, ...done } = get().receive.done;
-    set({ busy: file.path, done });
-    hold(true);
-    const release = keepAwake();
-    let end: Done;
+  /** 파일 하나를 받아 넣은 결과. 던지지 않는다 */
+  async function take(file: FeedFile): Promise<Done> {
     try {
-      const result = await store.feed.receive(placeOf(get().feed), file);
+      const result = await store.feed!.receive(placeOf(get().feed), file);
       if (result.ok) {
         await onReceived();
-        end = result.kind === 'lib' ? { ok: true, kind: 'lib', lang: result.file.lang, counts: result.counts, glyphs: glyphsOfEntries(result.file.entries) } : { ok: true, kind: 'packs', result };
-      } else if (result.problem === 'rejected') {
+        return result.kind === 'lib' ? { ok: true, kind: 'lib', lang: result.file.lang, counts: result.counts, glyphs: glyphsOfEntries(result.file.entries) } : { ok: true, kind: 'packs', result };
+      }
+      if (result.problem === 'rejected') {
         const { text, details } = troubleOf(result.error);
-        end = { ok: false, trouble: { problem: 'rejected', text, detail: details[0] ?? '' } };
-      } else end = { ok: false, trouble: { problem: result.problem, detail: result.detail } };
-    } catch (error) { end = { ok: false, trouble: troubleIn(error) }; }
+        return { ok: false, trouble: { problem: 'rejected', text, detail: details[0] ?? '' } };
+      }
+      return { ok: false, trouble: { problem: result.problem, detail: result.detail } };
+    } catch (error) { return { ok: false, trouble: troubleIn(error) }; }
+  }
+  const now = (path: string) => get().feed?.files?.find((f) => f.path === path);
+
+  async function receive(file: FeedFile): Promise<void> {
+    if (!store.feed || get().receive.busy) return;
+    const { path } = file;
+    const { [path]: _old, ...done } = get().receive.done;
+    const title = rowsOf(get().feed).find((r) => r.file.path === path)?.title ?? file.name;
+    set({ busy: path, done, gone: null });
+    hold(true);
+    const release = keepAwake();
+    let end = await take(file);
+    // 목록과 다르거나 그 파일만 없으면 목록을 본 뒤에 새로 올라온 것일 수 있다: 목록을 다시 보고, 바뀌었으면 한 번 더 받는다
+    if (!end.ok && (end.trouble.problem === 'broken' || end.trouble.problem === 'not-found') && await look()) {
+      const fresh = now(path);
+      if (fresh && fresh.sha !== file.sha) end = await take(fresh);
+      if (!end.ok && end.trouble.problem === 'not-found') end = { ok: false, trouble: { ...end.trouble, problem: 'gone' } };
+    }
     release();
-    set({ busy: null, done: { ...get().receive.done, [file.path]: end }, ...(!end.ok && end.trouble.problem === 'bad-key' && { trouble: end.trouble }) });
+    const isGone = !now(path);
+    set({ busy: null, gone: isGone ? title : null, done: isGone ? done : { ...get().receive.done, [path]: end }, ...(!end.ok && end.trouble.problem === 'bad-key' && { trouble: end.trouble }) });
     hold(false);
   }
 
   return {
-    /** 앱을 열 때. 하루 한 번 목록만 본다. 스스로 받지는 않는다 */
-    async start(isSeenToday: (ms: number) => boolean): Promise<void> {
-      const hint = (await store.secrets?.hints().catch(() => null))?.github ?? null;
-      set({ hint });
-      const { seenAt } = get().feed ?? {};
-      if (hint && navigator.onLine !== false && !(seenAt && isSeenToday(seenAt))) await look();
+    /** 앱을 열 때. 저장된 열쇠의 끝 네 글자 */
+    async start(): Promise<void> {
+      set({ hint: (await store.secrets?.hints().catch(() => null))?.github ?? null });
+    },
+    /** 하루 한 번 목록만 본다. 스스로 받지는 않는다. isFixed: 열쇠를 고치고 돌아왔으면 오늘 봤어도 본다 */
+    async lookToday(isSeenToday: (ms: number) => boolean, isFixed: boolean): Promise<void> {
+      const { receive: { hint }, feed } = get();
+      if (hint && (isFixed || (navigator.onLine !== false && !(feed?.seenAt && isSeenToday(feed.seenAt))))) await look();
     },
     look,
-    /** 설정을 열 때. 방금 봤으면 다시 묻지 않는다 */
+    /** 설정을 열 때와, 설정이나 막힌 열쇠의 화면이 다시 보일 때. 방금 봤으면 다시 묻지 않는다 */
     glance(): void {
       const { receive: { hint, trouble }, feed } = get();
       if (hint && (trouble || Date.now() - (feed?.seenAt ?? 0) > LOOK_AGAIN_MS)) void look();
     },
-    /** 열쇠를 넣고 그 자리에서 확인한다. 열린 저장소의 목록까지 봐야 맞는 열쇠다 */
-    async enter(text: string): Promise<boolean> {
+    /**
+     * 열쇠를 넣고 그 자리에서 확인한다. 먼저 물어보고 저장한다: 틀린 열쇠는 저장하지 않고, 쓰던 열쇠가 열리는 동안에는
+     * 목록을 연 열쇠만 그것을 바꾼다(GitHub은 열쇠를 한 번만 보여 주어 앞의 것을 다시 넣을 수 없다)
+     */
+    async enter(text: string): Promise<void> {
       const key = text.trim();
+      const tried = { hint: key.slice(-4), trouble: null };
+      const { receive: { hint, trouble }, feed } = get();
+      const isWorking = hint !== null && !isKeyTrouble(trouble);
+      set({ tried });
+      const answer = await source.list(placeOf(feed), key);
+      if (!answer.ok && (answer.problem === 'bad-key' || isWorking)) return set({ tried: { ...tried, trouble: { problem: answer.problem, detail: answer.detail } } });
       try {
         await store.secrets?.set('github', key);
-      } catch (error) {
-        set({ trouble: troubleIn(error) });
-        return false;
-      }
-      set({ hint: key.slice(-4), trouble: null });
-      return look();
+      } catch (error) { return set({ tried: { ...tried, trouble: troubleIn(error) } }); }
+      // 앞 열쇠의 만료일은 저장소가 함께 지운다
+      const { keyExpires: _expires, ...left } = get().feed ?? { got: {} };
+      onList(left);
+      leaveForKey(null);
+      set({ hint: tried.hint, tried: null, trouble: null });
+      await look();
     },
+    /** 저장하지 않은 열쇠의 말은 그 화면을 떠나면 없어진다 */
+    leaveTried(): void { set({ tried: null }); },
+    /** 지우지 못했으면 열쇠는 그대로 보인다 */
     async forget(): Promise<void> {
-      await store.secrets?.set('github', null).catch(() => {});
-      set({ hint: null, trouble: null, done: {} });
+      try {
+        await store.secrets?.set('github', null);
+      } catch { return set({ trouble: { problem: 'kept', detail: '' } }); }
+      set({ hint: null, trouble: null, tried: null, gone: null, done: {} });
     },
     receive,
     async receiveAll(): Promise<void> {
       for (const row of rowsOf(get().feed)) if (row.state === 'new') await receive(row.file);
     },
     /** 받은 결과는 설정을 떠날 때까지 보인다 */
-    clear(): void { if (!get().receive.busy) set({ done: {} }); },
+    clear(): void { if (!get().receive.busy) set({ done: {}, gone: null }); },
   };
 }
