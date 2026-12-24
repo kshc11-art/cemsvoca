@@ -1,6 +1,6 @@
 // 읽기 화면의 셈: 줄을 표시가 같은 조각으로 나누기, 붙여 넣은 글의 제목, 멈출 문단, 읽던 자리.
 import type { Pack, PackProgress, Range, Snapshot } from '../engine/index.ts';
-import { countWords } from '../engine/index.ts';
+import { countWords, titleOf } from '../engine/index.ts';
 
 /** met: 다른 글에서 이미 찾아본 말. found: 넣을 때 찾은 표현. picked: 이 글에서 뜻을 선택해 복습에 들어간 곳. unknown: 뜻 없이 표시만 한 곳 */
 export type Look = 'met' | 'found' | 'picked' | 'unknown';
@@ -21,15 +21,11 @@ export function markedPieces(text: string, marks: LineMark[], open: Range[] = []
   });
 }
 
-const TITLE_MAX = 90;
 
 /** 첫 줄이 제목처럼 보이면(짧고 마침표가 없고 아래에 글이 더 있으면) 떼어 제목으로 쓴다. 아니면 제목은 비우고 글을 그대로 둔다 */
 export function splitTitle(text: string): { title: string; body: string } {
-  const clean = text.replace(/\r\n?/g, '\n').trimStart();
-  const end = clean.indexOf('\n');
-  const first = (end < 0 ? clean : clean.slice(0, end)).trim();
-  const body = end < 0 ? '' : clean.slice(end + 1).trim();
-  return body && [...first].length <= TITLE_MAX && !/[.,;:]["'’”)]*$/.test(first) ? { title: first, body } : { title: '', body: clean };
+  // 규칙은 엔진에 있다: 줄마다 꺾인 글(PDF, 메일)의 첫 줄은 제목이 아니다
+  return titleOf(text);
 }
 
 /** 여기까지 읽음: 아래 끝이 기준선보다 위에 있는 마지막 문단. 하나도 없으면 첫 문단 */
