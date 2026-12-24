@@ -8,7 +8,7 @@ import { useAnnounce } from '@astryxdesign/core/hooks';
 import type { Filter, LibEntry, Row } from '../../engine/index.ts';
 import { libKey, notebook, peekItem, resumeItem } from '../../engine/index.ts';
 import { isUnderway, todayIn, useApp, useAppState } from '../app.ts';
-import { farText, langTag, STATUS } from '../format.ts';
+import { farText, itemLang, langTag, STATUS, titleTag } from '../format.ts';
 import { chipsOf, isPlain, sameFilter, tidy, type Sort } from '../filters.ts';
 import { Icon } from '../icons.tsx';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
@@ -91,7 +91,7 @@ export function Notebook() {
                 <div className="nb-chips" role="group" aria-label="켠 필터">
                   {chips.map((c) => (
                     <Button key={c.key} label={`${c.label} 지우기`} size="sm" variant="filter-on" endContent={<Icon name="close" size={16} />} onClick={() => save(c.without)} {...(c.isLearn && { 'data-learn': true })}>
-                      <span lang={c.isLearn ? 'zh-Hant-TW' : undefined}>{c.label}</span>
+                      <span lang={c.isLearn ? titleTag(c.label) : undefined}>{c.label}</span>
                     </Button>
                   ))}
                 </div>
@@ -150,7 +150,7 @@ function Rows({ rows, langs, today, onOpen, isHeldView, onResume }: RowsProps) {
   const shown = isLong ? rows.slice(view.from, view.to) : rows;
   return (
     <ul className="nb-list" data-long={isLong || undefined} ref={list} style={isLong ? { paddingBlockStart: view.from * view.height, paddingBlockEnd: Math.max(0, rows.length - view.to) * view.height } : undefined}>
-      {shown.map((row, i) => <NotebookRow key={row.item.id} row={row} lang={langs.get(row.item.id) ?? row.item.lang ?? 'zh-TW'} today={today} onOpen={onOpen} canResume={row.status === 'held' || (isHeldView && row.cards.some((c) => c.status === 'held'))} onResume={onResume} place={isLong ? [view.from + i + 1, rows.length] : undefined} />)}
+      {shown.map((row, i) => <NotebookRow key={row.item.id} row={row} lang={langs.get(row.item.id) ?? itemLang(row.item)} today={today} onOpen={onOpen} canResume={row.status === 'held' || (isHeldView && row.cards.some((c) => c.status === 'held'))} onResume={onResume} place={isLong ? [view.from + i + 1, rows.length] : undefined} />)}
     </ul>
   );
 }
@@ -202,7 +202,7 @@ function useLibrary(q: string): { list: LibEntry[] | null; text: string; isSlow:
   return useMemo(() => {
     if (!found) return { list: null, text: '', isSlow };
     const ids = new Set(snapshot.items.map((it) => it.id));
-    const words = new Set(met.map((r) => libKey(r.item.lang ?? 'zh-TW', r.item.lemma)));
+    const words = new Set(met.map((r) => libKey(itemLang(r.item), r.item.lemma)));
     const list = found.list.filter((e) => !ids.has(e.id) && !words.has(e.key));
     return { list: list.slice(0, LIB_SHOWN), text: list.length > LIB_SHOWN ? `${LIB_SHOWN}+` : String(list.length), isSlow };
   }, [found, snapshot.items, met, isSlow]);

@@ -8,7 +8,7 @@ import { applyChanges, NO_CHANGES } from '../../src/ui/changes.ts';
 import { groupsOf as attrGroups, partsOf, registerParts } from '../../src/ui/attrs.ts';
 import { presetsOf, queryLabel, queryText, sortsOf } from '../../src/ui/decks.ts';
 import { chipsOf, isPlain, sameFilter, tidy, toggle, toggleAttr } from '../../src/ui/filters.ts';
-import { courseName, dateText, dayOfIso, dayText, examName, farText, isoOf, posName, weekdayText } from '../../src/ui/format.ts';
+import { courseName, dateText, dayOfIso, dayText, examName, farText, isoOf, itemLang, posName, titleTag, weekdayText } from '../../src/ui/format.ts';
 import { previewOf } from '../../src/ui/imports.ts';
 import { findRanges, groupsOf, piecesOf } from '../../src/ui/parts/pieces.ts';
 import { ace, runDay, save, world, type World } from '../engine/helpers.ts';
@@ -27,6 +27,11 @@ test('날짜와 이름', () => {
   assert.equal(courseName('zh-TW.dialogue'), '중국어 대화');
   assert.equal(courseName('en.reading'), '영어 읽기');
   assert.deepEqual(['tocfl:L1', 'hsk:3', 'cefr:B1', 'none'].map(examName), ['TOCFL 入門', 'HSK 3', 'CEFR B1', '미지정']);
+});
+
+test('제목과 항목의 언어: 한자가 있으면 중국어, 한글 없이 로마자면 영어, 나머지는 정하지 않는다', () => {
+  assert.deepEqual(['買飲料', 'A Quiet Harbour', 'BBC 기사', '2026.12.24.', '좋은 아침 早安'].map(titleTag), ['zh-Hant-TW', 'en', undefined, undefined, 'zh-Hant-TW']);
+  assert.deepEqual([{ id: 'en:harbour:uw1', lang: 'en' as const }, { id: 'en:give up:d1' }, { id: 'zh:你:o1' }].map(itemLang), ['en', 'en', 'zh-TW']);
 });
 
 test('조각을 이으면 문장이 되고, 문장 부호는 앞 조각에 붙는다', () => {

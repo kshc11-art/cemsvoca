@@ -7,12 +7,13 @@ import type { Card, Dir, Item, LibEntry, LogEntry, Sentence, Snapshot, Status, V
 import { addToReview, adopt, attrsOf, holdItem, idsOf, libKey, lineSentence, markItem, memoryOf, promote, resumeItem, returnDay, unflag } from '../../engine/index.ts';
 import { todayIn, useApp, useAppState } from '../app.ts';
 import { partsOf } from '../attrs.ts';
-import { dateText, DIR, farText, langName, langTag, posName, STATUS } from '../format.ts';
+import { dateText, DIR, farText, itemLang, langName, langTag, posName, STATUS } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { AiMark, AttrButtons, Cautions } from '../parts/Attrs.tsx';
 import { Curve, Intervals } from '../parts/Curve.tsx';
 import { Fact, Facts } from '../parts/Facts.tsx';
 import { Slow } from '../parts/Turns.tsx';
+import { Words } from '../parts/Words.tsx';
 import { sound, soundTrouble, useSound } from '../sound.ts';
 import { Sheet } from './Sheet.tsx';
 
@@ -36,7 +37,7 @@ function find(s: Snapshot, itemId: string): Found | null {
   const packs = s.packs.filter((p) => p.items.some((it) => it.id === itemId));
   const item = packs[0]?.items.find((it) => it.id === itemId) ?? s.items.find((it) => it.id === itemId);
   const started = packs.filter((p) => s.progress.some((x) => x.packId === p.id && x.status !== 'new'));
-  return item ? { item, lang: packs[0]?.lang ?? item.lang ?? 'zh-TW', packs: (started.length ? started : packs).map(({ id, title }) => ({ id, title })), variants: s.variants.filter((v) => idsOf(s, itemId).includes(v.item)) } : null;
+  return item ? { item, lang: packs[0]?.lang ?? itemLang(item), packs: (started.length ? started : packs).map(({ id, title }) => ({ id, title })), variants: s.variants.filter((v) => idsOf(s, itemId).includes(v.item)) } : null;
 }
 
 function unmet(s: Snapshot, entry: LibEntry): Found {
@@ -227,7 +228,7 @@ function Use({ sentence, from, isExample, isAi }: { sentence: Sentence; from: st
   return (
     <li>
       <div>
-        <p className="use-text" lang={langTag(sentence.lang)} data-learn>{sentence.text}</p>
+        {sentence.read ? <Words sentence={sentence} size="row" /> : <p className="use-text" lang={langTag(sentence.lang)} data-learn>{sentence.text}</p>}
         {(sentence.ko || isAi) && <p className="use-ko"><span data-learn>{sentence.ko}</span>{isAi && <AiMark />}</p>}
         {(!isExample || trouble) && <p className="use-from">{from ? <span lang={langTag(sentence.lang)} data-learn>{from}</span> : !isExample && '바꾼 문장'}{trouble && ` · ${trouble}`}</p>}
       </div>

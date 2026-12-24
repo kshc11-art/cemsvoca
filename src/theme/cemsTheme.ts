@@ -113,7 +113,8 @@ export const cemsTheme = defineTheme({
 
     '--font-ko': korean,
     '--font-zh': "'LXGW WenKai TC', 'PingFang TC', 'Noto Sans TC', sans-serif",
-    '--font-en': "'Literata', ui-serif, Georgia, serif",
+    // 아이폰의 New York. 화면에서 오래 읽는 글꼴이고 기기에 있어 처음부터 그 글꼴로 그려진다(받는 동안 줄이 바뀌지 않는다)
+    '--font-en': "ui-serif, 'New York', Georgia, serif",
 
     // 중국어 크기. 위의 단계를 읽으므로 글자 크기 설정을 함께 따른다.
     '--font-size-zh-sm': 'var(--font-size-lg)',

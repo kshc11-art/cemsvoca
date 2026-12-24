@@ -9,7 +9,7 @@ import { pickFile } from '../../device/index.ts';
 import { APP_VERSION } from '../../version.ts';
 import { clock, useApp, useAppState } from '../app.ts';
 import { useBackup } from '../backup.ts';
-import { courseName, dateText, langName, langTag, num } from '../format.ts';
+import { courseName, dateText, langName, num, titleTag } from '../format.ts';
 import type { Opened } from '../imports.ts';
 import { studyDay, wordsDeck } from '../../engine/index.ts';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
@@ -141,7 +141,7 @@ function PackReports({ result }: { result: Extract<ImportResult, { ok: true }> }
     <ul className="packs">
       {result.packs.map((p, i) => (
         <li key={p.id ?? i} data-result={p.result}>
-          <p><span className="packs-title" lang={langTag('zh-TW')} data-learn>{p.title ?? '제목 없음'}</span><b>{PACK_RESULT[p.result]}</b></p>
+          <p><span className="packs-title" lang={titleTag(p.title ?? '')} data-learn>{p.title ?? '제목 없음'}</span><b>{PACK_RESULT[p.result]}</b></p>
           {p.errors.slice(0, ERRORS_SHOWN).map((e, n) => <p key={n} className="packs-error">{e.where} · {e.message} ({e.rule})</p>)}
           {p.errors.length > ERRORS_SHOWN && <p className="packs-error">외 {p.errors.length - ERRORS_SHOWN}건</p>}
         </li>

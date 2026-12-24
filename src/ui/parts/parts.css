@@ -16,6 +16,8 @@
 }
 .words[data-size='card'] { --zh-max: var(--font-size-zh-lg); --zh-min: calc(var(--font-size-zh-lg) * 0.82); }
 
+.words[data-size='row'] { --zh-max: var(--font-size-zh-md); --zh-min: var(--font-size-zh-md); gap: 4px; }
+
 .word-box { display: inline-flex; align-items: flex-end; max-inline-size: 100%; }
 .word {
   display: inline-flex;

@@ -49,6 +49,9 @@ export function promote(e: LibEntry, src: string, day?: number): { item: Item; v
   if (day !== undefined) item.met = day;
   const variants = e.ex.filter((x) => !x.bad).map((x, i): Variant => {
     const v: Variant = { id: `v:${e.id}:${i + 1}`, item: e.id, text: x.text, ko: x.ko ?? '', r: x.at ? [x.at] : findForm(e.lang, e.lemma, x.text) ?? [], origin: x.ai ? 'ai' : 'user' };
+    // 중국어 예문의 단어 나눔과 병음. 답 화면이 대화의 줄과 같은 부품으로 그린다
+    if (x.seg) v.seg = x.seg;
+    if (x.read) v.read = x.read;
     return v;
   });
   return { item, variants };

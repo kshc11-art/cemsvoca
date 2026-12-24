@@ -408,7 +408,7 @@
     --color-segment: light-dark(#FFFFFF, #3A4943);
     --font-ko: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif;
     --font-zh: 'LXGW WenKai TC', 'PingFang TC', 'Noto Sans TC', sans-serif;
-    --font-en: 'Literata', ui-serif, Georgia, serif;
+    --font-en: ui-serif, 'New York', Georgia, serif;
     --font-size-zh-sm: var(--font-size-lg);
     --font-size-zh-md: calc(var(--font-size-xl) * 1.15);
     --font-size-zh-lg: var(--font-size-3xl);

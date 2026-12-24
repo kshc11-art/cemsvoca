@@ -5,7 +5,7 @@ import type { DayState, DaySummary } from '../../engine/index.ts';
 import { forecastOf } from '../../engine/index.ts';
 import { useAppState } from '../app.ts';
 import { backupOverdue, useBackup } from '../backup.ts';
-import { dateText, langTag, noonOf } from '../format.ts';
+import { dateText, noonOf, titleTag } from '../format.ts';
 import { Frame, Title } from '../parts/Frame.tsx';
 import { Cut, Entry, Forecast, HeldEntry, Receipt } from '../parts/Receipt.tsx';
 
@@ -14,7 +14,6 @@ type Props = { day: DayState; summary: DaySummary; onMore: () => void; onImport:
 export function Done({ day, summary, onMore, onImport, onClose }: Props) {
   const { known, missed, held, added, stepLabels, tryouts, tomorrowStep, noNewPack, canMore } = summary;
   const tried = tryouts.ok + tryouts.other + tryouts.stuck;
-  const lang = Object.values(day.packs)[0]?.lang ?? 'zh-TW';
   // 단어 확인은 수가 있는 줄로 보인다. 엔진이 준 단계 이름에서는 뺀다.
   const checked = day.record.checked ?? 0;
   const steps = stepLabels.filter((name) => name !== '낱말 확인');
@@ -37,11 +36,11 @@ export function Done({ day, summary, onMore, onImport, onClose }: Props) {
         <dl className="entries">
           {known + missed > 0 && <Entry name="기억한 표현" value={known} />}
           {known + missed > 0 && <Entry name="내일 다시 볼 표현" value={missed - held.length} />}
-          <HeldEntry items={held} lang={lang} />
+          <HeldEntry items={held} />
           <Entry name="새로 넣은 표현" value={added} />
           {checked > 0 && <Entry name={<><span data-learn>{day.check?.deck.name ?? '단어'}</span> <span className="entry-steps">단어 확인</span></>} value={checked} />}
           {summary.packTitle && steps.length > 0 && (
-            <Entry name={<><span lang={langTag(lang)} data-learn>{summary.packTitle}</span> <span className="entry-steps">{steps.join(', ')}</span></>} value="완료" />
+            <Entry name={<><span lang={titleTag(summary.packTitle)} data-learn>{summary.packTitle}</span> <span className="entry-steps">{steps.join(', ')}</span></>} value="완료" />
           )}
           {tried > 0 && <Entry name="새 상황에서 된 말" value={`${tryouts.ok + tryouts.other} / ${tried}`} />}
         </dl>

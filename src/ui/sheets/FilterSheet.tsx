@@ -7,7 +7,7 @@ import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import type { Dir, Facets, Filter, Item, Status, Upload } from '../../engine/index.ts';
 import { groupsOf, GROUPS_FIRST } from '../attrs.ts';
 import { tidy, toggle, toggleAttr, type Sort } from '../filters.ts';
-import { courseName, DIR, KIND_NAME, num, STATUS } from '../format.ts';
+import { courseName, DIR, KIND_NAME, num, STATUS, titleTag } from '../format.ts';
 import { Sheet } from './Sheet.tsx';
 
 type Props = {
@@ -38,7 +38,7 @@ function Draft({ isOpen, filter: start, sort: startSort, facets, uploads, count,
   if (isOpen) kept.current = count(f);
   const n = kept.current;
   const chip = (label: string, isOn: boolean, next: Filter, isLearn = false) => (
-    <ToggleButton key={label} label={label} size="sm" isPressed={isOn} onPressedChange={() => setF(tidy(next))} {...(isLearn && { 'data-learn': true, lang: 'zh-Hant-TW' })} />
+    <ToggleButton key={label} label={label} size="sm" isPressed={isOn} onPressedChange={() => setF(tidy(next))} {...(isLearn && { 'data-learn': true, lang: titleTag(label) })} />
   );
   const has = <T,>(list: T[] | undefined, value: T) => list?.includes(value) ?? false;
   return (
