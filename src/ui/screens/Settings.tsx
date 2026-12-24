@@ -1,12 +1,13 @@
 // 설정: 과정과 하루 시간. 백업, 복원, 묶음 가져오기, 판 번호는 같은 화면의 관리 항목이다.
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { List, ListItem } from '@astryxdesign/core/List';
 import type { BackupError, ImportResult, PackReport } from '../../store/index.ts';
 import { StoreError } from '../../store/index.ts';
-import { pickFile, saveFile } from '../../device/index.ts';
+import { pickFile } from '../../device/index.ts';
 import { APP_VERSION } from '../../version.ts';
 import { clock, useApp, useAppState } from '../app.ts';
+import { useBackup } from '../backup.ts';
 import { dateText, langTag } from '../format.ts';
 import { studyDay } from '../../engine/index.ts';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
@@ -25,23 +26,12 @@ export function Settings() {
   const { snapshot } = useAppState();
   const { courses, minutes, lastBackupAt } = snapshot.settings;
   const all = useMemo(() => coursesIn(snapshot.packs), [snapshot.packs]);
-  const [backup, setBackup] = useState<{ name: string; text: string } | null>(null);
   const [report, setReport] = useState<Report | null>(null);
   const [isAsking, setAsking] = useState(false);
 
-  // 공유 창은 누른 순간에만 열린다. 내용을 미리 만들어 둔다.
-  const prepare = () => { app.exportBackup().then(setBackup, () => setBackup(null)); };
-  useEffect(prepare, [app, snapshot]);
-
   const failed = (of: Report['of']) => (error: unknown) => setReport({ of, text: error instanceof StoreError && error.code === 'full' ? '저장 공간 부족 · 기록 그대로' : '저장 안 됨 · 기록 그대로' });
-  const save = () => {
-    if (!backup) return setReport({ of: 'backup', text: '백업 준비 안 됨' });
-    void saveFile(backup.name, backup.text).then((how) => {
-      if (how === 'cancelled') return;
-      app.saveSettings({ lastBackupAt: Date.now() });
-      setReport({ of: 'backup', text: `백업 완료 · ${backup.name}` });
-    });
-  };
+  const backup = useBackup();
+  const save = () => { void backup().then((done) => { if (done) setReport({ of: 'backup', text: done.text }); }); };
   const restore = () => {
     setAsking(false);
     void pickFile().then(async (file) => {

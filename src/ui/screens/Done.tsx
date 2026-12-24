@@ -1,6 +1,9 @@
 // 하루 완료: 오늘 한 것과 앞으로 두 주의 복습.
+import { useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import type { DayState, DaySummary } from '../../engine/index.ts';
+import { useAppState } from '../app.ts';
+import { backupOverdue, useBackup } from '../backup.ts';
 import { dateText, langTag } from '../format.ts';
 import { Frame, Title } from '../parts/Frame.tsx';
 import { Cut, Entry, Forecast, Receipt } from '../parts/Receipt.tsx';
@@ -40,7 +43,26 @@ export function Done({ day, summary, onMore, onImport, onClose }: Props) {
         <dl className="entries">
           <Entry name="다음 학습" value={noNewPack ? '새 대화 없음' : tomorrowStep ?? '복습'} />
         </dl>
+        <BackupLine />
       </Receipt>
     </Frame>
+  );
+}
+
+/** 백업한 지 오래되었을 때의 한 줄. 저장한 후에는 그 자리에 결과를 둔다 */
+function BackupLine() {
+  const { snapshot } = useAppState();
+  const save = useBackup();
+  const [first] = useState(() => backupOverdue(snapshot));
+  const [done, setDone] = useState<{ ok: boolean; text: string } | null>(null);
+  if (!first) return null;
+  return (
+    <>
+      <Cut />
+      <div className="receipt-act" role="status">
+        <p>{done?.text ?? `${first.isFirst ? '백업 없음 ·' : '마지막 백업 후'} 학습 ${first.days}일`}</p>
+        {!done?.ok && <Button label="백업 저장" variant="secondary" size="sm" onClick={() => { void save().then((result) => { if (result) setDone(result); }); }} />}
+      </div>
+    </>
   );
 }
