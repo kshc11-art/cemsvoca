@@ -15,6 +15,7 @@ export const TEXT = {
   longWords: 20,
   chunkMin: 3,
   chunkPrep: 6,
+  chunkJoin: 5,
   chunkSentences: 3,
   /** 떨어져 쓰인 구동사: 동사와 불변화사 사이의 단어 수 */
   gap: GAP,
@@ -261,7 +262,9 @@ export function cutsOf(lang: Lang, text: string): number[] {
     const mark = /[,;:\u2014\u2013(]/.test(gap);
     // 전치사 앞은 약한 자리다: 세 단어 안에 쉼표나 접속사가 오면 그쪽에서 끊는다(take it for granted that …)
     const strongSoon = [1, 2, 3].some((k) => i + k < toks.length && (CONJ.has(toks[i + k]!.text.toLowerCase()) || /[,;:\u2014\u2013(]/.test(text.slice(toks[i + k - 1]!.end, toks[i + k]!.at))));
-    if (mark || CONJ.has(w) || (PREP.has(w) && size >= TEXT.chunkPrep && !strongSoon)) {
+    // 쉼표 없는 and와 or는 낱말 둘을 잇는 일이 많다(mental and physical): 앞 덩어리가 5단어는 되어야 끊는다
+    const joins = (w === 'and' || w === 'or') && size < TEXT.chunkJoin;
+    if (mark || (CONJ.has(w) && !joins) || (PREP.has(w) && size >= TEXT.chunkPrep && !strongSoon)) {
       cuts.push(toks[i]!.at);
       start = i;
     }
