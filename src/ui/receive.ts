@@ -44,15 +44,16 @@ export function keyProblem(text: string): 'wide' | 'other' | null {
 
 /**
  * 열쇠를 만드는 GitHub 화면. 저장소만 빼고 채워져 열린다(저장소는 주소로 채울 수 없다).
+ * 소유자(target_name)는 넣지 않는다: 로그인한 사용자가 기본이고, 넣으면 잘못 열린다는 보고가 있다
  * 설명 칸에는 할 일을 적어 둔다: GitHub의 화면이 앱을 덮은 동안에도 보인다. 같은 이름의 열쇠는 만들 수 없어 시각을 붙인다
  */
 export function tokenUrl({ repo }: FeedPlace, now: Date): string {
-  const [owner = '', name = ''] = repo.split('/');
+  const name = repo.split('/')[1] ?? '';
   const two = (n: number) => String(n).padStart(2, '0');
   const fields = new URLSearchParams({
     name: `CEMS ${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}${two(now.getMinutes())}`,
     description: `Only select repositories → ${name} / Generate token / 나온 글자 복사`,
-    target_name: owner, expires_in: '365', contents: 'read',
+    expires_in: '365', contents: 'read',
   });
   return `https://github.com/settings/personal-access-tokens/new?${fields}`;
 }

@@ -49,7 +49,7 @@ test('읽는 글의 줄: 조각을 이으면 그 줄이고, 떨어진 표현과 
 test('자료의 열쇠: 저장소 하나로 좁힐 수 있는 종류만 받고, 만드는 화면은 저장소만 빼고 채워져 열린다', () => {
   assert.deepEqual([' github_pat_11ABC\n', 'ghp_abc', 'gho_abc', 'https://github.com', ''].map(keyProblem), [null, 'wide', 'wide', 'other', 'other']);
   const at = (minute: number) => new URL(tokenUrl({ repo: 'someone/some-data', dir: 'for-app' }, new Date(2026, 11, 24, 9, minute))).searchParams;
-  assert.deepEqual(Object.fromEntries(at(5)), { name: 'CEMS 2026-12-24 0905', description: 'Only select repositories → some-data / Generate token / 나온 글자 복사', target_name: 'someone', expires_in: '365', contents: 'read' });
+  assert.deepEqual(Object.fromEntries(at(5)), { name: 'CEMS 2026-12-24 0905', description: 'Only select repositories → some-data / Generate token / 나온 글자 복사', expires_in: '365', contents: 'read' });
   assert.notEqual(at(5).get('name'), at(6).get('name'), '같은 이름의 열쇠는 만들 수 없다');
 });
 

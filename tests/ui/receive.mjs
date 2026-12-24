@@ -73,7 +73,7 @@ test('열쇠를 붙여 넣으면 그 자리에서 확인하고, 모두 받으면
   const link = new URL(await page.getByRole('link', { name: 'GitHub 열기' }).getAttribute('href'));
   assert.equal(link.origin + link.pathname, 'https://github.com/settings/personal-access-tokens/new');
   const { name, description, ...rest } = Object.fromEntries(link.searchParams);
-  assert.deepEqual(rest, { target_name: FEED.repo.split('/')[0], expires_in: '365', contents: 'read' });
+  assert.deepEqual(rest, { expires_in: '365', contents: 'read' });
   assert.ok(name.length <= 40 && description.includes(FEED.repo.split('/')[1]), '할 일을 GitHub의 화면에 적어 둔다');
 
   await paste(page, ` ${KEY}\n`);
