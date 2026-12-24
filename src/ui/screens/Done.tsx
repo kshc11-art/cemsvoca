@@ -1,16 +1,23 @@
 // 하루 완료: 오늘 한 것과 앞으로 두 주의 복습.
+import { useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import type { DayState, DaySummary } from '../../engine/index.ts';
-import { dateText, langTag } from '../format.ts';
+import { forecastOf } from '../../engine/index.ts';
+import { useAppState } from '../app.ts';
+import { backupOverdue, useBackup } from '../backup.ts';
+import { dateText, langTag, noonOf } from '../format.ts';
 import { Frame, Title } from '../parts/Frame.tsx';
-import { Cut, Entry, Forecast, Receipt } from '../parts/Receipt.tsx';
+import { Cut, Entry, Forecast, HeldEntry, Receipt } from '../parts/Receipt.tsx';
 
 type Props = { day: DayState; summary: DaySummary; onMore: () => void; onImport: () => void; onClose: () => void };
 
 export function Done({ day, summary, onMore, onImport, onClose }: Props) {
-  const { known, missed, added, stepLabels, tryouts, forecast, tomorrowStep, noNewPack, canMore } = summary;
+  const { known, missed, held, added, stepLabels, tryouts, tomorrowStep, noNewPack, canMore } = summary;
   const tried = tryouts.ok + tryouts.other + tryouts.stuck;
   const lang = Object.values(day.packs)[0]?.lang ?? 'zh-TW';
+  // 마친 후의 연습과 표현장에서 바뀐 것까지 지금의 자료로 센다. 04시를 넘겨 마쳤어도 이 영수증의 날에서 센다.
+  const { snapshot } = useAppState();
+  const forecast = useMemo(() => forecastOf(snapshot, noonOf(day.day)), [snapshot, day.day]);
   return (
     <Frame
       step="done" tone="scene" className="frame-receipt"
@@ -26,7 +33,8 @@ export function Done({ day, summary, onMore, onImport, onClose }: Props) {
         <Cut />
         <dl className="entries">
           {known + missed > 0 && <Entry name="기억한 표현" value={known} />}
-          {known + missed > 0 && <Entry name="내일 다시 볼 표현" value={missed} />}
+          {known + missed > 0 && <Entry name="내일 다시 볼 표현" value={missed - held.length} />}
+          <HeldEntry items={held} lang={lang} />
           <Entry name="새로 넣은 표현" value={added} />
           {summary.packTitle && (
             <Entry name={<><span lang={langTag(lang)} data-learn>{summary.packTitle}</span> <span className="entry-steps">{stepLabels.join(', ')}</span></>} value="완료" />
@@ -40,7 +48,26 @@ export function Done({ day, summary, onMore, onImport, onClose }: Props) {
         <dl className="entries">
           <Entry name="다음 학습" value={noNewPack ? '새 대화 없음' : tomorrowStep ?? '복습'} />
         </dl>
+        <BackupLine />
       </Receipt>
     </Frame>
+  );
+}
+
+/** 백업한 지 오래되었을 때의 한 줄. 저장한 후에는 그 자리에 결과를 둔다 */
+function BackupLine() {
+  const { snapshot } = useAppState();
+  const save = useBackup();
+  const [first] = useState(() => backupOverdue(snapshot));
+  const [done, setDone] = useState<{ ok: boolean; text: string } | null>(null);
+  if (!first) return null;
+  return (
+    <>
+      <Cut />
+      <div className="receipt-act" role="status">
+        <p>{done?.text ?? `${first.isFirst ? '백업 없음 ·' : '마지막 백업 후'} 학습 ${first.days}일`}</p>
+        {!done?.ok && <Button label="백업 저장" variant="secondary" size="sm" onClick={() => { void save().then((result) => { if (result) setDone(result); }); }} />}
+      </div>
+    </>
   );
 }

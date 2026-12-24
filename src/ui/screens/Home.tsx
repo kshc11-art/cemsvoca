@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import type { Snapshot } from '../../engine/index.ts';
-import { courseOf, homeSummary, stepOf } from '../../engine/index.ts';
+import { courseOf, dueOn, homeSummary, stepOf } from '../../engine/index.ts';
 import { isOpen, isUnderway, todayIn, useApp, useAppState } from '../app.ts';
 import { courseName, dateText, weekdayText } from '../format.ts';
 import { Icon } from '../icons.tsx';
@@ -31,8 +31,7 @@ export function Home() {
     : home.minutes;
   const total = parts.review + parts.text + parts.tryout;
   const step = open ? stepOf(open) : null;
-  const end = isDone && day ? stepOf(day) : null;
-  const ahead = end?.kind === 'done' ? end.summary.forecast[0]?.count ?? 0 : null;
+  const ahead = useMemo(() => dueOn(snapshot, now, 1), [snapshot, now]);
 
   return (
     <Frame
@@ -62,7 +61,7 @@ export function Home() {
       <section className="home-plan" aria-label="오늘 분량">
         <div className="home-sum">
           <h2>{isDone ? '오늘 완료' : isGoing ? '남은 시간' : '오늘'}{total > 0 && ` ${total}분`}</h2>
-          <Counts list={ahead !== null ? [['내일 기한', ahead], ['대기', waiting(snapshot, today + 1)]] : [['오늘 기한', home.notebook.due], ['새 표현', isDone ? 0 : waiting(snapshot, today)]]} isEmpty={home.notebook.all === 0} />
+          <Counts list={isDone ? [['내일 기한', ahead], ['대기', waiting(snapshot, today + 1)]] : [['오늘 기한', home.notebook.due], ['새 표현', waiting(snapshot, today)]]} isEmpty={home.notebook.all === 0} />
         </div>
         <ul className="timebar">
           {(Object.keys(NAMES) as (keyof typeof NAMES)[]).map((k) => (

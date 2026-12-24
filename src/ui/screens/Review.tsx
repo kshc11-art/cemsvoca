@@ -1,5 +1,5 @@
 // 복습 화면 하나. 하루의 복습과 표현장의 연습이 함께 쓴다.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
@@ -182,7 +182,7 @@ function Produce({ screen, today, mode, onProduce, onFlag, onMore, top, isOpen, 
   const when = (grade: Exclude<Produced, 'other'>) => {
     if (!target) return undefined;
     const note = dueNote(target, grade, today, mode);
-    return note.tone === 'quiet' ? note.label : note.day ? dayText(dayOf(target, grade) ?? today, today) : undefined;
+    return note.tone !== 'quiet' && note.day ? dayText(dayOf(target, grade) ?? today, today) : note.label;
   };
   const otherwise = mode === 'day' || (target && statusOf(target.card, today) === 'due') ? '내일' : target?.card.status === 'active' ? '기한 그대로' : '기록만';
   const marks: Mark[] = target ? sentence.spans.filter((sp) => sp.item === target.item.id).map((sp) => ({ key: target.item.id, ranges: sp.r, state: 'key' })) : [];
@@ -233,9 +233,18 @@ function FlagButton({ onFlag }: { onFlag: () => void }) {
 
 /** 말하기의 답. 답의 자리를 처음부터 비워 두어 열 때 화면이 움직이지 않는다 */
 export function SpokenAnswer({ isOpen, children }: { isOpen: boolean; children: React.ReactNode }) {
+  const card = useRef<HTMLDivElement>(null);
+  const answer = useRef<HTMLDivElement>(null);
+  // 누른 단추가 사라지므로 초점을 답으로 옮긴다. 큰 글자에서는 답이 화면 아래에 있을 수 있어 보이는 곳까지 올린다.
+  useEffect(() => {
+    if (!isOpen || !card.current) return;
+    answer.current?.focus({ preventScroll: true });
+    const room = card.current.closest('.frame-main')!.clientHeight;
+    void card.current.scrollIntoView({ block: card.current.offsetHeight > room ? 'start' : 'nearest' });
+  }, [isOpen]);
   return (
-    <div className="spoken" data-open={isOpen || undefined}>
-      <div className="spoken-answer" inert={!isOpen} aria-hidden={!isOpen}>{children}</div>
+    <div className="spoken" data-open={isOpen || undefined} ref={card}>
+      <div className="spoken-answer" ref={answer} tabIndex={-1} inert={!isOpen} aria-hidden={!isOpen}>{children}</div>
       {!isOpen && <p className="spoken-wait"><Icon name="mic" size={24} />소리 내어 말하기</p>}
     </div>
   );
@@ -248,6 +257,8 @@ function dayOf(t: ReviewTarget, grade: Exclude<Produced, 'other'>): number | nul
 /** 판정에 따른 다음 날짜. 연습에서는 기한이 된 표현만 오늘 복습으로 기록된다 */
 export function dueNote(t: ReviewTarget, grade: Exclude<Produced, 'other'>, today: number, mode: 'day' | 'practice'): DueNote {
   const day = dayOf(t, grade);
+  // '몰랐음'이 이어지면 날짜 없이 쉬어 간다(5.9)
+  if (grade === 'missed' && t.heldIfMissed) return { label: '보류', day: null, tone: 'missed' };
   if (day === null) return { label: t.card.evidenceAt.length ? '대기' : '복습 밖', day: null, tone: grade === 'missed' ? 'missed' : 'quiet' };
   if (grade === 'missed') return { label: '내일 다시', day: dateText(day), tone: 'missed' };
   if (mode === 'day') return { label: '다음 기한', day: dateText(day), tone: 'plain' };

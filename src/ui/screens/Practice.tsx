@@ -6,7 +6,7 @@ import { keepAwake } from '../../device/index.ts';
 import { type PracticeMove, useApp, useAppState } from '../app.ts';
 import { dateText, langTag } from '../format.ts';
 import { Frame, Title } from '../parts/Frame.tsx';
-import { Cut, Entry, Receipt } from '../parts/Receipt.tsx';
+import { Cut, Entry, HeldEntry, Receipt } from '../parts/Receipt.tsx';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
 import { Review } from './Review.tsx';
 
@@ -40,7 +40,8 @@ type DoneProps = { practice: PracticeState; summary: Extract<PracticeStep, { kin
 function PracticeDone({ practice, summary, onMore, onClose }: DoneProps) {
   const app = useApp();
   const { snapshot } = useAppState();
-  const { known, counted, tomorrow, missedNoCard, canMore } = summary;
+  const { known, counted, tomorrow, held, missedNoCard, canMore } = summary;
+  const lang = practice.screens[0]?.sentence.lang ?? 'zh-TW';
   const minutes = Math.max(1, Math.round((practice.lastMs - practice.logBase) / 60_000));
   const left = missedNoCard.filter((it) => !snapshot.cards.some((c) => c.itemId === it.id));
   return (
@@ -58,13 +59,14 @@ function PracticeDone({ practice, summary, onMore, onClose }: DoneProps) {
         <dl className="entries">
           <Entry name="맞힌 표현" value={known} />
           <Entry name="내일 다시 볼 표현" value={tomorrow} />
+          <HeldEntry items={held} lang={lang} />
           <Entry name="오늘 복습으로 기록" value={counted} />
         </dl>
         {missedNoCard.length > 0 && (
           <>
             <Cut />
             <h2 className="receipt-sub">복습 밖에서 틀린 표현 {missedNoCard.length}</h2>
-            <p className="receipt-words" lang={langTag('zh-TW')} data-learn>{missedNoCard.map((it) => it.lemma).join(' · ')}</p>
+            <p className="receipt-words" lang={langTag(lang)} data-learn>{missedNoCard.map((it) => it.lemma).join(' · ')}</p>
             {left.length > 0
               ? <Button label="복습에 넣기" variant="secondary" size="md" width="100%" onClick={() => app.outside((s, c) => addToReview(s, left.map((it) => it.id), c))} />
               : <p className="note" role="status">내일부터 복습</p>}

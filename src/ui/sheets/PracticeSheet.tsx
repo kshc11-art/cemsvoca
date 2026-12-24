@@ -6,7 +6,9 @@ import { practicePreview, startPractice } from '../../engine/index.ts';
 import { useApp, useAppState } from '../app.ts';
 import { Sheet } from './Sheet.tsx';
 
-export function PracticeSheet({ isOpen, filter, name, onClose }: { isOpen: boolean; filter: Filter; name: string; onClose: () => void }) {
+type Props = { isOpen: boolean; filter: Filter; name: string; /** 물을 수 있는 표현의 수 */ count: number; onClose: () => void };
+
+export function PracticeSheet({ isOpen, filter, name, count, onClose }: Props) {
   const app = useApp();
   const { snapshot, recent, now } = useAppState();
   const plan = useMemo(() => {
@@ -25,7 +27,7 @@ export function PracticeSheet({ isOpen, filter, name, onClose }: { isOpen: boole
           <p className="plan-what" data-learn>{name}</p>
           {plan.screens > 0 ? (
             <>
-              <p className="plan-size"><b>{plan.screens}</b>화면 <span>표현 {plan.items}개 · 약 {plan.minutes}분</span></p>
+              <p className="plan-size"><b>{plan.screens}</b>화면 <span>표현 {count}개 · 약 {plan.minutes}분</span></p>
               <dl className="plan-rules">
                 {plan.dueIncluded > 0 && <div><dt>오늘 기한 {plan.dueIncluded}개</dt><dd>오늘 복습으로 기록</dd></div>}
                 <div><dt>{plan.dueIncluded > 0 ? '그 외 맞힌 표현' : '맞힌 표현'}</dt><dd>기한 그대로</dd></div>

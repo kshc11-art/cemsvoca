@@ -13,26 +13,35 @@ import { StepTop } from './StepTop.tsx';
 const SHADOW_GAP_MS = 2600;
 const WHOLE_MS = 90_000;
 
-type Props = { pack: Pack; kind: 'first' | 'again' | 'shadow'; next: string; onNext: () => void; onLeave: () => void };
+type Props = {
+  pack: Pack; kind: 'first' | 'again' | 'shadow'; next: string;
+  /** 다시 들을 수 있는 횟수(5.7). 없으면 몇 번이든 */
+  replays?: number;
+  onNext: () => void; onLeave: () => void;
+};
 
 const NAME = { first: '처음 듣기', again: '다시 듣기', shadow: '이어 따라 말하기' };
 
-export function Listen({ pack, kind, next, onNext, onLeave }: Props) {
+export function Listen({ pack, kind, next, replays = Infinity, onNext, onLeave }: Props) {
   const key = `whole:${pack.id}:${kind}`;
   const now = useSound(key);
   const isOver = now.end !== null;
+  // 멈춘 것까지 한 번이라도 들었으면 다음이 채운 단추다. 단추의 자리는 바꾸지 않는다.
+  const isHeard = !now.playing && (isOver || now.spent > 0);
+  const left = 1 + replays - now.spent;
+  const name = now.playing ? '멈춤' : !isHeard ? '듣기' : now.spent > 0 && left > 0 && left < Infinity ? `다시 듣기 ${left}회` : '다시 듣기';
   const trouble = soundTrouble(now, langName(pack.lang));
   const play = () => sound.toggle(key, pack.lines.map((l) => l.text), pack.lang, kind === 'shadow' ? { gapMs: SHADOW_GAP_MS } : {});
   const stateOf = (i: number) => (now.line === i ? 'now' : isOver || i < now.read ? 'heard' : 'wait');
 
-  // 듣기 전에는 듣기가, 들은 후에는 다음이 채운 단추다. 두 단추의 자리는 같다.
-  const listen = <Button key="listen" label={now.playing ? '멈춤' : isOver ? '다시 듣기' : '듣기'} icon={<Icon name={now.playing ? 'stop' : isOver ? 'replay' : 'play'} size={20} />} size="lg" variant={isOver ? 'ghost' : 'primary'} width="100%" onClick={play} />;
-  const go = <Button key="go" label={next} size="lg" variant={isOver ? 'primary' : 'ghost'} width="100%" onClick={onNext} />;
   return (
     <Frame
       step={kind} className="frame-listen" top={<StepTop pack={pack} name={NAME[kind]} onLeave={onLeave} />}
       foot={
-        <div className="foot-stack">{isOver ? [go, listen] : [listen, go]}</div>
+        <div className="foot-stack">
+          <Button label={name} icon={<Icon name={now.playing ? 'stop' : isHeard ? 'replay' : 'play'} size={20} />} size="lg" variant={isHeard ? 'ghost' : 'primary'} width="100%" isDisabled={!now.playing && left <= 0} onClick={play} />
+          <Button label={next} size="lg" variant={isHeard ? 'primary' : 'ghost'} width="100%" onClick={onNext} />
+        </div>
       }
     >
       <Turns label="대화">

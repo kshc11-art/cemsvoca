@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { useAnnounce } from '@astryxdesign/core/hooks';
-import type { Step } from '../../engine/index.ts';
+import type { Card, Item, Step } from '../../engine/index.ts';
+import { cardKey } from '../../engine/index.ts';
 import { partnerLines } from '../app.ts';
 import { langName, langTag } from '../format.ts';
 import { Icon } from '../icons.tsx';
@@ -15,9 +16,9 @@ import { sound, soundTrouble, useSound } from '../sound.ts';
 import { SpokenAnswer } from './Review.tsx';
 import { StepTop } from './StepTop.tsx';
 
-type Props = { step: Extract<Step, { kind: 'role' }>; onResult: (ok: boolean) => void; onLeave: () => void };
+type Props = { step: Extract<Step, { kind: 'role' }>; cards: Record<string, Card>; onResult: (ok: boolean) => void; onLeave: () => void };
 
-export function Role({ step, onResult, onLeave }: Props) {
+export function Role({ step, cards, onResult, onLeave }: Props) {
   const { pack, speaker } = step;
   const line = pack.lines[step.line]!;
   const mine = pack.lines.map((l, i) => (l.sp === speaker ? i : -1)).filter((i) => i >= 0);
@@ -29,15 +30,17 @@ export function Role({ step, onResult, onLeave }: Props) {
   const answer = useSound(`answer:${line.id}`);
   const trouble = soundTrouble(theirs, langName(pack.lang)) ?? soundTrouble(answer, langName(pack.lang));
   const playAnswer = () => sound.play(`answer:${line.id}`, line.text, pack.lang);
-  // 막히면 그 줄의 문형과 굳은 표현이 다음 날부터 말하기 복습에 나온다.
-  const kept = line.spans.filter((sp) => sp.cue).map((sp) => pack.items.find((it) => it.id === sp.item)).filter((it) => it && it.kind !== 'word');
+  // 막히면 그 줄의 문형과 굳은 표현이 말하기 복습에 나온다. 처음이면 내일부터, 복습하던 것과 보류한 것은 내일 다시(5.9).
+  const kept = line.spans.filter((sp) => sp.cue).flatMap((sp) => pack.items.find((it) => it.id === sp.item && it.kind !== 'word') ?? []);
+  const isKnown = (it: Item) => cards[cardKey({ itemId: it.id, dir: 'produce' })]?.s !== undefined;
+  const ifStuck = !kept.length ? '기록만' : kept.every(isKnown) ? '내일 다시' : '내일부터 복습';
   return (
     <Frame
       step={line.id} isOpen={isOpen} top={<StepTop pack={pack} name="역할 말하기" at={[mine.indexOf(step.line) + 1, mine.length]} onLeave={onLeave} />}
       foot={isOpen ? (
         <Results
           list={[
-            { label: '막힘', when: kept.length ? '내일부터 복습' : '기록만', onPress: () => { announce(`막힘 ${kept.map((it) => it!.lemma).join(', ')}`); onResult(false); } },
+            { label: '막힘', when: ifStuck, onPress: () => { announce(`막힘 ${kept.map((it) => it.lemma).join(', ')} ${ifStuck}`); onResult(false); } },
             { label: '됐음', when: '기록만', onPress: () => onResult(true) },
           ]}
         />

@@ -31,14 +31,15 @@ export function Tryout({ step, today, onResult, onLeave }: Props) {
     const known = days.filter((d) => d !== null);
     return known.length ? dayText(Math.min(...known), today) : null;
   };
-  const askable = targets.some(({ item }) => item.kind !== 'word');
+  // 말하기 카드가 없으면, 이 대화에 그 표현의 상황 문구가 있을 때만 새로 복습에 들어간다.
+  const isNew = targets.some(({ item, card }) => item.kind !== 'word' && (card || pack.lines.some((l) => l.spans.some((sp) => sp.item === item.id && sp.cue))));
   return (
     <Frame
       step={tryout.id} isOpen={isOpen} top={<StepTop pack={pack} name={tryout.when === 'now' ? '새 상황' : '지연 확인'} onLeave={onLeave} />}
       foot={isOpen ? (
         <Results
           list={[
-            { label: '막힘', when: first(targets.map((t) => t.ifStuck)) ?? (askable ? '내일부터' : '기록만'), onPress: () => onResult('stuck') },
+            { label: '막힘', when: first(targets.map((t) => t.ifStuck)) ?? (isNew ? '내일부터' : '기록만'), onPress: () => onResult('stuck') },
             { label: '다른 말로 됨', when: '기록만', onPress: () => onResult('other') },
             { label: '됐음', when: first(targets.map((t) => t.ifOk)) ?? '기록만', onPress: () => onResult('ok') },
           ]}
