@@ -6,7 +6,8 @@ export const card = async (page, itemId, dir = 'listen') => (await rowsIn(page, 
 export const notebook = async (page) => { await page.getByRole('button', { name: /^표현장/ }).tap(); await settled(page); };
 export const quick = (page, name) => page.getByRole('group', { name: '빠른 필터' }).getByRole('button', { name: new RegExp(`^${name}`) });
 export const rows = (page) => page.locator('.nb-row');
-export const numberIn = async (locator) => Number((await locator.textContent()).match(/\d+/)[0]);
+/** 단추의 이름에 있는 수. 켠 글자의 너비를 맞추느라 글이 두 번 들어 있어 이름으로 읽는다 */
+export const numberIn = async (locator) => Number((await locator.getAttribute('aria-label')).match(/\d+/)[0]);
 export const allRows = async (page) => page.waitForFunction((n) => document.querySelectorAll('.nb-row').length === n, await numberIn(quick(page, '전체')));
 export const sheet = (page) => page.getByRole('dialog');
 /** 시트가 다 내려가 뒤의 화면을 다시 쓸 수 있는 때 */

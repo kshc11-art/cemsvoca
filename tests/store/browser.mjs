@@ -70,7 +70,7 @@ const begin = (page) => page.evaluate(async (ms) => {
     if (step.kind === 'tryout') event = { type: 'tryout', result: 'stuck' };
     if (step.kind === 'lines') {
       const line = step.pack.lines[step.line];
-      const word = line.spans.find((s) => !window.day.looked.includes(s.item) && window.day.items[s.item].kind === 'word');
+      const word = line.spans.find((s) => !window.day.looked.includes(`tap:${s.item}`) && window.day.items[s.item].kind === 'word');
       if (word) event = { type: 'lookup', itemId: word.item, line: step.line, pos: word.r[0][0] };
     }
     window.day = engine.dispatch(window.day, { ...event, at }, clock);
@@ -102,7 +102,8 @@ test('저장하는 도중에 화면이 닫혀도 카드, 기록, 진행이 어�
     assert.deepEqual(day.cards, kept, `${round}번째`);
     assert.equal(log.length, day.logN);
     assert.deepEqual(snapshot.progress.find((p) => p.packId === 'zh.d.orig-0001'), day.progress['zh.d.orig-0001']);
-    const moved = day.seq + day.looked.length;
+    // 누른 낱말은 `tap:`으로 한 번씩 적힌다. 함께 후보가 된 표현은 세지 않는다
+    const moved = day.seq + day.looked.filter((id) => id.startsWith('tap:')).length;
     assert.ok(moved === last + 2 || moved === last + 3, `기다린 저장 둘은 남아 있다: ${last} → ${moved}`);
     last = moved;
     await begin(page);
