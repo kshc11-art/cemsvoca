@@ -451,9 +451,9 @@ test('다 읽은 글을 하루 도중에 지움: 오늘 읽은 것도, 전에 �
   assert.deepEqual(phone.errors, []);
 });
 
-test('오늘의 유일한 글을 시작한 후에 지우면: 덱이 없다고 하지 않고, 새로 넣은 글에는 오늘의 도장이 없다', LIMIT, async () => {
+test('잘못 넣은 글을 지우고 다시 넣으면 그 글이 오늘의 글이 되어 그날 읽는다', LIMIT, async () => {
   const phone = await kit.phone();
-  const page = await phone.open();
+  let page = await phone.open();
   await begin(page, english());
   await addText(page, ARTICLE);
   await onlyReading(page);
@@ -467,9 +467,90 @@ test('오늘의 유일한 글을 시작한 후에 지우면: 덱이 없다고 �
   const right = 'The Right One';
   await addText(page, { title: right, text: ARTICLE.text.replace(ARTICLE.title, right) });
   assert.equal(await page.locator('.page-title').textContent(), right);
-  await page.locator('.page-top').getByText('다음 학습').waitFor();
   assert.equal(await page.locator('.stamp').count(), 0, '아직 읽지 않은 글이다');
-  await audit(page, '다음 글이 있는 마친 홈');
+  await audit(page, '다시 열린 하루의 홈');
+  page = await goBack(phone, page);
+  assert.equal(await page.locator('.read-title').textContent(), right);
+  assert.deepEqual(await goOn(page), [right]);
+  await press(page, '닫기');
+  await settled(page);
+  await page.locator('.stamp').waitFor();
+});
+
+test('읽을 글이 없고 기다리는 표현만 있는 날도 시작할 수 있다', LIMIT, async () => {
+  const phone = await kit.phone();
+  let page = await phone.open();
+  await begin(page, english());
+  await addText(page, ARTICLE);
+  await onlyReading(page);
+  await press(page, '오늘 시작');
+  await settled(page);
+  await tapWord(page, 'gave');
+  await slip(page).locator('.sense').first().tap();
+  await readTo(page, 'done');
+  await press(page, '닫기');
+  await settled(page);
+  await erase(page, ARTICLE.title);
+  await setTime(phone, '2026-12-25T09:00');
+  page = await reopen(phone, page);
+  await page.locator('.home-date').waitFor();
+  assert.notEqual(await page.getByRole('button', { name: '오늘 시작' }).getAttribute('aria-disabled'), 'true');
+  await press(page, '오늘 시작');
+  await settled(page);
+  assert.equal(await where(page), 'front');
+  assert.match(await page.locator('.words .vh').textContent(), /gave up/);
+});
+
+test('이미 복습에 있는 말을 잘못 선택하면 [선택 취소]가 표시와 그날의 몰랐음을 함께 되돌린다', { timeout: 90_000 }, async () => {
+  const phone = await kit.phone();
+  let page = await phone.open();
+  await begin(page, english());
+  await newDeck(page, { preset: '자주 쓰는 단어' });
+  await closeSheet(page);
+  for (const text of THREE) await addText(page, text);
+  await onlyReading(page);
+  const harbour = async () => { const { shown: _shown, lastRef: _ref, ...card } = (await rowsIn(page, 'cards')).find((c) => /harbour/.test(c.itemId)); return card; };
+  const picked = () => page.locator('.mark[data-look="picked"]').allTextContents();
+  const choose = async () => { await tapWord(page, 'harbour'); await slip(page).locator('.sense', { hasText: '항구' }).first().tap(); await slip(page).waitFor({ state: 'detached' }); };
+  // 첫날: 단어 덱에서 모른다고 해 기다리는 말
+  await press(page, '오늘 시작');
+  await settled(page);
+  assert.match(await page.locator('.words .vh').textContent(), /harbour/);
+  await press(page, '답 보기');
+  await settled(page);
+  await page.locator('.results-row button').first().tap();
+  await goOn(page, 'read');
+  const waiting = await harbour();
+  assert.equal(waiting.status, 'candidate');
+  await choose();
+  assert.deepEqual(await picked(), ['harbour']);
+  await tapWord(page, 'harbour');
+  await slip(page).locator('.sense[aria-pressed="true"]').waitFor();
+  await press(page, '선택 취소');
+  assert.deepEqual([await picked(), await harbour()], [[], waiting], '덱에서 기다리던 것은 그대로다');
+  await readTo(page, 'done');
+  await press(page, '닫기');
+  // 둘째 날에 한 번 맞히고, 셋째 날에는 기한이 아닌 말
+  page = await nextDay(phone, page, 25);
+  await press(page, '답 보기');
+  await press(page, '다음');
+  await goOn(page);
+  await press(page, '닫기');
+  page = await nextDay(phone, page, 26);
+  await goOn(page, 'read');
+  const known = await harbour();
+  assert.equal(known.status, 'active');
+  await choose();
+  assert.notEqual((await harbour()).s, known.s, '몰랐음이 적혔다');
+  await tapWord(page, 'harbour');
+  await audit(page, '되돌릴 수 있는 선택');
+  await press(page, '선택 취소');
+  assert.deepEqual([await picked(), await harbour()], [[], known]);
+  assert.deepEqual((await rowsIn(page, 'log')).filter((e) => /harbour/.test(e.itemId)).map((e) => e.src).slice(-2), ['lookup', 'undo']);
+  // 바뀐 것이 없으면 되돌릴 것도 없다
+  await tapWord(page, 'harbour');
+  await slip(page).locator('.sense').first().waitFor();
+  assert.equal(await slip(page).getByRole('button', { name: '선택 취소' }).count(), 0);
 });
 
 test('견본으로 해 보기: 처음에는 글 한 편을 붙여 넣은 글과 같은 길로 읽어 본다', LIMIT, async () => {

@@ -371,7 +371,8 @@ export function createApp(store: Store) {
         packs.push(applyFound(pack, findInText(pack, state.snapshot, rows.filter((e) => e.kind !== 'word')), state.snapshot));
       }
       const { courses } = state.snapshot.settings;
-      commit({ ...NO_CHANGES, packs, settings: courses.includes(READING) ? null : { courses: [...courses, READING] } });
+      // 읽을 글이 없던 날에 넣은 글은 오늘의 글이 된다
+      commitToDay({ ...NO_CHANGES, packs, settings: courses.includes(READING) ? null : { courses: [...courses, READING] } });
       void freshen();
     },
     /** 글만 지운다. 만난 항목, 카드, 읽은 속도는 남는다 */
