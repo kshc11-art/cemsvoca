@@ -79,6 +79,16 @@ test('조각을 이으면 문장이 되고, 문장 부호는 앞 조각에 붙�
   const [first] = piecesOf({ lang: 'zh-TW', text: '「好」。', seg: ['「', '好', '」', '。'], read: ['', 'hǎo', '', ''] });
   assert.deepEqual([first!.head, first!.text, first!.tail], ['「', '好', '」。']);
   assert.deepEqual(piecesOf({ lang: 'en', text: 'Take it, please.' }).map((p) => p.text + p.tail), ['Take', 'it,', 'please.']);
+  // 영어의 틈은 원문에 빈칸이 있는 곳에만 난다. 여는 따옴표와 돈 표시는 뒤의 단어에 붙는다
+  const spaced = (text: string) => piecesOf({ lang: 'en', text }).map((p) => p.head + p.text + p.tail);
+  for (const text of [
+    'We met at 10:30 p.m. and/or 3.5 hours later.', 'She said "yes" and paid $5.50 (in cash).', "It's 1,000 miles, he wrote to a.b@example.com today.",
+    'The page https://example.com/a/b?c=one is gone.', '"Stop," he said.', "He called it 'odd'; we called it \"fine\".", 'About #3 & the U.S. team - a well-known one.',
+  ]) assert.equal(spaced(text).join(' ').replaceAll('\u00a0', ' '), text);
+  assert.deepEqual(spaced('Rain — heavy rain & wind.'), ['Rain\u00a0—', 'heavy', 'rain\u00a0&', 'wind.'], '홀로 선 부호는 앞 단어와 한 줄에 남는다');
+  assert.deepEqual(spaced('He waited—not long—for it.'), ['He', 'waited—', 'not', 'long—', 'for', 'it.']);
+  const marked = groupsOf(piecesOf({ lang: 'en', text: 'He said "give up" to me.' }), [{ key: 'k', ranges: [[9, 16]], state: 'key' }]).find((g) => g.mark)!;
+  assert.deepEqual([marked.pieces[0]!.head, marked.pieces.map((p) => p.text), marked.pieces.at(-1)!.tail], ['"', ['give', 'up'], '"']);
 });
 
 test('나누어 적지 않은 중국어 문장은 기기의 사전으로 나누고, 표시할 자리에서는 늘 끊는다', () => {
