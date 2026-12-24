@@ -86,6 +86,8 @@ export type Upload = {
   region?: 'TW' | 'CN';
   /** 정리본이 준 속성의 화면 이름과 값의 순서. 덱의 순서와 필터의 표시에 쓴다 */
   attrs?: AttrLabels;
+  /** 지금 자료실에 있는 행의 수. 저장하지 않고 Snapshot을 읽을 때 저장 층이 센다. sheets의 rows는 파일의 줄 수다 */
+  stored?: number;
   sheets: { name: string; kind: string; rows: number; cols: Record<string, { to: string; by: AttrBy; src?: string }> }[];
 };
 
@@ -150,7 +152,8 @@ export type LibraryStore = {
   readLibFile(bytes: Uint8Array): Promise<LibFile>;
   /** 이미 있는 행의 id → rev, 정리본 여부, 내용의 확인값, 올린 파일의 id */
   known(lang: Lang): Promise<Record<string, Known>>;
-  save(plan: UploadPlan): Promise<void>;
+  /** 언어가 둘인 파일은 계획이 둘이다. 함께 저장되거나 전혀 저장되지 않는다 */
+  save(...plans: UploadPlan[]): Promise<void>;
   saveLibFile(file: LibFile, bytes: number, sha256: string, at: number): Promise<{ added: number; changed: number; same: number }>;
   /** 기본형 열쇠(여러 후보)로 찾기 */
   lookup(lang: Lang, keys: string[]): Promise<LibEntry[]>;

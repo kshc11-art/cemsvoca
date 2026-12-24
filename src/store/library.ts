@@ -1,7 +1,7 @@
 // 자료실(자료실과 덱 계획 3장의 LibraryStore). 행은 library에, 올린 파일은 uploads에 있고 엔진에 넘기는 Snapshot에는 행을 싣지 않는다.
 // 덱의 조건은 tags 색인으로 찾는다. 한 번 읽은 것은 이 창이 들고 있다가 자료실이 바뀌면 버린다.
 import { promote, sumOf } from '../engine/index.ts';
-import type { Deck, DeckQuery, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Upload, UploadPlan } from '../engine/index.ts';
+import type { Deck, DeckQuery, Flag, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Upload, UploadPlan, Variant } from '../engine/index.ts';
 import { ask, LONG_WORK_MS, type StoreName } from './db.ts';
 import { readLibFile } from './libfile.ts';
 import { readTable } from './table.ts';
@@ -112,23 +112,36 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
 
   const rowsOf = (tx: IDBTransaction, lang: Lang) => ask<LibEntry[]>(tx.objectStore('library').index('tags').getAll(IDBKeyRange.only(`lang:${lang}`)));
 
-  /** 이미 올라온 항목의 뜻과 예문도 바뀐 행을 따라간다. 카드와 기록은 그대로다. */
+  /**
+   * 이미 올라온 항목의 뜻과 예문도 바뀐 행을 따라간다. 카드와 기록은 그대로다.
+   * '문장 제외'는 글에 붙은 것이다: 고치거나 뺀 예문은 풀고, 그대로인 예문은 자리(ID)가 바뀌어도 제외된 채 둔다.
+   */
   async function follow(tx: IDBTransaction, changed: LibEntry[], src: string): Promise<void> {
-    const [items, variants] = [tx.objectStore('items'), tx.objectStore('variants')];
+    const [items, variants, flags] = [tx.objectStore('items'), tx.objectStore('variants'), tx.objectStore('flags')];
     const have = new Set(changed.length ? await ask(items.getAllKeys()) : []);
     for (const entry of changed.filter((e) => have.has(e.id))) {
       const old = await ask<Item>(items.get(entry.id));
       if (old.by !== 'library') continue;
       const next = promote(entry, src, old.met);
       items.put({ ...next.item, ...(old.aliasOf && { aliasOf: old.aliasOf }) });
-      for (const key of await ask(variants.index('item').getAllKeys(IDBKeyRange.only(entry.id)))) variants.delete(key);
-      for (const variant of next.variants) variants.put(variant);
+      const left = new Map<string, Flag>();
+      for (const { id, text } of await ask<Variant[]>(variants.index('item').getAll(IDBKeyRange.only(entry.id)))) {
+        const flag = await ask<Flag | undefined>(flags.get(id));
+        if (flag && !flag.resolved) left.set(text, flag);
+        variants.delete(id);
+      }
+      for (const flag of left.values()) flags.put({ ...flag, resolved: true });
+      for (const variant of next.variants) {
+        variants.put(variant);
+        const flag = left.get(variant.text);
+        if (flag) flags.put({ ...flag, sentenceRef: variant.id });
+      }
     }
   }
 
   /** 한 트랜잭션에서 자료실을 바꾼다. 도중에 실패하거나 닫히면 앞의 자료실이 그대로 남는다. */
   const writing = <T>(work: (tx: IDBTransaction) => Promise<T>) => inOrder(async () => {
-    const result = await run('readwrite', ['library', 'uploads', 'items', 'variants'], work, LONG_WORK_MS);
+    const result = await run('readwrite', ['library', 'uploads', 'items', 'variants', 'flags'], work, LONG_WORK_MS);
     cache = null;
     return result;
   });
@@ -146,15 +159,17 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     known: (lang) => run('readonly', ['library'], async (tx) =>
       Object.fromEntries((await rowsOf(tx, lang)).map((e): [string, Known] => [e.id, { rev: e.rev, clean: e.clean === true, sum: e.sum, upload: e.upload }])), LONG_WORK_MS),
 
-    save: ({ entries, upload, removed }: UploadPlan) => writing(async (tx) => {
+    save: (...plans: UploadPlan[]) => writing(async (tx) => {
       const store = tx.objectStore('library');
-      const rows = new Map((await rowsOf(tx, upload.lang)).map((e) => [e.id, e]));
-      // 미리 보기를 만든 뒤에 다른 창이 정리본을 넣었어도 정리본이 이긴다.
-      const own = entries.filter((entry) => !rows.get(entry.id)?.clean);
-      for (const entry of own) store.put(entry);
-      await follow(tx, own.filter((entry) => rows.has(entry.id) && rows.get(entry.id)!.sum !== entry.sum), upload.name);
-      for (const id of removed) if (rows.get(id)?.upload === upload.id && !rows.get(id)?.clean) store.delete(id);
-      tx.objectStore('uploads').put(upload);
+      for (const { entries, upload, removed } of plans) {
+        const rows = new Map((await rowsOf(tx, upload.lang)).map((e) => [e.id, e]));
+        // 미리 보기를 만든 뒤에 다른 창이 정리본을 넣었어도 정리본이 이긴다.
+        const own = entries.filter((entry) => !rows.get(entry.id)?.clean);
+        for (const entry of own) store.put(entry);
+        await follow(tx, own.filter((entry) => rows.has(entry.id) && rows.get(entry.id)!.sum !== entry.sum), upload.name);
+        for (const id of removed) if (rows.get(id)?.upload === upload.id && !rows.get(id)?.clean) store.delete(id);
+        tx.objectStore('uploads').put(upload);
+      }
     }),
 
     saveLibFile: (file, bytes, sha256, at) => writing(async (tx) => {

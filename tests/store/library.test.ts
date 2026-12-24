@@ -146,6 +146,33 @@ test('고친 정리본: 바뀐 행만 판이 오르고, 없어진 행은 지워�
   await app.saveSettings({ minutes: 30 }); // 가져오기는 하던 학습의 저장을 막지 않는다.
 });
 
+test("제외한 예문은 글을 따라간다: 고친 예문과 없어진 예문은 제외가 풀리고, 그대로인 예문은 자리가 바뀌어도 제외된 채다", async () => {
+  const app = openApp(newDevice());
+  await app.loadSnapshot();
+  const [bad, good, other] = ['The badoki are broken again.', 'My badoki works well now.', 'Two badoki stood by the door.'].map((text) => ({ text }));
+  const row = (...ex: { text: string }[]) => file([entry('badoki', { ex })]);
+  await put(app, row(bad!, good!, other!));
+  const id = 'en:badoki:uw1';
+  const { item, variants } = promote((await app.library.entries([id]))[0]!, '시험 자료', DAY);
+  const flag = (n: number) => ({ sentenceRef: `v:${id}:${n}`, at: 1, kind: 'odd', resolved: false });
+  await app.saveChanges({ ...NOTHING, items: [item], variants, flags: [flag(1), flag(2), flag(3), { ...flag(1), sentenceRef: 'pack/L1' }] });
+  const out = async () => {
+    const { snapshot } = await app.loadSnapshot();
+    const live = new Set(snapshot.flags.filter((f) => !f.resolved).map((f) => f.sentenceRef));
+    assert.ok(live.has('pack/L1'), '묶음의 문장은 건드리지 않는다');
+    return snapshot.variants.filter((v) => live.has(v.id)).map((v) => v.text);
+  };
+  assert.deepEqual(await out(), [bad!.text, good!.text, other!.text]);
+  // 첫 예문은 고치고, 둘째와 셋째는 자리를 바꾸고
+  await put(app, row({ text: 'The badoki is broken again.' }, other!, good!), 2);
+  assert.deepEqual((await out()).sort(), [good!.text, other!.text].sort());
+  // 둘째 자리의 예문을 뺐다가, 그 자리에 새 글이 들어온다
+  await put(app, row({ text: 'The badoki is broken again.' }), 3);
+  assert.deepEqual(await out(), []);
+  await put(app, row({ text: 'The badoki is broken again.' }, { text: 'She painted her badoki blue.' }), 4);
+  assert.deepEqual(await out(), []);
+});
+
 const table = (...rows: string[][]): Table[] => [{ name: '낱말', rows: [['Word', 'Meaning', 'Example1', 'CEFR'], ...rows] }];
 async function upload(app: Store, tables: Table[], name = 'a.xlsx', when = 5) {
   return planUpload(recognize(tables), tables, { lang: 'en', name, bytes: 1, sha256: 'bb', at: when, known: await app.library.known('en') });
@@ -168,6 +195,32 @@ test('엑셀: 정리본에 있는 행은 덮지 못하고, 다시 올리면 같�
   await app.library.save(second);
   assert.deepEqual((await shelf(app)).rows.map((r) => [r.lemma, r.rev, r.ko]), [['badoki', 1, 'badoki의 뜻'], ['lumeno', 2, '새 뜻']]);
   assert.deepEqual((await app.library.uploads()).map((u) => u.id), ['lib:en:시험 자료', 'up:en:a.xlsx'], '올린 순서');
+});
+
+test('두 언어가 든 엑셀은 함께 저장되거나 전혀 저장되지 않는다', async () => {
+  const app = openApp(newDevice());
+  const en = await upload(app, table(['lumeno', '뜻', 'We found a lumeno in the box.', 'B1']));
+  const zhTables: Table[] = [{ name: '중국어', rows: [['Traditional_CH', 'Pinyin', 'Meaning_KO', 'Example_CH'], ['雨傘', 'yǔsǎn', '우산', '外面下雨你帶雨傘了嗎？']] }];
+  const zh = planUpload(recognize(zhTables), zhTables, { lang: 'zh-TW', name: 'a.xlsx', bytes: 1, sha256: 'bb', at: 5, known: {} });
+  assert.deepEqual([en.counts.added, zh.counts.added], [1, 1]);
+  const restore = failAt(3, 'full'); // 영어의 행, 올린 파일, 중국어의 행
+  await assert.rejects(app.library.save(en, zh), { code: 'full' });
+  restore();
+  assert.deepEqual(await shelf(app), { rows: [], uploads: [] });
+  await app.library.save(en, zh);
+  assert.deepEqual((await shelf(app)).rows.map((r) => r.lemma), ['lumeno', '雨傘']);
+});
+
+test('올린 파일마다 지금 자료실에 있는 행의 수가 함께 온다. 파일의 줄 수나 백업에 적힌 수가 아니다', async () => {
+  const app = openApp(newDevice());
+  await app.loadSnapshot();
+  await put(app, file([entry('badoki'), entry('lumeno')]));
+  await app.library.save(await upload(app, table(['badoki', '다른 뜻', 'I lost my badoki in the park.', ''], ['parisu', '뜻', 'Keep the parisu dry and warm.', ''])));
+  const counts = async () => (await app.loadSnapshot()).snapshot.uploads!.map((u) => [u.id, u.stored]);
+  assert.deepEqual(await counts(), [['lib:en:시험 자료', 2], ['up:en:a.xlsx', 1]]);
+  await put(app, file([entry('badoki'), entry('lumeno'), entry('parisu')]), 9);
+  assert.deepEqual(Object.fromEntries(await counts()), { 'lib:en:시험 자료': 3, 'up:en:a.xlsx': 0 }, '다른 파일이 가져간 행은 세지 않는다');
+  assert.ok(!(await app.exportBackup()).text.includes('"stored"'));
 });
 
 test('미리 보기를 띄워 둔 사이 다른 창이 정리본을 넣어도 정리본이 이긴다', async () => {

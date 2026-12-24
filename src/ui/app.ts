@@ -290,7 +290,7 @@ export function createApp(store: Store) {
       await refresh();
     },
     async importRows(plans: UploadPlan[]): Promise<void> {
-      for (const plan of plans) await store.library.save(plan);
+      await store.library.save(...plans);
       await refresh();
     },
     async removeUpload(id: string): Promise<void> {
@@ -353,11 +353,26 @@ export function createApp(store: Store) {
     if (first) sound.play(first.key, first.lines, first.lang);
   }
 
+  /** 하루 도중에 고친 자료를 가져왔을 때: 아직 묻지 않은 단어와 오늘 복습의 뜻을 새 것으로. 쓸 예문이 없어진 단어는 있던 것으로 묻는다 */
+  async function withNewRows(day: DayState, s: Snapshot): Promise<DayState> {
+    const { check } = day;
+    const rows = new Map((check ? await store.library.entries(check.feed.slice(check.at).map((e) => e.id)) : []).filter((e) => e.ex.some((x) => !x.bad)).map((e) => [e.id, e]));
+    const items = new Map(s.items.filter((it) => it.by === 'library').map((it) => [it.id, it]));
+    return {
+      ...day,
+      items: Object.fromEntries(Object.entries(day.items).map(([id, it]) => [id, items.get(id) ?? it])),
+      ...(check && { check: { ...check, feed: check.feed.map((e, i) => (i < check.at ? e : rows.get(e.id) ?? e)) } }),
+    };
+  }
+
   /** 보고 있는 화면은 그대로 두고 자료만 다시 읽는다 */
   async function refresh(): Promise<void> {
     feeder.forget();
     const now = clock();
-    set({ ...await read(now), now });
+    const next = await read(now);
+    const day = isOpen(next.day) ? await withNewRows(next.day, next.snapshot) : next.day;
+    set({ ...next, day, now });
+    if (isOpen(day)) commit(NO_CHANGES, { day });
     closeOldDay();
   }
 }

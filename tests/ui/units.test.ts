@@ -2,16 +2,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { builtinPacks } from '../../src/content/index.ts';
-import { adopt, dayOfYmd, lineSentence, makeDeck, removeDeck, type Snapshot, type Upload } from '../../src/engine/index.ts';
+import { adopt, checkOf, dayOfYmd, lineSentence, makeDeck, removeDeck, type Snapshot, type Upload } from '../../src/engine/index.ts';
+import { createApp } from '../../src/ui/app.ts';
 import { applyChanges } from '../../src/ui/changes.ts';
 import { groupsOf as attrGroups, partsOf, registerParts } from '../../src/ui/attrs.ts';
 import { presetsOf, queryText, sortsOf } from '../../src/ui/decks.ts';
 import { chipsOf, isPlain, sameFilter, tidy, toggle, toggleAttr } from '../../src/ui/filters.ts';
 import { courseName, dateText, dayOfIso, dayText, examName, farText, isoOf, posName, weekdayText } from '../../src/ui/format.ts';
+import { previewOf } from '../../src/ui/imports.ts';
 import { findRanges, groupsOf, piecesOf } from '../../src/ui/parts/pieces.ts';
 import { ace, runDay, save, world, type World } from '../engine/helpers.ts';
-import { newDevice, openApp, sorted } from '../store/device.ts';
-import { entry } from '../store/lib.ts';
+import { failAt, newDevice, openApp, sorted } from '../store/device.ts';
+import { entry, file } from '../store/lib.ts';
+// @ts-expect-error 형 없는 시험 도구
+import { workbook } from './lib/library.mjs';
 
 const day = (n: number) => dayOfYmd(n);
 
@@ -154,4 +158,43 @@ test('덱과, 자료실에서 올라온 단어도 저장소와 사본이 같다'
   assert.deepEqual(sorted(mine), sorted((await store.loadSnapshot()).snapshot));
   assert.deepEqual(mine.decks?.map((d) => [d.name, d.on]), [['하나', false], ['둘', true]]);
   assert.ok(mine.items.some((it) => it.id === e.id) && mine.variants.some((v) => v.item === e.id));
+});
+
+/** 화면 없이 앱의 상태만. 저장소는 메모리에 있다 */
+async function openState(courses: string[] = []) {
+  const store = openApp(newDevice());
+  const app = createApp(store);
+  await app.load();
+  app.saveSettings({ courses, minutes: 20, levels: {} });
+  await store.loadSnapshot();
+  return app;
+}
+
+test('하루 도중에 고친 자료를 가져오면 남은 확인 단어와 복습의 뜻이 새 것이 된다. 쓸 예문이 없어진 단어는 있던 것을 쓴다', async () => {
+  const app = await openState();
+  const words = (ko: string, edit: (e: ReturnType<typeof entry>) => object = () => ({})) => file(['harbour', 'ladder', 'orchard', 'lantern'].map((lemma) => { const e = entry(lemma, { ko: `${lemma} ${ko}` }); return { ...e, ...edit(e) }; }));
+  await app.importLib(words('틀린 뜻'), 1, 'a');
+  await app.changeDecks((s, c) => makeDeck(s, { name: '덱', kind: 'words', on: true, query: { lang: 'en' }, sort: ['file'] }, c));
+  app.openDay();
+  app.move(app.get().day!.seq, { type: 'check', known: false });
+  await app.importLib(words('고친 뜻', (e) => (e.lemma === 'orchard' ? { ex: [], tags: e.tags.filter((t) => t !== 'use:deck') } : {})), 1, 'b');
+  const { day } = app.get();
+  assert.deepEqual([day!.check!.at, day!.seq, checkOf(day!)!.item.ko], [1, 1, 'ladder 고친 뜻']);
+  assert.equal(day!.items['en:harbour:uw1']!.ko, 'harbour 고친 뜻');
+  for (let i = 0; i < 3; i++) app.move(app.get().day!.seq, { type: 'check', known: true });
+  assert.deepEqual(app.get().snapshot.items.filter((it) => it.by === 'library').map((it) => it.ko).sort(), ['harbour 고친 뜻', 'ladder 고친 뜻', 'lantern 고친 뜻', 'orchard 틀린 뜻']);
+});
+
+test('두 언어가 든 엑셀의 저장이 도중에 실패하면 화면의 말대로 바뀐 것이 없다', async () => {
+  const app = await openState();
+  const bytes = new Uint8Array(workbook({
+    Words: [['Word', 'POS', 'Meaning1_KO', 'Example1'], ['pebble', 'noun', '조약돌', 'He kept a smooth pebble in his pocket.']],
+    Chinese: [['Traditional_CH', 'Pinyin', 'Meaning_KO', 'Example_CH'], ['雨傘', 'yǔsǎn', '우산', '外面下雨你帶雨傘了嗎？']],
+  }));
+  const preview = await previewOf(app.library, { name: '둘.xlsx', bytes, kind: 'table' });
+  assert.ok(preview.kind === 'table' && preview.plans.length === 2);
+  const restore = failAt(3, 'full');
+  await assert.rejects(app.importRows(preview.plans), { code: 'full' });
+  restore();
+  assert.deepEqual([await app.library.known('en'), await app.library.known('zh-TW'), await app.library.uploads()], [{}, {}, []]);
 });

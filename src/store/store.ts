@@ -1,7 +1,7 @@
 // 저장의 창구(설계서 6.4, 6.6, 6.7). 규칙은 엔진이 정하고 여기서는 받은 값을 그대로 넣고 꺼낸다.
 // 저장소의 문제는 StoreError로 던지고, 파일의 문제(틀린 묶음, 틀린 백업)는 값으로 돌려준다.
 import { studyDay, ymd } from '../engine/index.ts';
-import type { Changes, Clock, DayState, LogEntry, Pack, PracticeState, Settings, Snapshot } from '../engine/index.ts';
+import type { Changes, Clock, DayState, LogEntry, Pack, PracticeState, Settings, Snapshot, Upload } from '../engine/index.ts';
 import { ALL, ask, LONG_WORK_MS, StoreError, transact, type StoreName } from './db.ts';
 import { itemOf, packsIn, putChecked, putNewer, type ImportResult, type ItemRow } from './packs.ts';
 import { pack, unpack, type BackupError, type Rows } from './backup.ts';
@@ -74,7 +74,7 @@ export function createStore({ builtins = [], app = '', idb }: StoreOptions = {})
 
   const run = <T>(mode: IDBTransactionMode, names: StoreName[], work: (tx: IDBTransaction) => Promise<T>, limitMs?: number) => transact(mode, names, work, limitMs, idb);
 
-  const readAll = () => run('readonly', ['packs', 'variants', 'items', 'cards', 'progress', 'days', 'flags', 'marks', 'decks', 'uploads', 'settings', 'running'], async (tx) => {
+  const readAll = () => run('readonly', ['packs', 'variants', 'items', 'cards', 'progress', 'days', 'flags', 'marks', 'decks', 'uploads', 'library', 'settings', 'running'], async (tx) => {
     const snapshot: Snapshot = {
       packs: await read(tx, 'packs'),
       variants: await read(tx, 'variants'),
@@ -85,7 +85,7 @@ export function createStore({ builtins = [], app = '', idb }: StoreOptions = {})
       flags: await read(tx, 'flags'),
       marks: await read(tx, 'marks'),
       decks: await read(tx, 'decks'),
-      uploads: await read(tx, 'uploads'),
+      uploads: await Promise.all((await read<Upload>(tx, 'uploads')).map(async (u) => ({ ...u, stored: await ask(tx.objectStore('library').index('upload').count(IDBKeyRange.only(u.id))) }))),
       settings: await readSettings(tx),
     };
     const state = async <T>(name: keyof Running) => (await ask<{ state: T } | undefined>(tx.objectStore('running').get(name)))?.state ?? null;
