@@ -254,7 +254,10 @@ export type LogEntry = {
   itemId: string;
   dir: Dir;
   kind: Item['kind'];
-  src: 'review' | 'lookup' | 'tryout' | 'other' | 'practice';
+  /** undo: 잘못 선택한 뜻의 판정을 그날 되돌림(0.5.0). 그 줄은 undoes가 가리키는 줄을 없던 것으로 한다. 0.4.0까지의 앱은 이 줄을 건너뛰고 되돌린 판정을 곡선과 '최근에 틀린 것'에 그대로 보인다(카드는 맞다) */
+  src: 'review' | 'lookup' | 'tryout' | 'other' | 'practice' | 'undo';
+  /** 이 줄이 되돌린 기록의 id */
+  undoes?: string;
   /** 연습 판정 때 기한이 된 카드였는지 */
   due?: boolean;
   /** 뜻을 본 날이어서 3을 2로 낮춰 계산했는지 */
