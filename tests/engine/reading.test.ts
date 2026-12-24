@@ -150,12 +150,12 @@ test('뜻 찾기: 내 것, 자료실, 사전, 바탕말의 순서. 표현이 단
 test('뜻의 순서: 앞 단어와 꼴로 품사를 어림해 맞는 뜻을 앞에 둔다. 자료실의 뜻은 어긋날 때만 뒤로 간다', () => {
   const s = empty();
   const row = (lemma: string, ko: string, pos: string): LibEntry => ({ ...phrase(lemma, ko), id: `en:${lemma}:uw1`, kind: 'word', pos });
-  const lib = [row('filter', '필터', '명사'), row('freeze', '얼다', '동사'), row('decline', '감소하다', '동사'), row('curve', '곡선; 구부리다', '명사'), row('large', '큰', '형용사')];
+  const lib = [row('filter', '필터', '명사'), row('freeze', '얼다', '동사'), row('decline', '감소하다', '동사'), row('swerve', '급회전; 방향을 틀다', '명사'), row('large', '큰', '형용사')];
   const dict: DictEntry[] = [
     { key: 'filter', ko: ['여과기', '거르다'], pos: 'nv' }, { key: 'freeze', ko: ['얼다', '동결'], pos: 'vn' }, { key: 'freezer', ko: ['냉동고'], pos: 'n' }, { key: 'decline', ko: ['쇠퇴'], pos: 'n' },
-    { key: 'curve', ko: ['굽다'], pos: 'v' }, { key: 'pet', ko: ['쓰다듬다', '애완동물'], pos: 'vn' }, { key: 'complicated', ko: ['복잡하다'], pos: 'a' }, { key: 'complicate', ko: ['복잡하게 하다'], pos: 'v' }, { key: 'large', ko: ['크다'], pos: 'a' },
+    { key: 'swerve', ko: ['틀다'], pos: 'v' }, { key: 'pet', ko: ['쓰다듬다', '애완동물'], pos: 'vn' }, { key: 'complicated', ko: ['복잡하다'], pos: 'a' }, { key: 'complicate', ko: ['복잡하게 하다'], pos: 'v' }, { key: 'large', ko: ['크다'], pos: 'a' },
   ];
-  const text = 'We had to filter the water, and the filter was old. The pet hid behind the freezer near the old freezer\'s door while larger lakes froze. It is a complicated story of decline, but the decline was slow, and the river began to curve. She sold the frozen peas. From Farm to Filter.';
+  const text = 'We had to filter the water, and the filter was old. The pet hid behind the freezer near the old freezer\'s door while larger lakes froze. It is a complicated story of decline, but the decline was slow, and the river began to swerve. She sold the frozen peas. From Farm to Filter.';
   const pack = planText(text, '', s, at(DAY)).packs[0]!;
   const tap = (word: string, nth = 0): string[] => {
     const spots = pack.lines.flatMap((l, line) => [...l.text.matchAll(new RegExp(`\\b${word}\\b`, 'g'))].map((m) => [line, m.index] as const));
@@ -173,7 +173,7 @@ test('뜻의 순서: 앞 단어와 꼴로 품사를 어림해 맞는 뜻을 앞�
   assert.equal(tap('froze')[0], '얼다');
   assert.equal(tap('frozen')[0], '얼다', '관사 뒤의 분사');
   assert.equal(tap('decline', 1)[0], '감소하다', '-하다는 명사 자리에서도 뜻이 통한다');
-  assert.equal(tap('curve')[0], '곡선; 구부리다');
+  assert.equal(tap('swerve')[0], '급회전; 방향을 틀다');
   assert.equal(tap('complicated')[0], '복잡하다');
 });
 
@@ -1368,4 +1368,31 @@ test('가져오는 묶음은 자료실의 ID로 항목을 정의하지 못한다
   const res = checkPack({ ...pack, id: 'zh.d.test-9', rev: 1 }, []);
   assert.ok(!res.ok && res.errors.some((e) => e.where === `items.${id}` && e.message.includes('자료실')), JSON.stringify(res));
   assert.equal(checkPack(builtin()[0]!, []).ok, true);
+});
+
+test('뜻 찾기: 바탕말로 닿은 사전의 뜻이 이미 내 항목이면 내 것으로 나오고 카드를 싣는다(선택이 조용히 버려지지 않게)', () => {
+  const w = world([]);
+  w.s.settings.courses = [EN];
+  paste(w, 'It was the fourth reason listed in the long report, and nobody in the office had read that far down the page before lunch.');
+  // 글을 넣은 뒤에 다른 글에서 선택해 복습 중인 사전의 뜻
+  w.s.items.push({ id: 'en:four:d1', rev: 1, kind: 'word', lemma: 'four', ko: '넷', by: 'dict', lang: 'en', met: DAY - 9 });
+  w.s.variants.push({ id: 'v:old/L1:en:four:d1', item: 'en:four:d1', text: 'She has four old boats.', ko: '', r: [[8, 12]] });
+  const card: Card = { itemId: 'en:four:d1', dir: 'read', status: 'active', evidenceAt: [DAY - 9], srcRef: 'v:old/L1:en:four:d1', s: 13.8, d: 5, dueDay: DAY + 9, lastDay: DAY - 3, reps: 2, lapses: 0, shown: {} };
+  w.s.cards.push(card);
+  const d0 = startDay(w.s, at(DAY));
+  const pack = readOf(d0)!.pack;
+  const a = pack.lines[0]!.text.indexOf('fourth');
+  const look = lookup(pack, 0, a, w.s, [], [{ key: 'fourth', ko: [], base: 'four' }, { key: 'four', ko: ['넷', '4'] }]);
+  assert.deepEqual(look.senses.map((x) => [x.from, x.ko, x.itemId, x.newId, x.card?.reps]), [['mine', '넷', 'en:four:d1', undefined, 2], ['dict-base', '4', undefined, 'en:four:d2', undefined]]);
+  const d = dispatch(d0, { type: 'pick', line: 0, sense: look.senses[0]!, rank: 0, at: d0.seq }, at(DAY, 3));
+  assert.notEqual(d, d0, '선택이 반영된다');
+  save(w, d.changes);
+  assert.deepEqual(w.s.cards.map((c) => [c.itemId, c.reps, c.lastGrade, c.s !== undefined]), [['en:four:d1', 3, 1, true]]);
+});
+
+test('글 넣기: 로마자로 쓴 다른 말(프랑스어)은 영어가 아닌 글이다', () => {
+  const s = empty();
+  assert.equal(planText('Bonjour tout le monde, je m’appelle Marie et j’habite à Paris depuis vingt ans avec ma famille et mon chien dans un petit appartement.', '', s, at(DAY)).problem, 'not-english');
+  assert.equal(planText(SAMPLE, '', s, at(DAY)).problem, undefined);
+  assert.equal(planText('Things to bring: a warm coat, two pairs of socks, food for three days, a map, matches, a torch, spare batteries, rope, a small tent.', '', s, at(DAY)).problem, undefined);
 });

@@ -175,7 +175,10 @@ export function lookup(pack: Pack, line: number, at: number, s: Snapshot, lib: L
       if (all.some((y) => y.kind === kind && y.ko === ko)) return; // introverted와 introvert의 '내성적'
       let n = i + 1;
       while (defs.get(`${pack.lang}:${key}:d${n}`) && defs.get(`${pack.lang}:${key}:d${n}`)!.ko !== ko) n += 100;
-      push({ from, lemma: key, ko, kind, r, newId: `${pack.lang}:${key}:d${n}`, ...(e?.band !== undefined ? { band: e.band } : {}) });
+      // 그 번호의 항목이 이미 내 것이면(바탕말로 닿아 열쇠로는 찾지 못한 것) 내 것으로 낸다: 카드가 함께 실려 선택이 그 위에 적힌다
+      const own = defs.get(`${pack.lang}:${key}:d${n}`);
+      if (own) push({ from: 'mine', lemma: own.lemma, ko: own.ko, kind: own.kind, r, itemId: own.id, item: own });
+      else push({ from, lemma: key, ko, kind, r, newId: `${pack.lang}:${key}:d${n}`, ...(e?.band !== undefined ? { band: e.band } : {}) });
     });
   };
   for (const k of cands) if (k.kind === 'word' || phraseFits(text, k.r, { lemma: k.key })) dictSense(derived(k.key, k.kind) ? 'dict-base' : 'dict', k.key, k.kind, k.r);
@@ -197,7 +200,7 @@ function byPlace(all: Sense[], hint: 'n' | 'v' | null, whole: string, dict: Map<
   const wrong = (x: Sense): boolean => {
     if (x.from === 'library') {
       if (x.entry?.pos === '동사') return doer(x) || (hint === 'n' && !/하다(?=$|[;,/ ])/.test(x.ko)); // '감소하다'는 명사 자리에서도 뜻이 통한다
-      return hint === 'v' && x.entry?.pos === '명사' && !/다(?=$|[;,/ ])/.test(x.ko); // '곡선; 구부리다'는 둘 다다
+      return hint === 'v' && x.entry?.pos === '명사' && !/다(?=$|[;,/ ])/.test(x.ko); // '급회전; 방향을 틀다'처럼 두 품사가 함께 적힌 뜻은 둘 다다
     }
     const e = dict.get(x.lemma);
     const pos = e?.pos?.[e.ko.indexOf(x.ko)];

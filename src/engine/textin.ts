@@ -101,6 +101,9 @@ export function planText(text: string, title: string, s: Snapshot, c: Clock): Te
   if ((letters.match(/[A-Za-z]/g)?.length ?? 0) < letters.length * 0.6) return { packs: [], words, problem: 'not-english' };
   if (words < TEXT.minWords) return { packs: [], words, problem: 'short' };
   if (words > TEXT.maxWords) return { packs: [], words, problem: 'long' };
+  // 로마자로 쓴 다른 말(프랑스어 등): 영어의 흔한 말이 100단어에 넷도 없다
+  const common = clean.match(/\b(?:the|and|of|to|is|that|it|was|for|with|this|are|from|have|not|but|they|you|his|her|were|had|by|at)\b/gi)?.length ?? 0;
+  if (common < words * 0.04) return { packs: [], words, problem: 'not-english' };
   const paras = parasOf(clean);
   const units = paras.map((p) => sentencesOf(p));
   // 문단 경계에서 나눈다. 한 문단이 600단어를 넘으면 문장 경계에서 나눈다
