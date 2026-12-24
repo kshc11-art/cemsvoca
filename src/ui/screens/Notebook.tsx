@@ -79,14 +79,14 @@ export function Notebook() {
           <>
             <div className="nb-tools">
               <TextInput type="search" label="검색" isLabelHidden placeholder="검색" value={q} onChange={setQ} hasClear startIcon="search" size="md" width="100%" enterKeyHint="search" autoCapitalize="off" hasAutoCorrect={false} />
-              <div className="nb-quick" role="group" aria-label="빠른 필터" ref={chipRow}>
+              {counts.all > 0 && <div className="nb-quick" role="group" aria-label="빠른 필터" ref={chipRow}>
                 <Button label="필터" icon={<Icon name="filter" size={18} />} size="sm" variant="secondary" className="pill" onClick={() => setSheet('filter')} />
                 {quick.map((c) => (
                   <ToggleButton key={c.label} label={`${c.label} ${c.n}`} size="sm" isPressed={sameFilter(c.filter, filter)} onPressedChange={() => save(c.filter)}>
                     <span className="quick-in">{c.isStar ? <Icon name="star" size={16} filled /> : c.label}<span className="num">{c.n}</span></span>
                   </ToggleButton>
                 ))}
-              </div>
+              </div>}
               {chips.length > 0 && (
                 <div className="nb-chips" role="group" aria-label="켠 필터">
                   {chips.map((c) => (
@@ -98,6 +98,7 @@ export function Notebook() {
               )}
             </div>
             {rows.length === 0 && (found.list?.length || found.isSlow) ? null : rows.length ? <Rows rows={rows} langs={langs} today={today} onOpen={(row) => { if (row.hideKo) app.outside((s, c) => peekItem(s, row.item.id, c)); setItem(row.item.id); }} isHeldView={filter.status?.includes('held') ?? false} onResume={resume} />
+              : counts.all === 0 && !typed ? <div className="empty"><h2>만난 표현 없음</h2><p>자료실은 검색으로 표시</p></div>
               : <div className="empty"><h2>해당 표현 없음</h2><Button label={isPlain(filter) ? '전체 보기' : '필터 지우기'} variant="secondary" size="md" onClick={clear} /></div>}
             {found.isSlow && <p className="import-wait" role="status"><Spinner size="sm" /> 자료실 찾는 중</p>}
             {found.list && found.list.length > 0 && (

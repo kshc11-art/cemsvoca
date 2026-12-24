@@ -2,8 +2,8 @@
 import { gzipSync } from 'node:zlib';
 import { entry, file } from '../../store/lib.ts';
 import { zip } from '../../store/xlsx.ts';
-import { numberIn, quick, sheet, sheetGone } from './notebook.mjs';
-import { settled } from './learner.mjs';
+import { sheet } from './notebook.mjs';
+import { firstRun, press, settled } from './learner.mjs';
 
 const EXPR = [
   ['give up', '포기하다', 'We will not give up the garden this year.', 'phrasalverb'],
@@ -104,4 +104,25 @@ export async function bring(page, lib) {
 }
 
 export const fact = (scope, name) => scope.locator('.facts > div').filter({ has: scope.page().locator('dt', { hasText: new RegExp(`^${name}`) }) }).locator('dd');
-export { numberIn, quick, sheet, sheetGone };
+
+/** 자료를 가져오고 홈까지 */
+export async function begin(page, ...libs) {
+  await firstRun(page);
+  await press(page, '설정');
+  await settled(page);
+  for (const lib of libs) await bring(page, lib);
+  await press(page, '홈으로');
+  await settled(page);
+}
+export const inSheet = (page, name, exact = true) => sheet(page).getByRole('button', { name, exact });
+export const target = (page) => sheet(page).getByLabel('목표일', { exact: true });
+export const deckSheet = async (page) => { await page.getByRole('button', { name: /^덱,/ }).tap(); await sheet(page).getByRole('heading', { name: '덱', exact: true }).waitFor(); };
+/** 홈에서 새 덱을 만들고 덱 시트에 머문다 */
+export async function newDeck(page, { preset, lang } = {}) {
+  await deckSheet(page);
+  await inSheet(page, '새 덱').tap();
+  if (lang) await sheet(page).getByRole('radio', { name: lang }).tap();
+  if (preset) await inSheet(page, preset).tap();
+  await inSheet(page, '만들기').tap();
+  await sheet(page).getByRole('heading', { name: '덱', exact: true }).waitFor();
+}

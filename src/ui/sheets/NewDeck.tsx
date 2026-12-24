@@ -1,7 +1,6 @@
 // 새 덱: 처음에는 담을 것, 이름, 목표일만. 나머지 조건과 순서는 한 번 더 누르면 나온다.
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
-import { DateInput } from '@astryxdesign/core/DateInput';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { Switch } from '@astryxdesign/core/Switch';
@@ -13,7 +12,8 @@ import { todayIn, useApp, useAppState } from '../app.ts';
 import { groupsOf, GROUPS_FIRST, type Counts } from '../attrs.ts';
 import { deckName, presetsOf, sortsOf, type Preset } from '../decks.ts';
 import type { Members } from '../feed.ts';
-import { dateText, dayOfIso, isoOf, langName, num } from '../format.ts';
+import { dateText, langName, num } from '../format.ts';
+import { DateField } from '../parts/DateField.tsx';
 import { Leader } from '../parts/Leader.tsx';
 import { SheetTitle } from './DeckSheet.tsx';
 import { Sheet } from './Sheet.tsx';
@@ -89,7 +89,7 @@ export function NewDeck({ isOpen, lang: first, onBack, onClose }: Props) {
       <Leader label={<span className="deck-count" role="status">{total === null ? '세는 중' : total ? `${num(total)}개` : '맞는 단어 없음'}{isSlow && <Spinner size="sm" />}</span>} value="조건과 순서" onPress={() => setMore(true)} />
       <div className="deck-form">
         <TextInput label="이름" value={shownName} onChange={setName} width="100%" autoCapitalize="off" hasAutoCorrect={false} data-learn />
-        <DateInput label="목표일" value={target === undefined ? undefined : isoOf(target)} min={isoOf(today + 1)} format={(iso) => dateText(dayOfIso(iso))} placeholder="없음" hasClear width="100%" onChange={(iso) => setTarget(iso ? dayOfIso(iso) : undefined)} />
+        <DateField label="목표일" value={target} min={today + 1} onChange={setTarget} />
         <p className="deck-when" data-late={(status?.lateDays ?? 0) > 0 || undefined} role="status">
           {status && total ? <>예상 {dateText(status.finishDay!)} · 하루 {status.quota}개{status.lateDays > 0 && <b> {status.lateDays}일 늦음</b>}</> : '\u00a0'}
         </p>

@@ -1,0 +1,114 @@
+// 덱 시트: 늦은 덱의 세 가지 방법, 단어 덱만 켠 날, 하나만 켜기, 보류 되돌리기, 가져온 직후의 덱.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { LIMIT, reopen, use } from './lib/day.mjs';
+import { rowsIn, setTime } from './lib/harness.mjs';
+import { finishDay, firstRun, press, settled } from './lib/learner.mjs';
+import { begin, chinese, deckSheet, english, fact, inSheet, newDeck, packed, pick, target } from './lib/library.mjs';
+import { closeSheet, sheet, sheetGone } from './lib/notebook.mjs';
+
+const kit = use();
+
+test('늦은 덱: 세 가지 방법이 나오고, 목표일을 바꾸면 사라진다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  // 20분에 대화와 함께면 하루 5개로 어림한다. 표현 10개를 하루에 마칠 수 없다.
+  await begin(page, english());
+  await deckSheet(page);
+  await inSheet(page, '새 덱').tap();
+  await target(page).fill('2026-12-25');
+  await sheet(page).getByText(/예상 12\.26\. · 하루 10개/).waitFor();
+  await sheet(page).getByText('1일 늦음').waitFor();
+  await inSheet(page, '만들기').tap();
+  const late = sheet(page).locator('.deck-late button');
+  await late.first().waitFor();
+  assert.deepEqual(await late.allTextContents(), ['목표일 12.26.로', '하루 30분으로', '이 덱만 켜기']);
+  await closeSheet(page);
+  await page.getByRole('button', { name: /영어 표현.*1일 늦음/ }).tap();
+  await late.nth(0).tap();
+  await sheet(page).getByText('늦음').waitFor({ state: 'detached' });
+  assert.equal(await late.count(), 0);
+  assert.equal(await target(page).inputValue(), '2026-12-26');
+  await target(page).fill('2026-12-25');
+  await late.nth(2).tap();
+  await late.first().waitFor({ state: 'detached' });
+  assert.equal(await sheet(page).getByRole('switch', { name: '중국어 대화' }).isChecked(), false);
+  await closeSheet(page);
+  // 단어 덱만 켠 날의 홈: 대화 칸이 없고 덱의 이름이 물건에 적힌다.
+  assert.deepEqual(await page.locator('.timebar b').allTextContents(), ['복습', '단어']);
+  assert.equal(await page.locator('.scene .tag-title').textContent(), '영어 표현');
+  await press(page, '오늘 시작');
+  await finishDay(page);
+  await page.getByRole('heading', { name: '오늘 완료' }).waitFor();
+  await press(page, '닫기');
+  await page.getByRole('img', { name: '12.24. 완료' }).waitFor();
+});
+
+test('단어 덱은 하나만 켜지고, 오늘을 시작한 후에 켠 덱은 내일부터다', LIMIT, async () => {
+  const phone = await kit.phone();
+  let page = await phone.open();
+  await begin(page, english(), chinese());
+  await newDeck(page);
+  await inSheet(page, '새 덱').tap();
+  await sheet(page).getByRole('radio', { name: '중국어' }).tap();
+  await inSheet(page, '만들기').tap();
+  const on = (name) => sheet(page).getByRole('switch', { name }).isChecked();
+  await sheet(page).getByRole('switch', { name: '중국어 자주 쓰는 단어' }).waitFor();
+  assert.deepEqual([await on('영어 표현'), await on('중국어 자주 쓰는 단어')], [false, true]);
+  await closeSheet(page);
+  await press(page, '오늘 시작');
+  await settled(page);
+  await press(page, '홈으로');
+  await deckSheet(page);
+  await sheet(page).getByRole('switch', { name: '영어 표현' }).tap();
+  await sheet(page).getByText('표현 · 파일순 · 내일부터').waitFor();
+  assert.deepEqual([await on('영어 표현'), await on('중국어 자주 쓰는 단어')], [true, false]);
+  await closeSheet(page);
+  await page.getByRole('button', { name: /영어 표현.*내일부터/ }).waitFor();
+  await press(page, '오늘은 여기까지');
+  await page.locator('.receipt').waitFor();
+  await setTime(phone, '2026-12-25T09:00');
+  page = await reopen(phone, page);
+  await press(page, '오늘 시작');
+  await settled(page);
+  assert.match(await page.locator('.words .vh').textContent(), /give up/);
+});
+
+test('보류한 단어는 덱 시트에서 한 번에 되돌린다. 자료를 가져온 직후에는 덱 만들기로 이어진다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await firstRun(page);
+  await press(page, '설정');
+  await settled(page);
+  await pick(page, '자료.cemslib', packed(english()));
+  await press(page, '가져오기 24');
+  await page.getByRole('heading', { name: '가져오기 완료' }).waitFor();
+  await settled(page);
+  await press(page, '덱 만들기');
+  await inSheet(page, '만들기').tap();
+  await sheet(page).getByRole('switch', { name: '영어 표현' }).waitFor();
+  await closeSheet(page);
+  await page.locator('.home-date').waitFor();
+  await press(page, '오늘 시작');
+  await settled(page);
+  await press(page, '답 보기');
+  await settled(page);
+  await page.getByRole('button', { name: /^몰랐음/ }).tap();
+  await settled(page);
+  await press(page, '홈으로');
+  await page.getByRole('button', { name: /^표현장/ }).tap();
+  await settled(page);
+  await page.locator('.nb-row > button', { hasText: 'give up' }).tap();
+  await sheet(page).getByRole('button', { name: '복습에서 빼기' }).tap();
+  await sheet(page).getByText('직접 뺌').waitFor();
+  await closeSheet(page);
+  await press(page, '홈으로');
+  await deckSheet(page);
+  assert.match(await fact(sheet(page), '보류').textContent(), /^1/);
+  await inSheet(page, '다시 복습').tap();
+  await fact(sheet(page), '보류').waitFor({ state: 'detached' });
+  await fact(sheet(page), '대기').getByText('1').waitFor();
+  assert.deepEqual((await rowsIn(page, 'cards')).map((c) => c.status), ['candidate']);
+  await sheet(page).getByRole('button', { name: '닫기' }).tap();
+  await sheetGone(page);
+});

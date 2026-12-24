@@ -97,7 +97,7 @@ export function frameOf(lang: Lang, lemma: string, text: string): string | null 
   const r = findForm(lang, lemma, text)?.[0];
   if (!r) return null;
   const blank = `${text.slice(0, r[0])}\u0000${text.slice(r[1])}`;
-  return blank.toLowerCase().replace(/[^a-z\u0000\u4e00-\u9fff]+/g, ' ').trim();
+  return blank.toLowerCase().replace(/[^a-z\u0000\p{Script=Han}]+/gu, ' ').trim();
 }
 
 const HAN = /\p{Script=Han}/gu;

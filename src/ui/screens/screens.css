@@ -318,6 +318,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .import-trouble { display: grid; gap: 4px; }
 .import-trouble b { font-size: var(--font-size-lg); }
 .frame-import .facts { padding: 8px 16px; border-radius: 16px; background: var(--color-background-surface); }
+.import-attrs .astryx-collapsible-trigger { min-block-size: 48px; }
 .import-part { display: grid; gap: 8px; }
 
 /* ── 덱 ─────────────────────────────────────────── */
@@ -331,6 +332,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .deck:last-child { border-block-end: 0; }
 .deck .astryx-switch-label { font-size: var(--font-size-base); font-weight: 600; color: var(--color-text-primary); }
 .deck-none { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.deck-more, .decks, .deck-form { grid-template-columns: minmax(0, 1fr); }
 .deck-more { display: grid; gap: 8px; padding-block: 4px 8px; }
 .deck-what { font-size: var(--font-size-sm); line-height: 1.5; color: var(--color-text-secondary); }
 .deck-held { display: inline-flex; align-items: center; gap: 12px; }
@@ -366,6 +368,8 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 [data-text='large'] .timebar { flex-direction: column; }
 [data-text='large'] .timebar li { grid-template-columns: 1fr auto; min-inline-size: 0; }
 [data-text='large'] .timebar i { grid-column: 1 / -1; }
+[data-text='large'] .group { grid-template-columns: minmax(0, 1fr); }
+[data-text='large'] :is(.group-chips, .deck-late) > button { block-size: auto; min-block-size: 44px; max-inline-size: 100%; white-space: normal; }
 [data-text='large'] .stamp { inset: auto -4px -10px auto; inline-size: 104px; }
 [data-text='large'] .first-scene { flex: 1 0 260px; }
 [data-text='large'] .nb-row:has(> button + button) { flex-wrap: wrap; padding-block-end: 12px; }

@@ -35,14 +35,14 @@ export const fullName = (name: string, v: string): string => (EXAMS.has(name) ? 
 
 const place = (list: string[], v: string) => (list.includes(v) ? list.indexOf(v) : list.length);
 
-/** 켜고 끌 수 있는 속성 그룹. 값이 하나뿐이거나 너무 많은 것은 뺀다 */
+/** 켜고 끌 수 있는 속성 그룹. 값이 너무 많은 것과, 종류가 하나뿐인 것은 뺀다 */
 export function groupsOf(counts: Counts, uploads: Upload[], lang?: Lang): AttrGroup[] {
   // 영어는 종류를 구동사, 숙어까지 나누고, 중국어의 자료는 한 종류라 단어와 굳은 표현으로 나눈다.
   const skip = lang?.startsWith('zh') || Object.keys(counts.sheet ?? {}).length < 2 ? 'sheet' : 'kind';
-  return Object.entries(counts).filter(([name, values]) => name !== skip && Object.keys(values).length > 1 && Object.keys(values).length <= VALUES_MAX)
+  return Object.entries(counts).filter(([name, values]) => name !== skip && Object.keys(values).length > (name === 'sheet' || name === 'kind' ? 1 : 0) && Object.keys(values).length <= VALUES_MAX)
     .sort(([a], [b]) => place(ORDER, a) - place(ORDER, b) || attrName(a, uploads).localeCompare(attrName(b, uploads), 'ko'))
     .map(([name, values]) => {
-      const order = name === 'sheet' ? Object.keys(SHEETS) : uploads.flatMap((u) => u.attrs?.[name]?.values ?? []);
+      const order = name === 'sheet' ? Object.keys(SHEETS) : name === 'kind' ? Object.keys(KINDS) : uploads.flatMap((u) => u.attrs?.[name]?.values ?? []);
       return {
         name, label: attrName(name, uploads),
         values: Object.entries(values).sort(([a], [b]) => place(order, a) - place(order, b) || a.localeCompare(b, 'ko', { numeric: true })).map(([v, n]) => ({ v, label: valueName(name, v), ...n })),

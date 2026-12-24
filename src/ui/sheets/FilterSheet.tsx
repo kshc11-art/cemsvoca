@@ -44,7 +44,7 @@ function Draft({ isOpen, filter: start, sort: startSort, facets, uploads, count,
     <Sheet
       isOpen={isOpen} onClose={onClose} label="필터" height="tall" head={<h2>필터</h2>}
       headEnd={<Button label="지우기" variant="ghost" size="sm" onClick={() => setF({})} />}
-      foot={<Button label={n ? `표현 ${n}개 보기` : '해당 표현 없음'} size="lg" variant="primary" width="100%" isDisabled={!n} onClick={() => onDone(f, sort)} />}
+      foot={<Button label={n ? `표현 ${n}개 보기` : '해당 표현 없음'} size="lg" variant="primary" width="100%" isDisabled={!n} onClick={() => onDone(f.attrs ? f : tidy({ ...f, sure: false }), sort)} />}
     >
       <Group name="상태">{(Object.keys(STATUS) as Status[]).map((v) => chip(STATUS[v], has(f.status, v), toggle(f, 'status', v)))}</Group>
       <Group name="종류">{(Object.keys(KIND_NAME) as Item['kind'][]).map((v) => chip(KIND_NAME[v], has(f.kind, v), toggle(f, 'kind', v)))}</Group>
@@ -59,18 +59,18 @@ function Draft({ isOpen, filter: start, sort: startSort, facets, uploads, count,
           {g.values.map(({ v, label, all, sure }) => {
             const n = f.sure ? sure : all;
             return (
-              <ToggleButton key={v} label={`${label} ${num(n)}`} size="sm" isPressed={has(f.attrs?.[g.name], v)} onPressedChange={() => setF(toggleAttr(f, g.name, v))}>
+              <ToggleButton key={v} label={`${label} ${num(n)}`} size="sm" isPressed={has(f.attrs?.[g.name], v)} onPressedChange={() => setF({ ...toggleAttr(f, g.name, v), sure: f.sure })}>
                 <span className="quick-in">{label}<span className="num chip-n">{num(n)}</span></span>
               </ToggleButton>
             );
           })}
-          <ToggleButton label="미지정" size="sm" isPressed={has(f.attrs?.[g.name], 'none')} onPressedChange={() => setF(toggleAttr(f, g.name, 'none'))} />
+          <ToggleButton label="미지정" size="sm" isPressed={has(f.attrs?.[g.name], 'none')} onPressedChange={() => setF({ ...toggleAttr(f, g.name, 'none'), sure: f.sure })} />
         </Group>
       ))}
       {!isAll && groups.length > GROUPS_FIRST && <Button label="더 보기" variant="ghost" size="md" width="100%" onClick={() => setAll(true)} />}
       {groups.length > 0 && (
         <section className="group">
-          <Switch label="확인된 값만" labelPosition="start" labelSpacing="spread" width="100%" value={f.sure === true} isDisabled={!f.attrs} onChange={(on) => setF(tidy({ ...f, sure: on }))} />
+          <Switch label="확인된 값만" labelPosition="start" labelSpacing="spread" width="100%" value={f.sure === true} onChange={(on) => setF(tidy({ ...f, sure: on }))} />
         </section>
       )}
       <section className="group">

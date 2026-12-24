@@ -2,13 +2,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { builtinPacks } from '../../src/content/index.ts';
-import { dayOfYmd, lineSentence } from '../../src/engine/index.ts';
+import { adopt, dayOfYmd, lineSentence, makeDeck, type Snapshot, type Upload } from '../../src/engine/index.ts';
 import { applyChanges } from '../../src/ui/changes.ts';
-import { chipsOf, isPlain, sameFilter, tidy, toggle } from '../../src/ui/filters.ts';
-import { courseName, dateText, dayText, examName, weekdayText } from '../../src/ui/format.ts';
+import { groupsOf as attrGroups, partsOf, registerParts, uploadName } from '../../src/ui/attrs.ts';
+import { presetsOf, queryText, sortsOf } from '../../src/ui/decks.ts';
+import { chipsOf, isPlain, sameFilter, tidy, toggle, toggleAttr } from '../../src/ui/filters.ts';
+import { courseName, dateText, dayOfIso, dayText, examName, isoOf, posName, weekdayText } from '../../src/ui/format.ts';
 import { findRanges, groupsOf, piecesOf } from '../../src/ui/parts/pieces.ts';
 import { ace, runDay, save, world, type World } from '../engine/helpers.ts';
 import { newDevice, openApp, sorted } from '../store/device.ts';
+import { entry } from '../store/lib.ts';
 
 const day = (n: number) => dayOfYmd(n);
 
@@ -36,6 +39,17 @@ test('조각을 이으면 문장이 되고, 문장 부호는 앞 조각에 붙�
   assert.deepEqual(piecesOf({ lang: 'en', text: 'Take it, please.' }).map((p) => p.text + p.tail), ['Take', 'it,', 'please.']);
 });
 
+test('나누어 적지 않은 중국어 문장은 기기의 사전으로 나누고, 표시할 자리에서는 늘 끊는다', () => {
+  const text = '外面下雨，你帶雨傘了嗎？';
+  for (const cut of [[6, 7], [7, 9], [2, 4]] as [number, number][]) {
+    const pieces = piecesOf({ lang: 'zh-TW', text }, [cut]);
+    assert.equal(pieces.map((p) => p.head + p.text + p.tail).join(''), text);
+    assert.ok(pieces.some((p) => p.from === cut[0] && p.to === cut[1]), text.slice(...cut));
+    const marked = groupsOf(pieces, [{ key: 'k', ranges: [cut], state: 'key' }]).filter((g) => g.mark);
+    assert.deepEqual(marked.map((g) => g.pieces.map((p) => p.text).join('')), [text.slice(...cut)]);
+  }
+});
+
 test('겹치는 표현은 긴 것으로 묶고, 떨어진 문형은 따로 묶는다', () => {
   const pieces = piecesOf({ lang: 'zh-TW', text: '大杯，謝謝。多少錢？', seg: ['大', '杯', '，', '謝謝', '。', '多少', '錢', '？'], read: ['dà', 'bēi', '', 'xièxie', '', 'duōshǎo', 'qián', ''] });
   const groups = groupsOf(pieces, [{ key: '多少', ranges: [[6, 8]], state: 'due' }, { key: '多少錢', ranges: [[6, 9]], state: 'due' }]);
@@ -54,6 +68,47 @@ test('필터의 이름표를 지우면 그것만 꺼진다', () => {
   assert.deepEqual(tidy({ status: [], q: '', star: false }), {});
   assert.ok(isPlain({ q: 'haishi' }) && !isPlain({ noted: true }));
   assert.ok(sameFilter({ star: true, kind: ['word'] }, { kind: ['word'], star: true, status: [] }));
+});
+
+const UPLOAD: Upload = {
+  id: 'lib:en:x', name: '영어 정리본', bytes: 1, sha256: '', at: 1, lang: 'en', sheets: [],
+  attrs: { priority: { label: '우선순위', values: ['P1', 'P2'], src: '빈도' }, cefr: { label: 'CEFR', values: ['A1', 'A2', 'B1'], src: '공개 목록' }, register: { label: '격식', values: ['격식', '중립'] } },
+};
+
+test('속성: 그룹의 순서와 값의 순서, 추정과 출처, 답 화면에는 중립이 아닌 격식만', () => {
+  const n = { all: 1, sure: 1 };
+  const many = Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`v${i}`, n]));
+  const groups = attrGroups({ register: { 중립: n, 격식: n }, cefr: { B1: n, A2: n }, kind: { word: n, expr: n }, sheet: { word: n }, topic: many }, [UPLOAD]);
+  assert.deepEqual(groups.map((g) => [g.label, g.values.map((v) => v.label)]), [['종류', ['단어', '표현']], ['CEFR', ['A2', 'B1']], ['격식', ['격식', '중립']]], '값이 13종인 속성은 뺀다');
+  const attrs = { cefr: { v: 'B1', by: 'source' as const }, priority: { v: 'P1', by: 'calc' as const }, register: { v: '격식', by: 'guess' as const }, list: { v: '가|나', by: 'source' as const } };
+  assert.deepEqual(partsOf(attrs, [UPLOAD]).map((p) => [p.text, p.isGuess]), [['P1', false], ['CEFR B1', false], ['가', false], ['나', false], ['격식', true]]);
+  assert.deepEqual(partsOf(attrs, [UPLOAD]).slice(0, 2).map((p) => p.from), ['우선순위 · 계산값 · 빈도', 'CEFR · 공개 목록']);
+  assert.deepEqual([registerParts(attrs).length, registerParts({ register: { v: '중립', by: 'guess' } }).length], [1, 0]);
+  assert.deepEqual([uploadName('영어 정리본'), uploadName('내 단어.xlsx')], ['영어 단어 자료', '내 단어.xlsx']);
+  assert.deepEqual([posName({ pos: '성어', kind: 'expr' }), posName({ pos: 'noun', kind: 'word' }), posName({ pos: 'V', kind: 'word' })], ['성어', '단어', '동사']);
+});
+
+test('새 덱의 제안: 영어는 표현, 중국어는 자주 쓰는 단어가 먼저다', () => {
+  const n = { all: 1, sure: 1 };
+  const counts = { kind: { word: n, expr: n }, priority: { P2: n, P1: n }, list: { 시험: n }, tocfl: { L1: n, N1: n } };
+  const en = presetsOf('en', counts, [UPLOAD]);
+  assert.deepEqual(en.map((p) => p.label), ['표현', '자주 쓰는 단어', '시험', '전체']);
+  assert.deepEqual(en[1]!.query, { kind: ['word'], attrs: { priority: ['P1'] } });
+  assert.deepEqual(presetsOf('zh-TW', counts, [UPLOAD]).map((p) => p.label), ['자주 쓰는 단어', 'TOCFL 단어', '표현', '시험', '전체']);
+  assert.deepEqual(presetsOf('en', { kind: { word: n } }, []).map((p) => [p.label, p.sort]), [['전체', ['file']]], '속성이 없는 자료');
+  assert.deepEqual(sortsOf('en', { ...counts, cefr: { A1: n } }, ['file']).map((s) => s.label), ['우선순위순', 'CEFR순', '파일순']);
+  assert.equal(queryText({ query: { lang: 'en', kind: ['expr'], attrs: { cefr: ['A2', 'B1'] }, sure: true }, sort: ['file'] }, [UPLOAD]), '표현 · CEFR A2, CEFR B1 · 확인된 값만 · 파일순');
+  assert.equal(queryText({ query: { lang: 'en', attrs: { cefr: ['A1', 'A2', 'B1'] } }, sort: ['cefr'] }, [UPLOAD]), 'CEFR 전체 · CEFR순');
+});
+
+test('속성 필터: 마지막 값을 끄면 확인된 값만도 꺼진다. 날짜 칸의 값은 학습일과 오간다', () => {
+  const f = toggleAttr({ sure: true }, 'cefr', 'B1');
+  assert.deepEqual(f, { sure: true, attrs: { cefr: ['B1'] } });
+  assert.deepEqual(toggleAttr(f, 'cefr', 'B1'), {});
+  const facets = { packs: [], levels: [], exams: [], courses: [] };
+  assert.deepEqual(chipsOf(toggleAttr(f, 'register', 'none'), facets, [UPLOAD]).map((c) => c.label), ['CEFR B1', '격식 미지정', '확인된 값만']);
+  for (const n of [20261224, 20270101, 20280229]) assert.equal(dayOfIso(isoOf(day(n))), day(n));
+  assert.equal(isoOf(day(20270107)), '2027-01-07');
 });
 
 test('화면의 사본에 넣은 변경은 저장소에 넣고 다시 읽은 것과 같다', async () => {
@@ -77,4 +132,23 @@ test('화면의 사본에 넣은 변경은 저장소에 넣고 다시 읽은 것
     save(w, changes);
   }
   assert.deepEqual(sorted(mine), sorted((await store.loadSnapshot()).snapshot));
+});
+
+test('덱과, 자료실에서 올라온 단어도 저장소와 사본이 같다', async () => {
+  const store = openApp(newDevice());
+  let mine = (await store.loadSnapshot()).snapshot;
+  const c = { ms: Date.parse('2026-12-24T12:00:00+09:00'), tz: 540 };
+  const e = { ...entry('lantern'), upload: 'u', n: 0 };
+  for (const make of [
+    (s: Snapshot) => makeDeck(s, { name: '하나', kind: 'words', on: true, query: { lang: 'en' }, sort: ['file'] }, c),
+    (s: Snapshot) => makeDeck(s, { name: '둘', kind: 'words', on: true, query: { lang: 'en', kind: ['expr'] }, sort: ['file'] }, { ...c, ms: c.ms + 1 }),
+    (s: Snapshot) => adopt(s, e, c),
+  ]) {
+    const changes = make(mine);
+    mine = applyChanges(mine, changes);
+    await store.saveChanges(changes);
+  }
+  assert.deepEqual(sorted(mine), sorted((await store.loadSnapshot()).snapshot));
+  assert.deepEqual(mine.decks?.map((d) => [d.name, d.on]), [['하나', false], ['둘', true]]);
+  assert.ok(mine.items.some((it) => it.id === e.id) && mine.variants.some((v) => v.item === e.id));
 });

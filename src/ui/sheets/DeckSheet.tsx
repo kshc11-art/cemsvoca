@@ -1,7 +1,6 @@
 // 덱 시트: 무엇을 공부할지 켜고 끈다. 과정(대화)과 단어 덱의 목록, 켜진 단어 덱의 진행과 목표일, [새 덱].
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@astryxdesign/core/Button';
-import { DateInput } from '@astryxdesign/core/DateInput';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { Switch } from '@astryxdesign/core/Switch';
@@ -11,8 +10,9 @@ import { todayIn, useApp, useAppState } from '../app.ts';
 import { NO_CHANGES } from '../changes.ts';
 import { queryText } from '../decks.ts';
 import type { Members } from '../feed.ts';
-import { courseName, dateText, isoOf, dayOfIso, num } from '../format.ts';
+import { courseName, dateText, num } from '../format.ts';
 import { Icon } from '../icons.tsx';
+import { DateField } from '../parts/DateField.tsx';
 import { Fact, Facts } from '../parts/Facts.tsx';
 import { coursesIn } from '../screens/Courses.tsx';
 import { NewDeck } from './NewDeck.tsx';
@@ -115,7 +115,7 @@ function Detail({ deck, status: st, isLater, today, isBusy, onChange }: DetailPr
         {st.noExample > 0 && <Fact name="예문 없어 제외" value={num(st.noExample)} />}
         {st.quota > 0 && <Fact name="하루" value={`새 단어 ${st.quota}개 · 복습 ${Math.round(st.reviewSecs / 60)}분`} />}
       </Facts>
-      <DateInput label="목표일" value={deck.targetDay === undefined ? undefined : isoOf(deck.targetDay)} min={isoOf(today + 1)} format={(iso) => dateText(dayOfIso(iso))} placeholder="없음" hasClear width="100%" isDisabled={isBusy} onChange={(iso) => onChange({ targetDay: iso ? dayOfIso(iso) : undefined })} />
+      <DateField label="목표일" value={deck.targetDay} min={today + 1} isDisabled={isBusy} onChange={(targetDay) => onChange({ targetDay })} />
       {st.finishDay !== null && st.unseen + st.waiting > 0 && <p className="deck-when" data-late={isLate || undefined} role="status">예상 {dateText(st.finishDay)}{isLate && <b> {st.lateDays}일 늦음</b>}</p>}
       {isLate && (
         <div className="deck-late">

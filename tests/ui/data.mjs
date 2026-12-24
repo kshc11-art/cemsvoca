@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
+import { gunzipSync } from 'node:zlib';
 import { LIMIT, reopen, use } from './lib/day.mjs';
 import { ROOT, rowsIn, setTime } from './lib/harness.mjs';
 import { finishDay, firstRun, lookAll, press, settled, step, where } from './lib/learner.mjs';
@@ -17,7 +18,7 @@ async function choose(page, tap, name, text) {
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), tap()]);
   await chooser.setFiles({ name, mimeType: 'application/json', buffer: Buffer.from(text) });
 }
-const importFile = (page, text) => choose(page, () => page.getByRole('button', { name: /학습 자료 가져오기/ }).tap(), 'pack.json', typeof text === 'string' ? text : JSON.stringify(text));
+const importFile = (page, text) => choose(page, () => page.getByRole('button', { name: /^가져오기/ }).tap(), 'pack.json', typeof text === 'string' ? text : JSON.stringify(text));
 
 test('백업하고 기기를 비운 후 복원하면 그대로다', LIMIT, async () => {
   const phone = await kit.phone({ acceptDownloads: true });
@@ -37,8 +38,8 @@ test('백업하고 기기를 비운 후 복원하면 그대로다', LIMIT, async
   await press(page, '설정');
   await page.getByText('백업 없음').waitFor();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /백업 저장/ }).tap()]);
-  assert.equal(download.suggestedFilename(), 'cems-backup-20261224.json');
-  const text = await readFile(await download.path(), 'utf8');
+  assert.equal(download.suggestedFilename(), 'cems-backup-20261224.json.gz');
+  const text = await readFile(await download.path());
   await page.getByText(/백업 완료/).first().waitFor();
 
   await page.close();
@@ -76,7 +77,7 @@ test('마지막 백업 후 학습한 날이 7일을 넘으면 영수증에 백�
   const line = await receipt(page);
   assert.match(await line.textContent(), /백업 없음 · 학습 8일/);
   const [download] = await Promise.all([page.waitForEvent('download'), line.getByRole('button', { name: '백업 저장' }).tap()]);
-  const file = JSON.parse(await readFile(await download.path(), 'utf8'));
+  const file = JSON.parse(gunzipSync(await readFile(await download.path())));
   assert.ok(file.state.days.length === 8, '오늘의 기록까지 들어 있다');
   await line.getByText('백업 완료').waitFor();
   assert.equal(await line.getByRole('button').count(), 0);
@@ -119,7 +120,7 @@ test('틀린 묶음은 까닭을 보여 주고 넣지 않는다. 옳은 묶음�
   await press(page, '설정');
   const before = await everything(page);
 
-  await importFile(page, '글');
+  await importFile(page, '{"format":"cems-pack-1"');
   await page.getByText('학습 자료 파일 아님 · 바뀐 것 없음').first().waitFor();
 
   const wrong = await pack(2);
@@ -142,7 +143,10 @@ test('틀린 묶음은 까닭을 보여 주고 넣지 않는다. 옳은 묶음�
   delete fresh.scene;
   await importFile(page, fresh);
   await page.locator('.packs').getByText('추가').waitFor();
+  await page.getByRole('button', { name: /^덱/ }).tap();
   await page.getByText('대화 5편').waitFor();
+  await page.getByRole('dialog').getByRole('button', { name: '닫기' }).tap();
+  await page.waitForFunction(() => !document.querySelector('dialog[open]'));
   await press(page, '홈으로');
   // 모르는 상황은 이름표만 보인다.
   assert.match(await page.locator('.scene-plain').textContent(), /買早餐아침 사기/);

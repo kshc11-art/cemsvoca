@@ -13,7 +13,6 @@ import { useBackup } from '../backup.ts';
 import { courseName, dateText, langName, langTag, num } from '../format.ts';
 import type { Opened } from '../imports.ts';
 import { studyDay, wordsDeck } from '../../engine/index.ts';
-import { Icon } from '../icons.tsx';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
 import { DeckSheet } from '../sheets/DeckSheet.tsx';
 import { MinutesControl } from './FirstRun.tsx';
@@ -96,8 +95,8 @@ export function Settings() {
     <>
       <Frame step="settings" className="frame-settings" top={<TopBar leave={{ label: '홈으로', icon: 'back', onPress: () => app.show('home') }}><Title className="step-title">설정</Title></TopBar>}>
         <section className="set">
-          <h2>덱</h2>
-          <List className="set-list"><ListItem label={<span data-learn>{decks.join(', ') || '켠 덱 없음'}</span>} endContent={<Icon name="next" size={18} />} onClick={() => setDeckSheet({})} /></List>
+          <h2>학습</h2>
+          <List className="set-list"><ListItem label="덱" description={<span data-learn>{decks.join(', ') || '켠 덱 없음'}</span>} onClick={() => setDeckSheet({})} /></List>
         </section>
         <section className="set">
           <h2>하루 시간</h2>

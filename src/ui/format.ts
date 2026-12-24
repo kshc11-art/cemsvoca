@@ -1,6 +1,5 @@
 // 화면에 쓰는 날짜와 이름.
 import type { Clock, Dir, Item, Status } from '../engine/index.ts';
-import type { ISODateString } from '@astryxdesign/core/Calendar';
 import { dateOf, dayOfYmd, ymd } from '../engine/index.ts';
 
 /** 12.24. */
@@ -10,7 +9,7 @@ export function dateText(day: number): string {
 }
 
 /** 날짜 칸의 값 `2026-12-24`와 학습일 */
-export const isoOf = (day: number): ISODateString => String(ymd(day)).replace(/^(....)(..)(..)$/, '$1-$2-$3') as ISODateString;
+export const isoOf = (day: number): string => String(ymd(day)).replace(/^(....)(..)(..)$/, '$1-$2-$3');
 export const dayOfIso = (iso: string): number => dayOfYmd(Number(iso.replaceAll('-', '')));
 
 /** 그 학습일의 한낮. 엔진에 그날의 시각으로 넘긴다 */
