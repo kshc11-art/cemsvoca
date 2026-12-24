@@ -3,6 +3,7 @@
 // XML: https://github.com/spellcheck-ko/korean-dict-nikl-krdict (2019.8.2.에 내려받은 전체 사전 11개 파일. 저장소에 넣지 않는다)
 // 보충(tools/dict-extra.tsv)은 이 사전에 없는 말만 더한다. 한 줄에 '영어<탭>뜻|뜻', 파생형이면 '영어<탭>><바탕말의 품사><바탕말>'
 //   뜻 6천: 위키백과의 한국어-영어 제목 짝에서 고른 보통 명사(위키데이터, CC0) / 바탕말 4천: WordNet 3.0의 파생 관계
+// 사전에 있는 말에는 '영어<탭>=뜻|뜻': 제목 짝도 같은 뜻인 것. 그 뜻을 앞으로 옮기는 데만 쓴다
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -16,7 +17,7 @@ const more = path.join(import.meta.dirname, 'dict-extra.tsv');
 /** 단어 하나에 싣는 뜻의 수 */
 const SENSES = 8;
 
-type Entry = { ko: string; unit: string; pos: string; level: string; senses: { en: string[]; alone: boolean; figurative: boolean; slang: boolean }[]; examples: string };
+type Entry = { ko: string; unit: string; pos: string; level: string; senses: { en: string[]; shown: number; alone: boolean; figurative: boolean; slang: boolean }[]; examples: string };
 const decode = (s: string) => s.replace(/&(amp|lt|gt|quot|apos|#39);/g, (_, n: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'" })[n]!);
 const feat = (s: string, name: string) => decode(new RegExp(`att="${name}" val="([^"]*)"`).exec(s)?.[1] ?? '');
 
@@ -38,7 +39,7 @@ for (const file of readdirSync(from).filter((f) => f.endsWith('.xml')).sort((a, 
       senses: senses.map((s) => {
         const m = /"language" val="영어" \/>\s*(?:<feat att="lemma" val="([^"]*)" \/>)?\s*(?:<feat att="definition" val="([^"]*)")?/.exec(s);
         const en = headwords(decode(m?.[1] ?? ''));
-        return { en, alone: en.length === 1, figurative: (m?.[2] ?? '').includes('(figurative)'), slang: /^\((속된|낮잡아|비하|옛날|예스러운|옛)/.test(feat(s.split('<SenseExample>')[0]!, 'definition')) };
+        return { en, shown: s.split('<SenseExample>').length - 1, alone: en.length === 1, figurative: (m?.[2] ?? '').includes('(figurative)'), slang: /^\((속된|낮잡아|비하|옛날|예스러운|옛)/.test(feat(s.split('<SenseExample>')[0]!, 'definition')) };
       }),
     });
   }
@@ -73,7 +74,9 @@ function useOf(ko: string): number {
 
 // ── 뒤집기 ────────────────────────────────────────────
 const LETTER: Record<string, string> = { 명사: 'n', '의존 명사': 'n', 대명사: 'n', 수사: 'n', 동사: 'v', '보조 동사': 'v', 형용사: 'a', '보조 형용사': 'a', 관형사: 'a', 부사: 'd', 감탄사: 'i' };
-const LEVEL: Record<string, number> = { 초급: 0.65, 중급: 0.97, 고급: 0.4 };
+const LEVEL: Record<string, number> = { 초급: 0.35, 중급: 0.84, 고급: 0.32 };
+const extra = readFileSync(more, 'utf8').split('\n').filter(Boolean).map((line) => line.split('\t') as [string, string]);
+const titled = new Set(extra.filter(([, ko]) => ko.startsWith('=')).flatMap(([word, ko]) => ko.slice(1).split('|').map((k) => `${word}\t${k}`)));
 /**
  * 여러 단어로 된 대역은 대부분 한국어 낱말의 풀이다(her father ← 아범, like you ← 네까짓). 셋만 싣는다:
  * 내용어만으로 된 명사(heart disease), 구동사(give up), 등급이 있는 한국어의 첫 대역인 굳은 말(in spite of)
@@ -96,11 +99,12 @@ for (const e of entries) {
   e.senses.forEach((s, si) => s.en.forEach((word, i) => {
     if (word.includes(' ') && !isPhrase(word, pos, e.level, i)) return;
     /**
-     * 뜻의 순서. 무게는 사용자의 단어 자료(영어 2,424단어의 첫 뜻)에 맞추어 구했다: 그 뜻이 첫째 60%, 셋 안 90%.
+     * 뜻의 순서. 무게는 사용자의 단어 자료(영어 2,424단어의 첫 뜻)에 맞추어 구했다: 그 뜻이 첫째 63%, 셋 안 91%.
      * '첫 뜻 먼저, 그다음 등급'으로만 하면 50%, 85%다
      */
-    const score = (LEVEL[e.level] ?? 0) - 0.72 * Math.min(si, 5) + 1.71 / e.senses.length + (i === 0 ? 0.67 : 0) - 0.18 * Math.min(i, 3) + (s.alone ? 0.67 : 0)
-      + 1.13 * (Math.log10(useOf(e.ko) + 1) - 2.5) - (s.figurative ? 1.34 : 0) - (s.slang ? 2 : 0) - (e.ko.length >= 6 ? 0.76 : 0) - (e.ko.length === 1 ? 1.52 : 0) + (/(되|시키)다$/.test(e.ko) ? 0.4 : 0);
+    const score = (LEVEL[e.level] ?? 0) - 0.61 * Math.min(si, 5) + 1.59 / e.senses.length + (i === 0 ? 0.62 : 0) - 0.19 * Math.min(i, 3) + (s.alone ? 0.56 : 0)
+      + 1.07 * (Math.log10(useOf(e.ko) + 1) - 2.5) + 1.07 * Math.log(s.shown + 1) + (titled.has(`${word}\t${e.ko}`) ? 1.73 : 0)
+      - (s.figurative ? 1.3 : 0) - (s.slang ? 2 : 0) - (e.ko.length >= 6 ? 0.77 : 0) - (e.ko.length === 1 ? 1.43 : 0) + (/(되|시키)다$/.test(e.ko) ? 0.45 : 0);
     const list = dict.get(word) ?? new Map<string, Sense>();
     dict.set(word, list);
     const old = list.get(e.ko);
@@ -111,7 +115,7 @@ for (const e of entries) {
 /** 연설 / 연설하다처럼 뿌리가 같은 말은 하나만 앞의 셋에 둔다 */
 const root = (ko: string) => ko.replace(/(하다|되다|시키다|스럽다|롭다|적|히)$/, '') || ko;
 function ordered(list: Map<string, Sense>): Sense[] {
-  const all = [...list.values()].map((s) => ({ ...s, score: s.score + 1.22 * Math.log(s.n) })).sort((a, b) => b.score - a.score || (a.ko < b.ko ? -1 : 1));
+  const all = [...list.values()].map((s) => ({ ...s, score: s.score + 1.1 * Math.log(s.n) })).sort((a, b) => b.score - a.score || (a.ko < b.ko ? -1 : 1));
   const first: Sense[] = [];
   const again: Sense[] = [];
   for (const s of all) (first.length < 3 && first.some((x) => root(x.ko) === root(s.ko)) ? again : first).push(s);
@@ -129,8 +133,7 @@ for (const [word, list] of [...dict]) {
   for (const s of nouns) if (!single.has(s.ko)) single.set(s.ko, { ...s, score: s.score - 1 });
 }
 const bases = new Map<string, string>();
-for (const line of readFileSync(more, 'utf8').split('\n').filter(Boolean)) {
-  const [word, ko] = line.split('\t') as [string, string];
+for (const [word, ko] of extra) {
   if (dict.has(word)) continue;
   if (ko.startsWith('>')) bases.set(word, ko);
   else dict.set(word, new Map(ko.split('|').map((x, i) => [x, { ko: x, pos: 'n', score: -i, n: 1 }])));
