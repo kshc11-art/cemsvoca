@@ -181,6 +181,26 @@ test('복원하는 동안 [오늘 시작]을 눌러도 화면이 비지 않는�
   assert.equal(await where(page), 'front', '복원한 기록의 복습');
 });
 
+test('마친 날에 새 대화를 넣으면 영수증의 다음 학습이 그것을 안다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await restore(page, await history({ days: 40 }));
+  await press(page, '오늘 시작');
+  await finishDay(page);
+  const next = () => page.locator('.entry', { hasText: '다음 학습' }).locator('dd').textContent();
+  assert.equal(await next(), '새 대화 없음');
+  await press(page, '자료 가져오기');
+  await settled(page);
+  await importFile(page, { ...(await pack(1)), id: 'zh.d.new-9', title: '買雨傘', source: { type: 'textbook', name: '시험 책', private: true } });
+  await page.getByText('추가', { exact: true }).waitFor();
+  await press(page, '홈으로');
+  await settled(page);
+  await press(page, '오늘 기록');
+  await settled(page);
+  assert.equal(await next(), '새 대화');
+  assert.equal(await page.getByRole('button', { name: '자료 가져오기' }).count(), 0);
+});
+
 test('저장이 안 되면 알리고, 다시 저장하면 이어진다', LIMIT, async () => {
   const phone = await kit.phone();
   let page = await phone.open();

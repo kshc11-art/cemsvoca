@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import type { DayState, DaySummary } from '../../engine/index.ts';
-import { forecastOf } from '../../engine/index.ts';
+import { courseOf, forecastOf, usablePack } from '../../engine/index.ts';
 import { READING, useAppState } from '../app.ts';
 import { backupOverdue, useBackup } from '../backup.ts';
 import { dateText, noonOf, titleTag } from '../format.ts';
@@ -12,7 +12,7 @@ import { Cut, Entry, Forecast, HeldEntry, Receipt } from '../parts/Receipt.tsx';
 type Props = { day: DayState; summary: DaySummary; onMore: () => void; onImport: () => void; onClose: () => void };
 
 export function Done({ day, summary, onMore, onImport, onClose }: Props) {
-  const { known, missed, held, added, stepLabels, tryouts, tomorrowStep, noNewPack, canMore, reading = [], fellOut = 0 } = summary;
+  const { known, missed, held, added, stepLabels, tryouts, tomorrowStep, noNewPack: noneThen, canMore, reading = [], fellOut = 0 } = summary;
   const tried = tryouts.ok + tryouts.other + tryouts.stuck;
   // 단어 확인은 수가 있는 줄로 보인다. 엔진이 준 단계 이름에서는 뺀다.
   const checked = day.record.checked ?? 0;
@@ -22,6 +22,9 @@ export function Done({ day, summary, onMore, onImport, onClose }: Props) {
   const isReading = day.course === READING;
   // 마친 후의 연습과 표현장에서 바뀐 것까지 지금의 자료로 센다. 04시를 넘겨 마쳤어도 이 영수증의 날에서 센다.
   const { snapshot } = useAppState();
+  // 마친 후에 들어온 대화도 다음에 할 것이다(글은 하루가 센다)
+  const hasCome = noneThen && !isReading && snapshot.packs.some((p) => courseOf(p) === day.course && usablePack(p) && (snapshot.progress.find((x) => x.packId === p.id)?.status ?? 'new') === 'new');
+  const noNewPack = noneThen && !hasCome;
   const forecast = useMemo(() => forecastOf(snapshot, noonOf(day.day)), [snapshot, day.day]);
   return (
     <Frame
@@ -51,7 +54,7 @@ export function Done({ day, summary, onMore, onImport, onClose }: Props) {
         <Forecast list={forecast} />
         <Cut />
         <dl className="entries">
-          <Entry name="다음 학습" value={noNewPack ? (isReading ? '읽을 글 없음' : '새 대화 없음') : tomorrowStep ?? '복습'} />
+          <Entry name="다음 학습" value={noNewPack ? (isReading ? '읽을 글 없음' : '새 대화 없음') : tomorrowStep ?? (hasCome ? '새 대화' : '복습')} />
           {fellOut > 0 && <Entry name={<>놓친 표현 <span className="entry-steps">2주 동안 복습 차례 없음 · 표현장에서 되돌리기</span></>} value={fellOut} />}
         </dl>
         <BackupLine />

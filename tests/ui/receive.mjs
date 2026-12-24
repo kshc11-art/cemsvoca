@@ -494,8 +494,10 @@ for (const [name, prepare] of [['글자 200%', (p) => p.context.addInitScript(()
     await audit(page, '열쇠 화면');
     github.status = 404;
     await paste(page, KEY);
-    await page.getByRole('heading', { name: '자료 저장소가 열리지 않음' }).waitFor();
+    const title = page.getByRole('heading', { name: '자료 저장소가 열리지 않음' });
+    await title.waitFor();
     await settled(page);
+    assert.ok((await title.boundingBox()).y >= 0, '까닭이 화면의 맨 위에서 시작한다');
     await audit(page, '열리지 않는 저장소');
     github.status = 0;
     await press(page, '다시 확인');
