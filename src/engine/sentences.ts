@@ -10,7 +10,7 @@ export function lineSentence(pack: Pack, line: Line): Sentence {
 export function variantSentence(v: Variant, lang: Lang): Sentence {
   return {
     ref: v.id, lang, text: v.text, seg: v.seg, read: v.read, ko: v.ko,
-    spans: [{ item: v.item, r: v.r, cue: v.cueKo }], give: v.give, variant: true,
+    spans: [{ item: v.item, r: v.r, cue: v.cueKo }, ...(v.more ?? [])], give: v.give, variant: true,
   };
 }
 

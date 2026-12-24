@@ -38,7 +38,7 @@ test('5.16 상태 판정: 기한, 대기, 약함, 익히는 중, 안정, 보류,
     ['due', 'waiting', 'weak', 'learning', 'stable', 'held', 'none'],
   );
   assert.deepEqual([by['zh:還是:o1']!.hideKo, by['zh:杯:o1']!.hideKo, by['zh:杯:o1']!.nextDay, by['zh:六十:o1']!.nextDay], [true, false, T + 4, undefined]);
-  assert.deepEqual(list(w).counts, { all: 21, due: 1, weak: 1, held: 1, star: 0 });
+  assert.deepEqual(list(w).counts, { all: 21, due: 1, weak: 1, held: 1, star: 0, lost: 0 });
 });
 
 test('5.16 안정은 안정도 21일 이상, 약함은 21일 미만이고 직전이 몰랐음이거나 몰랐음 2회 이상', () => {
@@ -180,5 +180,5 @@ test('5.16 표현 자세히: 방향별 다음 기한과 쓰인 문장, 홈의 �
   const m = memoryOf('zh:喝:o1', w.s, [], at(T))!;
   assert.deepEqual(m.dirs, [{ dir: 'listen', status: 'due', dueDay: T }]);
   assert.deepEqual(m.sentences.map((x) => x.ref), ['v:zh:喝:o1:01', `${P}/L1`]);
-  assert.deepEqual(homeSummary(w.s, at(T)).notebook, { all: 21, due: 1 });
+  assert.deepEqual(homeSummary(w.s, at(T)).notebook, { all: 21, due: 1, lost: 0 });
 });

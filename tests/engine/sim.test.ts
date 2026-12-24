@@ -63,7 +63,9 @@ function simulate(packs: Pack[], seed: number, minutes: 10 | 20 | 30 = 20): Row 
       assert.ok(s.screen.targets.length >= 1 && s.screen.targets.length <= 6);
       for (const t of s.screen.targets) {
         const c = cardOf(w, t.item.id, s.screen.dir)!;
-        if (c.lastDay === day && c.status === 'active') assert.ok([t.ifKnown, t.ifPartly, t.ifMissed].includes(c.dueDay!), '화면의 다음 기한 가운데 하나');
+        // 확인일로 나온 카드를 같은 날 새 상황에서 써 보여 간격이 는 것은 화면의 예고와 다를 수 있다
+        const byTryout = w.log.some((e) => e.day === day && e.itemId === t.item.id && e.dir === s.screen.dir && e.src === 'tryout');
+        if (c.lastDay === day && c.status === 'active' && !byTryout) assert.ok([t.ifKnown, t.ifPartly, t.ifMissed].includes(c.dueDay!), '화면의 다음 기한 가운데 하나');
       }
     }
     const rec = w.s.days.find((x) => x.day === day)!;

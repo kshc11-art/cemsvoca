@@ -5,6 +5,7 @@ import { cardsOn, emptyChanges, startedPacks, textChoice, todayOf } from './plan
 import { findForm, isZh, libKey, tonelessRead } from './libkeys.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
 import { cardKey } from './util.ts';
+import { findInflected } from './forms.ts';
 
 /** 낱말 덱이 켜진 날의 배분과 어림값(계획 1.9) */
 export const WORDS = {
@@ -30,9 +31,26 @@ export const WORDS = {
 export const isLib = (item: Item | undefined): boolean => item?.by === 'library';
 export const naturalDir = (lang: Lang): 'listen' | 'read' => (isZh(lang) ? 'listen' : 'read');
 
-/** 켜진 낱말 덱. 하나만 켠다 */
+/** 켜진 낱말 덱들. 언어마다 하나만 켠다(5.17) */
+export function wordDecks(s: Snapshot): Deck[] {
+  return (s.decks ?? []).filter((d) => d.on && d.kind === 'words' && d.query).sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
+}
+
+/** 켜진 낱말 덱 가운데 첫 것. 그날의 덱은 deckOfDay가 정한다 */
 export function wordsDeck(s: Snapshot): Deck | undefined {
-  return (s.decks ?? []).filter((d) => d.on && d.kind === 'words' && d.query).sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1))[0];
+  return wordDecks(s)[0];
+}
+
+/**
+ * 그날 새 낱말과 낱말 확인을 내는 덱(5.17): 켜진 덱이 하나면 그 덱. 언어마다 하나씩 둘이면 그날의 글·대화와 같은 언어의 덱,
+ * 그 언어에 덱이 없으면 다른 덱. 글·대화가 없는 날은 지난 학습일에 쓰지 않은 덱(번갈아)
+ */
+export function deckOfDay(s: Snapshot, course: string | null): Deck | undefined {
+  const on = wordDecks(s);
+  if (on.length < 2) return on[0];
+  if (course !== null) return on.find((d) => isZh(d.query!.lang) === isZh(course.split('.')[0] as Lang)) ?? on[0];
+  const last = s.days.filter((r) => r.started && r.words !== undefined).sort((a, b) => b.day - a.day)[0]?.words;
+  return on[(on.findIndex((d) => d.id === last) + 1) % on.length];
 }
 
 /** 자료실의 행을 항목과 교체 문장으로. src는 출처 이름(값마다의 출처가 없는 속성은 추정으로 본다) */
@@ -47,9 +65,10 @@ export function promote(e: LibEntry, src: string, day?: number): { item: Item; v
   if (e.extra) item.extra = e.extra;
   if (e.check) item.check = true;
   if (day !== undefined) item.met = day;
-  const variants = e.ex.filter((x) => !x.bad).map((x, i): Variant => {
-    const v: Variant = { id: `v:${e.id}:${i + 1}`, item: e.id, text: x.text, ko: x.ko ?? '', r: x.at ? [x.at] : findForm(e.lang, e.lemma, x.text) ?? [], origin: x.ai ? 'ai' : 'user' };
-    return v;
+  // 표현의 자리를 찾지 못한 예문은 문장으로 쓰지 않는다: 자리 없는 문장은 화면이 밑줄을 그을 수 없다. 번호는 예문의 순서 그대로다
+  const variants = e.ex.flatMap((x, i): Variant[] => {
+    const r = x.bad ? null : x.at ? [x.at] : findForm(e.lang, e.lemma, x.text) ?? findInflected(e.lang, e.lemma, x.text);
+    return r?.length ? [{ id: `v:${e.id}:${i + 1}`, item: e.id, text: x.text, ko: x.ko ?? '', r, origin: x.ai ? 'ai' : 'user' }] : [];
   });
   return { item, variants };
 }
@@ -184,7 +203,9 @@ const changesOf = (part: Partial<Changes>): Changes => ({ ...emptyChanges(), ...
 /** 낱말 덱은 하나만 켠다: 켜는 덱이 낱말 덱이면 켜져 있던 다른 낱말 덱을 끈다 */
 function withOthersOff(s: Snapshot, deck: Deck): Deck[] {
   if (!deck.on || deck.kind !== 'words') return [deck];
-  return [...(s.decks ?? []).filter((d) => d.id !== deck.id && d.on && d.kind === 'words').map((d) => ({ ...d, on: false })), deck];
+  // 같은 언어의 다른 낱말 덱만 끈다: 낱말 덱은 언어마다 하나다
+  const zh = (d: Deck) => isZh(d.query?.lang ?? 'en');
+  return [...(s.decks ?? []).filter((d) => d.id !== deck.id && d.on && d.kind === 'words' && zh(d) === zh(deck)).map((d) => ({ ...d, on: false })), deck];
 }
 
 /**
