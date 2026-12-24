@@ -1,0 +1,73 @@
+{
+ "format":"cems-pack-1","id":"zh.d.orig-0004","rev":1,"lang":"zh-TW","kind":"dialogue",
+ "title":"吃牛肉麵","titleKo":"식당에서 주문","level":1,"order":4,"scene":"receipt","source":{"type":"original","name":"자체 작성","license":"repo","private":false},"heldOut":false,"coverage":"all",
+ "speakers":[{"id":"A","name":"老闆","roleKo":"식당 주인"},{"id":"B","name":"客人","roleKo":"손님"}],
+ "lines":[
+  {"id":"L1","sp":"A","text":"你好，內用還是外帶？","seg":["你好","，","內用","還是","外帶","？"],"read":["nǐ hǎo","","nèiyòng","háishì","wàidài",""],"ko":"안녕하세요. 드시고 가세요, 포장이세요?","cueKo":"손님에게 인사하고, 먹고 갈지 포장할지 물어보세요.","spans":[{"item":"zh:你好:o1","r":[[0,2]],"cue":"식당에 들어온 손님에게 인사하세요."},{"item":"zh:內用:o1","r":[[3,5]]},{"item":"zh:還是:o1","r":[[5,7]]},{"item":"zh:外帶:o1","r":[[7,9]]},{"item":"zh:…還是…？:o1","r":[[5,7],[9,10]],"cue":"먹고 가는지 포장인지, 둘 가운데 어느 쪽인지 물어보세요."}]},
+  {"id":"L2","sp":"B","text":"內用，一位。","seg":["內用","，","一","位","。"],"read":["nèiyòng","","yí","wèi",""],"ko":"먹고 갈게요. 한 명이에요.","cueKo":"먹고 간다고 답하고 한 명이라고 말하세요.","spans":[{"item":"zh:內用:o1","r":[[0,2]]},{"item":"zh:一:o1","r":[[3,4]]},{"item":"zh:位:o1","r":[[4,5]]}]},
+  {"id":"L3","sp":"A","text":"這邊坐。要吃什麼？","seg":["這邊","坐","。","要","吃","什麼","？"],"read":["zhèbiān","zuò","","yào","chī","shénme",""],"ko":"이쪽에 앉으세요. 뭐 드시겠어요?","cueKo":"자리를 안내하고 무엇을 먹을지 물어보세요.","spans":[{"item":"zh:這邊:o1","r":[[0,2]]},{"item":"zh:坐:o1","r":[[2,3]]},{"item":"zh:要:o1","r":[[4,5]]},{"item":"zh:吃:o1","r":[[5,6]]},{"item":"zh:什麼:o1","r":[[6,8]]}]},
+  {"id":"L4","sp":"B","text":"我要一碗牛肉麵，不要香菜。","seg":["我","要","一","碗","牛肉麵","，","不","要","香菜","。"],"read":["wǒ","yào","yì","wǎn","niúròumiàn","","bú","yào","xiāngcài",""],"ko":"우육면 한 그릇 주세요. 고수는 빼 주세요.","cueKo":"우육면 한 그릇을 주문하고 고수는 빼 달라고 하세요.","spans":[{"item":"zh:我:o1","r":[[0,1]]},{"item":"zh:要:o2","r":[[1,2]]},{"item":"zh:一:o1","r":[[2,3]]},{"item":"zh:碗:o1","r":[[3,4]]},{"item":"zh:牛肉麵:o1","r":[[4,7]]},{"item":"zh:不:o1","r":[[8,9]]},{"item":"zh:要:o2","r":[[9,10]]},{"item":"zh:香菜:o1","r":[[10,12]]},{"item":"zh:我要…:o1","r":[[0,2]],"cue":"우육면 한 그릇을 달라고 주문하세요."},{"item":"zh:不要…:o1","r":[[8,10]],"cue":"고수는 넣지 말라고 하세요."}]},
+  {"id":"L5","sp":"A","text":"好，馬上來。","seg":["好","，","馬上","來","。"],"read":["hǎo","","mǎshàng","lái",""],"ko":"네, 금방 나갑니다.","cueKo":"알겠다고 하고 금방 가져다주겠다고 말하세요.","spans":[{"item":"zh:好:o1","r":[[0,1]]},{"item":"zh:馬上:o1","r":[[2,4]]},{"item":"zh:來:o1","r":[[4,5]]}]},
+  {"id":"L6","sp":"B","text":"老闆，買單。","seg":["老闆","，","買單","。"],"read":["lǎobǎn","","mǎidān",""],"ko":"사장님, 계산이요.","cueKo":"사장님을 불러 계산하겠다고 하세요.","spans":[{"item":"zh:老闆:o1","r":[[0,2]]},{"item":"zh:買單:o1","r":[[3,5]],"cue":"다 먹었습니다. 계산하겠다고 말하세요."}]},
+  {"id":"L7","sp":"A","text":"總共一百五十塊。","seg":["總共","一百五十","塊","。"],"read":["zǒnggòng","yìbǎi wǔshí","kuài",""],"ko":"모두 150원입니다.","cueKo":"모두 150원이라고 답하세요.","spans":[{"item":"zh:總共:o1","r":[[0,2]]},{"item":"zh:一百五十:o1","r":[[2,6]]},{"item":"zh:塊:o1","r":[[6,7]]}]}
+ ],
+ "items":[
+  {"id":"zh:你好:o1","kind":"expr","lemma":"你好","read":"nǐ hǎo","ko":"안녕하세요","rev":1},
+  {"id":"zh:要:o1","kind":"word","lemma":"要","read":"yào","ko":"~하려고 하다, ~하시겠어요","rev":1,"pos":"Vaux"},
+  {"id":"zh:要:o2","kind":"word","lemma":"要","read":"yào","ko":"원하다, ~으로 하겠다","rev":1,"pos":"V"},
+  {"id":"zh:什麼:o1","kind":"word","lemma":"什麼","read":"shénme","ko":"무엇","rev":1,"pos":"N"},
+  {"id":"zh:我:o1","kind":"word","lemma":"我","read":"wǒ","ko":"나, 저","rev":1,"pos":"N"},
+  {"id":"zh:一:o1","kind":"word","lemma":"一","read":"yī","ko":"하나, 1","rev":1,"pos":"Num","note":"4성 앞에서는 yí, 1·2·3성 앞에서는 yì로 읽음"},
+  {"id":"zh:還是:o1","kind":"word","lemma":"還是","read":"háishì","ko":"아니면(둘 가운데 하나를 물을 때)","rev":1,"pos":"Conj"},
+  {"id":"zh:塊:o1","kind":"word","lemma":"塊","read":"kuài","ko":"원(돈을 세는 말, 구어)","rev":1,"pos":"M"},
+  {"id":"zh:我要…:o1","kind":"pattern","lemma":"我要…","read":"wǒ yào …","ko":"…을 주세요(주문할 때)","rev":1},
+  {"id":"zh:…還是…？:o1","kind":"pattern","lemma":"…還是…？","read":"… háishì …?","ko":"…입니까, 아니면 …입니까?","rev":1},
+  {"id":"zh:好:o1","kind":"word","lemma":"好","read":"hǎo","ko":"네, 좋아요(알겠다는 대답)","rev":1,"pos":"Vs"},
+  {"id":"zh:內用:o1","kind":"word","lemma":"內用","read":"nèiyòng","ko":"가게에서 먹고 가다","rev":1,"pos":"V"},
+  {"id":"zh:外帶:o1","kind":"word","lemma":"外帶","read":"wàidài","ko":"포장해 가다","rev":1,"pos":"V"},
+  {"id":"zh:位:o1","kind":"word","lemma":"位","read":"wèi","ko":"분, 명(사람을 높여 세는 말)","rev":1,"pos":"M"},
+  {"id":"zh:這邊:o1","kind":"word","lemma":"這邊","read":"zhèbiān","ko":"이쪽, 여기","rev":1,"pos":"N"},
+  {"id":"zh:坐:o1","kind":"word","lemma":"坐","read":"zuò","ko":"앉다","rev":1,"pos":"V"},
+  {"id":"zh:吃:o1","kind":"word","lemma":"吃","read":"chī","ko":"먹다","rev":1,"pos":"V"},
+  {"id":"zh:碗:o1","kind":"word","lemma":"碗","read":"wǎn","ko":"그릇(그릇에 담긴 것을 세는 말)","rev":1,"pos":"M"},
+  {"id":"zh:牛肉麵:o1","kind":"word","lemma":"牛肉麵","read":"niúròumiàn","ko":"우육면(소고기 국수)","rev":1,"pos":"N"},
+  {"id":"zh:不:o1","kind":"word","lemma":"不","read":"bù","ko":"안, …않다","rev":1,"pos":"Adv","note":"4성 앞에서는 bú로 읽음"},
+  {"id":"zh:香菜:o1","kind":"word","lemma":"香菜","read":"xiāngcài","ko":"고수","rev":1,"pos":"N"},
+  {"id":"zh:馬上:o1","kind":"word","lemma":"馬上","read":"mǎshàng","ko":"곧, 금방","rev":1,"pos":"Adv"},
+  {"id":"zh:來:o1","kind":"word","lemma":"來","read":"lái","ko":"오다","rev":1,"pos":"V","note":"馬上來는 주문한 것을 금방 가져다준다는 가게 말"},
+  {"id":"zh:老闆:o1","kind":"word","lemma":"老闆","read":"lǎobǎn","ko":"사장님(가게 주인)","rev":1,"pos":"N"},
+  {"id":"zh:買單:o1","kind":"expr","lemma":"買單","read":"mǎidān","ko":"계산이요, 계산할게요","rev":1},
+  {"id":"zh:總共:o1","kind":"word","lemma":"總共","read":"zǒnggòng","ko":"모두, 합해서","rev":1,"pos":"Adv"},
+  {"id":"zh:一百五十:o1","kind":"word","lemma":"一百五十","read":"yìbǎi wǔshí","ko":"백오십, 150","rev":1,"pos":"Num"},
+  {"id":"zh:不要…:o1","kind":"pattern","lemma":"不要…","read":"bú yào …","ko":"…은 빼 주세요, …은 넣지 마세요","rev":1}
+ ],
+ "questions":[
+  {"id":"Q1","qKo":"손님은 어디에서 먹습니까?","options":["가게에서 먹는다","포장해서 가져간다","배달을 시킨다"],"answer":0},
+  {"id":"Q2","qKo":"손님이 빼 달라고 한 것은 무엇입니까?","options":["파","고추","고수"],"answer":2},
+  {"id":"Q3","qKo":"모두 얼마입니까?","options":["105원","150원","500원"],"answer":1}
+ ],
+ "tryouts":[
+  {"id":"T1","when":"now","promptKo":"우육면 한 그릇을 포장으로 주문하세요.","give":[],"model":{"text":"我要一碗牛肉麵，外帶。","seg":["我","要","一","碗","牛肉麵","，","外帶","。"],"read":["wǒ","yào","yì","wǎn","niúròumiàn","","wàidài",""],"ko":"우육면 한 그릇 주세요. 포장이요."},"items":["zh:我要…:o1"]},
+  {"id":"T2","when":"now","promptKo":"우육면 한 그릇을 시키면서 맵지 않게 해 달라고 하세요.","give":[{"text":"辣","read":"là","ko":"맵다"}],"model":{"text":"一碗牛肉麵，不要辣。","seg":["一","碗","牛肉麵","，","不","要","辣","。"],"read":["yì","wǎn","niúròumiàn","","bú","yào","là",""],"ko":"우육면 한 그릇이요. 안 맵게 해 주세요."},"items":["zh:不要…:o1"]},
+  {"id":"T3","when":"d3","promptKo":"식당 주인입니다. 큰 그릇과 작은 그릇 가운데 무엇으로 할지 손님에게 물어보세요.","give":[],"model":{"text":"要大碗還是小碗？","seg":["要","大","碗","還是","小","碗","？"],"read":["yào","dà","wǎn","háishì","xiǎo","wǎn",""],"ko":"큰 그릇으로 하시겠어요, 작은 그릇으로 하시겠어요?"},"items":["zh:…還是…？:o1"]},
+  {"id":"T4","when":"d14","promptKo":"다 먹었습니다. 사장님을 불러 계산하겠다고 하고, 모두 얼마인지 물어보세요.","give":[],"model":{"text":"老闆，買單。總共多少錢？","seg":["老闆","，","買單","。","總共","多少","錢","？"],"read":["lǎobǎn","","mǎidān","","zǒnggòng","duōshǎo","qián",""],"ko":"사장님, 계산이요. 모두 얼마예요?"},"items":["zh:買單:o1"]}
+ ],
+ "variants":[
+  {"id":"v:zh:外帶:o1:01","item":"zh:外帶:o1","text":"一杯珍珠奶茶，外帶。","seg":["一","杯","珍珠奶茶","，","外帶","。"],"read":["yì","bēi","zhēnzhū nǎichá","","wàidài",""],"ko":"버블티 한 잔, 포장이요.","r":[[7,9]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:位:o1:01","item":"zh:位:o1","text":"請問幾位？","seg":["請問","幾","位","？"],"read":["qǐngwèn","jǐ","wèi",""],"ko":"몇 분이세요?","r":[[3,4]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:這邊:o1:01","item":"zh:這邊:o1","text":"在這邊上車。","seg":["在","這邊","上車","。"],"read":["zài","zhèbiān","shàngchē",""],"ko":"이쪽에서 타세요.","r":[[1,3]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:坐:o1:01","item":"zh:坐:o1","text":"你坐這邊。","seg":["你","坐","這邊","。"],"read":["nǐ","zuò","zhèbiān",""],"ko":"이쪽에 앉으세요.","r":[[1,2]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:吃:o1:01","item":"zh:吃:o1","text":"我要吃牛肉麵。","seg":["我","要","吃","牛肉麵","。"],"read":["wǒ","yào","chī","niúròumiàn",""],"ko":"저는 우육면 먹을래요.","r":[[2,3]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:碗:o1:01","item":"zh:碗:o1","text":"一碗多少錢？","seg":["一","碗","多少","錢","？"],"read":["yì","wǎn","duōshǎo","qián",""],"ko":"한 그릇에 얼마예요?","r":[[1,2]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:牛肉麵:o1:01","item":"zh:牛肉麵:o1","text":"老闆，兩碗牛肉麵，外帶。","seg":["老闆","，","兩","碗","牛肉麵","，","外帶","。"],"read":["lǎobǎn","","liǎng","wǎn","niúròumiàn","","wàidài",""],"ko":"사장님, 우육면 두 그릇 포장이요.","r":[[5,8]],"give":[{"text":"兩","read":"liǎng","ko":"둘(수량)"}],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:不:o1:01","item":"zh:不:o1","text":"我不是老師。","seg":["我","不","是","老師","。"],"read":["wǒ","bú","shì","lǎoshī",""],"ko":"저는 선생님이 아니에요.","r":[[1,2]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:香菜:o1:01","item":"zh:香菜:o1","text":"我不吃香菜。","seg":["我","不","吃","香菜","。"],"read":["wǒ","bù","chī","xiāngcài",""],"ko":"저는 고수를 안 먹어요.","r":[[3,5]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:馬上:o1:01","item":"zh:馬上:o1","text":"我馬上去。","seg":["我","馬上","去","。"],"read":["wǒ","mǎshàng","qù",""],"ko":"금방 갈게요.","r":[[1,3]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:來:o1:01","item":"zh:來:o1","text":"老闆馬上來。","seg":["老闆","馬上","來","。"],"read":["lǎobǎn","mǎshàng","lái",""],"ko":"사장님이 금방 오세요.","r":[[4,5]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:老闆:o1:01","item":"zh:老闆:o1","text":"老闆，多少錢？","seg":["老闆","，","多少","錢","？"],"read":["lǎobǎn","","duōshǎo","qián",""],"ko":"사장님, 얼마예요?","r":[[0,2]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:買單:o1:01","item":"zh:買單:o1","text":"在哪裡買單？","seg":["在","哪裡","買單","？"],"read":["zài","nǎlǐ","mǎidān",""],"ko":"어디에서 계산해요?","cueKo":"계산을 어디에서 하는지 물어보세요.","r":[[3,5]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:總共:o1:01","item":"zh:總共:o1","text":"總共多少錢？","seg":["總共","多少","錢","？"],"read":["zǒnggòng","duōshǎo","qián",""],"ko":"모두 얼마예요?","r":[[0,2]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:一百五十:o1:01","item":"zh:一百五十:o1","text":"一碗牛肉麵一百五十塊。","seg":["一","碗","牛肉麵","一百五十","塊","。"],"read":["yì","wǎn","niúròumiàn","yìbǎi wǔshí","kuài",""],"ko":"우육면 한 그릇에 150원이에요.","r":[[5,9]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:不要…:o1:01","item":"zh:不要…:o1","text":"不要香菜，謝謝。","seg":["不","要","香菜","，","謝謝","。"],"read":["bú","yào","xiāngcài","","xièxie",""],"ko":"고수는 빼 주세요. 감사합니다.","cueKo":"음식이 나오기 전에, 고수는 넣지 말라고 짧게 말하고 고맙다고 덧붙이세요.","r":[[0,2]],"give":[],"origin":"maker","checked":"machine"}
+ ]
+}
