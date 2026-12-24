@@ -1,6 +1,7 @@
 // 표현장: 필터, 검색, 자세히, 복습에 넣고 빼기.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { audit } from './lib/audit.mjs';
 import { LIMIT, reopen, use } from './lib/day.mjs';
 import { rowsIn } from './lib/harness.mjs';
 import { firstRun, press } from './lib/learner.mjs';
@@ -143,4 +144,26 @@ test('200줄이 넘으면 보이는 줄만 그린다', LIMIT, async () => {
   await page.locator('.frame-main').evaluate((el) => { el.scrollTop = el.scrollHeight; });
   await page.getByText('글자 599').waitFor();
   assert.ok(await rows(page).count() < 60);
+});
+
+test('놓친 표현: 뜻을 봤지만 2주 동안 복습에 오지 못한 것을 모아 보고, 하나씩 또는 한 번에 되돌린다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  const lost = ['zh:你好:o1', 'zh:請問:o1', 'zh:喝:o1'];
+  await restore(page, await history({ days: 2, edit: (s) => {
+    s.cards = s.cards.filter((c) => !lost.includes(c.itemId));
+    s.marks = lost.map((itemId) => ({ itemId, at: 1, lost: [{ day: dayOf('2026-12-23'), dir: 'listen', ref: 'zh.d.orig-0001/L1' }] }));
+  } }));
+  await notebook(page);
+  await quick(page, '놓친 표현').tap();
+  assert.equal(await numberIn(quick(page, '놓친 표현')), 3);
+  assert.equal(await rows(page).count(), 3);
+  await audit(page, '놓친 표현');
+  await page.getByRole('button', { name: '你好 되돌리기' }).tap();
+  assert.equal(await rows(page).count(), 2);
+  await press(page, '모두 되돌리기 2');
+  await page.getByText('해당 표현 없음').waitFor();
+  await press(page, '전체 보기');
+  for (const word of ['你好', '請問', '喝']) assert.equal(await page.locator('.nb-row', { hasText: word }).first().locator('.nb-when').textContent(), '대기');
+  assert.equal(await quick(page, '놓친 표현').count(), 0);
 });

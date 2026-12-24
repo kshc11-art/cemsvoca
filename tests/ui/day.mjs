@@ -4,7 +4,7 @@ import test from 'node:test';
 import { LIMIT, reopen, use } from './lib/day.mjs';
 import { rowsIn, setTime } from './lib/harness.mjs';
 import { finishDay, firstRun, lookAll, press, step, where } from './lib/learner.mjs';
-import { dayOf } from './lib/seed.mjs';
+import { dayOf, history, restore } from './lib/seed.mjs';
 
 const kit = use();
 const TODAY = dayOf('2026-12-24');
@@ -98,4 +98,20 @@ test('여기까지를 누르면 그날을 마치고, 더 하기로 이어 간다
   assert.equal(await where(page), 'questions');
   await press(page, '홈으로');
   await page.getByRole('button', { name: '이어 하기' }).waitFor();
+});
+
+test('한 대화를 마치고 같은 날 다음 대화를 시작하면 홈과 영수증에 둘 다 나온다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await restore(page, await history({ days: 1 }));
+  assert.equal(await page.locator('.tag-title').textContent(), '買飲料');
+  assert.equal(await page.locator('.tag-also').textContent(), '第一次見面', '시간이 남으면 이어서 시작할 것');
+  await press(page, '오늘 시작');
+  await finishDay(page, { look: lookAll });
+  const talks = page.locator('.entry', { hasText: '완료' });
+  assert.deepEqual(await talks.locator('dt > span:first-child').allTextContents(), ['買飲料', '第一次見面']);
+  assert.match(await talks.nth(0).textContent(), /다시 듣기/);
+  assert.match(await talks.nth(1).textContent(), /처음 듣기/);
+  await press(page, '닫기');
+  assert.deepEqual([await page.locator('.tag-title').textContent(), await page.locator('.tag-also').textContent()], ['買飲料', '第一次見面']);
 });

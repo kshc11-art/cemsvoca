@@ -2,12 +2,12 @@
 import type { Pack, PackProgress, Range, Snapshot } from '../engine/index.ts';
 import { countWords } from '../engine/index.ts';
 
-/** found: 넣을 때 찾은 표현. picked: 뜻을 선택해 복습에 들어간 곳. unknown: 뜻 없이 표시만 한 곳 */
-export type Look = 'found' | 'picked' | 'unknown';
+/** met: 다른 글에서 이미 찾아본 말. found: 넣을 때 찾은 표현. picked: 이 글에서 뜻을 선택해 복습에 들어간 곳. unknown: 뜻 없이 표시만 한 곳 */
+export type Look = 'met' | 'found' | 'picked' | 'unknown';
 export type LineMark = { key: string; r: Range[]; look: Look };
 export type LinePiece = { from: number; to: number; text: string; look?: Look; key?: string; isOpen: boolean };
 
-const RANK: Record<Look, number> = { found: 1, unknown: 2, picked: 3 };
+const RANK: Record<Look, number> = { met: 1, found: 2, unknown: 3, picked: 4 };
 const covers = (r: Range[], from: number, to: number) => r.some(([a, b]) => a <= from && to <= b);
 
 /** 줄의 [from, to)를 표시가 같은 조각으로. 겹치면 선택한 것이 먼저다. 조각을 이으면 그대로 그 글이다 */

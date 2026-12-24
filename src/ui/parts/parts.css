@@ -269,6 +269,7 @@ html:not([data-text='large']) .leader > :is(b, small) { flex: none; white-space:
 /* 찾아 둔 표현은 차림표의 점선, 복습에 넣은 것은 실선 */
 .mark[data-look='found'] { text-decoration-style: dotted; text-decoration-color: color-mix(in srgb, var(--color-text-secondary) 85%, transparent); }
 .mark[data-look='picked'] { text-decoration-color: var(--color-accent-mid); text-decoration-thickness: 2px; }
+.mark[data-look='met'] { text-decoration-color: var(--color-border-emphasized); text-decoration-thickness: 1px; }
 .mark[data-look='unknown'] { text-decoration-style: dashed; text-decoration-color: var(--color-text-secondary); }
 .mark:not([data-look]) { text-decoration: none; }
 .mark[data-open] { background: var(--color-accent-muted); color: var(--color-on-accent-muted); box-shadow: 0 0 0 2px var(--color-accent-muted); border-radius: 3px; text-decoration-color: transparent; -webkit-box-decoration-break: clone; box-decoration-break: clone; }

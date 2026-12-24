@@ -6,13 +6,13 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { useAnnounce } from '@astryxdesign/core/hooks';
 import type { DayState, Lookup, Pack, Range, ReadStep, Sense } from '../../engine/index.ts';
 import { cardKey, wordsOf } from '../../engine/index.ts';
-import { type DayMove, useApp } from '../app.ts';
+import { type DayMove, useApp, useAppState } from '../app.ts';
 import { langName, langTag, num, titleTag } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
 import { nextNote } from '../parts/Gloss.tsx';
 import { PlayIcon, Slow, SoundNote } from '../parts/Turns.tsx';
-import { lastRead, type LineMark, markedPieces, savedPlace, savePlace } from '../reading.ts';
+import { lastRead, type LineMark, type Look, markedPieces, savedPlace, savePlace } from '../reading.ts';
 import { sound, soundTrouble, useSound } from '../sound.ts';
 import { StepTop } from './StepTop.tsx';
 
@@ -72,6 +72,7 @@ type PassageProps = { day: DayState; pack: Pack; rows: Row[]; send: Send; childr
 
 function Passage({ day, pack, rows, send, children, onLook }: PassageProps) {
   const app = useApp();
+  const { snapshot } = useAppState();
   const box = useRef<HTMLDivElement>(null);
   const [opened, setOpened] = useState<Opened | null>(null);
   const announce = useAnnounce();
@@ -88,15 +89,21 @@ function Passage({ day, pack, rows, send, children, onLook }: PassageProps) {
     return () => document.removeEventListener('click', onOut);
   }, [isOpened, close]);
 
+  // 전에 찾아봤지만 복습에 오지 못한 것도 '전에 찾아본 말'이다.
+  const lost = useMemo(() => new Set(snapshot.marks.filter((m) => m.lost?.length).map((m) => m.itemId)), [snapshot.marks]);
   const marks = useMemo(() => {
     const kinds = new Map(pack.items.map((it) => [it.id, it.kind]));
-    const isPicked = (id: string) => day.looked.includes(id) || day.cards[cardKey({ itemId: id, dir: 'read' })]?.srcRef?.startsWith(`${pack.id}/`) === true;
+    const lookOf = (id: string): Look | null => {
+      const card = day.cards[cardKey({ itemId: id, dir: 'read' })];
+      if (day.looked.includes(id) || card?.srcRef?.startsWith(`${pack.id}/`)) return 'picked';
+      return card || lost.has(id) ? 'met' : kinds.get(id) === 'expr' ? 'found' : null;
+    };
     const unknown = day.progress[pack.id]?.unknown ?? [];
     return pack.lines.map((line): LineMark[] => [
-      ...line.spans.flatMap((sp): LineMark[] => (isPicked(sp.item) ? [{ key: sp.item, r: sp.r, look: 'picked' }] : kinds.get(sp.item) === 'expr' ? [{ key: sp.item, r: sp.r, look: 'found' }] : [])),
+      ...line.spans.flatMap((sp): LineMark[] => { const look = lookOf(sp.item); return look ? [{ key: sp.item, r: sp.r, look }] : []; }),
       ...unknown.filter((u) => u.line === line.id).map((u): LineMark => ({ key: `?${u.r[0]}`, r: [u.r], look: 'unknown' })),
     ]);
-  }, [pack, day.looked, day.cards, day.progress]);
+  }, [pack, day.looked, day.cards, day.progress, lost]);
 
   const open = async (line: number, r: Range) => {
     if (opened && opened.line === line && opened.r.some(([a, b]) => a <= r[0] && r[1] <= b)) return close();
@@ -261,6 +268,7 @@ export function Read({ day, step, send, onLeave }: ReadProps) {
   const [isLooking, setLooking] = useState(false);
   const [minutes, setMinutes] = useState(() => Math.floor((place?.ms ?? 0) / 60_000));
   const [isOver, setOver] = useState(false);
+  const isFinished = useRef(false);
   const page = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLElement>(null);
   const main = () => page.current!.closest<HTMLElement>('.frame-main')!;
@@ -286,7 +294,7 @@ export function Read({ day, step, send, onLeave }: ReadProps) {
       const room = el.scrollHeight - el.clientHeight;
       if (bar.current) bar.current.style.transform = `scaleX(${room > 0 ? Math.min(1, el.scrollTop / room) : 1})`;
     };
-    const keep = () => savePlace({ id, ms: Math.round(clock.now()), at: el.scrollTop / Math.max(1, el.scrollHeight) });
+    const keep = () => !isFinished.current && savePlace({ id, ms: Math.round(clock.now()), at: el.scrollTop / Math.max(1, el.scrollHeight) });
     const tick = () => {
       setMinutes(Math.floor(clock.now() / 60_000));
       const { review, text, tryout } = day.record.secs;
@@ -306,9 +314,9 @@ export function Read({ day, step, send, onLeave }: ReadProps) {
   }, [id, clock, day]);
 
   const finish = (upTo?: number) => {
-    const activeMs = Math.round(clock.now());
-    send({ type: 'read', activeMs, upTo });
+    isFinished.current = true;
     savePlace(null);
+    send({ type: 'read', activeMs: Math.round(clock.now()), upTo });
   };
   const paras = useMemo(() => {
     const out: Row[] = [];
