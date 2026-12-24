@@ -1,8 +1,10 @@
 // 내 글 읽기의 규칙(0.4.0): 글을 나누고, 누른 자리의 기본형과 표현을 찾고, 뜻의 순서를 정하고, 긴 문장을 끊는다. 순수 함수다
-import type { Clock, DictEntry, Found, Item, Lang, LibEntry, Line, Lookup, Pack, Range, Sense, Snapshot, TextPlan, Variant } from './types.ts';
+import type { Changes, Clock, DictEntry, Found, Item, Lang, LibEntry, Line, Lookup, Pack, Range, Sense, Snapshot, TextPlan, Variant } from './types.ts';
+import { buildIndex } from './sentences.ts';
 import { libKey } from './libkeys.ts';
+import { GAP, countWords, lemmaKeys, phraseKeys, wordsOf } from './forms.ts';
 import { promote } from './decks.ts';
-import { startedPacks } from './plan.ts';
+import { emptyChanges, startedPacks } from './plan.ts';
 
 export const TEXT = {
   /** 글 한 편의 단어 수 상한, 받는 글의 범위 */
@@ -15,15 +17,16 @@ export const TEXT = {
   chunkPrep: 6,
   chunkSentences: 3,
   /** 떨어져 쓰인 구동사: 동사와 불변화사 사이의 단어 수 */
-  gap: 3,
+  gap: GAP,
   /** 뜻 풍선에 먼저 보이는 수 */
   senses: 3,
+  /** 예상 시간: 단어 하나에 0.45초(분당 133단어), 끊어 읽는 문장 하나에 25초. 이보다 빠른 속도(분당 600단어)는 재지 않은 것으로 본다 */
+  secsPerWord: 0.45,
+  chunkSecs: 25,
+  maxWpm: 600,
+  minWpm: 20,
 };
 
-const WORD = /[A-Za-z0-9]+(?:['\u2019-][A-Za-z0-9]+)*/g;
-export type Tok = { text: string; at: number; end: number };
-export const wordsOf = (text: string): Tok[] => [...text.matchAll(WORD)].map((m) => ({ text: m[0], at: m.index, end: m.index + m[0].length }));
-export const countWords = (text: string): number => text.match(WORD)?.length ?? 0;
 
 // ── 글 넣기 ────────────────────────────────────────────────
 
@@ -91,112 +94,6 @@ export function planText(text: string, title: string, s: Snapshot, c: Clock): Te
     };
   });
   return { packs, words };
-}
-
-// ── 기본형 찾기 ────────────────────────────────────────────
-
-/** 불규칙 활용: 꼴 → 기본형 */
-const IRREGULAR: Record<string, string> = Object.fromEntries(`
-am be|is be|are be|was be|were be|been be|being be|has have|had have|having have|does do|did do|done do|doing do|goes go|went go|gone go
-said say|made make|took take|taken take|came come|saw see|seen see|knew know|known know|got get|gotten get|gave give|given give|found find
-thought think|told tell|became become|left leave|felt feel|put put|brought bring|began begin|begun begin|kept keep|held hold|wrote write|written write
-stood stand|heard hear|let let|meant mean|set set|met meet|ran run|paid pay|sat sit|spoke speak|spoken speak|lay lie|lain lie|led lead|read read
-grew grow|grown grow|lost lose|fell fall|fallen fall|sent send|built build|understood understand|drew draw|drawn draw|broke break|broken break
-spent spend|cut cut|rose rise|risen rise|drove drive|driven drive|bought buy|wore wear|worn wear|chose choose|chosen choose|sought seek|threw throw|thrown throw
-caught catch|dealt deal|won win|forgot forget|forgotten forget|laid lay|sold sell|fought fight|bore bear|borne bear|born bear|taught teach|ate eat|eaten eat
-flew fly|flown fly|hung hang|struck strike|stricken strike|shook shake|shaken shake|rode ride|ridden ride|fed feed|shot shoot|drank drink|drunk drink
-hit hit|arose arise|arisen arise|froze freeze|frozen freeze|stole steal|stolen steal|swept sweep|slept sleep|woke wake|woken wake|sang sing|sung sing
-sank sink|sunk sink|bent bend|bound bind|bled bleed|blew blow|blown blow|bred breed|burnt burn|clung cling|crept creep|dug dig|dreamt dream|dwelt dwell
-fled flee|flung fling|forbade forbid|forbidden forbid|forgave forgive|forgiven forgive|ground grind|hid hide|hidden hide|knelt kneel|leapt leap|learnt learn
-lent lend|lit light|mistook mistake|mistaken mistake|overcame overcome|rang ring|rung ring|shone shine|shrank shrink|shrunk shrink|slid slide|sped speed
-spun spin|split split|spread spread|sprang spring|sprung spring|stuck stick|stung sting|strove strive|striven strive|swore swear|sworn swear|swam swim|swum swim
-swung swing|tore tear|torn tear|trod tread|trodden tread|undertook undertake|undertaken undertake|upheld uphold|withdrew withdraw|withdrawn withdraw|wept weep|wound wind|wove weave|woven weave
-men man|women woman|children child|people person|feet foot|teeth tooth|mice mouse|geese goose|lives life|wives wife|knives knife|leaves leaf|selves self|halves half|shelves shelf|wolves wolf|thieves thief
-criteria criterion|phenomena phenomenon|data datum|media medium|analyses analysis|crises crisis|theses thesis|hypotheses hypothesis|bases basis|indices index|matrices matrix
-better good|best good|worse bad|worst bad|further far|farther far|less little|least little|more much|most much
-`.trim().split(/[|\n]/).map((x) => x.trim().split(' ') as [string, string]));
-
-const VOWEL = /[aeiou]/;
-
-/**
- * 글의 꼴에서 기본형의 열쇠 후보. 앞의 것이 더 그럴듯하다: 불규칙 → 꼴 그대로 → 꼬리를 뗀 것.
- * 사전과 자료실에 있는 열쇠만 맞으므로 없는 말(bak, runn)이 섞여도 해가 없다
- */
-export function lemmaKeys(lang: Lang, word: string): string[] {
-  const w = libKey(lang, word.replace(/['\u2019]s$/i, ''));
-  if (lang !== 'en' || !w) return w ? [w] : [];
-  const out: string[] = [];
-  const add = (x: string) => {
-    if (x.length >= 2 && !out.includes(x)) out.push(x);
-  };
-  if (IRREGULAR[w]) add(IRREGULAR[w]);
-  add(w);
-  const strip = (tail: string, forms: (stem: string) => string[]) => {
-    if (w.length > tail.length + 1 && w.endsWith(tail)) for (const x of forms(w.slice(0, -tail.length))) add(x);
-  };
-  const undouble = (stem: string) => (stem.length > 2 && stem.at(-1) === stem.at(-2) && !VOWEL.test(stem.at(-1)!) ? [stem.slice(0, -1)] : []);
-  strip('ies', (s) => [`${s}y`, `${s}ie`]);
-  strip('ied', (s) => [`${s}y`]);
-  strip('ier', (s) => [`${s}y`]);
-  strip('iest', (s) => [`${s}y`]);
-  strip('ily', (s) => [`${s}y`]);
-  strip('es', (s) => [s, `${s}e`]);
-  strip('s', (s) => (s.endsWith('s') ? [] : [s]));
-  strip('ed', (s) => [s, `${s}e`, ...undouble(s)]);
-  strip('ing', (s) => [s, `${s}e`, ...undouble(s)]);
-  strip('er', (s) => [s, `${s}e`, ...undouble(s)]);
-  strip('est', (s) => [s, `${s}e`, ...undouble(s)]);
-  strip('ly', (s) => [s, `${s}le`]);
-  strip("n't", (s) => [s]);
-  return out;
-}
-
-const PARTICLES = new Set(['up', 'out', 'off', 'on', 'in', 'down', 'over', 'away', 'back', 'through', 'around', 'along', 'apart', 'aside', 'forward', 'together', 'about', 'across', 'by', 'into', 'onto', 'upon', 'round']);
-
-/**
- * 누른 자리가 든 여러 단어 표현의 열쇠 후보(긴 것부터). 2~6단어의 이은 말과, 떨어져 쓰인 구동사(사이 세 단어까지).
- * 표현의 첫 단어와 끝 단어는 활용을 허용한다
- */
-export function phraseKeys(lang: Lang, text: string, at: number): { key: string; r: Range[] }[] {
-  if (lang !== 'en') return [];
-  const toks = wordsOf(text);
-  const here = toks.findIndex((t) => at >= t.at && at < t.end);
-  if (here < 0) return [];
-  const low = toks.map((t) => libKey(lang, t.text));
-  const out: { key: string; r: Range[] }[] = [];
-  const seen = new Set<string>();
-  const add = (key: string, r: Range[]) => {
-    const id = `${key}|${r.join(';')}`;
-    if (!seen.has(id)) {
-      seen.add(id);
-      out.push({ key, r });
-    }
-  };
-  for (let n = 6; n >= 2; n--) {
-    for (let i = Math.max(0, here - n + 1); i <= here && i + n <= toks.length; i++) {
-      const r: Range[] = [[toks[i]!.at, toks[i + n - 1]!.end]];
-      const mid = low.slice(i + 1, i + n - 1);
-      for (const first of lemmaKeys(lang, toks[i]!.text).slice(0, 4)) {
-        for (const last of n > 1 ? [low[i + n - 1]!, ...lemmaKeys(lang, toks[i + n - 1]!.text).slice(0, 3)] : ['']) add([first, ...mid, last].join(' '), r);
-      }
-      add(low.slice(i, i + n).join(' '), r);
-    }
-  }
-  // 떨어진 구동사: 동사 … 불변화사
-  for (let i = Math.max(0, here - TEXT.gap - 1); i <= here; i++) {
-    for (let j = i + 2; j <= Math.min(toks.length - 1, i + TEXT.gap + 1); j++) {
-      if (j < here || !PARTICLES.has(low[j]!) || (i !== here && j !== here)) continue;
-      for (const verb of lemmaKeys(lang, toks[i]!.text).slice(0, 4)) add(`${verb} ${low[j]}`, [[toks[i]!.at, toks[i]!.end], [toks[j]!.at, toks[j]!.end]]);
-    }
-  }
-  return out;
-}
-
-/** 글 한 편의 모든 자리에서 나올 수 있는 표현의 열쇠. 저장 층이 이 열쇠로 자료실의 표현을 한 번에 찾는다 */
-export function phraseKeysOf(pack: Pack): string[] {
-  const out = new Set<string>();
-  for (const line of pack.lines) for (const t of wordsOf(line.text)) for (const k of phraseKeys(pack.lang, line.text, t.at)) out.add(k.key);
-  return [...out];
 }
 
 const overlap = (a: Range[], b: Range[]) => a.some((x) => b.some((y) => x[0] < y[1] && y[0] < x[1]));
@@ -306,13 +203,13 @@ export function lookup(pack: Pack, line: number, at: number, s: Snapshot, lib: L
   for (const list of mine.values()) for (const it of list) defs.set(it.id, it);
   for (const sp of pack.lines[line]!.spans) {
     const it = defs.get(sp.item);
-    if (it && within(here, sp.r)) push({ from: 'mine', lemma: it.lemma, ko: it.ko, kind: it.kind, r: sp.r, itemId: it.id });
+    if (it && within(here, sp.r)) push({ from: 'mine', lemma: it.lemma, ko: it.ko, kind: it.kind, r: sp.r, itemId: it.id, item: it });
   }
   const phrases = phraseKeys(pack.lang, text, at);
   const words = lemmaKeys(pack.lang, head.word);
   const cands: { key: string; r: Range[]; kind: 'expr' | 'word' }[] = [...phrases.map((k) => ({ ...k, kind: 'expr' as const })), ...words.map((key) => ({ key, r: here, kind: 'word' as const }))];
   // 2. 전에 선택한 뜻
-  for (const k of cands) for (const it of mine.get(k.key) ?? []) if ((it.kind === 'word') === (k.kind === 'word')) push({ from: 'mine', lemma: it.lemma, ko: it.ko, kind: it.kind, r: k.r, itemId: it.id });
+  for (const k of cands) for (const it of mine.get(k.key) ?? []) if ((it.kind === 'word') === (k.kind === 'word')) push({ from: 'mine', lemma: it.lemma, ko: it.ko, kind: it.kind, r: k.r, itemId: it.id, item: it });
   // 3. 자료실
   for (const k of cands) {
     for (const e of lib.filter((x) => x.key === k.key && (x.kind === 'word') === (k.kind === 'word')).sort((a, b) => (a.sense ?? 1) - (b.sense ?? 1))) {
@@ -324,10 +221,19 @@ export function lookup(pack: Pack, line: number, at: number, s: Snapshot, lib: L
   // -ly를 떼고 찾은 것은 바탕말의 뜻이다(quietly → quiet)
   const whole = libKey(pack.lang, head.word);
   const derived = (key: string, kind: 'expr' | 'word') => kind === 'word' && whole.endsWith('ly') && key !== whole;
-  for (const k of cands) for (const ko of byKey.get(k.key)?.ko ?? []) push({ from: derived(k.key, k.kind) ? 'dict-base' : 'dict', lemma: k.key, ko, kind: k.kind, r: k.r });
+  // 사전의 뜻이 항목이 될 때의 id: `en:<기본형>:d<사전에서의 순서>`. 그 id가 다른 뜻으로 쓰였으면 100씩 민다
+  const dictSense = (from: 'dict' | 'dict-base', key: string, kind: 'expr' | 'word', r: Range[]) => {
+    const e = byKey.get(key);
+    (e?.ko ?? []).forEach((ko, i) => {
+      let n = i + 1;
+      while (defs.get(`${pack.lang}:${key}:d${n}`) && defs.get(`${pack.lang}:${key}:d${n}`)!.ko !== ko) n += 100;
+      push({ from, lemma: key, ko, kind, r, newId: `${pack.lang}:${key}:d${n}`, ...(e?.band !== undefined ? { band: e.band } : {}) });
+    });
+  };
+  for (const k of cands) dictSense(derived(k.key, k.kind) ? 'dict-base' : 'dict', k.key, k.kind, k.r);
   for (const key of words) {
     const base = byKey.get(key)?.base;
-    for (const ko of (base ? byKey.get(base)?.ko : undefined) ?? []) push({ from: 'dict-base', lemma: base!, ko, kind: 'word', r: here });
+    if (base) dictSense('dict-base', base, 'word', here);
   }
   return { word: head.word, keys: head.keys, senses: all.slice(0, TEXT.senses), more: all.slice(TEXT.senses) };
 }
@@ -372,4 +278,48 @@ export function chunkLines(pack: Pack, looked: Set<string>): number[] {
     .slice(0, TEXT.chunkSentences)
     .map((x) => x.i)
     .sort((a, b) => a - b);
+}
+
+// ── 글 지우기 ──────────────────────────────────────────────
+
+/**
+ * 글 지우기(5.18): 글은 지워지고 만난 항목, 카드, 기록, 읽은 속도(진행 기록)는 남는다.
+ * 이 글에만 있던 항목은 묶음 밖으로 옮기고, 카드가 처음 만난 문장과 다른 문장이 없는 항목의 문장은 교체 문장으로 남긴다
+ */
+export function removeText(s: Snapshot, packId: string, _c: Clock): Changes {
+  const pack = s.packs.find((p) => p.id === packId);
+  if (!pack || pack.source.type !== 'pasted') return emptyChanges();
+  const others = s.packs.filter((p) => p.id !== packId);
+  const elsewhere = new Set([...others.flatMap((p) => p.items.map((it) => it.id)), ...s.items.map((it) => it.id)]);
+  const kept = new Set([...s.cards.map((c) => c.itemId), ...s.marks.map((m) => m.itemId)]);
+  const rest = buildIndex(others, s.variants, startedPacks(s), s.flags, s.items);
+  const items: Item[] = [];
+  const variants: Variant[] = [];
+  const cards = [];
+  const sentence = (itemId: string, lineId: string): string | undefined => {
+    const line = pack.lines.find((l) => l.id === lineId);
+    const span = line?.spans.find((sp) => sp.item === itemId);
+    if (!line || !span) return undefined;
+    const id = `v:${packId}/${lineId}:${itemId}`;
+    if (!variants.some((v) => v.id === id)) variants.push({ id, item: itemId, text: line.text, ko: line.ko, r: span.r, origin: 'user' });
+    return id;
+  };
+  for (const it of pack.items) {
+    const picked = it.by === 'dict' || it.by === 'user' || kept.has(it.id);
+    if (!picked) continue;
+    if (!elsewhere.has(it.id)) items.push({ ...it, lang: it.lang ?? pack.lang });
+    const first = pack.lines.find((l) => l.spans.some((sp) => sp.item === it.id));
+    if (first && !(rest.byItem[it.id] ?? []).length) sentence(it.id, first.id);
+  }
+  for (const c of s.cards) {
+    if (!c.srcRef?.startsWith(`${packId}/`)) continue;
+    const id = sentence(c.itemId, c.srcRef.slice(packId.length + 1));
+    if (id) cards.push({ ...c, srcRef: id });
+  }
+  // 빠진 후보가 가리키던 문장도 옮긴다
+  const marks = s.marks.flatMap((m) => {
+    if (!m.lost?.some((l) => l.ref?.startsWith(`${packId}/`))) return [];
+    return [{ ...m, lost: m.lost.map((l) => { const id = l.ref?.startsWith(`${packId}/`) ? sentence(m.itemId, l.ref.slice(packId.length + 1)) : undefined; return id ? { ...l, ref: id } : l; }) }];
+  });
+  return { ...emptyChanges(), cards, marks, items, variants, removedPacks: [packId] };
 }

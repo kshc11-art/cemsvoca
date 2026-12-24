@@ -1,6 +1,6 @@
-// 0.4.0의 창구: 내 글 읽기, 사전, 고치기, 모르는 단어(로드맵 6장 0.4.0). 아직 쓰는 코드가 없다.
+// 내 글 읽기와 사전(0.4.0), 고치기와 모르는 단어(0.5.0)의 창구(로드맵 6장).
 // 엔진, 저장과 자료, 화면이 이 형만 보고 서로 기다리지 않고 만든다. 만들어지면 규칙은 DESIGN으로 옮긴다
-import type { Card, Changes, Clock, Item, Lang, Mark, Pack, Range, Snapshot, Variant } from './types.ts';
+import type { Changes, Clock, Item, Lang, Mark, Pack, Range, Snapshot, Variant } from './types.ts';
 import type { LibEntry } from './libraryTypes.ts';
 
 // ── 글 넣기 ────────────────────────────────────────────────
@@ -23,7 +23,7 @@ export type Found = { line: string; r: Range[]; itemId?: string; entry?: LibEntr
 // ── 뜻 찾기 ────────────────────────────────────────────────
 
 /** 공개 사전의 한 낱말. ko는 보여 줄 순서대로. base: 파생형이 가리키는 바탕말 */
-export type DictEntry = { key: string; ko: string[]; base?: string };
+export type DictEntry = { key: string; ko: string[]; base?: string; /** 흔한 정도: 1 초급, 2 중급, 3 고급. 없으면 모름. 후보의 순서에 쓴다 */ band?: number };
 
 /** 누른 자리에서 보여 줄 뜻 하나. from: 내 것(묶음과 올라온 항목), 자료실, 사전, 바탕말의 사전 뜻 */
 export type Sense = {
@@ -33,8 +33,12 @@ export type Sense = {
   ko: string;
   kind: Item['kind'];
   r: Range[];
+  /** 내 것: 그 항목. 사전의 뜻: 선택하면 생길 항목의 id(newId) */
   itemId?: string;
+  item?: Item;
+  newId?: string;
   entry?: LibEntry;
+  band?: number;
 };
 
 /** 뜻 풍선에 보일 것: 표현이 먼저, 그 아래 단어. 세 개까지 보이고 나머지는 more */
@@ -46,30 +50,7 @@ export type DictStore = {
   dict(keys: string[]): Promise<DictEntry[]>;
 };
 
-// ── 읽기의 하루 ────────────────────────────────────────────
-
-/** 읽기 단계. READ 시간 재며 읽기, CHUNK 끊어 읽기, AGAIN 다시 읽기(써 보기의 몫) */
-export type ReadStage =
-  | { sec: 'text'; kind: 'READ'; pack: string }
-  | { sec: 'text'; kind: 'CHUNK'; pack: string }
-  | { sec: 'tryout'; kind: 'AGAIN'; pack: string };
-
-export type ReadStep =
-  /** para: 이어 읽을 문단. secs: 이 글에 이미 쓴 읽기 시간 */
-  | { kind: 'read'; pack: Pack; again: boolean; para: number; secs: number; lastWpm: number | null }
-  /** 끊어 읽을 문장(최대 3개)과 덩어리의 경계(글자 위치) */
-  | { kind: 'chunk'; pack: Pack; line: number; cuts: number[]; index: number; total: number };
-
-export type ReadEvent =
-  /** 뜻을 고름: 그 뜻이 항목이 되고 그 문장과 함께 후보가 된다 */
-  | { type: 'pick'; line: number; sense: Sense }
-  /** 뜻을 직접 넣음. ko가 비면 표시만 남긴다(모르는 단어) */
-  | { type: 'gloss'; line: number; r: Range; lemma: string; ko: string }
-  /** 다 읽음. activeMs: 화면을 떠난 시간과 뜻을 보던 시간을 뺀 읽기 시간 */
-  | { type: 'read'; activeMs: number; para: number }
-  /** 끊는 자리를 옮김 */
-  | { type: 'cut'; line: number; cuts: number[] }
-  | { type: 'next' };
+// 읽기의 하루: 단계는 Stage(READ, CHUNK, again), 화면은 ReadStep, 사건은 DayEvent의 pick, gloss, read, next(dayTypes.ts)
 
 // ── 고치기 ────────────────────────────────────────────────
 
@@ -91,7 +72,7 @@ export type Unknown = { lang: Lang; word: string; key: string; packId: string; l
 
 export type AnswerPlan = { found: { key: string; word: string; ko: string }[]; missing: string[]; extra: string[] };
 
-// ── 엔진이 내보낼 함수(0.4.0에서 만든다) ───────────────────
+// ── 엔진이 내보낼 함수(planText~removeText는 0.4.0, fixItem부터는 0.5.0) ──
 
 export type ReadingEngine = {
   /** 글을 문단, 문장으로 나누고 600단어 이하의 초안 묶음으로 */
@@ -123,8 +104,3 @@ export type ReadingEngine = {
   applyAnswer(s: Snapshot, plan: AnswerPlan, c: Clock): Changes;
 };
 
-/** 새 카드와 낱말 확인이 그날 어느 덱의 것인지(로드맵 6장 0.4.0의 '하루의 균형') */
-export type DeckOfDay = (s: Snapshot, course: string | null, day: number) => string | undefined;
-
-/** 카드의 문장에 든 읽기 표시가 맞는지 등은 화면이 정한다. 엔진은 Card의 방향만 본다 */
-export type ReadCard = Card & { dir: 'read' };

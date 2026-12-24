@@ -145,10 +145,10 @@ export type Card = CardKey & {
 };
 
 /** 북마크, 메모(200자), 묶음의 항목에 붙인 속성(묶음을 다시 가져와도 남는다) */
-export type Mark = { itemId: string; star?: boolean; note?: string; attrs?: Record<string, AttrValue>; at: number; /** 고친 뜻, 읽기, 예문(0.4.0) */ fix?: Fix };
+export type Mark = { itemId: string; star?: boolean; note?: string; attrs?: Record<string, AttrValue>; at: number; /** 고친 뜻, 읽기, 예문(0.5.0) */ fix?: Fix; /** 뜻을 찾아봤지만 14학습일 동안 카드가 되지 못해 빠진 후보(5.9) */ lost?: { day: number; dir: Dir; ref?: string }[] };
 
 /** D1~D5는 5.7의 단계, R2·R1은 역할 말하기(둘째·첫째 화자), NOW는 새 상황 */
-export type PackStep = 'D1' | 'D2' | 'D3' | 'R2' | 'D4' | 'D5' | 'R1' | 'NOW' | 'END';
+export type PackStep = 'D1' | 'D2' | 'D3' | 'R2' | 'D4' | 'D5' | 'R1' | 'NOW' | 'END' | 'READ' | 'CHUNK';
 
 export type PackProgress = {
   packId: string;
@@ -171,6 +171,13 @@ export type PackProgress = {
   tokens: number;
   wpm: number[];
   marked: Range[];
+  /** 읽기(0.4.0): 뜻을 넣지 않고 표시만 한 곳, 첫 뜻이 아닌 뜻을 선택한 횟수, 단어 수 */
+  unknown?: { line: string; r: Range; word: string }[];
+  notFirst?: number;
+  words?: number;
+  /** 읽다 멈춘 글: 다음에 이어 읽을 문단. 끊어 읽을 문장(줄의 번호, 다 읽었을 때 정한다) */
+  para?: number;
+  chunks?: number[];
   tryouts: Record<string, { day: number; result: 'stuck' | 'other' | 'ok' }>;
   roles: Record<string, { day: number; ok: number; stuck: number }>;
 };
