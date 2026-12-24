@@ -12,7 +12,7 @@ export type AttrBy = 'source' | 'calc' | 'user' | 'guess' | 'ai';
 export type AttrValue = { v: string; by: AttrBy; src?: string };
 
 /** 덱에 들어가는 예문. ai: AI가 쓴 예문(화면에 표시) */
-export type LibExample = { text: string; ko?: string; ai?: boolean; bad?: boolean };
+export type LibExample = { text: string; ko?: string; ai?: boolean; bad?: boolean; /** 예문 속 기본형의 자리. 없으면 엔진이 찾는다 */ at?: [number, number] };
 
 /** not: 빼는 토막(예: `tw:other`). sure: 확인된 값(AttrBy의 source, calc, user)만 조건에 맞는 것으로 본다 */
 export type DeckQuery = { lang: Lang; sheet?: string[]; kind?: Item['kind'][]; attrs?: Record<string, string[]>; upload?: string[]; not?: string[]; sure?: boolean };
