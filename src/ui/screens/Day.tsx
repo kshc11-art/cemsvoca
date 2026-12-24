@@ -1,9 +1,10 @@
 // 하루: 엔진이 준 단계를 그리고 사건을 돌려준다.
 import { useEffect, useMemo, useState } from 'react';
-import { stepOf } from '../../engine/index.ts';
 import { keepAwake } from '../../device/index.ts';
-import { type DayMove, useApp, useAppState } from '../app.ts';
+import { type DayMove, screenOf, useApp, useAppState } from '../app.ts';
+import { isAiSentence } from '../attrs.ts';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
+import { Check } from './Check.tsx';
 import { Done } from './Done.tsx';
 import { Lines } from './Lines.tsx';
 import { Listen } from './Listen.tsx';
@@ -18,7 +19,7 @@ export function Day() {
   const { day, snapshot } = useAppState();
   const [more, setMore] = useState<string | null>(null);
   useEffect(() => keepAwake(), []);
-  const step = useMemo(() => (day ? stepOf(day) : null), [day]);
+  const step = useMemo(() => (day ? screenOf(day) : null), [day]);
   if (!day || !step) return null;
 
   const send = (e: DayMove) => app.move(day.seq, e);
@@ -27,11 +28,13 @@ export function Day() {
   const next = () => send({ type: 'next' });
 
   switch (step.kind) {
+    case 'check':
+      return <Check key={key} day={day} step={step} onAnswer={(known) => send({ type: 'check', known })} onLeave={onLeave} />;
     case 'review':
       return (
         <>
           <Review
-            key={key} mode="day" screen={step.screen} index={step.index} total={step.total} today={day.day} items={day.items} cards={day.cards}
+            key={key} mode="day" screen={step.screen} index={step.index} total={step.total} today={day.day} items={day.items} cards={day.cards} isAi={isAiSentence(snapshot, step.screen.sentence.ref)}
             onRecognise={(missed, replayed, t) => send({ type: 'review', missed, replayed, ...t })}
             onProduce={(result, t) => send({ type: 'produce', result, ...t })}
             onLookup={(itemId, pos) => send({ type: 'lookup', itemId, pos, line: 0 })}

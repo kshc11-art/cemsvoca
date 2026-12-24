@@ -3,9 +3,9 @@ import { checkFile, checkPack } from '../engine/index.ts';
 import type { CheckError, Item, Lang, Pack } from '../engine/index.ts';
 import { ask } from './db.ts';
 
-/** 저장소의 항목에는 색인에 쓰는 언어가 붙는다 */
+/** 저장소의 항목에는 색인에 쓰는 언어가 붙는다. 엔진에는 자료실에서 올라온 항목의 것만 넘긴다 */
 export type ItemRow = Item & { lang: Lang };
-export const itemOf = ({ lang: _lang, ...item }: ItemRow): Item => item;
+export const itemOf = ({ lang, ...item }: ItemRow): Item => (item.by === 'library' ? { ...item, lang } : item);
 
 export type PackReport = {
   /** 파일에서 읽지 못했으면 null */

@@ -24,6 +24,9 @@ export function applyChanges(s: Snapshot, ch: Changes): Snapshot {
     days: put(s.days, ch.day ? [ch.day] : [], (r) => r.day),
     flags: put(s.flags, ch.flags, (f) => f.sentenceRef),
     marks: put(s.marks, ch.marks, (m) => m.itemId),
+    items: put(s.items, ch.items ?? [], (it) => it.id),
+    variants: put(s.variants, ch.variants ?? [], (v) => v.id),
+    decks: put(s.decks ?? [], ch.decks ?? [], (d) => d.id).filter((d) => !ch.removedDecks?.includes(d.id)),
     settings: { ...s.settings, ...ch.settings },
   };
 }

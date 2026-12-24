@@ -1,4 +1,6 @@
-import type { Card, Changes, Clock, Dir, Facets, Filter, Item, LogEntry, Mark, Pack, Row, Snapshot, Status } from './types.ts';
+import type { AttrValue, Card, Changes, Clock, Dir, Facets, Filter, Item, LogEntry, Mark, Pack, Row, Snapshot, Status } from './types.ts';
+import { isLib, libCandidate, naturalDir } from './decks.ts';
+import { isSure, matchTags } from './libkeys.ts';
 import { isDue, nextDay } from './memory.ts';
 import { cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
@@ -11,8 +13,9 @@ const NOTE_MAX = 200;
 /** 카드 하나의 상태(5.16) */
 export function statusOf(card: Card | undefined, today: number, usable = true): Status {
   if (!card) return 'none';
-  // 쓸 문장이 남지 않은 카드는 저장된 상태와 관계없이 보류로 보인다(6.4)
-  if (card.status === 'suspended' || !usable) return 'held';
+  // 쓸 문장이 남지 않은 카드는 저장된 상태와 관계없이 그렇게 보인다. 보류를 풀어도 물을 것이 없다
+  if (!usable) return 'empty';
+  if (card.status === 'suspended') return 'held';
   if (card.status === 'candidate') return 'waiting';
   if (isDue(card, today)) return 'due';
   const s = card.s ?? 0;
@@ -21,7 +24,7 @@ export function statusOf(card: Card | undefined, today: number, usable = true): 
 }
 
 // 대표 상태: 손이 먼저 가야 하는 것부터
-const RANK: Status[] = ['due', 'weak', 'waiting', 'learning', 'stable', 'held', 'none'];
+const RANK: Status[] = ['due', 'weak', 'waiting', 'learning', 'stable', 'held', 'empty', 'none'];
 
 /** 성조와 띄어쓰기 없이도 찾게 한다. ü는 u로도 v로도 찾는다 */
 export function fold(text: string): string {
@@ -47,15 +50,28 @@ function metItems(s: Snapshot): Map<string, Met> {
       } else out.set(item.id, { item, packs: [pack], metDay: day });
     }
   }
+  // 자료실에서 올라온 항목(5.17). 묶음의 항목으로 합쳐진 것은 그 항목으로 보인다
+  for (const item of s.items) {
+    if (isLib(item) && !item.aliasOf && !out.has(item.id)) out.set(item.id, { item, packs: [], metDay: item.met ?? 0 });
+  }
   return out;
 }
+
+/** 항목의 속성: 묶음이 준 급수, 올라올 때의 속성, 묶음의 항목에 붙인 속성의 순서로 뒤의 것이 이긴다 */
+export function attrsOf(item: Item, mark?: Mark): Record<string, AttrValue> {
+  const out: Record<string, AttrValue> = {};
+  for (const [k, v] of Object.entries(item.exam ?? {})) if (v !== undefined && v !== null) out[k] = { v: String(v), by: 'source' };
+  return { ...out, ...item.attrs, ...mark?.attrs };
+}
+
+const valuesOf = (a: AttrValue | undefined, sure: boolean | undefined): string[] => (!a || (sure && !isSure(a.by)) ? ['none'] : a.v.split('|'));
 
 function examTags(item: Item): string[] {
   const tags = Object.entries(item.exam ?? {}).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => `${k}:${v}`);
   return tags.length ? tags : ['none'];
 }
 
-type Ctx = { row: Row; met: Met };
+type Ctx = { row: Row; met: Met; attrs: Record<string, AttrValue> };
 const any = <T>(want: T[] | undefined, have: T[]) => !want?.length || have.some((x) => want.includes(x));
 
 /**
@@ -74,6 +90,7 @@ const GROUPS: ((f: Filter, x: Ctx, today: number) => boolean)[] = [
   (f, { met }) => any(f.packs, met.packs.map((p) => p.id)),
   (f, { met }) => any(f.level, met.packs.map((p) => p.level)),
   (f, { row }) => any(f.exam, examTags(row.item)),
+  (f, { attrs }) => Object.entries(f.attrs ?? {}).every(([name, want]) => any(want, valuesOf(attrs[name], f.sure))),
   (f, { row }) => !f.star || row.star,
   (f, { row }) => !f.noted || row.note !== undefined,
   (f, { row }, today) => f.recent !== 'met' || today - row.metDay < RECENT_DAYS,
@@ -91,7 +108,7 @@ function rowsOf(s: Snapshot, recent: LogEntry[], today: number): Ctx[] {
   const missed = new Map<string, number>();
   for (const e of recent) if (e.grade === 1) missed.set(e.itemId, Math.max(missed.get(e.itemId) ?? -Infinity, e.day));
   const order: Dir[] = ['listen', 'read', 'produce'];
-  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags);
+  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags, s.items);
   return [...metItems(s).values()].map((met) => {
     const own = (cards.get(met.item.id) ?? []).sort((a, b) => order.indexOf(a.dir) - order.indexOf(b.dir));
     const list = own.map((c) => {
@@ -105,9 +122,25 @@ function rowsOf(s: Snapshot, recent: LogEntry[], today: number): Ctx[] {
       item: met.item, status, cards: list, nextDay: days.length ? Math.min(...days) : undefined,
       star: mark?.star === true, note: mark?.note || undefined, metDay: met.metDay, missedDay: missed.get(met.item.id), hideKo: status === 'due',
     };
-    return { row, met };
+    return { row, met, attrs: attrsOf(met.item, mark) };
   });
 }
+
+/** 덱으로 좁히기: 필터 덱은 그 필터, 낱말 덱은 조건에 맞는 올라온 항목, 글·대화 덱은 그 묶음들의 항목 */
+function inDeck(s: Snapshot, f: Filter, x: Ctx, today: number): boolean {
+  const deck = f.deck === undefined ? undefined : (s.decks ?? []).find((d) => d.id === f.deck);
+  if (!deck) return f.deck === undefined;
+  if (deck.kind === 'filter') return GROUPS.every((g) => g(deck.filter ?? {}, x, today));
+  if (deck.kind === 'words') {
+    if (!deck.query) return false;
+    // 묶음의 항목으로 합쳐진 낱말은 그 묶음의 항목으로 보인다
+    const q = deck.query;
+    return (isLib(x.met.item) && matchTags(x.met.item.tags ?? [], q)) || s.items.some((it) => it.aliasOf === x.met.item.id && isLib(it) && matchTags(it.tags ?? [], q));
+  }
+  return x.met.packs.some((p) => (deck.packIds ? deck.packIds.includes(p.id) : courseOf(p) === deck.course));
+}
+
+const passes = (s: Snapshot, f: Filter, x: Ctx, today: number): boolean => GROUPS.every((g) => g(f, x, today)) && inDeck(s, f, x, today);
 
 const byId = (a: Row, b: Row) => (a.item.id < b.item.id ? -1 : a.item.id > b.item.id ? 1 : 0);
 
@@ -119,7 +152,17 @@ export function notebook(s: Snapshot, recent: LogEntry[], f: Filter, sort: 'due'
 } {
   const today = todayOf(s, c);
   const all = rowsOf(s, recent, today);
-  const rows = all.filter((x) => GROUPS.every((g) => g(f, x, today))).map((x) => x.row);
+  const rows = all.filter((x) => passes(s, f, x, today)).map((x) => x.row);
+  const attrs: NonNullable<Facets['attrs']> = {};
+  for (const x of all) {
+    for (const [name, a] of Object.entries(x.attrs)) {
+      for (const v of a.v.split('|')) {
+        const n = ((attrs[name] ??= {})[v] ??= { all: 0, sure: 0 });
+        n.all++;
+        if (isSure(a.by)) n.sure++;
+      }
+    }
+  }
   rows.sort(sort === 'due' ? (a, b) => (a.nextDay ?? Infinity) - (b.nextDay ?? Infinity) || byId(a, b) : (a, b) => b.metDay - a.metDay || byId(a, b));
   const has = (st: Status) => all.filter((x) => x.row.cards.some((k) => k.status === st)).length;
   const packs = new Map<string, { id: string; title: string; n: number }>();
@@ -133,20 +176,21 @@ export function notebook(s: Snapshot, recent: LogEntry[], f: Filter, sort: 'due'
       levels: uniq(all.flatMap((x) => x.met.packs.map((p) => p.level))),
       exams: uniq(all.flatMap((x) => examTags(x.row.item))),
       courses: uniq(all.flatMap((x) => x.met.packs.map(courseOf))),
+      attrs,
     },
   };
 }
 
 export function notebookCounts(s: Snapshot, today: number): { all: number; due: number } {
   const met = metItems(s);
-  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags);
+  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags, s.items);
   return { all: met.size, due: new Set(cardsOn(s, today).filter((c) => isDue(c, today) && met.has(c.itemId) && hasSentence(c, index)).map((c) => c.itemId)).size };
 }
 
 /** 필터에 맞는 항목과 그 카드(연습의 대상) */
 export function selection(s: Snapshot, recent: LogEntry[], f: Filter, today: number): { rows: Row[]; packOf: Map<string, Pack> } {
-  const all = rowsOf(s, recent, today).filter((x) => GROUPS.every((g) => g(f, x, today)));
-  return { rows: all.map((x) => x.row), packOf: new Map(all.map((x) => [x.row.item.id, x.met.packs[0]!])) };
+  const all = rowsOf(s, recent, today).filter((x) => passes(s, f, x, today));
+  return { rows: all.map((x) => x.row), packOf: new Map(all.flatMap((x) => (x.met.packs[0] ? [[x.row.item.id, x.met.packs[0]] as const] : []))) };
 }
 
 const changesOf = (part: Partial<Changes>): Changes => ({ ...emptyChanges(), ...part });
@@ -168,11 +212,18 @@ export function addToReview(s: Snapshot, itemIds: string[], c: Clock): Changes {
   for (const itemId of new Set(itemIds)) {
     const m = met.get(itemId);
     const pack = m?.packs[0];
+    if (m && !pack && m.item.lang) {
+      // 자료실에서 올라온 항목: 방향은 언어로, 처음 묻는 문장은 첫 예문
+      const dir = naturalDir(m.item.lang);
+      const first = s.variants.filter((v) => v.item === itemId).sort((a, b) => (a.id < b.id ? -1 : 1))[0];
+      if (first && !s.cards.some((k) => k.itemId === itemId)) cards.push(libCandidate(itemId, dir, today, first.id));
+      continue;
+    }
     if (!m || !pack) continue;
     const dir: Dir = pack.kind === 'reading' ? 'read' : 'listen';
     if (s.cards.some((k) => k.itemId === itemId && k.dir === dir)) continue;
     const line = pack.lines.find((l) => l.spans.some((sp) => sp.item === itemId));
-    cards.push({ itemId, dir, status: 'candidate', priority: 2, evidenceAt: [today], srcRef: line ? lineRef(pack.id, line.id) : undefined, reps: 0, lapses: 0, shown: {} });
+    cards.push({ itemId, dir, status: 'candidate', priority: 2, pinned: true, evidenceAt: [today], srcRef: line ? lineRef(pack.id, line.id) : undefined, reps: 0, lapses: 0, shown: {} });
   }
   return changesOf({ cards });
 }
@@ -190,6 +241,11 @@ export function resumeItem(s: Snapshot, itemId: string, c: Clock): Changes {
     return k.s === undefined ? { ...rest, status: 'candidate', priority: 2, evidenceAt: [today], lapses: 0 } : { ...rest, status: 'active', lapses: 0, dueDay: today + 1 };
   });
   return changesOf({ cards });
+}
+
+/** 문장 제외를 되돌림: 그 문장이 유일하던 카드는 저장된 상태 그대로 돌아온다 */
+export function unflag(s: Snapshot, sentenceRef: string): Changes {
+  return changesOf({ flags: s.flags.filter((f) => f.sentenceRef === sentenceRef && !f.resolved).map((f) => ({ ...f, resolved: true })) });
 }
 
 /** 표현장에서 뜻을 봄: 오늘 기한인 카드에만 남긴다. 그날의 '알았음'은 2로 계산된다 */

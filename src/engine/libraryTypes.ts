@@ -2,10 +2,20 @@
 import type { Filter } from './dayTypes.ts';
 import type { Item, Lang } from './types.ts';
 
-/** 속성 값과 출처. src: 공개 목록 이름, 파일 이름, 모델 이름 */
-export type AttrValue = { v: string; by: 'source' | 'user' | 'ai'; src?: string };
+/**
+ * 값의 출처. source: 공개 목록과 같은 값, calc: 공개 값에서 규칙으로 계산, user: 앱에서 직접 고친 값,
+ * guess: 파일에 있으나 근거 목록이 없는 값, ai: 앱이 AI로 추정한 값. 확인된 값은 source, calc, user다
+ */
+export type AttrBy = 'source' | 'calc' | 'user' | 'guess' | 'ai';
 
-export type DeckQuery = { lang: Lang; sheet?: string[]; kind?: Item['kind'][]; attrs?: Record<string, string[]>; upload?: string[] };
+/** 속성 값과 출처. src: 공개 목록 이름, 계산 규칙 이름, 파일 이름, 모델 이름 */
+export type AttrValue = { v: string; by: AttrBy; src?: string };
+
+/** 덱에 들어가는 예문. ai: AI가 쓴 예문(화면에 표시) */
+export type LibExample = { text: string; ko?: string; ai?: boolean; bad?: boolean; /** 예문 속 기본형의 자리. 없으면 엔진이 찾는다 */ at?: [number, number] };
+
+/** not: 빼는 토막(예: `tw:other`). sure: 확인된 값(AttrBy의 source, calc, user)만 조건에 맞는 것으로 본다 */
+export type DeckQuery = { lang: Lang; sheet?: string[]; kind?: Item['kind'][]; attrs?: Record<string, string[]>; upload?: string[]; not?: string[]; sure?: boolean };
 
 export type Deck = {
   id: string;
@@ -21,6 +31,8 @@ export type Deck = {
   query?: DeckQuery;
   sort?: ('file' | string)[];
   targetDay?: number;
+  /** 낱말 덱의 카드 방향. 없으면 영어 read, 중국어 listen */
+  dir?: 'listen' | 'read';
   /** filter */
   filter?: Filter;
 };
@@ -38,17 +50,31 @@ export type LibEntry = {
   ko: string;
   pos?: string;
   note?: string;
-  /** 출처는 Upload.sheets의 cols에 열 단위로 있다 */
+  /** 값. 출처는 by에 값마다 있고, 없으면 Upload.sheets의 cols에 있는 열의 출처다 */
   attrs: Record<string, string>;
+  by?: Record<string, AttrBy>;
   extra?: Record<string, string>;
-  /** bad: 예문에 낱말이 없음 */
-  ex: { text: string; ko?: string; bad?: boolean }[];
-  /** 덱의 조건 검색에 쓰는 토막: `hsk:4`, `sheet:Idioms` */
+  /** 쓸 수 있는 예문만 담는다. 비어 있으면 덱에 들어가지 않고 사전으로만 쓴다 */
+  ex: LibExample[];
+  /** 덱의 조건 검색에 쓰는 토막: `hsk:4`, `kind:expr`, `use:deck`, `tw:other`. 확인된 값은 `cefr:B2`와 `cefr!:B2` 둘 다 */
   tags: string[];
+  /** 뜻 번호(1부터). 2 이상은 같은 기본형의 다른 뜻 */
+  sense?: number;
+  /** 뜻을 사전으로 확인하지 못함: 답 화면에 표시 */
+  check?: boolean;
+  /** 빈도 값(영어 Zipf, 중국어 대만 말뭉치 빈도). 같은 우선순위 안의 순서 */
+  z?: number;
+  /** 정리본에서 온 행. 엑셀로 다시 올린 같은 ID의 행이 덮지 못한다 */
+  clean?: boolean;
+  /** 내용의 확인값(엔진의 sumOf). 다시 올릴 때 같은지 바뀌었는지를 가린다 */
+  sum?: string;
   upload: string;
   /** 파일 안 순서 */
   n: number;
 };
+
+/** 속성 이름 → 화면 이름과 값의 순서, 출처 이름 */
+export type AttrLabels = Record<string, { label: string; values: string[]; src?: string }>;
 
 export type Upload = {
   id: string;
@@ -58,5 +84,87 @@ export type Upload = {
   at: number;
   lang: Lang;
   region?: 'TW' | 'CN';
-  sheets: { name: string; kind: string; rows: number; cols: Record<string, { to: string; by: 'source' | 'user'; src?: string }> }[];
+  /** 정리본이 준 속성의 화면 이름과 값의 순서. 덱의 순서와 필터의 표시에 쓴다 */
+  attrs?: AttrLabels;
+  /** 지금 자료실에 있는 행의 수. 저장하지 않고 Snapshot을 읽을 때 저장 층이 센다. sheets의 rows는 파일의 줄 수다 */
+  stored?: number;
+  sheets: { name: string; kind: string; rows: number; cols: Record<string, { to: string; by: AttrBy; src?: string }> }[];
+};
+
+// ── 0.3.0의 창구(자료실과 덱 계획 3장). 엔진, 저장, 화면이 이 형만 보고 따로 만든다 ──
+
+export type Table = { name: string; rows: string[][] };
+
+export type ColumnUse = 'id' | 'lemma' | 'read' | 'ko' | 'ex' | 'exKo' | 'attr' | 'extra' | 'star' | 'tags' | 'ignore';
+
+export type Recognized = {
+  sheet: string;
+  kind: 'word' | 'phrase' | 'pattern' | 'zh' | 'skip';
+  /** 0부터 센 머리글 줄 */
+  headerRow: number;
+  cols: { name: string; to: ColumnUse; key?: string }[];
+};
+
+export type UploadProblem = 'no-lemma' | 'no-meaning' | 'duplicate-key' | 'too-long' | 'error-value' | 'frame-example' | 'placeholder-example' | 'fragment-example' | 'example-without-word' | 'no-example' | 'in-clean';
+
+export type UploadPlan = {
+  entries: LibEntry[];
+  upload: Upload;
+  /** 다시 올린 파일에서 없어진 행 */
+  removed: string[];
+  counts: { rows: number; added: number; changed: number; same: number; skipped: number; deckable: number };
+  problems: { sheet: string; row: number; kind: UploadProblem }[];
+};
+
+/** 정리본 파일(.cemslib): gzip으로 누른 JSON 하나 */
+export type LibFile = {
+  format: 'cems-lib-1';
+  lang: Lang;
+  name: string;
+  madeAt: string;
+  attrs: AttrLabels;
+  entries: Omit<LibEntry, 'upload' | 'n' | 'clean' | 'sum'>[];
+};
+
+export type DeckStatus = {
+  total: number;
+  unseen: number;
+  /** 확인했고 카드가 없음 */
+  known: number;
+  waiting: number;
+  cards: number;
+  held: number;
+  /** 카드나 후보이지만 문장을 제외했거나 자료에서 빠져 물을 문장이 없음 */
+  empty: number;
+  /** 조건에 맞지만 쓸 예문이 없어 덱에 들어가지 않은 수 */
+  noExample: number;
+  /** 오늘의 새 카드 몫과 덱이 쓰는 복습 시간(초) */
+  quota: number;
+  reviewSecs: number;
+  finishDay: number | null;
+  lateDays: number;
+};
+
+/** 자료실에 이미 있는 행의 요약. 다시 올릴 때 엔진이 같음, 바뀜, 없어짐을 가리는 데 쓴다 */
+export type Known = { rev: number; clean: boolean; sum?: string; upload?: string };
+
+/** 저장 층이 자료실에 대해 하는 일 전부. 화면과 엔진은 library 저장소를 직접 읽지 않는다 */
+export type LibraryStore = {
+  readTable(bytes: Uint8Array, fileName: string): Promise<Table[]>;
+  readLibFile(bytes: Uint8Array): Promise<LibFile>;
+  /** 이미 있는 행의 id → rev, 정리본 여부, 내용의 확인값, 올린 파일의 id */
+  known(lang: Lang): Promise<Record<string, Known>>;
+  /** 언어가 둘인 파일은 계획이 둘이다. 함께 저장되거나 전혀 저장되지 않는다 */
+  save(...plans: UploadPlan[]): Promise<void>;
+  saveLibFile(file: LibFile, bytes: number, sha256: string, at: number): Promise<{ added: number; changed: number; same: number }>;
+  /** 기본형 열쇠(여러 후보)로 찾기 */
+  lookup(lang: Lang, keys: string[]): Promise<LibEntry[]>;
+  search(lang: Lang | null, q: string, limit: number): Promise<LibEntry[]>;
+  /** 덱의 조건에 맞는 행의 id와 열쇠(순서대로), 쓸 예문이 없어 빠진 수 */
+  members(deck: Deck): Promise<{ ids: string[]; keys: string[]; noExample: number }>;
+  entries(ids: string[]): Promise<LibEntry[]>;
+  /** 값이 있는 속성과 값별 수 */
+  facets(q: DeckQuery): Promise<Record<string, Record<string, { all: number; sure: number }>>>;
+  uploads(): Promise<Upload[]>;
+  removeUpload(id: string): Promise<void>;
 };

@@ -48,6 +48,12 @@ export type Item = {
   attrs?: Record<string, AttrValue>;
   /** 표시만 하는 것: 영어 풀이, 비슷한 말 등 */
   extra?: Record<string, string>;
+  /** 자료실에서 올라온 항목(by: 'library')의 언어, 올라온 학습일, 덱의 조건을 가리는 토막 */
+  lang?: Lang;
+  met?: number;
+  tags?: string[];
+  /** 뜻을 사전으로 확인하지 못함: 답 화면에 표시 */
+  check?: boolean;
 };
 
 export type Variant = {
@@ -129,6 +135,8 @@ export type Card = CardKey & {
   heldBy?: 'misses' | 'user';
   /** 보류한 학습일. 0.2.0의 기록에는 없고 그때는 lastDay로 본다 */
   heldDay?: number;
+  /** 사람이 직접 넣은 후보(낱말 확인의 '몰랐음', 복습에 넣기). 카드가 될 때까지 지워지지 않는다 */
+  pinned?: boolean;
   /** 확인일: 예정일은 두고 상태를 바꾸지 않은 채 다시 묻는 날(8장) */
   checkDay?: number;
   /** 표현장에서 뜻을 본 학습일. 그날의 '알았음'은 2로 계산 */
@@ -189,6 +197,12 @@ export type DayRecord = {
   usedRefs?: string[];
   /** 그날의 글·대화 덱 */
   deck?: string;
+  /** 그날의 낱말 덱과 그 덱에서 카드가 된 수, 확인한 수 */
+  words?: string;
+  deckNew?: number;
+  checked?: number;
+  /** 그날의 낱말 확인을 마침(멈출 조건에 닿았거나 덱을 끔). 다시 시작해도 확인을 내지 않는다 */
+  checkDone?: boolean;
 };
 
 export type CheckRecord = {

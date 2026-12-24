@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, Dir } from '../../src/engine/index.ts';
-import { dueOn, homeSummary, memoryOf, notebook, peekItem, practiceDispatch, practiceStep, startDay, startPractice } from '../../src/engine/index.ts';
+import { dueOn, homeSummary, memoryOf, notebook, peekItem, practiceDispatch, practiceStep, returnDay, startDay, startPractice } from '../../src/engine/index.ts';
 import { ace, at, blankProgress, cardOf, dayRec, fixture, open, runDay, save, world, type World } from './helpers.ts';
 
 const T = 900;
@@ -58,6 +58,7 @@ test("5.9 '몰랐음'으로 쉬어 가는 표현은 14일 후 스스로 돌아�
   const next = startDay(w.s, at(T + 1));
   assert.equal(next.changes.cards.length, 2);
   assert.equal(next.screens.length, 2);
+  assert.deepEqual(w.s.cards.map((c) => returnDay(c, T)), [T + 1, T, undefined], '돌아올 날');
   save(w, next.changes);
   assert.equal(cardOf(w, 'zh:錢:o1', 'listen')!.status, 'suspended');
 });

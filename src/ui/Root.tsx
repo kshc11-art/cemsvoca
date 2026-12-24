@@ -43,7 +43,8 @@ function Screens() {
   const { phase, view, snapshot } = useAppState();
   if (phase === 'loading') return <div className="frame" data-tone="page" aria-busy="true" />;
   if (phase === 'blocked') return null;
-  if (!snapshot.settings.courses.length) return <FirstRun />;
+  // 과정을 모두 끄고 단어 덱만 켜 둘 수 있다.
+  if (!snapshot.settings.courses.length && !snapshot.decks?.length) return <FirstRun />;
   switch (view) {
     case 'home': return <Home />;
     case 'day': return <Day />;

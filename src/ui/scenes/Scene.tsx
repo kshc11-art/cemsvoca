@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { langTag } from '../format.ts';
 import { Bowl } from './Bowl.tsx';
 import { Bus } from './Bus.tsx';
+import { Cards } from './Cards.tsx';
 import { Cup } from './Cup.tsx';
 import { Namecard, NamecardBlank, NamecardFront } from './Namecard.tsx';
 
@@ -22,6 +23,7 @@ const SCENES: Record<string, Def> = {
   cup: { Art: Cup, box: [28, -40, 288, 440], at: { x: 66, y: 142, w: 182, turn: -2.5 } },
   namecard: { Art: Namecard, Front: NamecardFront, Blank: NamecardBlank, box: [22, 38, 296, 368], at: { x: 54, y: 170, w: 232, turn: -2 } },
   ticket: { Art: Bus, box: [6, 18, 328, 388], at: { x: 48, y: 196, w: 244, turn: -3 } },
+  cards: { Art: Cards, box: [22, 58, 296, 316], at: { x: 60, y: 186, w: 220, turn: -2 } },
   receipt: { Art: Bowl, box: [16, -6, 328, 410], at: { x: 58, y: 214, w: 206, turn: -3 } },
 };
 
@@ -54,7 +56,7 @@ export type SceneLabel = { lang: string; title: string; titleKo: string | null; 
 
 export function Scene({ scene, label, stamp }: { scene?: string; label: SceneLabel | null; stamp: string | null }) {
   const def = known(scene);
-  if (!def || !label) return <div className="scene scene-plain">{label ? <Tag scene="plain" label={label} stamp={stamp} /> : <p className="scene-none">대화 없음</p>}</div>;
+  if (!def || !label) return <div className="scene scene-plain">{label ? <Tag scene="plain" label={label} stamp={stamp} /> : <p className="scene-none">켠 덱 없음</p>}</div>;
   const [x, y, w, h] = def.box;
   const pct = (n: number, of: number) => `${((n / of) * 100).toFixed(2)}%`;
   return (

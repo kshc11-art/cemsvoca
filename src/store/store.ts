@@ -1,10 +1,12 @@
 // 저장의 창구(설계서 6.4, 6.6, 6.7). 규칙은 엔진이 정하고 여기서는 받은 값을 그대로 넣고 꺼낸다.
 // 저장소의 문제는 StoreError로 던지고, 파일의 문제(틀린 묶음, 틀린 백업)는 값으로 돌려준다.
 import { studyDay, ymd } from '../engine/index.ts';
-import type { Changes, Clock, DayState, LogEntry, Pack, PracticeState, Settings, Snapshot } from '../engine/index.ts';
+import type { Changes, Clock, DayState, LogEntry, Pack, PracticeState, Settings, Snapshot, Upload } from '../engine/index.ts';
 import { ALL, ask, LONG_WORK_MS, StoreError, transact, type StoreName } from './db.ts';
 import { itemOf, packsIn, putChecked, putNewer, type ImportResult, type ItemRow } from './packs.ts';
 import { pack, unpack, type BackupError, type Rows } from './backup.ts';
+import { createLibrary } from './library.ts';
+import { textOf } from './libfile.ts';
 
 /** 도중에 앱이 닫혀도 이어 갈 하루와 연습. 지난 날의 것일 수 있다 */
 export type Running = { day: DayState | null; practice: PracticeState | null };
@@ -18,6 +20,7 @@ const NOTHING: Changes = { cards: [], removedCards: [], progress: [], day: null,
 const FIRST: Settings = { courses: [], minutes: 20, levels: {} };
 const MAIN = 'main';
 const REV = 'rev';
+const BACKUP_MAX = 200_000_000;
 
 const read = <T>(tx: IDBTransaction, name: StoreName) => ask<T[]>(tx.objectStore(name).getAll());
 const settingsIn = ({ name: _name, ...rest }: Settings): Settings => rest;
@@ -40,9 +43,10 @@ async function putChanges(tx: IDBTransaction, changes: Changes): Promise<void> {
   put('marks', changes.marks);
   put('variants', changes.variants ?? []);
   put('decks', changes.decks ?? []);
+  for (const id of changes.removedDecks ?? []) tx.objectStore('decks').delete(id);
   for (const item of changes.items ?? []) {
     const old = await ask<ItemRow | undefined>(tx.objectStore('items').get(item.id));
-    put('items', [{ ...item, ...(old && { lang: old.lang }) }]);
+    put('items', [{ ...item, lang: item.lang ?? old?.lang }]);
   }
   if (changes.settings) put('settings', [{ ...(await readSettings(tx)), ...changes.settings, name: MAIN }]);
   const log = tx.objectStore('log');
@@ -70,7 +74,7 @@ export function createStore({ builtins = [], app = '', idb }: StoreOptions = {})
 
   const run = <T>(mode: IDBTransactionMode, names: StoreName[], work: (tx: IDBTransaction) => Promise<T>, limitMs?: number) => transact(mode, names, work, limitMs, idb);
 
-  const readAll = () => run('readonly', ['packs', 'variants', 'items', 'cards', 'progress', 'days', 'flags', 'marks', 'decks', 'settings', 'running'], async (tx) => {
+  const readAll = () => run('readonly', ['packs', 'variants', 'items', 'cards', 'progress', 'days', 'flags', 'marks', 'decks', 'uploads', 'library', 'settings', 'running'], async (tx) => {
     const snapshot: Snapshot = {
       packs: await read(tx, 'packs'),
       variants: await read(tx, 'variants'),
@@ -81,6 +85,7 @@ export function createStore({ builtins = [], app = '', idb }: StoreOptions = {})
       flags: await read(tx, 'flags'),
       marks: await read(tx, 'marks'),
       decks: await read(tx, 'decks'),
+      uploads: await Promise.all((await read<Upload>(tx, 'uploads')).map(async (u) => ({ ...u, stored: await ask(tx.objectStore('library').index('upload').count(IDBKeyRange.only(u.id))) }))),
       settings: await readSettings(tx),
     };
     const state = async <T>(name: keyof Running) => (await ask<{ state: T } | undefined>(tx.objectStore('running').get(name)))?.state ?? null;
@@ -116,7 +121,25 @@ export function createStore({ builtins = [], app = '', idb }: StoreOptions = {})
     run('readonly', ['log'], (tx) => ask<LogEntry[]>(tx.objectStore('log').index(index).getAll(range())), LONG_WORK_MS);
   const logSince = (day: number) => logBy('day', () => IDBKeyRange.lowerBound(day));
 
+  /** 백업 파일의 이름과 내용 */
+  async function exportBackup(now = new Date()): Promise<{ name: string; text: string }> {
+    await flush().catch(() => {}); // 저장 공간이 없어도 이미 저장된 것은 내보낸다.
+    const rows = await run('readonly', ALL, async (tx) => {
+      const { ai, ...settings } = await readSettings(tx);
+      const { key: _key, ...rest } = ai ?? {};
+      const out = { settings: ai ? { ...settings, ai: rest } : settings } as unknown as Rows;
+      for (const name of ALL) if (name !== 'settings' && name !== 'aijobs') out[name] = await read(tx, name);
+      out.running = out.running.filter((row) => (row as { name: string }).name !== REV);
+      return out;
+    }, LONG_WORK_MS);
+    const day = ymd(studyDay({ ms: now.getTime(), tz: -now.getTimezoneOffset() }));
+    return { name: `cems-backup-${day}.json`, text: await pack(rows, app, now) };
+  }
+
   return {
+    /** 자료실. 행은 Snapshot에 싣지 않는다 */
+    library: createLibrary({ run, inOrder }),
+
     /** 앱을 열 때와, 저장이 'stale'로 거절되었을 때. 내장 묶음이 없거나 옛 판이면 먼저 넣는다. */
     async loadSnapshot(): Promise<Loaded> {
       await flush().catch((error: StoreError) => { if (error.code !== 'stale') throw error; });
@@ -159,26 +182,22 @@ export function createStore({ builtins = [], app = '', idb }: StoreOptions = {})
     },
 
     /** 백업 파일의 이름과 내용. 저장한 뒤 saveSettings({ lastBackupAt })를 부른다. */
-    async exportBackup(now = new Date()): Promise<{ name: string; text: string }> {
-      await flush().catch(() => {}); // 저장 공간이 없어도 이미 저장된 것은 내보낸다.
-      const rows = await run('readonly', ALL, async (tx) => {
-        const { ai, ...settings } = await readSettings(tx);
-        const { key: _key, ...rest } = ai ?? {};
-        const out = { settings: ai ? { ...settings, ai: rest } : settings } as unknown as Rows;
-        for (const name of ALL) if (name !== 'settings' && name !== 'aijobs') out[name] = await read(tx, name);
-        out.running = out.running.filter((row) => (row as { name: string }).name !== REV);
-        return out;
-      }, LONG_WORK_MS);
-      const day = ymd(studyDay({ ms: now.getTime(), tz: -now.getTimezoneOffset() }));
-      return { name: `cems-backup-${day}.json`, text: await pack(rows, app, now) };
+    exportBackup,
+
+    /** 같은 백업을 gzip으로 누른 파일. 정리본 둘이 들어 있으면 글 그대로는 10MB가 넘고 이것은 2MB 남짓이다. */
+    async exportBackupFile(now?: Date): Promise<{ name: string; bytes: Uint8Array }> {
+      const { name, text } = await exportBackup(now);
+      const packed = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
+      return { name: `${name}.gz`, bytes: new Uint8Array(await new Response(packed).arrayBuffer()) };
     },
 
     /**
      * 지금 있는 것을 모두 지우고 백업의 것으로 바꾼다. 도중에 실패하면 아무것도 바뀌지 않는다.
      * 성공하면 loadSnapshot을 다시 불러야 한다. 그 전의 저장은 'stale'로 거절된다.
+     * file: exportBackup의 글이나 exportBackupFile의 바이트
      */
-    async restoreBackup(text: string): Promise<RestoreResult> {
-      const backup = await unpack(text);
+    async restoreBackup(file: string | Uint8Array): Promise<RestoreResult> {
+      const backup = await unpack(typeof file === 'string' ? file : await textOf(file, BACKUP_MAX).catch(() => ''));
       if (typeof backup === 'string') return { ok: false, error: backup };
       const { log, settings, ...rows } = backup.rows;
       try {

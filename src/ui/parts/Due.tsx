@@ -2,7 +2,9 @@
 import type { Item } from '../../engine/index.ts';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Icon } from '../icons.tsx';
+import { registerParts } from '../attrs.ts';
 import { langTag } from '../format.ts';
+import { AttrLine, Cautions } from './Attrs.tsx';
 
 export type DueNote = { label: string; day: string | null; tone: 'plain' | 'missed' | 'quiet' };
 
@@ -23,7 +25,7 @@ export function DueRow({ item, lang, note, isMissed, onToggle, onMore }: Props) 
           <span className="due-lemma" lang={langTag(lang)}>{item.lemma}</span>
           {item.read && <span className="due-read">{item.read}</span>}
         </span>
-        <span className="due-ko" data-learn>{item.ko}</span>
+        <span className="due-ko"><span data-learn>{item.ko}</span><AttrLine parts={registerParts(item.attrs ?? {})} /><Cautions item={item} /></span>
         <span className="due-day" data-tone={note.tone}>
           <span className="due-label">{note.label}</span>
           {note.day && <span className="due-date">{note.day}</span>}

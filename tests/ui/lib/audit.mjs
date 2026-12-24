@@ -102,6 +102,11 @@ const look = () => {
     const box = el.getBoundingClientRect();
     if (box.width && box.right > W + 1 && !el.closest('.scene,.shelf')) say(`화면 밖 ${Math.round(box.right - W)}`, el);
   }
+  // 단추의 이름은 줄임표로도 잘리지 않는다. 표현장의 줄은 배우는 글자를 한 줄로 줄이므로 뺀다.
+  for (const el of root.querySelectorAll('button *')) {
+    if (!shown(el) || el.closest('.vh,svg,.nb-row') || isHiddenText(el)) continue;
+    if (getComputedStyle(el).overflowX !== 'visible' && el.scrollWidth > el.clientWidth && ![...el.children].some((c) => c.scrollWidth > c.clientWidth)) say('단추 글자 잘림', el.closest('button'));
+  }
   return { texts: [...new Set(texts)], faults: [...new Set(faults)] };
 };
 

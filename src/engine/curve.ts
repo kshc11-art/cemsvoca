@@ -1,6 +1,7 @@
 import type { Card, Clock, Dir, Grade, LogEntry, Sentence, Snapshot, Status } from './types.ts';
 import { grade, recall } from './memory.ts';
 import { cardsOn, startedPacks, todayOf } from './plan.ts';
+import { idsOf } from './decks.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
 import { statusOf } from './notebook.ts';
 import { nextDay } from './memory.ts';
@@ -44,11 +45,13 @@ export function memoryOf(itemId: string, s: Snapshot, log: LogEntry[], c: Clock,
   const order: Dir[] = dir ? [dir] : ['listen', 'read', 'produce'];
   const today = todayOf(s, c);
   const cards = cardsOn(s, today);
-  const card = order.map((x) => cards.find((k) => k.itemId === itemId && k.dir === x)).find((k) => k);
+  // 합쳐진 항목은 가리키는 항목의 카드를 보고, 기록은 옛 ID의 것까지 읽는다
+  const ids = idsOf(s, itemId);
+  const card = order.map((x) => cards.find((k) => k.itemId === ids[0] && k.dir === x)).find((k) => k);
   if (!card) return null;
-  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags);
+  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags, s.items);
   const done = log
-    .filter((e) => e.itemId === itemId && e.dir === card.dir && e.changed && e.grade !== undefined && e.sAfter !== undefined)
+    .filter((e) => ids.includes(e.itemId) && e.dir === card.dir && e.changed && e.grade !== undefined && e.sAfter !== undefined)
     .sort((a, b) => a.day - b.day || a.ts - b.ts);
   const reviews = done.map((e) => ({ day: e.day, grade: e.grade! }));
   const curve: CurvePoint[] = [];

@@ -1,5 +1,5 @@
 // 설계서 5.1과 8장의 고정값
-export const APP = '0.2.1';
+export const APP = '0.3.0';
 export const PARAMS = 'fsrs6-default-r90-m365';
 export const W = [
   0.212, 1.2931, 2.3065, 8.2956, 6.4133, 0.8334, 3.0194, 0.001, 1.8722, 0.1666, 0.796, 1.4835, 0.0614, 0.2629,

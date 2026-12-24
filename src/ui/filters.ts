@@ -1,5 +1,6 @@
 // 표현장의 필터: 켠 것의 이름과, 이름표 하나를 지운 필터.
-import type { Facets, Filter } from '../engine/index.ts';
+import type { Facets, Filter, Upload } from '../engine/index.ts';
+import { attrName, fullName } from './attrs.ts';
 import { courseName, DIR, examName, KIND_NAME, STATUS } from './format.ts';
 
 export type Sort = 'due' | 'recent';
@@ -17,7 +18,16 @@ export function toggle<K extends ListKey>(f: Filter, key: K, value: NonNullable<
   return tidy({ ...f, [key]: list.includes(value) ? list.filter((x) => x !== value) : [...list, value] });
 }
 
-export function chipsOf(f: Filter, facets: Facets): FilterChip[] {
+/** 속성 값 하나를 켜거나 끈다. 켠 값이 없으면 '확인된 값만'도 뜻이 없어 지운다 */
+export function toggleAttr(f: Filter, name: string, value: string): Filter {
+  const list = f.attrs?.[name] ?? [];
+  const next = list.includes(value) ? list.filter((x) => x !== value) : [...list, value];
+  const attrs = Object.fromEntries(Object.entries({ ...f.attrs, [name]: next }).filter(([, v]) => v.length));
+  const isAny = Object.keys(attrs).length > 0;
+  return tidy({ ...f, attrs: isAny ? attrs : undefined, sure: isAny && f.sure });
+}
+
+export function chipsOf(f: Filter, facets: Facets, uploads: Upload[] = []): FilterChip[] {
   const out: FilterChip[] = [];
   const add = <K extends ListKey>(key: K, name: (value: NonNullable<Filter[K]>[number]) => string, isLearn = false) => {
     for (const value of (f[key] ?? []) as NonNullable<Filter[K]>[number][]) out.push({ key: `${key}:${value}`, label: name(value), isLearn, without: toggle(f, key, value) });
@@ -29,6 +39,10 @@ export function chipsOf(f: Filter, facets: Facets): FilterChip[] {
   add('packs', (id) => facets.packs.find((p) => p.id === id)?.title ?? id, true);
   add('level', (v) => `수준 ${v}`);
   add('exam', examName);
+  for (const [name, values] of Object.entries(f.attrs ?? {})) {
+    for (const v of values) out.push({ key: `${name}:${v}`, label: v === 'none' ? `${attrName(name, uploads)} 미지정` : fullName(name, v), without: toggleAttr(f, name, v) });
+  }
+  if (f.sure) out.push({ key: 'sure', label: '확인된 값만', without: tidy({ ...f, sure: false }) });
   if (f.star) out.push({ key: 'star', label: '북마크', without: tidy({ ...f, star: false }) });
   if (f.noted) out.push({ key: 'noted', label: '메모', without: tidy({ ...f, noted: false }) });
   if (f.recent) out.push({ key: 'recent', label: f.recent === 'met' ? '만남 7일' : '틀림 7일', without: tidy({ ...f, recent: undefined }) });

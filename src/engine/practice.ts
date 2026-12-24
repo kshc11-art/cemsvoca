@@ -7,6 +7,7 @@ import { buildIndex, hasSentence } from './sentences.ts';
 import { buildReview } from './review.ts';
 import { holdsOnMiss, log, reviewGrade, saidOtherwise } from './grading.ts';
 import { selection, statusOf } from './notebook.ts';
+import { naturalDir } from './decks.ts';
 import { cardKey, keyOf, lastByKey, must } from './util.ts';
 import { REVIEW_STEP_MAX_SECS } from './constants.ts';
 
@@ -21,7 +22,7 @@ function plan(s: Snapshot, recent: LogEntry[], f: Filter, c: Clock): Plan {
   const today = todayOf(s, c);
   const rec = s.days.find((r) => r.day === today);
   const { rows, packOf } = selection(s, recent, f, today);
-  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags);
+  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags, s.items);
   const cards = cardsOn(s, today);
   const queue: Card[] = [];
   const outside: string[] = [];
@@ -34,7 +35,8 @@ function plan(s: Snapshot, recent: LogEntry[], f: Filter, c: Clock): Plan {
     // 보류되었거나 쓸 문장이 없는 카드는 묻지 않는다
     queue.push(...picked);
     if (s.cards.some((k) => k.itemId === row.item.id)) continue;
-    const dir = packOf.get(row.item.id)?.kind === 'reading' ? 'read' : 'listen';
+    const pack = packOf.get(row.item.id);
+    const dir = pack ? (pack.kind === 'reading' ? 'read' : 'listen') : row.item.lang ? naturalDir(row.item.lang) : 'listen';
     if (f.dir?.length && !f.dir.includes(dir)) continue;
     const ghost: Card = { itemId: row.item.id, dir, status: 'candidate', evidenceAt: [], reps: 0, lapses: 0, shown: {} };
     queue.push(ghost);

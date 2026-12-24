@@ -9,7 +9,7 @@ type Props = { isOpen: boolean; onClose: () => void; label: string; head: ReactN
 export function Sheet({ isOpen, onClose, label, head, headEnd, foot, children, height = 'hug' }: Props) {
   return (
     <BottomSheet isOpen={isOpen} onOpenChange={(open) => { if (!open) onClose(); }} label={label} height={height} padding={0}>
-      <div className="sheet">
+      <div className="sheet" data-height={height}>
         <header className="sheet-head">
           <div className="sheet-title">{head}</div>
           <div className="sheet-acts">{headEnd}<IconButton label="닫기" icon={<Icon name="close" />} variant="ghost" size="sm" onClick={onClose} /></div>

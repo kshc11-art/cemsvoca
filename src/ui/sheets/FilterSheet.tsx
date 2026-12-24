@@ -1,15 +1,17 @@
 // 필터 시트: 그룹마다 이름표를 켜고 끈다. 아래 단추에 결과의 수가 보인다.
-import { useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@astryxdesign/core/Button';
+import { Switch } from '@astryxdesign/core/Switch';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { ToggleButton } from '@astryxdesign/core/ToggleButton';
-import type { Dir, Facets, Filter, Item, Status } from '../../engine/index.ts';
-import { tidy, toggle, type Sort } from '../filters.ts';
-import { courseName, DIR, examName, KIND_NAME, STATUS } from '../format.ts';
+import type { Dir, Facets, Filter, Item, Status, Upload } from '../../engine/index.ts';
+import { groupsOf, GROUPS_FIRST } from '../attrs.ts';
+import { tidy, toggle, toggleAttr, type Sort } from '../filters.ts';
+import { courseName, DIR, KIND_NAME, num, STATUS } from '../format.ts';
 import { Sheet } from './Sheet.tsx';
 
 type Props = {
-  isOpen: boolean; filter: Filter; sort: Sort; facets: Facets;
+  isOpen: boolean; filter: Filter; sort: Sort; facets: Facets; uploads: Upload[];
   count: (filter: Filter) => number;
   onDone: (filter: Filter, sort: Sort) => void;
   onClose: () => void;
@@ -26,9 +28,12 @@ export function FilterSheet(props: Props) {
   return <Draft key={opening} {...props} />;
 }
 
-function Draft({ isOpen, filter: start, sort: startSort, facets, count, onDone, onClose }: Props) {
+function Draft({ isOpen, filter: start, sort: startSort, facets, uploads, count, onDone, onClose }: Props) {
   const [f, setF] = useState(start);
   const [sort, setSort] = useState(startSort);
+  const [isAll, setAll] = useState(false);
+  const groups = useMemo(() => groupsOf(facets.attrs ?? {}, uploads, f.attrs), [facets.attrs, uploads, f.attrs]);
+  const hasEmpty = useMemo(() => isOpen && count({ status: ['empty'] }) > 0, [isOpen]);
   const kept = useRef(0);
   if (isOpen) kept.current = count(f);
   const n = kept.current;
@@ -40,17 +45,35 @@ function Draft({ isOpen, filter: start, sort: startSort, facets, count, onDone, 
     <Sheet
       isOpen={isOpen} onClose={onClose} label="필터" height="tall" head={<h2>필터</h2>}
       headEnd={<Button label="지우기" variant="ghost" size="sm" onClick={() => setF({})} />}
-      foot={<Button label={n ? `표현 ${n}개 보기` : '해당 표현 없음'} size="lg" variant="primary" width="100%" isDisabled={!n} onClick={() => onDone(f, sort)} />}
+      foot={<Button label={n ? `표현 ${n}개 보기` : '해당 표현 없음'} size="lg" variant="primary" width="100%" isDisabled={!n} onClick={() => onDone(f.attrs ? f : tidy({ ...f, sure: false }), sort)} />}
     >
-      <Group name="상태">{(Object.keys(STATUS) as Status[]).map((v) => chip(STATUS[v], has(f.status, v), toggle(f, 'status', v)))}</Group>
+      <Group name="상태">{(Object.keys(STATUS) as Status[]).filter((v) => v !== 'empty' || has(f.status, v) || hasEmpty).map((v) => chip(STATUS[v], has(f.status, v), toggle(f, 'status', v)))}</Group>
       <Group name="종류">{(Object.keys(KIND_NAME) as Item['kind'][]).map((v) => chip(KIND_NAME[v], has(f.kind, v), toggle(f, 'kind', v)))}</Group>
       <Group name="방향">{(Object.keys(DIR) as Dir[]).map((v) => chip(DIR[v], has(f.dir, v), toggle(f, 'dir', v)))}</Group>
       {facets.courses.length > 1 && <Group name="과정">{facets.courses.map((v) => chip(courseName(v), has(f.course, v), toggle(f, 'course', v)))}</Group>}
       {facets.packs.length > 0 && <Group name="대화·글">{facets.packs.map((p) => chip(p.title, has(f.packs, p.id), toggle(f, 'packs', p.id), true))}</Group>}
       {facets.levels.length > 1 && <Group name="수준">{facets.levels.map((v) => chip(String(v), has(f.level, v), toggle(f, 'level', v)))}</Group>}
-      {facets.exams.some((v) => v !== 'none') && <Group name="급수">{facets.exams.map((v) => chip(examName(v), has(f.exam, v), toggle(f, 'exam', v)))}</Group>}
       <Group name="표시">{chip('북마크', f.star === true, { ...f, star: !f.star })}{chip('메모', f.noted === true, { ...f, noted: !f.noted })}</Group>
       <Group name="최근">{chip('만남 7일', f.recent === 'met', { ...f, recent: f.recent === 'met' ? undefined : 'met' })}{chip('틀림 7일', f.recent === 'missed', { ...f, recent: f.recent === 'missed' ? undefined : 'missed' })}</Group>
+      {(isAll ? groups : groups.slice(0, GROUPS_FIRST)).map((g) => (
+        <Group key={g.name} name={g.label}>
+          {g.values.map(({ v, label, all, sure }) => {
+            const n = f.sure ? sure : all;
+            return (
+              <ToggleButton key={v} label={`${label} ${num(n)}`} size="sm" isPressed={has(f.attrs?.[g.name], v)} onPressedChange={() => setF({ ...toggleAttr(f, g.name, v), sure: f.sure })}>
+                <span className="quick-in">{label}<span className="num chip-n">{num(n)}</span></span>
+              </ToggleButton>
+            );
+          })}
+          <ToggleButton label="미지정" size="sm" isPressed={has(f.attrs?.[g.name], 'none')} onPressedChange={() => setF({ ...toggleAttr(f, g.name, 'none'), sure: f.sure })} />
+        </Group>
+      ))}
+      {!isAll && groups.length > GROUPS_FIRST && <Button label="더 보기" variant="ghost" size="md" width="100%" onClick={() => setAll(true)} />}
+      {groups.length > 0 && (
+        <section className="group">
+          <Switch label="확인된 값만" labelPosition="start" labelSpacing="spread" width="100%" value={f.sure === true} onChange={(on) => setF(tidy({ ...f, sure: on }))} />
+        </section>
+      )}
       <section className="group">
         <h3>정렬</h3>
         <SegmentedControl label="정렬" value={sort} onChange={(v) => setSort(v as Sort)} layout="fill" size="sm">

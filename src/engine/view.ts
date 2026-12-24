@@ -1,18 +1,21 @@
 import type { Clock, DaySummary, DayState, Pack, ReviewScreen, Snapshot, Stage, Step, TryoutTarget } from './types.ts';
-import { FORECAST_DAYS, HELD_REST_DAYS } from './constants.ts';
+import { FORECAST_DAYS } from './constants.ts';
 import { dueAfter, isDue, nextDay } from './memory.ts';
 import { cardKey, keyOf, must, stageLabel, stepLabel } from './util.ts';
-import { current, liveTargets, ownLines } from './lesson.ts';
+import { current, liveTargets, ownLines, settle } from './lesson.ts';
 import { canMore } from './session.ts';
 import { holdsOnMiss } from './grading.ts';
-import { cardsOn, startDay, startedPacks, todayOf } from './plan.ts';
+import { cardsOn, returnDay, startDay, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
 import { notebookCounts } from './notebook.ts';
+import { WORDS, deckReviewSecs, finishOf, lateOf, libTally, wordsDeck } from './decks.ts';
 
 /** 지금 보여 줄 화면 */
 export function stepOf(d: DayState): Step {
   if (d.phase === 'done') return { kind: 'done', summary: summaryOf(d) };
   if (d.phase === 'review') return { kind: 'review', screen: screenOf(d, d.screenAt), index: d.screenAt, total: d.screens.length };
+  // 낱말 확인은 Step에 없다. 화면은 checkOf()를 먼저 본다
+  if (d.phase === 'check') throw new Error('낱말 확인 단계: checkOf를 쓸 것');
   const { st, pack } = current(d);
   if (st.sec === 'text') {
     switch (st.kind) {
@@ -66,7 +69,7 @@ function summaryOf(d: DayState): DaySummary {
   const { review, text, tryout } = d.record.secs;
   return {
     known: d.tally.known, missed: d.tally.missed, added: d.tally.added, newCards: d.record.newCards,
-    packTitle: d.touched[0] ? must(d.packs[d.touched[0]]).title : null,
+    packTitle: d.touched[0] ? must(d.packs[d.touched[0]]).title : d.record.checked ? d.check?.deck.name ?? null : null,
     stepLabels: d.doneLabels,
     minutes: Math.round((review + text + tryout) / 60),
     secs: d.record.secs,
@@ -94,7 +97,7 @@ function stageSecs(st: Stage, pack: Pack): number {
  */
 export function dueOn(s: Snapshot, c: Clock, ahead = 0): number {
   const day = todayOf(s, c) + ahead;
-  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags);
+  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags, s.items);
   return new Set(cardsOn(s, day).filter((x) => isDue(x, day) && hasSentence(x, index)).map((x) => x.itemId)).size;
 }
 
@@ -104,12 +107,11 @@ export function dueOn(s: Snapshot, c: Clock, ahead = 0): number {
  */
 export function forecastOf(s: Snapshot, c: Clock): { day: number; count: number }[] {
   const today = todayOf(s, c);
-  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags);
+  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags, s.items);
   const counts = new Array<number>(FORECAST_DAYS).fill(0);
   for (const card of s.cards) {
     if (!hasSentence(card, index)) continue;
-    const back = card.status === 'suspended' && card.heldBy === 'misses' && card.s !== undefined ? (card.heldDay ?? card.lastDay ?? today) + HELD_REST_DAYS : undefined;
-    const next = card.status === 'active' ? nextDay(card) : back;
+    const next = card.status === 'active' ? nextDay(card) : returnDay(card, today);
     if (next === undefined) continue;
     const n = Math.max(1, next - today);
     if (n <= FORECAST_DAYS) counts[n - 1] = (counts[n - 1] ?? 0) + 1;
@@ -120,32 +122,64 @@ export function forecastOf(s: Snapshot, c: Clock): { day: number; count: number 
 /** 홈 화면의 오늘 요약. 하루를 시작했을 때의 계획을 그대로 읽는다 */
 export function homeSummary(s: Snapshot, c: Clock): {
   course: string | null;
-  minutes: { review: number; text: number; tryout: number };
+  /** words: 낱말 확인의 예상 시간(분). 낱말 덱이 없으면 0 */
+  minutes: { review: number; text: number; tryout: number; words: number };
   dueItems: number;
   pack: { id: string; title: string; titleKo: string | null; studyDay: number; stepLabel: string } | null;
   tryouts: number;
   doneToday: boolean;
   /** 표현장의 표현 수와 오늘 기한인 표현 수 */
   notebook: { all: number; due: number };
+  /** 오늘의 글·대화 덱과 켜진 낱말 덱(5.17). met은 만난 낱말 수 */
+  deck: { id: string; name: string } | null;
+  words: { id: string; name: string; met: number; total: number; targetDay?: number; lateDays: number } | null;
 } {
   const d = startDay(s, c);
   const day = todayOf(s, c);
+  // 새 묶음은 복습과 낱말 확인 후에 시작하므로 아직 계획에 없다. 그 앞을 마친 것으로 보고 정한다
+  const plan = d.phase === 'review' || d.phase === 'check' ? structuredClone(d) : d;
+  if (plan !== d && !Object.values(plan.progress).some((p) => p.status === 'active')) {
+    delete plan.check;
+    Object.assign(plan, { phase: 'review', reviewClosed: true });
+    settle(plan);
+  }
   // 오늘 차례가 될 수 있는 단계만 센다: 새 상황은 다시 듣는 날이나 줄여 가는 묶음에서만 나온다
   const reachable = (st: Stage) => {
     if (st.sec === 'text' || st.kind === 'role') return true;
-    const p = must(d.progress[st.pack]);
-    const t = (must(d.packs[st.pack]).tryouts ?? []).find((x) => x.id === st.tryout);
+    const p = must(plan.progress[st.pack]);
+    const t = (must(plan.packs[st.pack]).tryouts ?? []).find((x) => x.id === st.tryout);
     return t?.when !== 'now' || p.short === true || ['D4', 'D5', 'R1', 'NOW'].includes(p.step);
   };
-  const stages = d.stages.filter(reachable);
-  const mins = (sec: 'text' | 'tryout') => Math.round(stages.filter((st) => st.sec === sec).reduce((n, st) => n + stageSecs(st, must(d.packs[st.pack])), 0) / 60);
-  const first = stages.find((st) => st.sec === 'text') ?? stages.find((st) => d.progress[st.pack]?.status === 'active') ?? stages[0];
-  const pack = first ? must(d.packs[first.pack]) : null;
-  const p = pack ? must(d.progress[pack.id]) : null;
+  const stages = plan.stages.filter(reachable);
+  const mins = (sec: 'text' | 'tryout') => Math.round(stages.filter((st) => st.sec === sec).reduce((n, st) => n + stageSecs(st, must(plan.packs[st.pack])), 0) / 60);
+  const first = stages.find((st) => st.sec === 'text') ?? stages.find((st) => plan.progress[st.pack]?.status === 'active') ?? stages[0];
+  const pack = first ? must(plan.packs[first.pack]) : null;
+  const p = pack ? must(plan.progress[pack.id]) : null;
   const reviewSecs = d.screens.reduce((n, sc) => n + sc.est * d.scale, 0);
+  const textDeck = (s.decks ?? []).find((x) => x.id === d.record.deck);
+  const wd = wordsDeck(s);
+  let words: { id: string; name: string; met: number; total: number; targetDay?: number; lateDays: number } | null = null;
+  let checkSecs = 0;
+  if (wd?.query) {
+    const k = d.check;
+    const st = s.status?.[wd.id];
+    const fed = s.feed?.[wd.id]?.length ?? 0;
+    const n = st ?? s.counts?.[wd.id] ?? { total: fed, unseen: fed };
+    const t = libTally({ ...s, cards: cardsOn(s, day) }, wd.query.lang);
+    // 늦은 날은 덱 시트와 같은 수다: 실어 준 deckStatus가 있으면 그것, 없으면 언어 전체의 수로 어림
+    const remain = t.waiting + n.unseen * t.rate;
+    const late = st ? st.lateDays : lateOf(wd, remain, finishOf(s, wd, remain, day, deckReviewSecs(s, d.course !== null)));
+    words = { id: wd.id, name: wd.name, met: n.total - n.unseen, total: n.total, lateDays: late };
+    if (wd.targetDay !== undefined) words.targetDay = wd.targetDay;
+    // 낱말 확인을 마친 날에는 남은 시간이 없다
+    if (k) {
+      const need = Math.ceil(Math.max(0, (k.limit ?? 2 * Math.max(1, k.quota)) - k.pending) / Math.max(0.1, t.rate));
+      checkSecs = Math.min(k.budget, Math.min(k.feed.length, need) * WORDS.checkSecs);
+    }
+  }
   return {
     course: d.course,
-    minutes: { review: Math.round(reviewSecs / 60), text: mins('text'), tryout: mins('tryout') },
+    minutes: { review: Math.round(reviewSecs / 60), text: mins('text'), tryout: mins('tryout'), words: Math.round(checkSecs / 60) },
     dueItems: dueOn(s, c),
     pack: pack && p && first
       ? { id: pack.id, title: pack.title, titleKo: pack.titleKo ?? null, studyDay: p.days + (p.lastDay === day ? 0 : 1), stepLabel: stageLabel(first, pack) }
@@ -153,6 +187,8 @@ export function homeSummary(s: Snapshot, c: Clock): {
     tryouts: stages.filter((st) => st.sec === 'tryout').length,
     doneToday: s.days.some((r) => r.day === day && r.done),
     notebook: notebookCounts(s, day),
+    deck: textDeck ? { id: textDeck.id, name: textDeck.name } : null,
+    words,
   };
 }
 

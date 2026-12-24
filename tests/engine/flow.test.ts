@@ -291,7 +291,7 @@ test('5.3 과정이 둘이면 학습한 날을 기준으로 번갈아 하루에 
 test('5.15 홈 요약: 과정, 구간별 시간, 오늘이 기한인 표현 수, 오늘의 대화', () => {
   const w = world([pack()]);
   const h0 = homeSummary(w.s, at(T));
-  assert.deepEqual(h0, { course: ZH, minutes: { review: 0, text: 5, tryout: 1 }, dueItems: 0, pack: { id: P, title: '買飲料', titleKo: '음료 사기', studyDay: 1, stepLabel: '처음 듣기' }, tryouts: 1, doneToday: false, notebook: { all: 0, due: 0 } });
+  assert.deepEqual(h0, { course: ZH, minutes: { review: 0, text: 5, tryout: 1, words: 0 }, dueItems: 0, pack: { id: P, title: '買飲料', titleKo: '음료 사기', studyDay: 1, stepLabel: '처음 듣기' }, tryouts: 1, doneToday: false, notebook: { all: 0, due: 0 }, deck: null, words: null });
   const seen = new Set<string>();
   runDay(w, T, beginner(seen));
   assert.equal(homeSummary(w.s, at(T, 9000)).doneToday, true);

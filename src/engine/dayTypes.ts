@@ -1,6 +1,6 @@
 // 엔진 창구의 형: 하루의 상태와 화면, 표현장과 연습
 import type { Card, CardKey, DayRecord, Dir, Flag, Give, Item, Lang, LogEntry, Mark, Pack, PackProgress, Secs, Settings, Span, Tryout, Variant } from './types.ts';
-import type { Deck, LibEntry } from './libraryTypes.ts';
+import type { Deck, DeckStatus, LibEntry, Upload } from './libraryTypes.ts';
 
 // ── 엔진 창구 ────────────────────────────────────────────
 
@@ -18,6 +18,13 @@ export type Snapshot = {
   /** 켜진 낱말 덱마다 다음에 확인할 행과 수. 저장 층이 자료실에서 읽어 준다 */
   feed?: Record<string, LibEntry[]>;
   counts?: Record<string, { total: number; unseen: number }>;
+  /**
+   * 켜진 낱말 덱의 deckStatus. 화면의 접착이 싣는다. 덱 시트, 홈, 하루가 하루 몫과 늦은 날을 여기서 함께 읽는다.
+   * 없으면 하루와 홈은 언어 전체의 수로 어림한다
+   */
+  status?: Record<string, DeckStatus>;
+  /** 속성 값의 출처 이름을 읽는 데 쓴다 */
+  uploads?: Upload[];
 };
 
 /** tz: 분, 동쪽이 양수 */
@@ -71,6 +78,12 @@ export type Step =
   | { kind: 'tryout'; pack: Pack; tryout: Tryout; targets: TryoutTarget[] }
   | { kind: 'done'; summary: DaySummary };
 
+/**
+ * 낱말 덱의 낱말 확인: 예문 속 낱말을 보고 알았음 또는 몰랐음. ifMissed는 몰랐을 때 처음 묻는 날.
+ * Step에 넣지 않고 checkOf()로 준다: phase가 'check'인 동안 stepOf()는 쓸 수 없다
+ */
+export type CheckStep = { kind: 'check'; deck: Pick<Deck, 'id' | 'name' | 'dir'>; entry: LibEntry; item: Item; sentence: Sentence; index: number; total: number; ifMissed: number };
+
 /** at: 이 사건을 보낸 화면의 DayState.seq. 다르면 아무 일도 일어나지 않는다 */
 export type DayEvent = { at: number } & (
   | { type: 'review'; missed: string[]; replayed: boolean; revealMs?: number; plays?: number }
@@ -82,6 +95,7 @@ export type DayEvent = { at: number } & (
   | { type: 'next' }
   | { type: 'role'; ok: boolean }
   | { type: 'tryout'; result: 'stuck' | 'other' | 'ok' }
+  | { type: 'check'; known: boolean }
   | { type: 'stop' }
   | { type: 'more' }
 );
@@ -121,6 +135,8 @@ export type Changes = {
   items?: Item[];
   variants?: Variant[];
   decks?: Deck[];
+  /** 지운 덱의 id. 그 덱에서 온 항목, 카드, 기록은 그대로다 */
+  removedDecks?: string[];
 };
 
 export type PlannedScreen = {
@@ -148,7 +164,7 @@ export type DayState = {
   /** 화면이 바뀔 때마다 1씩 는다 */
   seq: number;
   lastMs: number;
-  phase: 'review' | 'lesson' | 'done';
+  phase: 'review' | 'check' | 'lesson' | 'done';
   more: boolean;
   hold: boolean;
   /** 7일 이상 쉬고 돌아온 날 */
@@ -197,11 +213,34 @@ export type DayState = {
   logN: number;
   record: DayRecord;
   changes: Changes;
+  /** 낱말 덱의 낱말 확인(5.17). 켜진 낱말 덱이 없으면 없다 */
+  check?: DayCheck;
+  /** 복습 후 남은 시간 가운데 글·대화의 몫. 없으면 2/3 */
+  textPart?: number;
+};
+
+export type DayCheck = {
+  deck: Pick<Deck, 'id' | 'name' | 'dir'>;
+  lang: Lang;
+  /** 출처 이름: 올라온 항목의 속성에 붙는다 */
+  src: string;
+  feed: LibEntry[];
+  at: number;
+  /** 오늘의 새 카드 몫, 기다리는 후보 수, 확인에 쓸 시간과 쓴 시간(초) */
+  quota: number;
+  pending: number;
+  /** 기다리는 후보가 이 수에 닿으면 확인을 멈춘다: 실제로 카드가 되는 속도의 2배. 없으면 몫의 2배 */
+  limit?: number;
+  /** 열쇠, 읽기, 뜻이 같은 다른 행: 앞의 행을 확인하면 함께 만난 것이 된다 */
+  twins?: Record<string, LibEntry[]>;
+  budget: number;
+  secs: number;
 };
 
 // ── 표현장과 연습(5.16) ──────────────────────────────────
 
-export type Status = 'due' | 'waiting' | 'weak' | 'learning' | 'stable' | 'held' | 'none';
+/** held: 보류. empty: 문장을 제외했거나 자료에서 빠져 쓸 문장이 없음. 저장된 카드는 그대로이고 문장이 생기면 돌아온다 */
+export type Status = 'due' | 'waiting' | 'weak' | 'learning' | 'stable' | 'held' | 'empty' | 'none';
 
 export type Filter = {
   q?: string;
@@ -219,8 +258,10 @@ export type Filter = {
   recent?: 'met' | 'missed';
   /** 속성 이름 → 값. 0.2.0의 notebook()은 아래 셋을 보지 않는다 */
   attrs?: Record<string, string[]>;
-  /** AI가 추정한 속성도 포함 */
+  /** 쓰지 않는다. sure로 바뀌었다 */
   aiToo?: boolean;
+  /** 확인된 값(공개 목록과 같음, 계산, 직접 고침)만 조건에 맞는 것으로 본다 */
+  sure?: boolean;
   deck?: string;
 };
 
@@ -239,7 +280,14 @@ export type Row = {
   hideKo: boolean;
 };
 
-export type Facets = { packs: { id: string; title: string; n: number }[]; levels: number[]; exams: string[]; courses: string[] };
+export type Facets = {
+  packs: { id: string; title: string; n: number }[];
+  levels: number[];
+  exams: string[];
+  courses: string[];
+  /** 값이 있는 속성: 이름 → 값 → 전체 수와 확인된 값의 수 */
+  attrs?: Record<string, Record<string, { all: number; sure: number }>>;
+};
 
 export type PracticeState = {
   v: 1;

@@ -1,0 +1,111 @@
+// 자료실과 덱의 시험이 함께 쓰는 자료와 손짓. 낱말과 문장은 모두 이 시험을 위해 지은 것이다.
+import { gzipSync } from 'node:zlib';
+import { entry, file } from '../../store/lib.ts';
+import { workbook } from '../../store/xlsx.ts';
+import { sheet } from './notebook.mjs';
+import { firstRun, press, settled } from './learner.mjs';
+
+const EXPR = [
+  ['give up', '포기하다', 'We will not give up the garden this year.', 'phrasalverb'],
+  ['look after', '돌보다', 'Two students look after the school rabbits.', 'phrasalverb'],
+  ['run out of', '다 써 버리다', 'They ran out of paint before lunch.', 'phrasalverb'],
+  ['put off', '미루다', 'She put off the meeting until Friday.', 'phrasalverb'],
+  ['by the way', '그런데 말이야', 'By the way, your bicycle is still here.', 'expression'],
+  ['on the whole', '전체적으로 보면', 'On the whole, the trip was a good idea.', 'expression'],
+  ['piece of cake', '식은 죽 먹기', 'The last question was a piece of cake.', 'idiom'],
+  ['break the ice', '어색함을 풀다', 'A short game helped break the ice.', 'idiom'],
+  ['heavy rain', '많은 비', 'Heavy rain kept the boats in the harbour.', 'collocation'],
+  ['make progress', '나아지다', 'The band is starting to make progress.', 'collocation'],
+];
+const WORDS = [
+  ['harbour', '항구', 'The harbour was quiet at sunrise.', 'P1', 'B1', 'source'], ['ladder', '사다리', 'He leaned the ladder against the wall.', 'P1', 'A2', 'source'],
+  ['orchard', '과수원', 'Their orchard has forty apple trees.', 'P2', 'C1', 'guess'], ['lantern', '등불', 'A paper lantern hung over the door.', 'P1', 'B2', 'guess'],
+  ['blanket', '담요', 'The cat slept under a wool blanket.', 'P1', 'A2', 'source'], ['compass', '나침반', 'Bring a compass for the mountain walk.', 'P2', 'B2', 'source'],
+  ['whisper', '속삭이다', 'They whisper so the baby can sleep.', 'P1', 'B1', 'guess'], ['gravel', '자갈', 'Fresh gravel covered the garden path.', 'P3', 'C1', 'guess'],
+  ['pottery', '도자기', 'She sells pottery at the Sunday market.', 'P2', 'B2', 'guess'], ['voyage', '긴 항해', 'The voyage took eleven days in all.', 'P1', 'B2', 'source'],
+  ['kettle', '주전자', 'Please fill the kettle with cold water.', 'P1', 'A2', 'guess'], ['meadow', '풀밭', 'Three horses crossed the wide meadow.', 'P2', 'B2', 'source'],
+];
+
+/** 영어 단어 열둘과 표현 열. 둘째 뜻 하나와 예문 없는 단어 하나가 더 있다 */
+export const english = (edit = (list) => list) => file(edit([
+  ...WORDS.map(([lemma, ko, text, priority, cefr, by], i) => entry(lemma, {
+    ko, pos: '명사', attrs: { priority, cefr, register: i % 6 === 5 ? '격식' : '중립', ...(i % 2 === 0 && { list: '시험' }) }, by: { priority: 'calc', cefr: by, register: 'guess', list: 'source' },
+    ex: [{ text }, { text: `Nobody in the office mentioned the ${lemma} again.`, ko: '사무실의 누구도 다시 말하지 않았다.', ai: true }], z: 5 - i / 10,
+    ...(lemma === 'harbour' && { extra: { syn: 'port, dock', error: '*harber (X) = harbour' } }), ...(lemma === 'lantern' && { check: true }),
+  })),
+  ...EXPR.map(([lemma, ko, text, sheetName]) => entry(lemma, {
+    ko, kind: 'expr', sheet: sheetName, attrs: { cefr: 'B2', register: sheetName === 'idiom' ? '비격식' : '중립' }, by: { cefr: 'guess', register: 'guess' }, ex: [{ text }],
+  })),
+  entry('harbour', { ko: '마음에 품다', sense: 2, attrs: { cefr: 'C1' }, by: { cefr: 'guess' }, ex: [] }),
+  entry('trellis', { ko: '격자 울타리', attrs: { priority: 'P3' }, by: { priority: 'calc' }, ex: [] }),
+]), { name: '영어 단어 자료' });
+
+const ZH_ATTRS = {
+  priority: { label: '우선순위', values: ['P1', 'P2', 'P3'], src: '계산' }, tocfl: { label: 'TOCFL', values: ['N1', 'N2', 'L1', 'L2'], src: 'TOCFL' }, hsk: { label: 'HSK', values: ['1', '2', '3', '7-9'], src: 'HSK 3.0' },
+};
+const ZH = [
+  ['雨傘', 'yǔsǎn', '우산', '外面下雨，你帶雨傘了嗎？', '밖에 비가 오는데 우산 가져왔어?', 'P1', 'N2', '2'], ['冰箱', 'bīngxiāng', '냉장고', '牛奶在冰箱裡面。', '우유는 냉장고 안에 있다.', 'P1', 'L1', '3'],
+  ['鑰匙', 'yàoshi', '열쇠', '我找不到我家的鑰匙。', '우리 집 열쇠를 찾을 수 없다.', 'P2', 'L1', '3'], ['散步', 'sànbù', '산책하다', '晚飯以後我們去散步。', '저녁을 먹고 산책하러 간다.', 'P1', 'L1', '2'],
+  ['鄰居', 'línjū', '이웃', '我的鄰居養了三隻貓。', '내 이웃은 고양이 세 마리를 키운다.', 'P2', 'L2', '3'], ['蛋糕', 'dàngāo', '케이크', '生日的時候要吃蛋糕。', '생일에는 케이크를 먹어야지.', 'P1', 'N2', '2'],
+];
+/** 중국어 단어 여섯. 첫 뜻 없이 둘째 뜻만 있는 단어와, 대만에서 다르게 말하는 단어가 하나씩 더 있다 */
+export const chinese = () => file([
+  ...ZH.map(([lemma, read, ko, text, koText, priority, tocfl, hsk], i) => entry(lemma, { lang: 'zh-TW', sheet: 'hsk', read, ko, pos: '명사', attrs: { priority, tocfl, hsk }, by: { priority: 'calc', tocfl: 'source', hsk: 'source' }, ex: [{ text, ko: koText }], z: 900 - i })),
+  entry('亂', { lang: 'zh-TW', sheet: 'hsk', sense: 2, read: 'luàn', ko: '함부로', attrs: { hsk: '3' }, by: { hsk: 'source' }, ex: [{ text: '不要在路上亂丟東西。', ko: '길에 함부로 물건을 버리지 마라.' }] }),
+  entry('地鐵', { lang: 'zh-TW', sheet: 'hsk', read: 'dìtiě', ko: '지하철', attrs: { hsk: '2' }, by: { hsk: 'source' }, extra: { tw: '捷運' }, more: ['tw:other'], ex: [{ text: '我每天坐地鐵去上班。', ko: '나는 매일 지하철로 출근한다.' }] }),
+], { lang: 'zh-TW', name: '중국어 단어 자료', attrs: ZH_ATTRS });
+
+export const packed = (lib) => gzipSync(JSON.stringify(lib));
+
+/** 엑셀 하나: 새 단어 둘, 정리본에 있는 단어 하나, 뜻 없는 줄 하나, 쓸 예문이 없는 단어 하나, 새 구동사 하나, 자료가 아닌 시트 하나 */
+export const table = () => workbook({
+  Words: [
+    ['Word', 'POS', 'Meaning1_KO', 'CEFR', 'Example1'],
+    ['pebble', 'noun', '조약돌', 'B2', 'He kept a smooth pebble in his pocket.'],
+    ['saddle', 'noun', '안장', '', 'The old saddle needs a new strap.'],
+    ['harbour', 'noun', '항구', 'B1', 'The harbour is closed this evening.'],
+    ['thicket', 'noun', '', 'C1', 'A fox ran into the thicket.'],
+    ['anvil', 'noun', '모루', 'C1', 'Too short.'],
+  ],
+  Verbs: [['Phrasal_Verb', 'Meaning1_KO', 'Example1'], ['set off', '길을 떠나다', 'We set off before the sun was up.']],
+  Notes: [['할 일', '메모'], ['표지', '']],
+});
+
+/** 설정의 [가져오기]로 파일 하나를 넣는다 */
+export async function pick(page, name, bytes) {
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: /^가져오기/ }).tap()]);
+  await chooser.setFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(bytes) });
+}
+
+/** 설정에서 정리본 하나를 가져오고 설정으로 돌아온다 */
+export async function bring(page, lib) {
+  await pick(page, '자료.cemslib', packed(lib));
+  await page.getByRole('button', { name: /^가져오기 \d/ }).tap();
+  await page.getByRole('heading', { name: '가져오기 완료' }).waitFor();
+  await page.getByRole('button', { name: '닫기' }).tap();
+  await settled(page);
+}
+
+export const fact = (scope, name) => scope.locator('.facts > div').filter({ has: scope.page().locator('dt', { hasText: new RegExp(`^${name}`) }) }).locator('dd');
+
+/** 자료를 가져오고 홈까지 */
+export async function begin(page, ...libs) {
+  await firstRun(page);
+  await press(page, '설정');
+  await settled(page);
+  for (const lib of libs) await bring(page, lib);
+  await press(page, '홈으로');
+  await settled(page);
+}
+export const inSheet = (page, name, exact = true) => sheet(page).getByRole('button', { name, exact });
+export const target = (page) => sheet(page).getByLabel('목표일', { exact: true });
+export const deckSheet = async (page) => { await page.getByRole('button', { name: /^덱,/ }).tap(); await sheet(page).getByRole('heading', { name: '덱', exact: true }).waitFor(); };
+/** 홈에서 새 덱을 만들고 덱 시트에 머문다 */
+export async function newDeck(page, { preset, lang } = {}) {
+  await deckSheet(page);
+  await inSheet(page, '새 덱').tap();
+  if (lang) await sheet(page).getByRole('radio', { name: lang }).tap();
+  if (preset) await inSheet(page, preset).tap();
+  await inSheet(page, '만들기').tap();
+  await sheet(page).getByRole('heading', { name: '덱', exact: true }).waitFor();
+}

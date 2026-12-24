@@ -77,7 +77,7 @@ test('5.16 시작하지 않은 묶음의 항목은 보여 주지 않음', () => 
   const unstarted = synthPacks(1)[0]!.items[0]!;
   assert.equal(ids(w, { q: unstarted.lemma }).length, 0);
   assert.equal(list(world([fixture(P)])).rows.length, 0, '첫날');
-  assert.deepEqual(list(w).facets, { packs: [{ id: P, title: '買飲料', n: 21 }], levels: [1], exams: ['none'], courses: ['zh-TW.dialogue'] });
+  assert.deepEqual(list(w).facets, { packs: [{ id: P, title: '買飲料', n: 21 }], levels: [1], exams: ['none'], courses: ['zh-TW.dialogue'], attrs: {} });
 });
 
 test("5.16 급수 필터: 'none'은 exam이 없는 항목만", () => {
@@ -137,7 +137,7 @@ test('5.16 정렬: 기한순은 이른 날부터(기한 없는 것은 뒤), 최�
 test('5.16 복습에 넣기: 카드가 없는 항목에 후보(우선순위 2), 다음 학습일의 복습에 새 카드로, 하루 20개 한도에 포함', () => {
   const w = met([card('zh:杯:o1')]);
   const ch = addToReview(w.s, ['zh:喝:o1', 'zh:杯:o1', 'zh:없음:o1'], at(T));
-  assert.deepEqual(ch.cards, [{ itemId: 'zh:喝:o1', dir: 'listen', status: 'candidate', priority: 2, evidenceAt: [T], srcRef: `${P}/L1`, reps: 0, lapses: 0, shown: {} }]);
+  assert.deepEqual(ch.cards, [{ itemId: 'zh:喝:o1', dir: 'listen', status: 'candidate', priority: 2, pinned: true, evidenceAt: [T], srcRef: `${P}/L1`, reps: 0, lapses: 0, shown: {} }]);
   save(w, ch);
   assert.equal(list(w).rows.find((r) => r.item.lemma === '喝')!.status, 'waiting');
   assert.equal(startDay(w.s, at(T)).screens.length, 0, '오늘은 아직');

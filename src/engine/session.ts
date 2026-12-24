@@ -6,6 +6,8 @@ import { gloss } from './candidates.ts';
 import { evidence, putCard, reviewGrade, saidOtherwise, tryoutOk, tryoutOther } from './grading.ts';
 import { completeStage, current, hasWork, liveTargets, ownLines, settle } from './lesson.ts';
 import { emptyChanges } from './plan.ts';
+import { checkEvent } from './deckday.ts';
+import { isLib } from './decks.ts';
 
 type Ev<T extends DayEvent['type']> = Extract<DayEvent, { type: T }>;
 
@@ -19,7 +21,8 @@ export function dispatch(d0: DayState, e: DayEvent, c: Clock): DayState {
   d.changes = emptyChanges();
   if (d.phase !== 'done') {
     const dt = Math.min(d.phase === 'review' ? REVIEW_STEP_MAX_SECS : STEP_MAX_SECS, Math.max(0, (c.ms - d.lastMs) / 1000));
-    d.record.secs[d.phase === 'review' ? 'review' : current(d).st.sec] += dt;
+    d.record.secs[d.phase === 'review' ? 'review' : d.phase === 'check' ? 'text' : current(d).st.sec] += dt;
+    if (d.phase === 'check' && d.check) d.check.secs += dt;
   }
   d.lastMs = c.ms;
   if (!apply(d, e, c, Math.max(0, c.ms - d0.lastMs))) return d0;
@@ -45,6 +48,7 @@ function apply(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
     d.seq++;
     return true;
   }
+  if (d.phase === 'check') return checkEvent(d, e, c) && advance(d);
   return d.phase === 'review' ? review(d, e, c, stayMs) : lesson(d, e, c);
 }
 
@@ -59,6 +63,11 @@ function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
   const tally = (g: Grade, r: { wasNew: boolean; held: boolean }, itemId: string) => {
     if (r.held) d.heldToday = [...new Set([...(d.heldToday ?? []), itemId])];
     if (r.wasNew) d.record.newCards++;
+    if (r.wasNew && isLib(d.items[itemId])) {
+      d.record.deckNew = (d.record.deckNew ?? 0) + 1;
+      // 카드가 된 만큼 기다리는 후보가 준다: 그만큼 오늘의 낱말 확인이 더 묻는다
+      if (d.check) d.check.pending = Math.max(0, d.check.pending - 1);
+    }
     d.tally[g === 1 ? 'missed' : 'known']++;
     d.record.reviewed++;
   };
