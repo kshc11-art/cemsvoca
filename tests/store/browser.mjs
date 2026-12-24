@@ -21,7 +21,8 @@ before(async () => {
     import * as engine from ${from('engine/index.ts')};
     import * as device from ${from('device/index.ts')};
     import { store } from ${from('store/index.ts')};
-    Object.assign(window, { cems: { engine, device, store } });`);
+    import { file, manyEntries } from ${JSON.stringify(path.join(ROOT, 'tests/store/lib.ts'))};
+    Object.assign(window, { cems: { engine, device, store, file, manyEntries } });`);
   await build({ configFile: false, root: scratch, base: './', logLevel: 'error', build: { outDir: 'app', target: 'es2022', modulePreload: false } });
   browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
 });
@@ -224,4 +225,60 @@ test('녹음: 실제 녹음기로 녹음하고 듣고 마이크를 끈다. 소�
   assert.equal(result.played, 'done');
   assert.equal(typeof result.persisted, 'boolean');
   assert.ok(['no-voice', 'no-end', 'failed', 'unsupported'].includes(result.spoken), result.spoken);
+});
+
+test('자료실: 지어낸 20,000행의 저장, 찾기, 덱의 시간과 도중에 닫힌 가져오기', LIMIT, async (t) => {
+  let page = await open();
+  await begin(page);
+  // 가져오는 도중에 화면을 닫으면 앞의 자료실이거나 새 자료실이다. 섞이지 않는다.
+  const outcomes = [];
+  for (const wait of [30, 90, 200, 400]) {
+    await page.evaluate(async (ms) => {
+      const { store, file, manyEntries } = window.cems;
+      for (const u of await store.library.uploads()) await store.library.removeUpload(u.id);
+      await store.library.saveLibFile(file(manyEntries(50)), 1, 'a', 1);
+      const next = file(manyEntries(20_000));
+      store.library.saveLibFile(next, 1, 'b', 2).catch(() => {});
+      await new Promise((done) => { setTimeout(done, ms); });
+    }, wait);
+    await page.reload();
+    await page.waitForFunction(() => window.cems);
+    outcomes.push(await page.evaluate(async () => {
+      const { library } = window.cems.store;
+      return [Object.keys(await library.known('en')).length, (await library.uploads()).map((u) => u.at).join()].join('/');
+    }));
+  }
+  t.diagnostic(outcomes.join(' '));
+  assert.ok(outcomes.every((o) => o === '50/1' || o === '20000/2') && outcomes.includes('50/1'), outcomes.join(' '));
+  await begin(page);
+
+  const time = await page.evaluate(async () => {
+    const { library } = window.cems.store;
+    const out = {};
+    const timed = async (name, work) => { const from = performance.now(); const value = await work(); out[name] = Math.round(performance.now() - from); return value; };
+    const made = window.cems.file(window.cems.manyEntries(20_000));
+    for (const u of await library.uploads()) await library.removeUpload(u.id);
+    out.counts = await timed('save', () => library.saveLibFile(made, 1, 'b', 2));
+    const deck = { id: 'd', name: 'd', kind: 'words', on: true, order: 0, createdDay: 0, sort: ['priority'], query: { lang: 'en', attrs: { priority: ['P2'], cefr: ['B2', 'C1'] } } };
+    const cold = [];
+    for (let i = 0; i < 3; i += 1) {
+      await library.removeUpload('없음'); // 들고 있던 것을 버리게 한다.
+      out.members = (await timed('membersMs', () => library.members(deck))).ids.length;
+      cold.push(out.membersMs);
+    }
+    out.membersMs = Math.min(...cold);
+    out.lookup = (await timed('lookupMs', () => library.lookup('en', [made.entries[12_345].key]))).length;
+    out.entries = (await timed('entriesMs', () => library.entries(made.entries.slice(500, 560).map((e) => e.id)))).length;
+    await timed('facetsMs', () => library.facets(deck.query));
+    out.search = (await timed('searchMs', () => library.search('en', 'badoki', 20))).length;
+    await timed('searchAgainMs', () => library.search('en', 'badok', 20));
+    return out;
+  });
+  t.diagnostic(JSON.stringify(time));
+  assert.deepEqual(time.counts, { added: 20_000, changed: 0, same: 0 });
+  assert.ok(time.members > 1000 && time.lookup === 1 && time.entries === 60 && time.search > 0);
+  const slow = process.env.CI ? 3 : 1; // 한도는 개발 기기에서 잰 값의 것이다.
+  assert.ok(time.save < 10_000 * slow && time.membersMs < 300 * slow && time.lookupMs < 50 * slow, JSON.stringify(time));
+  await page.evaluate(() => window.press());
+  assert.deepEqual(phone.errors, []);
 });

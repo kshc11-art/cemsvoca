@@ -1,0 +1,274 @@
+// 자료실(자료실과 덱 계획 3장의 LibraryStore). 행은 library에, 올린 파일은 uploads에 있고 엔진에 넘기는 Snapshot에는 행을 싣지 않는다.
+// 덱의 조건은 tags 색인으로 찾는다. 한 번 읽은 것은 이 창이 들고 있다가 자료실이 바뀌면 버린다.
+import { promote, sumOf } from '../engine/index.ts';
+import type { Deck, DeckQuery, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Upload, UploadPlan } from '../engine/index.ts';
+import { ask, LONG_WORK_MS, type StoreName } from './db.ts';
+import { readLibFile } from './libfile.ts';
+import { readTable } from './table.ts';
+
+/** 정리본은 속성의 화면 이름과 값의 순서를 함께 둔다 */
+export type LibUpload = Upload & { attrs?: LibFile['attrs'] };
+
+export type LibraryOptions = {
+  run: <T>(mode: IDBTransactionMode, names: StoreName[], work: (tx: IDBTransaction) => Promise<T>, limitMs?: number) => Promise<T>;
+  /** 저장은 다른 저장과 함께 부른 순서대로 */
+  inOrder: <T>(job: () => Promise<T>) => Promise<T>;
+};
+
+const USABLE = 'use:deck';
+/** 속성이 아닌 토막. kind와 sheet는 덱의 조건이므로 facets에 함께 준다 */
+const NOT_FACETS = new Set(['lang', 'use', 'tw']);
+const SEARCH_KEEP = 200;
+
+/** 순서를 정하는 데 필요한 것만 */
+type Light = Pick<LibEntry, 'key' | 'attrs' | 'z' | 'n' | 'upload'>;
+type Folded = { id: string; lang: Lang; names: string[]; rest: string; rank: number };
+type Cache = { stamp: string; pool: Map<string, string>; tags: Map<string, Set<string>>; light: Map<string, Light>; names: string[] | null; search: Folded[] | null };
+
+/** 성조, 띄어쓰기, 대소문자 없이 찾는다. ü는 u로도 v로도 찾는다(표현장의 검색과 같은 규칙) */
+const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, '').toLowerCase().replace(/v/g, 'u');
+
+export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
+  let cache: Cache | null = null;
+
+  const uploadsIn = async (tx: IDBTransaction) => (await ask<LibUpload[]>(tx.objectStore('uploads').getAll())).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+
+  /** 들고 있는 것이 지금의 자료실과 같은지 올린 파일의 목록으로 본다. 다른 창이 바꾼 것도 이때 안다. */
+  async function fresh(tx: IDBTransaction): Promise<{ held: Cache; uploads: LibUpload[] }> {
+    const uploads = await uploadsIn(tx);
+    const stamp = JSON.stringify(uploads.map((u) => [u.id, u.at, u.sha256]));
+    if (cache?.stamp !== stamp) cache = { stamp, pool: new Map(), tags: new Map(), light: new Map(), names: null, search: null };
+    return { held: cache, uploads };
+  }
+  const reading = <T>(work: (tx: IDBTransaction, held: Cache, uploads: LibUpload[]) => Promise<T>) =>
+    run('readonly', ['library', 'uploads'], async (tx) => {
+      const { held, uploads } = await fresh(tx);
+      return work(tx, held, uploads);
+    }, LONG_WORK_MS);
+
+  /** 토막 하나가 붙은 행. 같은 id의 글자는 하나만 둔다. */
+  async function having(tx: IDBTransaction, held: Cache, tag: string, index: 'tags' | 'upload' = 'tags'): Promise<Set<string>> {
+    const name = index === 'tags' ? tag : `\u0000${tag}`;
+    let ids = held.tags.get(name);
+    if (!ids) {
+      const keys = (await ask(tx.objectStore('library').index(index).getAllKeys(IDBKeyRange.only(tag)))) as string[];
+      ids = new Set(keys.map((id) => held.pool.get(id) ?? (held.pool.set(id, id), id)));
+      held.tags.set(name, ids);
+    }
+    return ids;
+  }
+
+  /** 조건의 묶음들. 묶음 안은 '또는', 묶음 사이는 '그리고'(엔진의 matchTags와 같은 뜻). skip은 뺄 속성 */
+  async function groupsOf(tx: IDBTransaction, held: Cache, q: DeckQuery): Promise<{ name: string; ids: Set<string> }[]> {
+    const wanted: [string, string[] | undefined, ('tags' | 'upload')?][] = [
+      ['lang', [`lang:${q.lang}`]], ['kind', q.kind?.map((v) => `kind:${v}`)], ['sheet', q.sheet?.map((v) => `sheet:${v}`)], ['\u0000upload', q.upload, 'upload'],
+      ...Object.entries(q.attrs ?? {}).map(([name, values]): [string, string[]] => [name, values.map((v) => `${name}${q.sure ? '!' : ''}:${v}`)]),
+    ];
+    const out: { name: string; ids: Set<string> }[] = [];
+    for (const [name, tags, index] of wanted) {
+      if (!tags?.length) continue;
+      const sets = await Promise.all(tags.map((tag) => having(tx, held, tag, index)));
+      out.push({ name, ids: sets.length === 1 ? sets[0]! : new Set(sets.flatMap((s) => [...s])) });
+    }
+    return out;
+  }
+
+  async function matching(tx: IDBTransaction, held: Cache, q: DeckQuery, skip?: string): Promise<string[]> {
+    const groups = (await groupsOf(tx, held, q)).filter((g) => g.name !== skip).map((g) => g.ids).sort((a, b) => a.size - b.size);
+    const not = await Promise.all((q.not ?? []).map((tag) => having(tx, held, tag)));
+    return [...groups[0]!].filter((id) => groups.every((ids) => ids.has(id)) && !not.some((ids) => ids.has(id)));
+  }
+
+  async function lightOf(tx: IDBTransaction, held: Cache, ids: string[]): Promise<Map<string, Light>> {
+    const store = tx.objectStore('library');
+    await Promise.all(ids.filter((id) => !held.light.has(id)).map(async (id) => {
+      const row = await ask<LibEntry | undefined>(store.get(id));
+      if (row) held.light.set(id, { key: row.key, attrs: row.attrs, z: row.z, n: row.n, upload: row.upload });
+    }));
+    return held.light;
+  }
+
+  /** 3장의 순서: 정한 속성들의 값 순서, 빈도, 급수와 가나다, 파일 순 */
+  function sorter(deck: Deck, light: Map<string, Light>, uploads: LibUpload[]): (a: string, b: string) => number {
+    const place = new Map(uploads.map((u, i) => [u.id, i]));
+    const orders = new Map(uploads.flatMap((u) => Object.entries(u.attrs ?? {})).map(([name, a]) => [name, new Map(a.values.map((v, i) => [v, i]))]));
+    /** 순서가 정해지지 않은 값은 그 뒤, 값이 없으면 맨 뒤 */
+    const rank = (e: Light, name: string) => {
+      const value = e.attrs[name]?.split('|')[0];
+      return value === undefined ? Infinity : orders.get(name)?.get(value) ?? (Number(/\d+/.exec(value)?.[0] ?? 0) + 1000);
+    };
+    const compare = (x: number, y: number) => (x === y ? 0 : x < y ? -1 : 1);
+    const file = (a: Light, b: Light) => compare(place.get(a.upload) ?? 0, place.get(b.upload) ?? 0) || a.n - b.n;
+    const sort = deck.sort?.length ? deck.sort : ['file'];
+    return (idA, idB) => {
+      const [a, b] = [light.get(idA)!, light.get(idB)!];
+      for (const name of sort) {
+        const by = name === 'file' ? file(a, b) : compare(rank(a, name), rank(b, name));
+        if (by) return by;
+      }
+      return compare(b.z ?? -1, a.z ?? -1) || compare(rank(a, 'cefr'), rank(b, 'cefr')) || (a.attrs.cefr ? compareText(a.key, b.key) : 0) || file(a, b);
+    };
+  }
+
+  const rowsOf = (tx: IDBTransaction, lang: Lang) => ask<LibEntry[]>(tx.objectStore('library').index('tags').getAll(IDBKeyRange.only(`lang:${lang}`)));
+
+  /** 이미 올라온 항목의 뜻과 예문도 바뀐 행을 따라간다. 카드와 기록은 그대로다. */
+  async function follow(tx: IDBTransaction, changed: LibEntry[], src: string): Promise<void> {
+    const [items, variants] = [tx.objectStore('items'), tx.objectStore('variants')];
+    const have = new Set(changed.length ? await ask(items.getAllKeys()) : []);
+    for (const entry of changed.filter((e) => have.has(e.id))) {
+      const old = await ask<Item>(items.get(entry.id));
+      if (old.by !== 'library') continue;
+      const next = promote(entry, src, old.met);
+      items.put({ ...next.item, ...(old.aliasOf && { aliasOf: old.aliasOf }) });
+      for (const key of await ask(variants.index('item').getAllKeys(IDBKeyRange.only(entry.id)))) variants.delete(key);
+      for (const variant of next.variants) variants.put(variant);
+    }
+  }
+
+  /** 한 트랜잭션에서 자료실을 바꾼다. 도중에 실패하거나 닫히면 앞의 자료실이 그대로 남는다. */
+  const writing = <T>(work: (tx: IDBTransaction) => Promise<T>) => inOrder(async () => {
+    const result = await run('readwrite', ['library', 'uploads', 'items', 'variants'], work, LONG_WORK_MS);
+    cache = null;
+    return result;
+  });
+
+  const entries = (ids: string[]) => run('readonly', ['library'], async (tx) => {
+    const store = tx.objectStore('library');
+    const rows = await Promise.all(ids.map((id) => ask<LibEntry | undefined>(store.get(id))));
+    return rows.filter((row) => row !== undefined);
+  });
+
+  return {
+    readTable,
+    readLibFile,
+
+    known: (lang) => run('readonly', ['library'], async (tx) =>
+      Object.fromEntries((await rowsOf(tx, lang)).map((e): [string, Known] => [e.id, { rev: e.rev, clean: e.clean === true, sum: e.sum, upload: e.upload }])), LONG_WORK_MS),
+
+    save: ({ entries, upload, removed }: UploadPlan) => writing(async (tx) => {
+      const store = tx.objectStore('library');
+      const rows = new Map((await rowsOf(tx, upload.lang)).map((e) => [e.id, e]));
+      // 미리 보기를 만든 뒤에 다른 창이 정리본을 넣었어도 정리본이 이긴다.
+      const own = entries.filter((entry) => !rows.get(entry.id)?.clean);
+      for (const entry of own) store.put(entry);
+      await follow(tx, own.filter((entry) => rows.has(entry.id) && rows.get(entry.id)!.sum !== entry.sum), upload.name);
+      for (const id of removed) if (rows.get(id)?.upload === upload.id && !rows.get(id)?.clean) store.delete(id);
+      tx.objectStore('uploads').put(upload);
+    }),
+
+    saveLibFile: (file, bytes, sha256, at) => writing(async (tx) => {
+      const store = tx.objectStore('library');
+      const upload = `lib:${file.lang}:${file.name}`;
+      const rows = new Map((await rowsOf(tx, file.lang)).map((e) => [e.id, e]));
+      const counts = { added: 0, changed: 0, same: 0 };
+      const changed: LibEntry[] = [];
+      file.entries.forEach((entry, n) => {
+        const old = rows.get(entry.id);
+        const sum = sumOf(entry);
+        const same = old?.clean === true && old.sum === sum;
+        counts[!old ? 'added' : same ? 'same' : 'changed'] += 1;
+        const row: LibEntry = { ...entry, rev: !old ? entry.rev : same ? old.rev : Math.max(old.rev + 1, entry.rev), sum, upload, n, clean: true };
+        if (!same || old.n !== n || old.upload !== upload) store.put(row);
+        if (old && !same) changed.push(row);
+        rows.delete(entry.id);
+      });
+      await follow(tx, changed, file.name);
+      // 같은 이름의 정리본에 이제 없는 행. 이미 올라온 항목은 items에 남는다.
+      for (const [id, row] of rows) if (row.upload === upload) store.delete(id);
+      const cols = Object.fromEntries(Object.entries(file.attrs).map(([name, a]) => [name, { to: `attr:${name}`, by: a.src ? 'source' as const : 'guess' as const, ...(a.src && { src: a.src }) }]));
+      tx.objectStore('uploads').put({
+        id: upload, name: file.name, bytes, sha256, at, lang: file.lang, attrs: file.attrs, sheets: [{ name: file.name, kind: 'clean', rows: file.entries.length, cols }],
+      } satisfies LibUpload);
+      return counts;
+    }),
+
+    lookup: (lang, keys) => run('readonly', ['library'], async (tx) => {
+      const index = tx.objectStore('library').index('lang+key');
+      const found = await Promise.all([...new Set(keys)].map((key) => ask<LibEntry[]>(index.getAll(IDBKeyRange.only([lang, key])))));
+      return found.flatMap((rows) => rows.sort((a, b) => (a.sense ?? 1) - (b.sense ?? 1) || a.n - b.n));
+    }),
+
+    async search(lang, q, limit) {
+      const want = fold(q);
+      if (!want) return [];
+      const ids = await reading(async (tx, held) => {
+        held.search ??= (await ask<LibEntry[]>(tx.objectStore('library').getAll())).map((e) => ({
+          id: e.id, lang: e.lang, names: [fold(e.lemma), fold(e.read ?? '')], rest: [e.ko, e.extra?.koAlt ?? '', e.extra?.simp ?? ''].map(fold).join('\n'),
+          rank: (e.sense ?? 1) > 1 ? -1 : e.z ?? 0,
+        }));
+        const hits: { id: string; near: number; rank: number; size: number }[] = [];
+        for (const e of held.search) {
+          if (lang !== null && e.lang !== lang) continue;
+          const near = e.names.includes(want) ? 0 : e.names.some((n) => n.startsWith(want)) ? 1 : e.names.some((n) => n.includes(want)) ? 2 : e.rest.includes(want) ? 3 : -1;
+          if (near >= 0) hits.push({ id: e.id, near, rank: e.rank, size: e.names[0]!.length });
+        }
+        // 같은 것, 앞부분이 같은 것, 가운데에 든 것, 뜻에 든 것. 그 안에서는 자주 쓰는 것과 짧은 것
+        return hits.sort((a, b) => a.near - b.near || b.rank - a.rank || a.size - b.size || compareText(a.id, b.id)).slice(0, Math.min(limit, SEARCH_KEEP)).map((h) => h.id);
+      });
+      return entries(ids);
+    },
+
+    members: (deck) => reading(async (tx, held, uploads) => {
+      if (!deck.query) return { ids: [], keys: [], noExample: 0 };
+      const all = await matching(tx, held, deck.query);
+      const usable = await having(tx, held, USABLE);
+      const ids = all.filter((id) => usable.has(id));
+      const light = await lightOf(tx, held, ids);
+      ids.sort(sorter(deck, light, uploads));
+      return { ids, keys: ids.map((id) => light.get(id)!.key), noExample: all.length - ids.length };
+    }),
+
+    entries,
+
+    facets: (q) => reading(async (tx, held) => {
+      held.names ??= await tagNames(tx);
+      const usable = await having(tx, held, USABLE);
+      const base = new Map<string, Set<string>>();
+      const out: Record<string, Record<string, { all: number; sure: number }>> = {};
+      for (const tag of held.names) {
+        const [, name, value] = /^([^:!]+):(.*)$/su.exec(tag) ?? [];
+        if (!name || NOT_FACETS.has(name)) continue;
+        // 고른 묶음 자신의 조건은 빼고 센다. B2를 켜도 C1의 수가 0이 되지 않는다.
+        const own = name in (q.attrs ?? {}) || name === 'kind' || name === 'sheet' ? name : '';
+        if (!base.has(own)) base.set(own, new Set((await matching(tx, held, q, own)).filter((id) => usable.has(id))));
+        const rows = base.get(own)!;
+        const all = countIn(await having(tx, held, tag), rows);
+        if (all) (out[name] ??= {})[value!] = { all, sure: countIn(await having(tx, held, `${name}!:${value}`), rows) };
+      }
+      return out;
+    }),
+
+    uploads: () => run('readonly', ['uploads'], uploadsIn),
+
+    removeUpload: (id) => writing(async (tx) => {
+      const store = tx.objectStore('library');
+      for (const key of await ask(store.index('upload').getAllKeys(IDBKeyRange.only(id)))) store.delete(key);
+      tx.objectStore('uploads').delete(id);
+    }),
+  };
+}
+
+const compareText = (a: string, b: string) => (a === b ? 0 : a < b ? -1 : 1);
+
+function countIn(ids: Set<string>, rows: Set<string>): number {
+  const [small, large] = ids.size < rows.size ? [ids, rows] : [rows, ids];
+  let n = 0;
+  for (const id of small) if (large.has(id)) n += 1;
+  return n;
+}
+
+/** 쓰인 토막의 이름 모두 */
+function tagNames(tx: IDBTransaction): Promise<string[]> {
+  return new Promise((resolve, reject) => {
+    const names: string[] = [];
+    const request = tx.objectStore('library').index('tags').openKeyCursor(null, 'nextunique');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return resolve(names);
+      names.push(String(cursor.key));
+      cursor.continue();
+    };
+  });
+}
