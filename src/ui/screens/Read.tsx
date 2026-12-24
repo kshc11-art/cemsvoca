@@ -1,0 +1,374 @@
+// 읽기: 글 전체를 시간을 재며 읽고, 막힌 곳을 누르면 그 줄을 가리지 않는 쪽지에 뜻이 나온다. 끊어 읽기도 같은 쪽지를 쓴다.
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { useAnnounce } from '@astryxdesign/core/hooks';
+import type { DayState, Lookup, Pack, Range, ReadStep, Sense } from '../../engine/index.ts';
+import { cardKey, wordsOf } from '../../engine/index.ts';
+import { type DayMove, useApp } from '../app.ts';
+import { langName, langTag, num, titleTag } from '../format.ts';
+import { Icon } from '../icons.tsx';
+import { Frame, Title, TopBar } from '../parts/Frame.tsx';
+import { nextNote } from '../parts/Gloss.tsx';
+import { PlayIcon, Slow, SoundNote } from '../parts/Turns.tsx';
+import { lastRead, type LineMark, markedPieces, savedPlace, savePlace } from '../reading.ts';
+import { sound, soundTrouble, useSound } from '../sound.ts';
+import { StepTop } from './StepTop.tsx';
+
+type Send = (e: DayMove) => void;
+
+// ── 글과 뜻 쪽지 ─────────────────────────────────────
+
+/** 문단이나 덩어리 하나: 줄의 토막들 */
+type Row = { key: string; className?: string; para?: number; parts: { line: number; from: number; to: number }[] };
+type Opened = { line: number; at: number; r: Range[]; look: Lookup | null };
+
+const GAP = 10;
+/** 손가락이 글자를 살짝 비껴도 그 단어로 본다(px) */
+const NEAR = 16;
+
+/** 줄의 글자 위치 → 화면의 범위. 줄은 여러 토막으로 그려져 있을 수 있다 */
+function rangeIn(box: HTMLElement, line: number, [from, to]: Range): globalThis.Range | null {
+  const range = document.createRange();
+  let isSet = false;
+  for (const part of box.querySelectorAll<HTMLElement>(`[data-line="${line}"]`)) {
+    let at = Number(part.dataset.from);
+    const texts = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      const node = texts.currentNode as Text;
+      const end = at + node.length;
+      if (!isSet && from < end && from >= at) { range.setStart(node, from - at); isSet = true; }
+      if (isSet && to <= end && to > at) { range.setEnd(node, to - at); return range; }
+      at = end;
+    }
+  }
+  return null;
+}
+const rectsOf = (box: HTMLElement, line: number, r: Range[]) => r.flatMap((x) => [...(rangeIn(box, line, x)?.getClientRects() ?? [])]).filter((q) => q.width > 0);
+
+/** 누른 자리에 있는 단어. 글자가 없는 곳이면 null */
+function wordAt(box: HTMLElement, pack: Pack, x: number, y: number): { line: number; r: Range } | null {
+  const doc = document as Document & { caretRangeFromPoint?: (x: number, y: number) => globalThis.Range | null };
+  const pos = doc.caretPositionFromPoint?.(x, y);
+  const old = pos ? null : doc.caretRangeFromPoint?.(x, y);
+  const [node, offset] = pos ? [pos.offsetNode, pos.offset] : [old?.startContainer, old?.startOffset ?? 0];
+  const part = node && (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('[data-line]');
+  if (!node || !part || !box.contains(part)) return null;
+  const head = document.createRange();
+  head.setStart(part, 0);
+  head.setEnd(node, offset);
+  const line = Number(part.dataset.line);
+  const at = Number(part.dataset.from) + head.toString().length;
+  // 글자의 오른쪽 반을 누르면 자리는 그 글자의 다음이다
+  const word = wordsOf(pack.lines[line]!.text).find((t) => at >= t.at && at <= t.end);
+  if (!word) return null;
+  const r: Range = [word.at, word.end];
+  const isNear = rectsOf(box, line, [r]).some((q) => x >= q.left - NEAR && x <= q.right + NEAR && y >= q.top - NEAR && y <= q.bottom + NEAR);
+  return isNear ? { line, r } : null;
+}
+
+type PassageProps = { day: DayState; pack: Pack; rows: Row[]; send: Send; children?: ReactNode; /** 쪽지가 열리고 닫힘: 열려 있는 동안은 읽은 시간이 아니다 */ onLook?: (isOpen: boolean) => void };
+
+function Passage({ day, pack, rows, send, children, onLook }: PassageProps) {
+  const app = useApp();
+  const box = useRef<HTMLDivElement>(null);
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const announce = useAnnounce();
+  const turn = useRef(0);
+  const close = useCallback(() => { turn.current++; setOpened(null); }, []);
+  useEffect(() => { onLook?.(opened !== null); }, [opened !== null, onLook]);
+
+  const marks = useMemo(() => {
+    const kinds = new Map(pack.items.map((it) => [it.id, it.kind]));
+    const isPicked = (id: string) => day.looked.includes(id) || day.cards[cardKey({ itemId: id, dir: 'read' })]?.srcRef?.startsWith(`${pack.id}/`) === true;
+    const unknown = day.progress[pack.id]?.unknown ?? [];
+    return pack.lines.map((line): LineMark[] => [
+      ...line.spans.flatMap((sp): LineMark[] => (isPicked(sp.item) ? [{ key: sp.item, r: sp.r, look: 'picked' }] : kinds.get(sp.item) === 'expr' ? [{ key: sp.item, r: sp.r, look: 'found' }] : [])),
+      ...unknown.filter((u) => u.line === line.id).map((u): LineMark => ({ key: `?${u.r[0]}`, r: [u.r], look: 'unknown' })),
+    ]);
+  }, [pack, day.looked, day.cards, day.progress]);
+
+  const open = async (line: number, r: Range) => {
+    if (opened && opened.line === line && opened.r.some(([a, b]) => a <= r[0] && r[1] <= b)) return close();
+    const mine = ++turn.current;
+    // 누른 단어는 먼저 칠하고, 뜻을 찾은 후에 쪽지를 연다. 쪽지의 크기가 열린 후에 바뀌지 않는다.
+    setOpened({ line, at: r[0], r: [r], look: null });
+    const look = await app.findSenses(pack, line, r[0]);
+    if (mine === turn.current) setOpened({ line, at: r[0], r: look.senses[0]?.r ?? [r], look });
+  };
+  const onTap = (e: MouseEvent) => {
+    if ((e.target as Element).closest('.slip, button')) return;
+    const word = wordAt(box.current!, pack, e.clientX, e.clientY);
+    if (word) void open(word.line, word.r);
+    else close();
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') close();
+    const mark = (e.target as Element).closest<HTMLElement>('[data-mark]');
+    if (!mark || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    const line = Number(mark.closest<HTMLElement>('[data-line]')!.dataset.line);
+    const word = wordsOf(pack.lines[line]!.text).find((t) => t.end > Number(mark.dataset.mark));
+    if (word) void open(line, [word.at, word.end]);
+  };
+  const pick = (sense: Sense, rank: number) => {
+    send({ type: 'pick', line: opened!.line, sense, rank });
+    announce(`${sense.lemma} ${sense.ko} 내일부터 복습`);
+    close();
+  };
+  const write = (r: Range, ko: string) => {
+    send({ type: 'gloss', line: opened!.line, r, lemma: '', ko });
+    announce(ko ? `${ko} 내일부터 복습` : '표시');
+    close();
+  };
+
+  return (
+    <div className="passage" ref={box} onClick={onTap} onKeyDown={onKey}>
+      {rows.map((row) => (
+        <p key={row.key} className={row.className} lang={langTag(pack.lang)} data-para={row.para} data-learn>
+          {row.parts.map(({ line, from, to }, i) => (
+            <span key={`${line}:${from}`} data-line={line} data-from={from}>
+              {markedPieces(pack.lines[line]!.text, marks[line]!, opened?.line === line ? opened.r : [], from, to).map((p) => (
+                <span
+                  key={p.from} className={p.look || p.isOpen ? 'mark' : undefined} data-look={p.look} data-open={p.isOpen || undefined}
+                  {...(p.look && { 'data-mark': p.from, role: 'button', tabIndex: 0 })}
+                >
+                  {p.text}
+                </span>
+              ))}
+              {i < row.parts.length - 1 && ' '}
+            </span>
+          ))}
+        </p>
+      ))}
+      {children}
+      {opened?.look && (
+        <Slip key={`${opened.line}:${opened.at}`} box={box} line={opened.line} r={opened.r} word={wordRange(pack, opened)} look={opened.look} noteOf={(s) => senseNote(s, day)} onPick={pick} onWrite={write} onClose={close} />
+      )}
+    </div>
+  );
+}
+
+const wordRange = (pack: Pack, { line, at }: Opened): Range => {
+  const word = wordsOf(pack.lines[line]!.text).find((t) => at >= t.at && at < t.end)!;
+  return [word.at, word.end];
+};
+
+/** 이미 복습에 있는 뜻이면 다음에 나오는 때, 사전의 뜻이면 '사전' */
+function senseNote(sense: Sense, day: DayState): string | null {
+  const id = sense.itemId ?? sense.entry?.id ?? sense.newId;
+  const item = id ? day.items[id] : undefined;
+  const when = item && nextNote(item, 'read', day.cards, day.day);
+  return when || (sense.from === 'dict' || sense.from === 'dict-base' ? '사전' : null);
+}
+
+type SlipProps = {
+  box: React.RefObject<HTMLDivElement | null>; line: number; r: Range[]; word: Range; look: Lookup;
+  noteOf: (sense: Sense) => string | null; onPick: (sense: Sense, rank: number) => void; onWrite: (r: Range, ko: string) => void; onClose: () => void;
+};
+
+/** 뜻 쪽지: 누른 줄의 아래에, 자리가 없으면 위에 놓는다. 어느 쪽이든 그 줄은 가리지 않고 글은 움직이지 않는다 */
+function Slip({ box, line, r, word, look, noteOf, onPick, onWrite, onClose }: SlipProps) {
+  const slip = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<{ isAbove: boolean; y: number; room: number } | null>(null);
+  const [isAll, setAll] = useState(false);
+  const [isWriting, setWriting] = useState(false);
+  const [ko, setKo] = useState('');
+  useLayoutEffect(() => {
+    const art = box.current!;
+    const rects = rectsOf(art, line, r);
+    if (!rects.length) return;
+    const around = art.closest('.frame-main')!.getBoundingClientRect();
+    const own = art.getBoundingClientRect();
+    const [top, bottom] = [Math.min(...rects.map((q) => q.top)), Math.max(...rects.map((q) => q.bottom))];
+    const below = around.bottom - bottom - GAP * 2;
+    const above = top - around.top - GAP * 2;
+    const isAbove = slip.current!.offsetHeight > below && above > below;
+    setPlace({ isAbove, y: isAbove ? own.bottom - top + GAP : bottom - own.top + GAP, room: Math.max(140, isAbove ? above : below) });
+    slip.current!.focus({ preventScroll: true });
+  }, [box, line, r]);
+
+  const list = isAll ? [...look.senses, ...look.more] : look.senses;
+  const head = list[0]?.lemma ?? look.word;
+  const style = place ? { [place.isAbove ? 'insetBlockEnd' : 'insetBlockStart']: place.y, maxBlockSize: place.room } : { visibility: 'hidden' as const };
+  return (
+    <div className="slip" ref={slip} style={style} role="group" aria-label={`${look.word} 뜻`} tabIndex={-1}>
+      <div className="slip-head">
+        <span className="slip-word" lang="en" data-learn>{head}</span>
+        <IconButton label="닫기" icon={<Icon name="close" size={18} />} variant="ghost" size="sm" onClick={onClose} />
+      </div>
+      {isWriting ? (
+        <form className="slip-write" onSubmit={(e) => { e.preventDefault(); if (ko.trim()) onWrite(word, ko.trim()); }}>
+          <TextInput label="뜻" isLabelHidden placeholder={`${look.word}의 뜻`} value={ko} onChange={setKo} width="100%" hasAutoFocus autoCapitalize="off" enterKeyHint="done" data-learn />
+          <Button label="넣기" type="submit" variant="primary" size="md" isDisabled={!ko.trim()} />
+        </form>
+      ) : (
+        <ul>
+          {list.map((sense, i) => {
+            const note = noteOf(sense);
+            return (
+              <li key={`${sense.lemma}:${sense.ko}`}>
+                <button type="button" className="sense" onClick={() => onPick(sense, i)}>
+                  <b data-learn>{sense.ko}</b>{sense.lemma !== head && <span lang="en" data-learn>{sense.lemma}</span>}{note && <small>{note}</small>}
+                </button>
+              </li>
+            );
+          })}
+          {!list.length && <li className="slip-none">뜻 없음</li>}
+          <li className="slip-more">
+            {!isAll && look.more.length > 0 ? <button type="button" className="sense" onClick={() => setAll(true)}>더 보기 {look.more.length}</button>
+              : <button type="button" className="sense" onClick={() => setWriting(true)}>뜻 입력</button>}
+            {!list.length && <button type="button" className="sense" onClick={() => onWrite(word, '')}>표시만</button>}
+          </li>
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// ── 읽기와 다시 읽기 ─────────────────────────────────
+
+/** 읽은 시간: 화면을 떠난 동안과 쪽지가 열린 동안은 멈춘다 */
+function useReadClock(from: number) {
+  const run = useRef<{ ms: number; since: number | null }>({ ms: from, since: null });
+  return useMemo(() => ({
+    now: () => run.current.ms + (run.current.since === null ? 0 : performance.now() - run.current.since),
+    go: (isOn: boolean) => {
+      const { ms, since } = run.current;
+      if (isOn === (since !== null)) return;
+      run.current = isOn ? { ms, since: performance.now() } : { ms: ms + performance.now() - since!, since: null };
+    },
+  }), []);
+}
+
+type ReadProps = { day: DayState; step: Extract<ReadStep, { kind: 'read' }>; send: Send; onLeave: () => void };
+
+export function Read({ day, step, send, onLeave }: ReadProps) {
+  const { pack, again, para, words, lastWpm } = step;
+  const id = `${pack.id}:${again ? `again${day.day}` : para}`;
+  const [place] = useState(() => savedPlace(id));
+  const clock = useReadClock(place?.ms ?? 0);
+  const [isLooking, setLooking] = useState(false);
+  const [minutes, setMinutes] = useState(() => Math.floor((place?.ms ?? 0) / 60_000));
+  const [isOver, setOver] = useState(false);
+  const page = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLElement>(null);
+  const main = () => page.current!.closest<HTMLElement>('.frame-main')!;
+
+  useEffect(() => {
+    const tune = () => clock.go(!isLooking && !document.hidden);
+    tune();
+    document.addEventListener('visibilitychange', tune);
+    return () => { document.removeEventListener('visibilitychange', tune); clock.go(false); };
+  }, [clock, isLooking]);
+
+  // 읽던 곳, 또는 이어 읽을 문단에서 연다.
+  useLayoutEffect(() => {
+    const el = main();
+    const next = page.current!.querySelector<HTMLElement>(`[data-para="${para}"]`);
+    if (place) el.scrollTo(0, place.at * el.scrollHeight);
+    else if (para > 1 && next) el.scrollTo(0, next.offsetTop - 12);
+  }, []);
+
+  useEffect(() => {
+    const el = main();
+    const draw = () => {
+      const room = el.scrollHeight - el.clientHeight;
+      if (bar.current) bar.current.style.transform = `scaleX(${room > 0 ? Math.min(1, el.scrollTop / room) : 1})`;
+    };
+    const keep = () => savePlace({ id, ms: Math.round(clock.now()), at: el.scrollTop / Math.max(1, el.scrollHeight) });
+    const tick = () => {
+      setMinutes(Math.floor(clock.now() / 60_000));
+      const { review, text, tryout } = day.record.secs;
+      setOver(review + text + tryout + Math.max(0, Date.now() - day.lastMs) / 1000 >= day.total);
+      keep();
+    };
+    draw();
+    const timer = setInterval(tick, 5000);
+    el.addEventListener('scroll', draw, { passive: true });
+    document.addEventListener('visibilitychange', keep);
+    return () => {
+      clearInterval(timer);
+      el.removeEventListener('scroll', draw);
+      document.removeEventListener('visibilitychange', keep);
+      keep();
+    };
+  }, [id, clock, day]);
+
+  const finish = (upTo?: number) => {
+    const activeMs = Math.round(clock.now());
+    send({ type: 'read', activeMs, upTo });
+    savePlace(null);
+  };
+  const paras = useMemo(() => {
+    const out: Row[] = [];
+    pack.lines.forEach((line, i) => {
+      const n = line.para ?? 1;
+      const part = { line: i, from: 0, to: line.text.length };
+      if (out.at(-1)?.para === n) out.at(-1)!.parts.push(part);
+      else out.push({ key: `p${n}`, para: n, className: n < para ? 'read-before' : undefined, parts: [part] });
+    });
+    return out;
+  }, [pack, para]);
+  const stopHere = () => {
+    const line = main().getBoundingClientRect();
+    const list = [...page.current!.querySelectorAll<HTMLElement>('[data-para]')].map((p) => ({ para: Number(p.dataset.para), bottom: p.getBoundingClientRect().bottom })).filter((p) => p.para >= para);
+    finish(lastRead(list, line.top + line.height * 0.7));
+  };
+  const canStop = isOver && !again && !day.more && paras.length > 1;
+
+  return (
+    <Frame
+      step={id} className="frame-read"
+      top={
+        <TopBar leave={{ label: '홈으로', onPress: onLeave }} end={<span className="count read-time" role="timer" aria-label="읽은 시간">{minutes}분</span>}>
+          <span className="read-bar" aria-hidden="true"><i ref={bar} /></span>
+        </TopBar>
+      }
+      foot={canStop && <Button label="여기까지" size="md" variant="ghost" width="100%" onClick={stopHere} />}
+    >
+      <div className="read" ref={page}>
+        <Title className="read-title"><span lang={titleTag(pack.title)} data-learn>{pack.title}</span></Title>
+        <p className="read-meta">{[again && '다시 읽기', `${num(words)}단어`, lastWpm && `지난번 분당 ${lastWpm}단어`].filter(Boolean).join(' · ')}</p>
+        <Passage day={day} pack={pack} rows={paras} send={send} onLook={setLooking} />
+        <Button label="다 읽음" size="lg" variant="primary" width="100%" onClick={() => finish()} />
+      </div>
+    </Frame>
+  );
+}
+
+// ── 끊어 읽기 ───────────────────────────────────────
+
+type ChunkProps = { day: DayState; step: Extract<ReadStep, { kind: 'chunk' }>; send: Send; onLeave: () => void };
+
+/** 긴 문장 하나를 앞에서부터 한 덩어리씩 연다. 자리는 처음부터 비워 두어 열어도 움직이지 않는다 */
+export function Chunk({ day, step, send, onLeave }: ChunkProps) {
+  const { pack, line, cuts, index, total } = step;
+  const text = pack.lines[line]!.text;
+  const [shown, setShown] = useState(1);
+  const stops = [0, ...cuts, text.length];
+  const size = stops.length - 1;
+  const isAll = shown >= size;
+  const key = `chunk:${pack.id}:${line}`;
+  const now = useSound(key);
+  const trouble = soundTrouble(now, langName(pack.lang));
+  const last = useRef<HTMLDivElement>(null);
+  useEffect(() => { void last.current?.querySelector(`.chunk:nth-child(${shown})`)?.scrollIntoView({ block: 'nearest' }); }, [shown]);
+  const rows = stops.slice(1).map((to, i): Row => ({ key: `c${i}`, className: i < shown ? 'chunk' : 'chunk chunk-wait', parts: [{ line, from: stops[i]!, to: to - (text.slice(stops[i], to).length - text.slice(stops[i], to).trimEnd().length) }] }));
+  return (
+    <Frame
+      step={key} className="frame-chunk" top={<StepTop pack={pack} name="끊어 읽기" at={[index + 1, total]} onLeave={onLeave} />}
+      foot={
+        <div className="foot-pair" data-slow>
+          <IconButton label={now.playing ? '멈춤' : '문장 듣기'} icon={<PlayIcon isPlaying={now.playing} />} size="lg" variant="secondary" isDisabled={!isAll} onClick={() => sound.toggle(key, text, pack.lang)} />
+          <Slow size="lg" isDisabled={!isAll} onPlay={() => sound.slow(key, text, pack.lang)} />
+          <Button label={!isAll ? '다음 부분' : index + 1 < total ? '다음 문장' : '마침'} size="lg" variant="primary" width="100%" onClick={() => (isAll ? send({ type: 'next' }) : setShown(shown + 1))} />
+        </div>
+      }
+    >
+      <div className="chunks" ref={last}><Passage day={day} pack={pack} rows={rows} send={send} /></div>
+      {trouble && <SoundNote>{trouble}</SoundNote>}
+    </Frame>
+  );
+}

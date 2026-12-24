@@ -11,6 +11,7 @@ import { chipsOf, isPlain, sameFilter, tidy, toggle, toggleAttr } from '../../sr
 import { courseName, dateText, dayOfIso, dayText, examName, farText, isoOf, itemLang, posName, titleTag, weekdayText } from '../../src/ui/format.ts';
 import { previewOf } from '../../src/ui/imports.ts';
 import { findRanges, groupsOf, piecesOf } from '../../src/ui/parts/pieces.ts';
+import { lastRead, markedPieces, readMinutes, splitTitle } from '../../src/ui/reading.ts';
 import { ace, runDay, save, world, type World } from '../engine/helpers.ts';
 import { failAt, newDevice, openApp, sorted } from '../store/device.ts';
 import { entry, file, manyEntries } from '../store/lib.ts';
@@ -32,6 +33,29 @@ test('날짜와 이름', () => {
 test('제목과 항목의 언어: 한자가 있으면 중국어, 한글 없이 로마자면 영어, 나머지는 정하지 않는다', () => {
   assert.deepEqual(['買飲料', 'A Quiet Harbour', 'BBC 기사', '2026.12.24.', '좋은 아침 早安'].map(titleTag), ['zh-Hant-TW', 'en', undefined, undefined, 'zh-Hant-TW']);
   assert.deepEqual([{ id: 'en:harbour:uw1', lang: 'en' as const }, { id: 'en:give up:d1' }, { id: 'zh:你:o1' }].map(itemLang), ['en', 'en', 'zh-TW']);
+});
+
+test('읽는 글의 줄: 조각을 이으면 그 줄이고, 떨어진 표현과 겹친 표시와 덩어리에서도 맞다', () => {
+  const text = 'He put it off until spring.';
+  const marks = [{ key: 'a', r: [[3, 6], [10, 13]] as [number, number][], look: 'found' as const }, { key: 'b', r: [[3, 6]] as [number, number][], look: 'picked' as const }];
+  const list = markedPieces(text, marks, [[10, 13]]);
+  assert.equal(list.map((p) => p.text).join(''), text);
+  assert.deepEqual(list.filter((p) => p.look).map((p) => [p.text, p.look, p.key, p.isOpen]), [['put', 'picked', 'b', false], ['off', 'found', 'a', true]]);
+  assert.deepEqual(markedPieces(text, marks, [], 7, 19).map((p) => p.text), ['it ', 'off', ' until']);
+  assert.deepEqual(markedPieces(text, []).map((p) => p.text), [text]);
+});
+
+test('붙여 넣은 글의 제목: 짧고 마침표 없는 첫 줄만 떼어 낸다', () => {
+  assert.deepEqual(splitTitle('\nA Quiet Harbour\n\nThe boats came in. It was late.'), { title: 'A Quiet Harbour', body: 'The boats came in. It was late.' });
+  assert.deepEqual(splitTitle('Who Pays?\nNobody knows.'), { title: 'Who Pays?', body: 'Nobody knows.' });
+  assert.deepEqual(splitTitle('The boats came in.\n\nIt was late.'), { title: '', body: 'The boats came in.\n\nIt was late.' });
+  assert.deepEqual(splitTitle('A Quiet Harbour'), { title: '', body: 'A Quiet Harbour' }, '한 줄뿐이면 그것이 글이다');
+  assert.equal(splitTitle(`${'word '.repeat(30)}\nmore`).title, '');
+});
+
+test('여기까지 읽음: 기준선 위에서 끝난 마지막 문단', () => {
+  const paras = [{ para: 2, bottom: -200 }, { para: 3, bottom: 300 }, { para: 4, bottom: 900 }];
+  assert.deepEqual([lastRead(paras, 500), lastRead(paras, -900), lastRead([], 500), readMinutes(412), readMinutes(20, 180)], [3, 2, 1, 3, 1]);
 });
 
 test('조각을 이으면 문장이 되고, 문장 부호는 앞 조각에 붙는다', () => {
