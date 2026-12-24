@@ -1,6 +1,7 @@
 // 설계서 6.2, 6.3의 형. 날짜는 모두 학습일 번호(day.ts)이며 YYYYMMDD는 ymd()로 얻는다.
 
 import type { Filter } from './dayTypes.ts';
+import type { AttrValue } from './libraryTypes.ts';
 
 export type Lang = 'zh-TW' | 'en';
 export type PackKind = 'dialogue' | 'reading';
@@ -43,6 +44,10 @@ export type Item = {
   aliasOf?: string;
   /** 인명·지명: 눌러서 뜻은 보지만 후보가 되지 않는다(5.9) */
   name?: boolean;
+  /** 빈도, 우선순위, 격식 등 필터에 쓰는 속성 */
+  attrs?: Record<string, AttrValue>;
+  /** 표시만 하는 것: 영어 풀이, 비슷한 말 등 */
+  extra?: Record<string, string>;
 };
 
 export type Variant = {
@@ -51,11 +56,12 @@ export type Variant = {
   text: string;
   seg?: string[];
   read?: string[];
+  /** 올린 파일의 예문에는 번역이 없을 수 있다('') */
   ko: string;
   r: Range[];
   cueKo?: string;
   give?: Give[];
-  origin?: 'maker' | 'ai';
+  origin?: 'maker' | 'ai' | 'user';
   model?: string;
   checked?: 'machine' | 'model2' | 'human';
 };
@@ -127,8 +133,8 @@ export type Card = CardKey & {
   peekDay?: number;
 };
 
-/** 북마크와 메모(200자) */
-export type Mark = { itemId: string; star?: boolean; note?: string; at: number };
+/** 북마크, 메모(200자), 묶음의 항목에 붙인 속성(묶음을 다시 가져와도 남는다) */
+export type Mark = { itemId: string; star?: boolean; note?: string; attrs?: Record<string, AttrValue>; at: number };
 
 /** D1~D5는 5.7의 단계, R2·R1은 역할 말하기(둘째·첫째 화자), NOW는 새 상황 */
 export type PackStep = 'D1' | 'D2' | 'D3' | 'R2' | 'D4' | 'D5' | 'R1' | 'NOW' | 'END';
@@ -179,6 +185,8 @@ export type DayRecord = {
   extra?: { secs: number; screens: number };
   /** 오늘 복습과 연습에서 낸 문장 */
   usedRefs?: string[];
+  /** 그날의 글·대화 덱 */
+  deck?: string;
 };
 
 export type CheckRecord = {
@@ -246,3 +254,4 @@ export type LogEntry = {
 };
 
 export type * from './dayTypes.ts';
+export type * from './libraryTypes.ts';
