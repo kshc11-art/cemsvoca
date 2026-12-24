@@ -103,11 +103,15 @@ const within = (inner: Range[], outer: Range[]) => inner.every((x) => outer.some
 /** 영어 항목: 묶음의 것과 올라온 것. 열쇠 → 항목들 */
 function englishItems(s: Snapshot, pack?: Pack): Map<string, Item[]> {
   const out = new Map<string, Item[]>();
+  const seen = new Set<string>();
   const add = (it: Item, lang: Lang) => {
     if (lang !== 'en' || it.aliasOf || it.name || it.kind === 'pattern') return;
+    if (seen.has(it.id)) return;
+    seen.add(it.id);
     const k = libKey('en', it.lemma);
-    const list = out.get(k) ?? [];
-    if (!list.some((x) => x.id === it.id)) out.set(k, [...list, it]);
+    const list = out.get(k);
+    if (list) list.push(it);
+    else out.set(k, [it]);
   };
   const started = startedPacks(s);
   for (const p of s.packs) if (started.has(p.id) || p.id === pack?.id) for (const it of p.items) add(it, p.lang);

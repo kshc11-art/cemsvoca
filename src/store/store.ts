@@ -48,6 +48,9 @@ async function putChanges(tx: IDBTransaction, changes: Changes): Promise<void> {
   // 붙여 넣은 글. 뜻을 선택할 때마다 그 글의 묶음이 통째로 다시 온다
   put('packs', changes.packs ?? []);
   for (const id of changes.removedPacks ?? []) tx.objectStore('packs').delete(id);
+  // 읽다가 올라왔다 거둔 자료실의 행
+  for (const id of changes.removedItems ?? []) tx.objectStore('items').delete(id);
+  for (const id of changes.removedVariants ?? []) tx.objectStore('variants').delete(id);
   for (const item of changes.items ?? []) {
     const old = await ask<ItemRow | undefined>(tx.objectStore('items').get(item.id));
     put('items', [{ ...item, lang: item.lang ?? old?.lang }]);

@@ -66,6 +66,8 @@ export function save(w: World, ch: Changes): void {
   };
   s.items = byId(s.items, ch.items);
   s.variants = byId(s.variants, ch.variants);
+  if (ch.removedItems) s.items = s.items.filter((it) => !ch.removedItems!.includes(it.id));
+  if (ch.removedVariants) s.variants = s.variants.filter((v) => !ch.removedVariants!.includes(v.id));
   if (ch.packs) s.packs = byId(s.packs, structuredClone(ch.packs));
   if (ch.removedPacks) s.packs = s.packs.filter((p) => !ch.removedPacks!.includes(p.id));
   if (ch.decks) s.decks = byId(s.decks ?? [], ch.decks);

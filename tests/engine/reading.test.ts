@@ -666,3 +666,100 @@ test('자료실의 예문: 활용된 표현의 자리를 찾고, 자리를 찾�
   const { variants } = promote(e, '');
   assert.deepEqual(variants.map((v) => [v.id, v.text.slice(v.r[0]![0], v.r[0]![1])]), [['v:en:run out of:up1:1', 'ran out of'], ['v:en:run out of:up1:3', 'run out of']]);
 });
+
+// ── 거두기와 바꾸기의 가장자리 ──────────────────────────────
+
+test('자료실에서 온 뜻을 거두면 올라온 항목과 그 예문도 없어져 덱이 만난 말로 세지 않는다. 전부터 있던 항목은 남는다', () => {
+  const w = readingWorld(1);
+  const entry: LibEntry = { ...phrase('harbour', '항구'), id: 'en:harbour:uw1', kind: 'word' };
+  const up: LibEntry = { ...phrase('leave again', '다시 떠나다'), id: 'en:leave again:up1' };
+  let d = startDay(w.s, at(DAY));
+  let n = 0;
+  const send = (e: object) => { d = dispatch(d, { ...e, at: d.seq } as Parameters<typeof dispatch>[1], at(DAY, ++n)); save(w, d.changes); };
+  const text = (k: number) => w.s.packs[0]!.lines[k]!.text;
+  const place = (k: number, word: string): [number, number] => [text(k).indexOf(word), text(k).indexOf(word) + word.length];
+  send({ type: 'pick', line: 0, sense: { from: 'library', lemma: 'harbour', ko: '항구', kind: 'word', r: [place(0, 'harbour')], entry }, rank: 0 });
+  send({ type: 'pick', line: 0, sense: { from: 'library', lemma: 'leave again', ko: '다시 떠나다', kind: 'expr', r: [place(0, 'leave again')], entry: up }, rank: 0 });
+  assert.deepEqual([w.s.items.map((it) => it.id), w.s.variants.length, w.s.cards.length], [['en:harbour:uw1', 'en:leave again:up1'], 2, 2]);
+  send({ type: 'unpick', line: 0, word: place(0, 'harbour') });
+  send({ type: 'unpick', line: 0, word: place(0, 'leave') });
+  assert.deepEqual([w.s.items, w.s.variants, w.s.cards, w.s.packs[0]!.items, w.s.packs[0]!.lines[0]!.spans], [[], [], [], [], []]);
+  assert.equal(d.items['en:harbour:uw1'], undefined);
+  // 다시 선택하면 다시 올라온다
+  send({ type: 'pick', line: 0, sense: { from: 'library', lemma: 'harbour', ko: '항구', kind: 'word', r: [place(0, 'harbour')], entry }, rank: 0 });
+  assert.deepEqual([w.s.items.map((it) => it.id), w.s.variants.length, w.s.cards.length], [['en:harbour:uw1'], 1, 1]);
+  // 전부터 만난 항목(덱에서 올라온 것)은 거두어도 남는다
+  const w2 = readingWorld(1);
+  w2.s.items.push({ ...promote(entry, '', DAY - 3).item });
+  let d2 = startDay(w2.s, at(DAY));
+  const step = (e: object) => { d2 = dispatch(d2, { ...e, at: d2.seq } as Parameters<typeof dispatch>[1], at(DAY, ++n)); save(w2, d2.changes); };
+  step({ type: 'pick', line: 0, sense: { from: 'mine', lemma: 'harbour', ko: '항구', kind: 'word', r: [place(0, 'harbour')], itemId: 'en:harbour:uw1', item: w2.s.items[0]! }, rank: 0 });
+  step({ type: 'unpick', line: 0, word: place(0, 'harbour') });
+  assert.deepEqual([w2.s.items.map((it) => it.id), w2.s.cards], [['en:harbour:uw1'], []]);
+});
+
+test('같은 말을 한 글의 두 곳에서 선택하고 한 곳을 거두면 카드는 남아 다른 곳의 문장으로 옮겨 간다', () => {
+  const w = world([]);
+  w.s.settings.courses = [EN];
+  w.s.packs.push(...planText('The old harbour was quiet that morning, and nobody on the long grey quay had anything to say about the weather. By noon the harbour was full of boats again.', '', w.s, at(DAY - 1)).packs);
+  const id = w.s.packs[0]!.id;
+  let d = startDay(w.s, at(DAY));
+  let n = 0;
+  const send = (e: object) => { d = dispatch(d, { ...e, at: d.seq } as Parameters<typeof dispatch>[1], at(DAY, ++n)); save(w, d.changes); };
+  const place = (k: number): [number, number] => { const a = w.s.packs[0]!.lines[k]!.text.indexOf('harbour'); return [a, a + 7]; };
+  const sense = (k: number) => ({ from: 'dict', lemma: 'harbour', ko: '항구', kind: 'word', r: [place(k)], newId: 'en:harbour:d1' });
+  send({ type: 'pick', line: 0, sense: sense(0), rank: 0 });
+  send({ type: 'pick', line: 1, sense: { ...sense(1), from: 'mine', itemId: 'en:harbour:d1', newId: undefined }, rank: 0 });
+  assert.equal(d.progress[id]!.lookups, 1, '같은 말은 하루에 한 번만 센다');
+  send({ type: 'unpick', line: 0, word: place(0) });
+  assert.deepEqual(w.s.cards.map((c) => [c.itemId, c.srcRef]), [['en:harbour:d1', `${id}/L2`]]);
+  assert.deepEqual([w.s.packs[0]!.lines.map((l) => l.spans.length), w.s.packs[0]!.items.length], [[0, 1], 1]);
+  send({ type: 'unpick', line: 1, word: place(1) });
+  assert.deepEqual([w.s.cards, w.s.packs[0]!.items], [[], []]);
+});
+
+test('같은 날 두 글에서 같은 말을 찾아보면 카드는 하나이고, 둘째 글에서 거두면 그 글의 표시만 없어진다', () => {
+  const w = readingWorld(2, 30);
+  const [a, b] = w.s.packs.map((p) => p.id) as [string, string];
+  w.s.progress.push({ packId: a, status: 'done', step: 'END', days: 1, lookups: 0, relookups: 0, metTokens: 0, tokens: 0, wpm: [], marked: [], tryouts: {}, roles: {}, startedDay: DAY - 1, endedDay: DAY - 1 });
+  let d = startDay(w.s, at(DAY));
+  let n = 0;
+  const send = (e: object) => { d = dispatch(d, { ...e, at: d.seq } as Parameters<typeof dispatch>[1], at(DAY, ++n)); save(w, d.changes); };
+  const now = () => readOf(d)!;
+  assert.ok(now().kind === 'read' && now().pack.id === b && !(now() as { again: boolean }).again);
+  const s1 = dictSense(now().pack, 0, 'harbour', '항구');
+  send({ type: 'pick', line: 0, sense: s1, rank: 0 });
+  send({ type: 'read', activeMs: 60_000 });
+  while (readOf(d)?.kind === 'chunk') send({ type: 'next' });
+  const r2 = now();
+  assert.ok(r2.kind === 'read' && r2.again && r2.pack.id === a);
+  const item = w.s.packs.find((p) => p.id === b)!.items[0]!;
+  const s2 = dictSense(r2.pack, 0, 'harbour', '항구');
+  send({ type: 'pick', line: 0, sense: { ...s2, from: 'mine', itemId: item.id, item, newId: undefined }, rank: 0 });
+  assert.deepEqual(w.s.cards.map((c) => [c.itemId, c.srcRef, c.evidenceAt]), [['en:harbour:d1', `${b}/L1`, [DAY]]]);
+  assert.equal(w.s.packs.find((p) => p.id === a)!.lines[0]!.spans.length, 1);
+  send({ type: 'unpick', line: 0, word: s2.r[0] });
+  assert.deepEqual(w.s.cards.map((c) => [c.itemId, c.srcRef]), [['en:harbour:d1', `${b}/L1`]], '먼저 찾아본 글의 카드는 그대로');
+  assert.deepEqual([w.s.packs.find((p) => p.id === a)!.lines[0]!.spans, w.s.packs.find((p) => p.id === a)!.items], [[], []]);
+  assert.equal(w.s.packs.find((p) => p.id === b)!.lines[0]!.spans.length, 1);
+});
+
+test('열었다는 사건 없이 뜻을 바꿔 선택해도 찾아본 수는 한 번이고, 지난 화면의 사건은 두 번 반영되지 않는다', () => {
+  const w = readingWorld(1);
+  let d = startDay(w.s, at(DAY));
+  const { pack } = readOf(d)!;
+  const first = dictSense(pack, 2, 'shed', '헛간');
+  const before = d;
+  d = dispatch(d, { type: 'pick', line: 2, sense: first, rank: 0, at: d.seq }, at(DAY, 1));
+  assert.equal(dispatch(d, { type: 'pick', line: 2, sense: first, rank: 0, at: before.seq }, at(DAY, 2)), d, '두 번 누름');
+  d = dispatch(d, { type: 'pick', line: 2, sense: { ...first, ko: '흘리다', newId: 'en:shed:d2' }, rank: 1, at: d.seq }, at(DAY, 3));
+  assert.deepEqual([d.progress[pack.id]!.lookups, d.progress[pack.id]!.notFirst, Object.keys(d.cards), d.tally.added], [1, 1, ['en:shed:d2|read'], 1]);
+  const stale = d.seq;
+  d = dispatch(d, { type: 'unpick', line: 2, word: first.r[0]!, at: d.seq }, at(DAY, 4));
+  assert.equal(dispatch(d, { type: 'unpick', line: 2, word: first.r[0]!, at: stale }, at(DAY, 5)), d);
+  assert.deepEqual([Object.keys(d.cards), d.tally.added, d.changes.removedCards], [[], 0, [{ itemId: 'en:shed:d2', dir: 'read' }]]);
+  // 저장해 둔 하루를 되살려도 같다
+  const back = JSON.parse(JSON.stringify(d));
+  const next = dispatch(back, { type: 'pick', line: 2, sense: first, rank: 0, at: back.seq }, at(DAY, 6));
+  assert.deepEqual([Object.keys(next.cards), next.progress[pack.id]!.lookups], [['en:shed:d1|read'], 1]);
+});
