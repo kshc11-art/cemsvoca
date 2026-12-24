@@ -1,4 +1,4 @@
-import type { Card, Flag, Lang, Line, Pack, Sentence, Variant } from './types.ts';
+import type { Card, Flag, Item, Lang, Line, Pack, Sentence, Variant } from './types.ts';
 import { lineRef } from './util.ts';
 
 export type SentenceIndex = { byItem: Record<string, Sentence[]>; byRef: Record<string, Sentence> };
@@ -18,10 +18,16 @@ export function variantSentence(v: Variant, lang: Lang): Sentence {
  * 항목별 문장 목록(5.6): 시작한 묶음의 줄과 교체 문장. 신고된 문장은 뺀다.
  * 카드가 생긴 묶음의 다른 줄도 '이미 시작한 묶음의 줄'로 본다.
  */
-export function buildIndex(packs: Pack[], variants: Variant[], started: Set<string>, flags: Flag[]): SentenceIndex {
+export function buildIndex(packs: Pack[], variants: Variant[], started: Set<string>, flags: Flag[], items: Item[] = []): SentenceIndex {
   const flagged = new Set(flags.filter((f) => !f.resolved).map((f) => f.sentenceRef));
   const idx: SentenceIndex = { byItem: {}, byRef: {} };
   const langOfItem: Record<string, Lang> = {};
+  // 자료실에서 올라온 항목은 묶음에 없다: 언어는 항목에 있고, 묶음의 항목으로 합쳐진 것은 그 항목의 문장이 된다
+  const alias: Record<string, string> = {};
+  for (const it of items) {
+    if (it.lang) langOfItem[it.id] = it.lang;
+    if (it.aliasOf) alias[it.id] = it.aliasOf;
+  }
   const add = (s: Sentence) => {
     if (flagged.has(s.ref) || idx.byRef[s.ref]) return;
     idx.byRef[s.ref] = s;
@@ -36,7 +42,7 @@ export function buildIndex(packs: Pack[], variants: Variant[], started: Set<stri
   }
   for (const v of [...all, ...variants]) {
     const lang = langOfItem[v.item];
-    if (lang) add(variantSentence(v, lang));
+    if (lang) add(variantSentence(alias[v.item] ? { ...v, item: alias[v.item]! } : v, lang));
   }
   for (const list of Object.values(idx.byItem)) list.sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0));
   return idx;

@@ -43,7 +43,7 @@ const kindRank = (items: Record<string, Item>, c: Card) => (items[c.itemId]?.kin
 const byKey = (a: Card, b: Card) => (cardKey(a) < cardKey(b) ? -1 : 1);
 
 /** 5.4의 대상 목록: 예정일이나 확인일이 된 카드(기억 확률이 낮은 순), 이어서 후보(5.9의 순서). 새 항목의 순서를 정하는 곳은 여기 하나다 */
-export function reviewQueue(cards: Card[], items: Record<string, Item>, today: number): Card[] {
+export function reviewQueue(cards: Card[], items: Record<string, Item>, today: number, deck?: { lib: (c: Card) => boolean; quota: number; focus?: Set<string> }): Card[] {
   const due = cards
     .filter((c) => isDue(c, today) && items[c.itemId])
     .sort((a, b) => retrievability(a, today) - retrievability(b, today) || byKey(a, b));
@@ -53,9 +53,16 @@ export function reviewQueue(cards: Card[], items: Record<string, Item>, today: n
     .sort(
       (a, b) =>
         (a.priority ?? 3) - (b.priority ?? 3) ||
+        // 켜 둔 필터 덱의 조건에 맞는 후보가 같은 우선순위 안에서 먼저
+        Number(deck?.focus?.has(b.itemId) ?? false) - Number(deck?.focus?.has(a.itemId) ?? false) ||
         kindRank(items, a) - kindRank(items, b) ||
         Math.min(...a.evidenceAt) - Math.min(...b.evidenceAt) ||
         byKey(a, b),
     );
-  return [...due, ...fresh];
+  if (!deck) return [...due, ...fresh];
+  // 낱말 덱이 켜진 날(5.17): 써 보기에서 막힌 것, 낱말 덱의 오늘 몫, 나머지. 몫을 넘는 덱의 후보는 오늘 내지 않는다
+  const first = fresh.filter((c) => c.priority === 1 && !deck.lib(c));
+  const own = fresh.filter((c) => deck.lib(c)).slice(0, deck.quota);
+  const rest = fresh.filter((c) => c.priority !== 1 && !deck.lib(c));
+  return [...due, ...first, ...own, ...rest];
 }

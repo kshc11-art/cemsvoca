@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { builtinPacks } from '../../src/content/index.ts';
-import type { Card, Changes, Clock, DayEvent, DayState, LogEntry, Pack, Snapshot, Step } from '../../src/engine/index.ts';
-import { cardKey, dispatch, startDay, stepOf } from '../../src/engine/index.ts';
+import type { Card, Changes, CheckStep, Clock, DayEvent, DayState, LogEntry, Pack, Snapshot, Step } from '../../src/engine/index.ts';
+import { cardKey, checkOf, dispatch, startDay, stepOf } from '../../src/engine/index.ts';
 import { DAY_MS } from '../../src/engine/day.ts';
 
 // 시험에서만 쓰는 고정 난수(mulberry32)
@@ -59,6 +59,14 @@ export function save(w: World, ch: Changes): void {
   const marks = new Map(s.marks.map((m) => [m.itemId, m]));
   for (const m of ch.marks) marks.set(m.itemId, m);
   s.marks = [...marks.values()];
+  const byId = <T extends { id: string }>(old: T[], add: T[] | undefined): T[] => {
+    const m = new Map(old.map((x) => [x.id, x]));
+    for (const x of add ?? []) m.set(x.id, x);
+    return [...m.values()];
+  };
+  s.items = byId(s.items, ch.items);
+  s.variants = byId(s.variants, ch.variants);
+  if (ch.decks) s.decks = byId(s.decks ?? [], ch.decks);
   if (ch.settings) s.settings = { ...s.settings, ...ch.settings };
   const log = new Map(w.log.map((e) => [e.id, e]));
   for (const e of ch.log) log.set(e.id, e);
@@ -72,7 +80,7 @@ export type Learner = (step: Step, d: DayState) => Move;
 export type DayRun = { d: DayState; steps: Step[]; refs: string[]; reviewSecsAtLastScreenStart: number };
 
 /** 하루를 처음부터 완료까지: 화면마다 learner가 정한 사건을 보낸다 */
-export function runDay(w: World, day: number, learner: Learner, o: { roundTrip?: boolean; from?: number } = {}): DayRun {
+export function runDay(w: World, day: number, learner: Learner, o: { roundTrip?: boolean; from?: number; check?: (k: CheckStep, d: DayState) => boolean; checkSecs?: number } = {}): DayRun {
   let t = o.from ?? 0;
   let d = startDay(w.s, at(day, t));
   save(w, d.changes);
@@ -80,6 +88,15 @@ export function runDay(w: World, day: number, learner: Learner, o: { roundTrip?:
   const refs: string[] = [];
   let lastStart = 0;
   for (let guard = 0; guard < 2000; guard++) {
+    // 낱말 확인은 Step에 없다: 먼저 보고, 있으면 알았음·몰랐음을 보낸다
+    const k = checkOf(d);
+    if (k) {
+      t += o.checkSecs ?? 6;
+      d = dispatch(d, { type: 'check', known: o.check ? o.check(k, d) : true, at: d.seq }, at(day, t));
+      save(w, d.changes);
+      if (o.roundTrip) d = JSON.parse(JSON.stringify(d));
+      continue;
+    }
     const step = stepOf(d);
     steps.push(step);
     if (step.kind === 'done') return { d, steps, refs, reviewSecsAtLastScreenStart: lastStart };

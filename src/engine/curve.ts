@@ -45,7 +45,7 @@ export function memoryOf(itemId: string, s: Snapshot, log: LogEntry[], c: Clock,
   const card = order.map((x) => s.cards.find((k) => k.itemId === itemId && k.dir === x)).find((k) => k);
   if (!card) return null;
   const today = todayOf(s, c);
-  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags);
+  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags, s.items);
   const done = log
     .filter((e) => e.itemId === itemId && e.dir === card.dir && e.changed && e.grade !== undefined && e.sAfter !== undefined)
     .sort((a, b) => a.day - b.day || a.ts - b.ts);

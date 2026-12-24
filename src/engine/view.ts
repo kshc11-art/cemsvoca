@@ -7,11 +7,14 @@ import { canMore } from './session.ts';
 import { startDay, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
 import { notebookCounts } from './notebook.ts';
+import { WORDS, deckReviewSecs, finishOf, libTally, wordsDeck } from './decks.ts';
 
 /** 지금 보여 줄 화면 */
 export function stepOf(d: DayState): Step {
   if (d.phase === 'done') return { kind: 'done', summary: summaryOf(d) };
   if (d.phase === 'review') return { kind: 'review', screen: screenOf(d, d.screenAt), index: d.screenAt, total: d.screens.length };
+  // 낱말 확인은 Step에 없다. 화면은 checkOf()를 먼저 본다
+  if (d.phase === 'check') throw new Error('낱말 확인 단계: checkOf를 쓸 것');
   const { st, pack } = current(d);
   if (st.sec === 'text') {
     switch (st.kind) {
@@ -59,7 +62,7 @@ function summaryOf(d: DayState): DaySummary {
   const { review, text, tryout } = d.record.secs;
   return {
     known: d.tally.known, missed: d.tally.missed, added: d.tally.added, newCards: d.record.newCards,
-    packTitle: d.touched[0] ? must(d.packs[d.touched[0]]).title : null,
+    packTitle: d.touched[0] ? must(d.packs[d.touched[0]]).title : d.record.checked ? d.check?.deck.name ?? null : null,
     stepLabels: d.doneLabels,
     minutes: Math.round((review + text + tryout) / 60),
     secs: d.record.secs,
@@ -82,17 +85,21 @@ function stageSecs(st: Stage, pack: Pack): number {
 /** 홈 화면의 오늘 요약. 하루를 시작했을 때의 계획을 그대로 읽는다 */
 export function homeSummary(s: Snapshot, c: Clock): {
   course: string | null;
-  minutes: { review: number; text: number; tryout: number };
+  /** words: 낱말 확인의 예상 시간(분). 낱말 덱이 없으면 0 */
+  minutes: { review: number; text: number; tryout: number; words: number };
   dueItems: number;
   pack: { id: string; title: string; titleKo: string | null; studyDay: number; stepLabel: string } | null;
   tryouts: number;
   doneToday: boolean;
   /** 표현장의 표현 수와 오늘 기한인 표현 수 */
   notebook: { all: number; due: number };
+  /** 오늘의 글·대화 덱과 켜진 낱말 덱(5.17). met은 만난 낱말 수 */
+  deck: { id: string; name: string } | null;
+  words: { id: string; name: string; met: number; total: number; targetDay?: number; lateDays: number } | null;
 } {
   const d = startDay(s, c);
   const day = todayOf(s, c);
-  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags);
+  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags, s.items);
   // 오늘 차례가 될 수 있는 단계만 센다: 새 상황은 다시 듣는 날이나 줄여 가는 묶음에서만 나온다
   const reachable = (st: Stage) => {
     if (st.sec === 'text' || st.kind === 'role') return true;
@@ -106,9 +113,23 @@ export function homeSummary(s: Snapshot, c: Clock): {
   const pack = first ? must(d.packs[first.pack]) : null;
   const p = pack ? must(d.progress[pack.id]) : null;
   const reviewSecs = d.screens.reduce((n, sc) => n + sc.est * d.scale, 0);
+  const textDeck = (s.decks ?? []).find((x) => x.id === d.record.deck);
+  const wd = wordsDeck(s);
+  let words: { id: string; name: string; met: number; total: number; targetDay?: number; lateDays: number } | null = null;
+  let checkSecs = 0;
+  if (wd?.query && d.check) {
+    const k = d.check;
+    const n = s.counts?.[wd.id] ?? { total: k.feed.length, unseen: k.feed.length };
+    const t = libTally(s, wd.query.lang);
+    const finish = finishOf(s, wd, t.waiting + n.unseen * t.rate, day, deckReviewSecs(s, d.course !== null));
+    words = { id: wd.id, name: wd.name, met: n.total - n.unseen, total: n.total, lateDays: wd.targetDay === undefined ? 0 : Math.max(0, finish - wd.targetDay) };
+    if (wd.targetDay !== undefined) words.targetDay = wd.targetDay;
+    const need = Math.ceil(Math.max(0, 2 * Math.max(1, k.quota) - k.pending) / Math.max(0.1, t.rate));
+    checkSecs = Math.min(k.budget, Math.min(k.feed.length, need) * WORDS.checkSecs);
+  }
   return {
     course: d.course,
-    minutes: { review: Math.round(reviewSecs / 60), text: mins('text'), tryout: mins('tryout') },
+    minutes: { review: Math.round(reviewSecs / 60), text: mins('text'), tryout: mins('tryout'), words: Math.round(checkSecs / 60) },
     dueItems: s.cards.filter((x) => isDue(x, day) && !d.noSentence.includes(cardKey(x)) && (d.cards[cardKey(x)] !== undefined || hasSentence(x, index))).length,
     pack: pack && p && first
       ? { id: pack.id, title: pack.title, titleKo: pack.titleKo ?? null, studyDay: p.days + (p.lastDay === day ? 0 : 1), stepLabel: stageLabel(first, pack) }
@@ -116,6 +137,8 @@ export function homeSummary(s: Snapshot, c: Clock): {
     tryouts: stages.filter((st) => st.sec === 'tryout').length,
     doneToday: s.days.some((r) => r.day === day && r.done),
     notebook: notebookCounts(s, day),
+    deck: textDeck ? { id: textDeck.id, name: textDeck.name } : null,
+    words,
   };
 }
 
