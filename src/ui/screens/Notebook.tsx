@@ -79,7 +79,7 @@ export function Notebook() {
                 <Button label="필터" icon={<Icon name="filter" size={18} />} size="sm" variant="secondary" className="pill" onClick={() => setSheet('filter')} />
                 {quick.map((c) => (
                   <ToggleButton key={c.label} label={`${c.label} ${c.n}`} size="sm" isPressed={sameFilter(c.filter, filter)} onPressedChange={() => save(c.filter)}>
-                    {c.isStar ? <Icon name="star" size={16} filled /> : c.label} <span className="num">{c.n}</span>
+                    <span className="quick-in">{c.isStar ? <Icon name="star" size={16} filled /> : c.label}<span className="num">{c.n}</span></span>
                   </ToggleButton>
                 ))}
               </div>

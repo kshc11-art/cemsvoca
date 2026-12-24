@@ -1,4 +1,5 @@
 // 며칠 학습한 뒤의 화면 점검: 표현장, 시트, 연습, 설정, 긴 글자. 규칙은 look.mjs와 같다.
+import assert from 'node:assert/strict';
 import test from 'node:test';
 import { audit } from './lib/audit.mjs';
 import { LIMIT, use } from './lib/day.mjs';
@@ -24,6 +25,9 @@ async function laterScreens(page) {
   await page.getByRole('button', { name: /^표현장/ }).tap();
   await settled(page);
   await audit(page, '표현장');
+  // 북마크 단추의 별과 수는 한 줄이다.
+  const [star, count] = await Promise.all(['.icon', '.num'].map((name) => page.locator('.nb-quick button').last().locator(name).first().boundingBox()));
+  assert.ok(Math.abs(star.y + star.height / 2 - count.y - count.height / 2) < 3);
   await press(page, '필터');
   await sheet(page).getByRole('button', { name: '단어' }).tap();
   await audit(page, '필터 시트');
