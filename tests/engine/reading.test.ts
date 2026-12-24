@@ -71,6 +71,12 @@ test('기본형 찾기: 규칙 활용의 꼬리와 불규칙 목록', () => {
   assert.deepEqual(lemmaKeys('zh-TW', '還是'), ['還是']);
 });
 
+test('기본형 찾기: 앞에 말이 붙은 불규칙 활용, -men, -ying, 수', () => {
+  const has = (word: string, base: string) => assert.ok(lemmaKeys('en', word).includes(base), `${word} → ${base}: ${lemmaKeys('en', word).join()}`);
+  for (const [word, base] of [['withheld', 'withhold'], ['underwent', 'undergo'], ['rebuilt', 'rebuild'], ['misled', 'mislead'], ['fishermen', 'fisherman'], ['lying', 'lie'], ['tying', 'tie'], ['beaten', 'beat'], ['proven', 'prove'], ['shown', 'show']] as const) has(word, base);
+  assert.equal(countWords('It cost 12,000 won, about 3.5 percent more.'), 8);
+});
+
 test('표현의 열쇠: 이은 말은 첫 단어와 끝 단어의 활용을 허용하고, 떨어진 구동사는 사이 세 단어까지', () => {
   const text = 'She took it for granted and gave the whole idea up at once.';
   const keys = (word: string) => phraseKeys('en', text, text.indexOf(word));
@@ -79,6 +85,19 @@ test('표현의 열쇠: 이은 말은 첫 단어와 끝 단어의 활용을 허�
   const sep = keys('gave').find((k) => k.key === 'give up')!;
   assert.deepEqual(sep.r.map(([a, b]) => text.slice(a, b)), ['gave', 'up']);
   assert.ok(keys('up').some((k) => k.key === 'give up'));
+  // 구동사가 아닌 것: 전치사의 목적어가 이어질 때, 쉼표를 건널 때, 사이에 다른 불변화사가 있을 때
+  const near = (t: string, word: string) => phraseKeys('en', t, t.indexOf(word)).map((k) => k.key);
+  assert.ok(near('They put it on and left.', 'put').includes('put on'));
+  assert.ok(near('She will pick him up near the station.', 'pick').includes('pick up'));
+  for (const t of ['We put objects on wood.', 'We put it on the table.', 'They put, as always, on.', 'We put boxes away on it.']) assert.ok(!near(t, 'put').includes('put on'), t);
+  assert.ok(!near('It can only get better from here.', 'better').includes('get good'));
+  const s = empty();
+  const rows = [phrase('hand in', '제출하다'), phrase('put on', '입다', { extra: { separable: '가능' } }), phrase('look after', '돌보다'), phrase('look over', '훑어보다', { extra: { separable: '불가' } })];
+  const found = (t: string) => findInText(planText(`${t} This line is only here because a text needs at least twenty words before the plan takes it at all.`, '', s, at(DAY)).packs[0]!, s, rows).map((f) => f.entry!.lemma);
+  assert.deepEqual(found('He kept his hands in his pockets.'), [], '명사 자리');
+  assert.deepEqual(found('We hand in the forms on Monday.'), ['hand in']);
+  assert.deepEqual(found('She put the old coat on.'), ['put on']);
+  assert.deepEqual(found('I look the paper over.'), [], '나눌 수 없는 구동사');
   assert.ok(!phraseKeys('en', 'He gave one two three four up.', 3).some((k) => k.key === 'give up'), '사이가 네 단어면 아니다');
   assert.ok(keys('granted')[0]!.key.split(' ').length >= keys('granted').at(-1)!.key.split(' ').length, '긴 것부터');
   assert.ok(phraseKeysOf(planText(SAMPLE, '', empty(), at(DAY)).packs[0]!).includes('change hands'));
@@ -126,6 +145,34 @@ test('뜻 찾기: 내 것, 자료실, 사전, 바탕말의 순서. 표현이 단
   assert.ok(lookupKeys(pack, 0, text.indexOf('spent'))!.keys.includes('spend'));
 });
 
+test('뜻의 순서: 앞 단어와 꼴로 품사를 어림해 맞는 뜻을 앞에 둔다. 자료실의 뜻은 어긋날 때만 뒤로 간다', () => {
+  const s = empty();
+  const row = (lemma: string, ko: string, pos: string): LibEntry => ({ ...phrase(lemma, ko), id: `en:${lemma}:uw1`, kind: 'word', pos });
+  const lib = [row('filter', '필터', '명사'), row('freeze', '얼다', '동사'), row('decline', '감소하다', '동사'), row('curve', '곡선; 구부리다', '명사'), row('large', '큰', '형용사')];
+  const dict: DictEntry[] = [
+    { key: 'filter', ko: ['여과기', '거르다'], pos: 'nv' }, { key: 'freeze', ko: ['얼다', '동결'], pos: 'vn' }, { key: 'freezer', ko: ['냉동고'], pos: 'n' }, { key: 'decline', ko: ['쇠퇴'], pos: 'n' },
+    { key: 'curve', ko: ['굽다'], pos: 'v' }, { key: 'pet', ko: ['쓰다듬다', '애완동물'], pos: 'vn' }, { key: 'complicated', ko: ['복잡하다'], pos: 'a' }, { key: 'complicate', ko: ['복잡하게 하다'], pos: 'v' }, { key: 'large', ko: ['크다'], pos: 'a' },
+  ];
+  const text = 'We had to filter the water, and the filter was old. The pet hid behind the freezer while larger lakes froze. It is a complicated story of decline, but the decline was slow, and the river began to curve. From Farm to Filter.';
+  const pack = planText(text, '', s, at(DAY)).packs[0]!;
+  const tap = (word: string, nth = 0): string[] => {
+    const spots = pack.lines.flatMap((l, line) => [...l.text.matchAll(new RegExp(`\\b${word}\\b`, 'g'))].map((m) => [line, m.index] as const));
+    const [line, where] = spots[nth]!;
+    const l = lookup(pack, line, where, s, lib, dict);
+    return [...l.senses, ...l.more].map((x) => x.ko);
+  };
+  assert.deepEqual(tap('filter'), ['거르다', '필터', '여과기'], 'to 뒤는 동사');
+  assert.deepEqual(tap('filter', 1), ['필터', '여과기', '거르다'], '관사 뒤는 자료실의 명사가 맞다');
+  assert.deepEqual(tap('Filter'), ['필터', '여과기', '거르다'], '제목의 대문자는 어림하지 않는다');
+  assert.deepEqual(tap('pet'), ['애완동물', '쓰다듬다']);
+  assert.equal(tap('freezer')[0], '냉동고', '-er은 비교급일 때만 활용이다');
+  assert.equal(tap('larger')[0], '큰');
+  assert.equal(tap('froze')[0], '얼다');
+  assert.equal(tap('decline', 1)[0], '감소하다', '-하다는 명사 자리에서도 뜻이 통한다');
+  assert.equal(tap('curve')[0], '곡선; 구부리다');
+  assert.equal(tap('complicated')[0], '복잡하다');
+});
+
 test('끊어 읽기: 20단어 이상인 문장만, 쉼표와 접속사와 관계사 앞에서, 덩어리는 3단어 이상', () => {
   const text = planText(SAMPLE, '', empty(), at(DAY)).packs[0]!.lines[0]!.text;
   const cuts = cutsOf('en', text);
@@ -136,6 +183,11 @@ test('끊어 읽기: 20단어 이상인 문장만, 쉼표와 접속사와 관계
   ]);
   assert.deepEqual(cutsOf('en', 'He got up at three every morning, burned the first few batches, and kept at it.'), [], '16단어는 끊지 않는다');
   assert.ok(chunks.every((c) => countWords(c) >= TEXT.chunkMin));
+  const cut = (t: string) => [0, ...cutsOf('en', t)].map((from, i, all) => t.slice(from, all[i + 1] ?? t.length).trim());
+  assert.deepEqual(cut('The library (closed since the flood of last winter) will open again in less than two weeks with new books and chairs for everybody.'), [
+    'The library', '(closed since the flood of last winter)', 'will open again in less than two weeks', 'with new books and chairs for everybody.',
+  ], '여는 괄호는 뒤에 붙고 less than과 books and chairs는 나누지 않는다');
+  assert.deepEqual(cut('They sold 12,000 tickets in a single day, and the people who stood outside in the cold rain were told to come back tomorrow.')[0], 'They sold 12,000 tickets in a single day,');
 });
 
 test('끊어 읽을 문장: 뜻을 연 곳이 있는 것부터 긴 순서로 3개까지', () => {

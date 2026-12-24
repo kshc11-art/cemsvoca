@@ -2,7 +2,7 @@
 import type { Changes, Clock, DictEntry, Found, Item, Lang, LibEntry, Line, Lookup, Pack, Range, Sense, Snapshot, TextPlan, Variant } from './types.ts';
 import { buildIndex } from './sentences.ts';
 import { libKey } from './libkeys.ts';
-import { GAP, countWords, lemmaKeys, phraseKeys, wordsOf } from './forms.ts';
+import { GAP, countWords, lemmaKeys, phraseFits, phraseKeys, posHint, wordsOf } from './forms.ts';
 import { promote } from './decks.ts';
 import { emptyChanges, startedPacks } from './plan.ts';
 
@@ -137,9 +137,9 @@ export function findInText(pack: Pack, s: Snapshot, phrases: LibEntry[]): Found[
     for (const t of toks) {
       for (const k of phraseKeys(pack.lang, line.text, t.at)) {
         if (k.r[0]![0] !== t.at) continue;
-        const own = mine.get(k.key)?.find((it) => it.kind === 'expr');
+        const own = mine.get(k.key)?.find((it) => it.kind === 'expr' && phraseFits(line.text, k.r, it));
         const entry = byKey.get(k.key);
-        if ((own && place(k.r, { itemId: own.id })) || (!own && entry && place(k.r, { entry }))) break;
+        if ((own && place(k.r, { itemId: own.id })) || (!own && entry && phraseFits(line.text, k.r, entry) && place(k.r, { entry }))) break;
       }
     }
     for (const t of toks) {
@@ -210,10 +210,10 @@ export function lookup(pack: Pack, line: number, at: number, s: Snapshot, lib: L
   const words = lemmaKeys(pack.lang, head.word);
   const cands: { key: string; r: Range[]; kind: 'expr' | 'word' }[] = [...phrases.map((k) => ({ ...k, kind: 'expr' as const })), ...words.map((key) => ({ key, r: here, kind: 'word' as const }))];
   // 2. 전에 선택한 뜻
-  for (const k of cands) for (const it of mine.get(k.key) ?? []) if ((it.kind === 'word') === (k.kind === 'word')) push({ from: 'mine', lemma: it.lemma, ko: it.ko, kind: it.kind, r: k.r, itemId: it.id, item: it });
+  for (const k of cands) for (const it of mine.get(k.key) ?? []) if ((it.kind === 'word') === (k.kind === 'word') && (it.kind === 'word' || phraseFits(text, k.r, it))) push({ from: 'mine', lemma: it.lemma, ko: it.ko, kind: it.kind, r: k.r, itemId: it.id, item: it });
   // 3. 자료실
   for (const k of cands) {
-    for (const e of lib.filter((x) => x.key === k.key && (x.kind === 'word') === (k.kind === 'word')).sort((a, b) => (a.sense ?? 1) - (b.sense ?? 1))) {
+    for (const e of lib.filter((x) => x.key === k.key && (x.kind === 'word') === (k.kind === 'word') && (x.kind === 'word' || phraseFits(text, k.r, x))).sort((a, b) => (a.sense ?? 1) - (b.sense ?? 1))) {
       push({ from: 'library', lemma: e.lemma, ko: e.ko, kind: e.kind, r: k.r, entry: e });
     }
   }
@@ -226,48 +226,87 @@ export function lookup(pack: Pack, line: number, at: number, s: Snapshot, lib: L
   const dictSense = (from: 'dict' | 'dict-base', key: string, kind: 'expr' | 'word', r: Range[]) => {
     const e = byKey.get(key);
     (e?.ko ?? []).forEach((ko, i) => {
+      if (all.some((y) => y.kind === kind && y.ko === ko)) return; // introverted와 introvert의 '내성적'
       let n = i + 1;
       while (defs.get(`${pack.lang}:${key}:d${n}`) && defs.get(`${pack.lang}:${key}:d${n}`)!.ko !== ko) n += 100;
       push({ from, lemma: key, ko, kind, r, newId: `${pack.lang}:${key}:d${n}`, ...(e?.band !== undefined ? { band: e.band } : {}) });
     });
   };
-  for (const k of cands) dictSense(derived(k.key, k.kind) ? 'dict-base' : 'dict', k.key, k.kind, k.r);
+  for (const k of cands) if (k.kind === 'word' || phraseFits(text, k.r, { lemma: k.key })) dictSense(derived(k.key, k.kind) ? 'dict-base' : 'dict', k.key, k.kind, k.r);
   for (const key of words) {
     const base = byKey.get(key)?.base;
     if (base) dictSense('dict-base', base, 'word', here);
   }
-  return { word: head.word, keys: head.keys, senses: all.slice(0, TEXT.senses), more: all.slice(TEXT.senses) };
+  const sorted = byPlace(all, posHint(text, at), whole, byKey);
+  return { word: head.word, keys: head.keys, senses: sorted.slice(0, TEXT.senses), more: sorted.slice(TEXT.senses) };
+}
+
+/**
+ * 누른 자리의 품사로 단어의 뜻을 다시 늘어놓는다. 자료실의 뜻이 먼저이지만 품사가 어긋나고(to filter의 '필터', the freezer의 '얼다')
+ * 사전에 맞는 뜻이 있으면 그 다음이다. 사전의 뜻은 맞는 것이 먼저. 내 것과 표현은 그대로다
+ */
+function byPlace(all: Sense[], hint: 'n' | 'v' | null, whole: string, dict: Map<string, DictEntry>): Sense[] {
+  // -er은 형용사의 비교급에서만 뗀다: freezer는 freeze의 활용이 아니다
+  const doer = (x: Sense) => whole.endsWith('er') && x.lemma.toLowerCase() !== whole;
+  const wrong = (x: Sense): boolean => {
+    if (x.from === 'library') {
+      if (x.entry?.pos === '동사') return doer(x) || (hint === 'n' && !/하다(?=$|[;,/ ])/.test(x.ko)); // '감소하다'는 명사 자리에서도 뜻이 통한다
+      return hint === 'v' && x.entry?.pos === '명사' && !/다(?=$|[;,/ ])/.test(x.ko); // '곡선; 구부리다'는 둘 다다
+    }
+    const e = dict.get(x.lemma);
+    const pos = e?.pos?.[e.ko.indexOf(x.ko)];
+    if (!pos) return false;
+    return pos === 'v' ? hint === 'n' || (hint === null && doer(x)) : hint === 'v' && !(pos === 'a' && whole.endsWith('ed')); // complicated, terrified는 형용사다
+  };
+  const rank = (x: Sense): number => (x.from === 'mine' || x.kind !== 'word' ? 0 : x.from === 'library' ? (wrong(x) ? 2 : 0) : wrong(x) ? 3 : 1);
+  return all.map((x, i) => ({ x, i, n: rank(x) })).sort((a, b) => a.n - b.n || a.i - b.i).map((r) => r.x);
 }
 
 // ── 끊어 읽기 ──────────────────────────────────────────────
 
-const CONJ = new Set(['and', 'but', 'or', 'because', 'although', 'though', 'while', 'when', 'whenever', 'if', 'unless', 'since', 'so', 'that', 'which', 'who', 'whom', 'whose', 'where', 'whereas', 'after', 'before', 'until', 'once', 'as', 'than', 'whether']);
+const CONJ = new Set(['but', 'because', 'although', 'though', 'while', 'when', 'whenever', 'if', 'unless', 'since', 'that', 'which', 'who', 'whom', 'whose', 'where', 'whereas', 'after', 'before', 'until', 'once', 'as', 'than', 'whether']);
 const PREP = new Set(['in', 'on', 'at', 'with', 'for', 'from', 'by', 'about', 'through', 'during', 'between', 'among', 'against', 'under', 'over', 'without', 'within', 'into', 'across', 'toward', 'towards', 'despite', 'behind', 'beyond', 'throughout']);
+const MARK = /[,;:\u2014\u2013()]|\s-\s/;
 
 /**
- * 긴 문장(20단어 이상)의 끊는 자리(글자 위치, 덩어리의 시작). 쉼표·쌍반점·줄표 다음, 접속사와 관계사 앞,
- * 덩어리가 6단어를 넘으면 전치사 앞. 덩어리는 3단어 이상이다. 짧은 문장은 끊지 않는다
+ * 긴 문장(20단어 이상)의 끊는 자리(글자 위치, 덩어리의 시작). 문장부호 다음, 접속사와 관계사 앞,
+ * 덩어리가 6단어를 넘으면 전치사 앞. 덩어리는 3단어 이상이고 여는 괄호와 따옴표는 뒤의 덩어리에 붙는다. 짧은 문장은 끊지 않는다
  */
 export function cutsOf(lang: Lang, text: string): number[] {
   const toks = wordsOf(text);
   if (lang !== 'en' || toks.length < TEXT.longWords) return [];
+  const low = (i: number): string => toks[i]?.text.toLowerCase() ?? '';
+  const gap = (i: number): string => text.slice(toks[i - 1]!.end, toks[i]!.at);
+  const marked = (i: number, n: number): boolean => Array.from({ length: n }, (_, k) => i + k + 1).some((k) => k < toks.length && MARK.test(gap(k)));
+  const joins = (i: number): boolean => low(i) === 'and' || low(i) === 'or';
+  /** 앞뒤와 한 덩어리인 접속사: less than, as well as, so that, in which */
+  const bound = (i: number): boolean => {
+    const [before, w] = [low(i - 1), low(i)];
+    if (w === 'than' && ['less', 'more', 'fewer', 'rather', 'other'].includes(before)) return true;
+    if (w === 'as' && (before === 'such' || ['as', 'so'].includes(low(i - 2)) || low(i + 2) === 'as')) return true;
+    if (w === 'that' && before === 'so') return true;
+    return PREP.has(before) || before === 'of' || before === 'to' || joins(i - 1);
+  };
+  /** 절이나 긴 말을 잇는 and와 or. 둘을 짧게 잇거나(mental and physical) 곧 쉼표나 접속사가 오면 끊지 않는다 */
+  const links = (i: number, size: number): boolean =>
+    size >= TEXT.chunkJoin && toks.length - i >= TEXT.chunkJoin && !marked(i, 4) && ![i + 2, i + 3].some(joins) && !CONJ.has(low(i + 2)) && !PREP.has(low(i + 2));
   const cuts: number[] = [];
   let start = 0;
-  for (let i = 1; i < toks.length; i++) {
+  for (let i = 1; toks.length - i >= TEXT.chunkMin; i++) {
     const size = i - start;
-    const left = toks.length - i;
-    if (size < TEXT.chunkMin || left < TEXT.chunkMin) continue;
-    const gap = text.slice(toks[i - 1]!.end, toks[i]!.at);
-    const w = toks[i]!.text.toLowerCase();
-    const mark = /[,;:\u2014\u2013(]/.test(gap);
+    const w = low(i);
+    const between = gap(i);
+    let cut: boolean;
+    if (between.includes('(') && text.slice(toks[i]!.at, toks[i + 2]?.at).includes(')')) cut = false; // 한 단어짜리 괄호 (ATO), (22%)
+    else if (MARK.test(between)) cut = size >= TEXT.chunkMin || /[;:\u2014(]/.test(between);
+    else if (size < TEXT.chunkMin) cut = false;
+    else if (joins(i)) cut = links(i, size);
+    else if (CONJ.has(w)) cut = !bound(i);
     // 전치사 앞은 약한 자리다: 세 단어 안에 쉼표나 접속사가 오면 그쪽에서 끊는다(take it for granted that …)
-    const strongSoon = [1, 2, 3].some((k) => i + k < toks.length && (CONJ.has(toks[i + k]!.text.toLowerCase()) || /[,;:\u2014\u2013(]/.test(text.slice(toks[i + k - 1]!.end, toks[i + k]!.at))));
-    // 쉼표 없는 and와 or는 낱말 둘을 잇는 일이 많다(mental and physical): 앞 덩어리가 5단어는 되어야 끊는다
-    const joins = (w === 'and' || w === 'or') && size < TEXT.chunkJoin;
-    if (mark || (CONJ.has(w) && !joins) || (PREP.has(w) && size >= TEXT.chunkPrep && !strongSoon)) {
-      cuts.push(toks[i]!.at);
-      start = i;
-    }
+    else cut = PREP.has(w) && size >= TEXT.chunkPrep && !marked(i, 3) && ![1, 2, 3].some((k) => CONJ.has(low(i + k))) && !/ing$/.test(low(i - 1));
+    if (!cut) continue;
+    cuts.push(toks[i]!.at - (/["\u201c(\u2018[]*$/.exec(between)?.[0].length ?? 0));
+    start = i;
   }
   return cuts;
 }

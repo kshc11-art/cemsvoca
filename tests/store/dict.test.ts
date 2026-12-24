@@ -89,5 +89,5 @@ test('실제 사전 파일: 조각 28개, 형식, 이용 조건의 고지, 찾�
   assert.deepEqual((await tap('gave'))[0], 'dict give up 포기하다');
   assert.match((await tap('environmental'))[0]!, /^dict-base environment /);
   assert.match((await tap('harbour'))[0]!, /^dict-base harbor 항구/);
-  assert.match((await tap('spring'))[0]!, /^dict spring 봄/);
+  assert.ok((await tap('spring')).includes('dict spring 봄'));
 });
