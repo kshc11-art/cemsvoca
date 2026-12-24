@@ -8,7 +8,7 @@ import { aliasId, cardKey, courseOf, fromText, guardRemovals, must, newProgress,
 import { buildIndex, hasSentence, usableSentences } from './sentences.ts';
 import { expired, reviewQueue } from './candidates.ts';
 import { buildReview } from './review.ts';
-import { WORDS, deckOfDay, deckReviewSecs, isLib, libTally, mergeAliases, paceOf, promote, quotaOf, twinKey, wordDecks } from './decks.ts';
+import { WORDS, deckOfDay, deckReviewSecs, isLib, libTally, mergeAliases, paceOf, undoMerges, promote, quotaOf, twinKey, wordDecks } from './decks.ts';
 import { isZh } from './libkeys.ts';
 import { selection } from './notebook.ts';
 import { settle, stagesFor } from './lesson.ts';
@@ -115,18 +115,24 @@ export function startDay(s: Snapshot, c: Clock): DayState {
   const healed = s.items.filter((it) => it.aliasOf !== undefined && it.aliasOf === it.id).map(({ aliasOf: _, ...it }): Item => it);
   const base = healed.length ? s.items.map((it) => healed.find((x) => x.id === it.id) ?? it) : s.items;
   if (healed.length) changes.items = [...healed];
-  const merged = mergeAliases(healed.length ? { ...s, items: base } : s);
+  // 0.3.0이 뜻을 보지 않고 합친 것 가운데 뜻이 다른 것은 푼다
+  const undone = undoMerges(healed.length ? { ...s, items: base } : s, day);
+  const freed = new Map(undone.items.map((it) => [it.id, it]));
+  const items0 = undone.items.length ? base.map((it) => freed.get(it.id) ?? it) : base;
+  if (undone.items.length) changes.items = [...(changes.items ?? []), ...undone.items];
+  changes.cards.push(...undone.cards);
+  const merged = mergeAliases(items0 !== s.items || undone.cards.length ? { ...s, items: items0, cards: [...s.cards, ...undone.cards] } : s);
   const byStored = new Map(s.cards.map((x) => [cardKey(x), x]));
   // 복습한 카드를 잃는 합치기는 통째로 하지 않는다(guardRemovals). 시험은 struck이 생기면 실패한다
   const struck = guardRemovals((k) => byStored.get(k), merged);
-  let known = base;
-  let held = s.cards;
+  let known = items0;
+  let held = undone.cards.length ? [...s.cards, ...undone.cards] : s.cards;
   if (merged.items.length && !struck.length) {
     const replaced = new Map(merged.items.map((it) => [it.id, it]));
-    known = s.items.map((it) => replaced.get(it.id) ?? it);
+    known = items0.map((it) => replaced.get(it.id) ?? it);
     // 옮겨 온 카드가 묶음 쪽의 기억 없는 후보를 갈음할 수 있다: 그 열쇠의 옛 카드도 뺀다
     const gone = new Set([...merged.removedCards, ...merged.cards].map(cardKey));
-    held = [...s.cards.filter((x) => !gone.has(cardKey(x))), ...merged.cards];
+    held = [...held.filter((x) => !gone.has(cardKey(x))), ...merged.cards];
     changes.items = [...(changes.items ?? []), ...merged.items];
     changes.cards.push(...merged.cards);
     changes.removedCards.push(...merged.removedCards);
