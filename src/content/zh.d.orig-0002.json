@@ -1,0 +1,66 @@
+{
+ "format":"cems-pack-1","id":"zh.d.orig-0002","rev":1,"lang":"zh-TW","kind":"dialogue",
+ "title":"第一次見面","titleKo":"처음 만난 사람과 인사","level":1,"order":2,"scene":"namecard","source":{"type":"original","name":"자체 작성","license":"repo","private":false},"heldOut":false,"coverage":"all",
+ "speakers":[{"id":"A","name":"林老師","roleKo":"린 선생님(대만 사람)"},{"id":"B","name":"金先生","roleKo":"김 씨(한국 사람)"}],
+ "lines":[
+  {"id":"L1","sp":"A","text":"你好，我姓林。請問貴姓？","seg":["你好","，","我","姓","林","。","請問","貴姓","？"],"read":["nǐ hǎo","","wǒ","xìng","lín","","qǐngwèn","guìxìng",""],"ko":"안녕하세요. 제 성은 린이에요. 성함이 어떻게 되세요?","cueKo":"처음 만난 사람에게 인사하고, 성이 린이라고 말한 다음 상대의 성을 정중하게 물어보세요.","spans":[{"item":"zh:你好:o1","r":[[0,2]],"cue":"처음 만난 사람에게 인사하세요."},{"item":"zh:我:o1","r":[[3,4]]},{"item":"zh:姓:o1","r":[[4,5]]},{"item":"zh:林:o1","r":[[5,6]]},{"item":"zh:請問:o1","r":[[7,9]],"cue":"'실례지만'으로 말을 꺼내며 상대의 성을 물어보세요."},{"item":"zh:貴姓:o1","r":[[9,11]],"cue":"처음 만난 사람의 성을 높여서 물어보세요."},{"item":"zh:我姓…:o1","r":[[3,5]],"cue":"자기 성이 린이라고 말하세요."}]},
+  {"id":"L2","sp":"B","text":"我姓金。","seg":["我","姓","金","。"],"read":["wǒ","xìng","jīn",""],"ko":"제 성은 김이에요.","cueKo":"성이 김이라고 답하세요.","spans":[{"item":"zh:我:o1","r":[[0,1]]},{"item":"zh:姓:o1","r":[[1,2]]},{"item":"zh:金:o1","r":[[2,3]]},{"item":"zh:我姓…:o1","r":[[0,2]],"cue":"자기 성이 김이라고 말하세요."}]},
+  {"id":"L3","sp":"A","text":"你是哪裡人？","seg":["你","是","哪裡","人","？"],"read":["nǐ","shì","nǎlǐ","rén",""],"ko":"어디 분이세요?","cueKo":"상대가 어디 사람인지 물어보세요.","spans":[{"item":"zh:你:o1","r":[[0,1]]},{"item":"zh:是:o1","r":[[1,2]]},{"item":"zh:哪裡:o1","r":[[2,4]]},{"item":"zh:人:o1","r":[[4,5]]}]},
+  {"id":"L4","sp":"B","text":"我是韓國人。","seg":["我","是","韓國","人","。"],"read":["wǒ","shì","hánguó","rén",""],"ko":"저는 한국 사람이에요.","cueKo":"한국 사람이라고 답하세요.","spans":[{"item":"zh:我:o1","r":[[0,1]]},{"item":"zh:是:o1","r":[[1,2]]},{"item":"zh:韓國:o1","r":[[2,4]]},{"item":"zh:人:o1","r":[[4,5]]},{"item":"zh:我是…:o1","r":[[0,2]],"cue":"자기가 한국 사람이라고 말하세요."}]},
+  {"id":"L5","sp":"A","text":"你做什麼工作？","seg":["你","做","什麼","工作","？"],"read":["nǐ","zuò","shénme","gōngzuò",""],"ko":"무슨 일을 하세요?","cueKo":"상대가 무슨 일을 하는지 물어보세요.","spans":[{"item":"zh:你:o1","r":[[0,1]]},{"item":"zh:做:o1","r":[[1,2]]},{"item":"zh:什麼:o1","r":[[2,4]]},{"item":"zh:工作:o1","r":[[4,6]]}]},
+  {"id":"L6","sp":"B","text":"我是工程師。你呢？","seg":["我","是","工程師","。","你","呢","？"],"read":["wǒ","shì","gōngchéngshī","","nǐ","ne",""],"ko":"저는 엔지니어예요. 린 씨는요?","cueKo":"엔지니어라고 답하고, 상대는 무슨 일을 하는지 되물어보세요.","spans":[{"item":"zh:我:o1","r":[[0,1]]},{"item":"zh:是:o1","r":[[1,2]]},{"item":"zh:工程師:o1","r":[[2,5]]},{"item":"zh:你:o1","r":[[6,7]]},{"item":"zh:呢:o1","r":[[7,8]]},{"item":"zh:我是…:o1","r":[[0,2]],"cue":"자기 직업이 엔지니어라고 말하세요."},{"item":"zh:你呢:o1","r":[[6,8]],"cue":"방금 받은 질문을 상대에게 짧게 되물어보세요."}]},
+  {"id":"L7","sp":"A","text":"我是老師。這是我的名片。","seg":["我","是","老師","。","這","是","我","的","名片","。"],"read":["wǒ","shì","lǎoshī","","zhè","shì","wǒ","de","míngpiàn",""],"ko":"저는 교사예요. 이건 제 명함이에요.","cueKo":"교사라고 답하고 명함을 건네세요.","spans":[{"item":"zh:我:o1","r":[[0,1]]},{"item":"zh:是:o1","r":[[1,2]]},{"item":"zh:老師:o1","r":[[2,4]]},{"item":"zh:這:o1","r":[[5,6]]},{"item":"zh:是:o1","r":[[6,7]]},{"item":"zh:我:o1","r":[[7,8]]},{"item":"zh:的:o1","r":[[8,9]]},{"item":"zh:名片:o1","r":[[9,11]]},{"item":"zh:我是…:o1","r":[[0,2]],"cue":"자기 직업이 교사라고 말하세요."}]},
+  {"id":"L8","sp":"B","text":"謝謝林老師。","seg":["謝謝","林","老師","。"],"read":["xièxie","lín","lǎoshī",""],"ko":"감사합니다, 린 선생님.","cueKo":"명함을 받고 린 선생님에게 고맙다고 말하세요.","spans":[{"item":"zh:謝謝:o1","r":[[0,2]],"cue":"명함을 받고 고맙다고 말하세요."},{"item":"zh:林:o1","r":[[2,3]]},{"item":"zh:老師:o1","r":[[3,5]]}]}
+ ],
+ "items":[
+  {"id":"zh:你好:o1","kind":"expr","lemma":"你好","read":"nǐ hǎo","ko":"안녕하세요","rev":1},
+  {"id":"zh:請問:o1","kind":"expr","lemma":"請問","read":"qǐngwèn","ko":"실례지만, 여쭤볼게요","rev":1},
+  {"id":"zh:什麼:o1","kind":"word","lemma":"什麼","read":"shénme","ko":"무엇","rev":1,"pos":"N"},
+  {"id":"zh:我:o1","kind":"word","lemma":"我","read":"wǒ","ko":"나, 저","rev":1,"pos":"N"},
+  {"id":"zh:謝謝:o1","kind":"expr","lemma":"謝謝","read":"xièxie","ko":"감사합니다","rev":1},
+  {"id":"zh:姓:o1","kind":"word","lemma":"姓","read":"xìng","ko":"성이 …이다","rev":1,"pos":"V"},
+  {"id":"zh:林:o1","kind":"word","lemma":"林","read":"lín","ko":"린(성씨)","rev":1,"pos":"N"},
+  {"id":"zh:貴姓:o1","kind":"expr","lemma":"貴姓","read":"guìxìng","ko":"성함이 어떻게 되세요?(성을 높여 묻는 말)","rev":1,"note":"상대에게 물을 때만 쓰는 말. 대답은 我姓…"},
+  {"id":"zh:金:o1","kind":"word","lemma":"金","read":"jīn","ko":"김(성씨)","rev":1,"pos":"N"},
+  {"id":"zh:你:o1","kind":"word","lemma":"你","read":"nǐ","ko":"너, 당신","rev":1,"pos":"N"},
+  {"id":"zh:是:o1","kind":"word","lemma":"是","read":"shì","ko":"…이다","rev":1,"pos":"V"},
+  {"id":"zh:哪裡:o1","kind":"word","lemma":"哪裡","read":"nǎlǐ","ko":"어디","rev":1,"pos":"N"},
+  {"id":"zh:人:o1","kind":"word","lemma":"人","read":"rén","ko":"사람","rev":1,"pos":"N"},
+  {"id":"zh:韓國:o1","kind":"word","lemma":"韓國","read":"hánguó","ko":"한국","rev":1,"pos":"N"},
+  {"id":"zh:做:o1","kind":"word","lemma":"做","read":"zuò","ko":"하다","rev":1,"pos":"V"},
+  {"id":"zh:工作:o1","kind":"word","lemma":"工作","read":"gōngzuò","ko":"일, 직업","rev":1,"pos":"N"},
+  {"id":"zh:工程師:o1","kind":"word","lemma":"工程師","read":"gōngchéngshī","ko":"엔지니어","rev":1,"pos":"N"},
+  {"id":"zh:呢:o1","kind":"word","lemma":"呢","read":"ne","ko":"…은요?(같은 것을 되물을 때 붙이는 말)","rev":1,"pos":"Ptc"},
+  {"id":"zh:老師:o1","kind":"word","lemma":"老師","read":"lǎoshī","ko":"선생님, 교사","rev":1,"pos":"N"},
+  {"id":"zh:這:o1","kind":"word","lemma":"這","read":"zhè","ko":"이것, 이","rev":1,"pos":"Det"},
+  {"id":"zh:的:o1","kind":"word","lemma":"的","read":"de","ko":"…의","rev":1,"pos":"Ptc"},
+  {"id":"zh:名片:o1","kind":"word","lemma":"名片","read":"míngpiàn","ko":"명함","rev":1,"pos":"N"},
+  {"id":"zh:我姓…:o1","kind":"pattern","lemma":"我姓…","read":"wǒ xìng …","ko":"제 성은 …입니다","rev":1},
+  {"id":"zh:我是…:o1","kind":"pattern","lemma":"我是…","read":"wǒ shì …","ko":"저는 …입니다","rev":1},
+  {"id":"zh:你呢:o1","kind":"expr","lemma":"你呢","read":"nǐ ne","ko":"당신은요?","rev":1}
+ ],
+ "questions":[
+  {"id":"Q1","qKo":"김 씨의 국적은 어디입니까?","options":["일본","한국","대만"],"answer":1},
+  {"id":"Q2","qKo":"김 씨가 하는 일은 무엇입니까?","options":["엔지니어","교사","학생"],"answer":0},
+  {"id":"Q3","qKo":"린 선생님이 마지막에 건넨 것은 무엇입니까?","options":["커피","표","명함"],"answer":2}
+ ],
+ "tryouts":[
+  {"id":"T1","when":"now","promptKo":"무슨 일을 하느냐는 질문을 받았습니다. 학생이라고 답하세요.","give":[{"text":"學生","read":"xuéshēng","ko":"학생"}],"model":{"text":"我是學生。","seg":["我","是","學生","。"],"read":["wǒ","shì","xuéshēng",""],"ko":"저는 학생이에요."},"items":["zh:我是…:o1"]},
+  {"id":"T2","when":"now","promptKo":"성이 '이'라고 말하고, 상대의 성을 짧게 되물어보세요.","give":[{"text":"李","read":"lǐ","ko":"이(성씨)"}],"model":{"text":"我姓李，你呢？","seg":["我","姓","李","，","你","呢","？"],"read":["wǒ","xìng","lǐ","","nǐ","ne",""],"ko":"제 성은 이예요. 그쪽은요?"},"items":["zh:我姓…:o1","zh:你呢:o1"]},
+  {"id":"T3","when":"d3","promptKo":"처음 만난 사람에게 인사하고 성을 정중하게 물어보세요.","give":[],"model":{"text":"你好，請問貴姓？","seg":["你好","，","請問","貴姓","？"],"read":["nǐ hǎo","","qǐngwèn","guìxìng",""],"ko":"안녕하세요. 성함이 어떻게 되세요?"},"items":["zh:貴姓:o1"]},
+  {"id":"T4","when":"d14","promptKo":"일본 사람이냐는 말을 들었습니다. 아니라고 하고, 한국 사람이라고 말하세요.","give":[{"text":"不","read":"bù","ko":"아니다, 안"}],"model":{"text":"不是，我是韓國人。","seg":["不","是","，","我","是","韓國","人","。"],"read":["bú","shì","","wǒ","shì","hánguó","rén",""],"ko":"아니에요. 저는 한국 사람이에요."},"items":["zh:我是…:o1"]}
+ ],
+ "variants":[
+  {"id":"v:zh:貴姓:o1:01","item":"zh:貴姓:o1","text":"請問貴姓？","seg":["請問","貴姓","？"],"read":["qǐngwèn","guìxìng",""],"ko":"성함이 어떻게 되세요?","cueKo":"찾아온 손님의 성을 높여서 물어보세요.","r":[[2,4]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:金:o1:01","item":"zh:金:o1","text":"我姓金，是韓國人。","seg":["我","姓","金","，","是","韓國","人","。"],"read":["wǒ","xìng","jīn","","shì","hánguó","rén",""],"ko":"제 성은 김이고, 한국 사람이에요.","r":[[2,3]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:韓國:o1:01","item":"zh:韓國:o1","text":"你是韓國人還是台灣人？","seg":["你","是","韓國","人","還是","台灣","人","？"],"read":["nǐ","shì","hánguó","rén","háishì","táiwān","rén",""],"ko":"한국 분이세요, 대만 분이세요?","r":[[2,4]],"give":[{"text":"台灣","read":"táiwān","ko":"대만"}],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:做:o1:01","item":"zh:做:o1","text":"你是做什麼的？","seg":["你","是","做","什麼","的","？"],"read":["nǐ","shì","zuò","shénme","de",""],"ko":"무슨 일 하세요?","r":[[2,3]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:工作:o1:01","item":"zh:工作:o1","text":"你的工作是什麼？","seg":["你","的","工作","是","什麼","？"],"read":["nǐ","de","gōngzuò","shì","shénme",""],"ko":"하시는 일이 뭐예요?","r":[[2,4]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:工程師:o1:01","item":"zh:工程師:o1","text":"你是工程師還是老師？","seg":["你","是","工程師","還是","老師","？"],"read":["nǐ","shì","gōngchéngshī","háishì","lǎoshī",""],"ko":"엔지니어세요, 선생님이세요?","r":[[2,5]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:呢:o1:01","item":"zh:呢:o1","text":"我是韓國人，你呢？","seg":["我","是","韓國","人","，","你","呢","？"],"read":["wǒ","shì","hánguó","rén","","nǐ","ne",""],"ko":"저는 한국 사람이에요. 그쪽은요?","r":[[7,8]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:你呢:o1:01","item":"zh:你呢:o1","text":"我姓林，你呢？","seg":["我","姓","林","，","你","呢","？"],"read":["wǒ","xìng","lín","","nǐ","ne",""],"ko":"제 성은 린이에요. 그쪽은요?","cueKo":"자기 성이 린이라고 말하고, 상대의 성을 짧게 되물어보세요.","r":[[4,6]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:這:o1:01","item":"zh:這:o1","text":"這是什麼？","seg":["這","是","什麼","？"],"read":["zhè","shì","shénme",""],"ko":"이게 뭐예요?","r":[[0,1]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:的:o1:01","item":"zh:的:o1","text":"這是林老師的名片。","seg":["這","是","林","老師","的","名片","。"],"read":["zhè","shì","lín","lǎoshī","de","míngpiàn",""],"ko":"이건 린 선생님 명함이에요.","r":[[5,6]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:名片:o1:01","item":"zh:名片:o1","text":"你的名片呢？","seg":["你","的","名片","呢","？"],"read":["nǐ","de","míngpiàn","ne",""],"ko":"명함은요?","r":[[2,4]],"give":[],"origin":"maker","checked":"machine"}
+ ]
+}

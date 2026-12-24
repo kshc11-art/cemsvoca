@@ -1,0 +1,54 @@
+{
+ "format":"cems-pack-1","id":"zh.d.orig-0001","rev":1,"lang":"zh-TW","kind":"dialogue",
+ "title":"買飲料","titleKo":"음료 사기","level":1,"order":1,"scene":"cup","source":{"type":"original","name":"자체 작성","license":"repo","private":false},"heldOut":false,"coverage":"all",
+ "speakers":[{"id":"A","name":"店員","roleKo":"점원"},{"id":"B","name":"客人","roleKo":"손님"}],
+ "lines":[
+  {"id":"L1","sp":"A","text":"你好，請問要喝什麼？","seg":["你好","，","請問","要","喝","什麼","？"],"read":["nǐ hǎo","","qǐngwèn","yào","hē","shénme",""],"ko":"안녕하세요. 무엇을 드시겠어요?","cueKo":"손님에게 인사하고 무엇을 마실지 물어보세요.","spans":[{"item":"zh:你好:o1","r":[[0,2]],"cue":"가게에 들어온 손님에게 인사하세요."},{"item":"zh:請問:o1","r":[[3,5]],"cue":"'실례지만'으로 말을 꺼내며 무엇을 마실지 물어보세요."},{"item":"zh:要:o1","r":[[5,6]]},{"item":"zh:喝:o1","r":[[6,7]]},{"item":"zh:什麼:o1","r":[[7,9]]}]},
+  {"id":"L2","sp":"B","text":"我要一杯珍珠奶茶。","seg":["我","要","一","杯","珍珠奶茶","。"],"read":["wǒ","yào","yì","bēi","zhēnzhū nǎichá",""],"ko":"버블티 한 잔 주세요.","cueKo":"버블티 한 잔을 주문하세요.","spans":[{"item":"zh:我:o1","r":[[0,1]]},{"item":"zh:要:o2","r":[[1,2]]},{"item":"zh:一:o1","r":[[2,3]]},{"item":"zh:杯:o1","r":[[3,4]]},{"item":"zh:珍珠奶茶:o1","r":[[4,8]]},{"item":"zh:我要…:o1","r":[[0,2]],"cue":"버블티 한 잔을 달라고 주문하세요."}]},
+  {"id":"L3","sp":"A","text":"要大杯還是小杯？","seg":["要","大","杯","還是","小","杯","？"],"read":["yào","dà","bēi","háishì","xiǎo","bēi",""],"ko":"큰 컵으로 하시겠어요, 작은 컵으로 하시겠어요?","cueKo":"큰 컵과 작은 컵 가운데 무엇을 원하는지 물어보세요.","spans":[{"item":"zh:要:o2","r":[[0,1]]},{"item":"zh:大:o1","r":[[1,2]]},{"item":"zh:杯:o1","r":[[2,3]]},{"item":"zh:還是:o1","r":[[3,5]]},{"item":"zh:小:o1","r":[[5,6]]},{"item":"zh:杯:o1","r":[[6,7]]},{"item":"zh:…還是…？:o1","r":[[3,5],[7,8]],"cue":"큰 컵과 작은 컵 가운데 어느 쪽인지 물어보세요."}]},
+  {"id":"L4","sp":"B","text":"大杯，謝謝。多少錢？","seg":["大","杯","，","謝謝","。","多少","錢","？"],"read":["dà","bēi","","xièxie","","duōshǎo","qián",""],"ko":"큰 컵이요. 감사합니다. 얼마예요?","cueKo":"큰 컵으로 하겠다고 답하고 값을 물어보세요.","spans":[{"item":"zh:大:o1","r":[[0,1]]},{"item":"zh:杯:o1","r":[[1,2]]},{"item":"zh:謝謝:o1","r":[[3,5]],"cue":"큰 컵으로 하겠다고 답하고 고맙다고 말하세요."},{"item":"zh:多少:o1","r":[[6,8]]},{"item":"zh:錢:o1","r":[[8,9]]},{"item":"zh:多少錢:o1","r":[[6,9]],"cue":"값이 얼마인지 물어보세요."}]},
+  {"id":"L5","sp":"A","text":"六十塊。","seg":["六十","塊","。"],"read":["liùshí","kuài",""],"ko":"60원입니다.","cueKo":"값이 60원이라고 답하세요.","spans":[{"item":"zh:六十:o1","r":[[0,2]]},{"item":"zh:塊:o1","r":[[2,3]]}]}
+ ],
+ "items":[
+  {"id":"zh:你好:o1","kind":"expr","lemma":"你好","read":"nǐ hǎo","ko":"안녕하세요","rev":1},
+  {"id":"zh:請問:o1","kind":"expr","lemma":"請問","read":"qǐngwèn","ko":"실례지만, 여쭤볼게요","rev":1},
+  {"id":"zh:要:o1","kind":"word","lemma":"要","read":"yào","ko":"~하려고 하다, ~하시겠어요","rev":1,"pos":"Vaux"},
+  {"id":"zh:要:o2","kind":"word","lemma":"要","read":"yào","ko":"원하다, ~으로 하겠다","rev":1,"pos":"V"},
+  {"id":"zh:喝:o1","kind":"word","lemma":"喝","read":"hē","ko":"마시다","rev":1,"pos":"V"},
+  {"id":"zh:什麼:o1","kind":"word","lemma":"什麼","read":"shénme","ko":"무엇","rev":1,"pos":"N"},
+  {"id":"zh:我:o1","kind":"word","lemma":"我","read":"wǒ","ko":"나, 저","rev":1,"pos":"N"},
+  {"id":"zh:一:o1","kind":"word","lemma":"一","read":"yī","ko":"하나, 1","rev":1,"pos":"Num","note":"4성 앞에서는 yí, 1·2·3성 앞에서는 yì로 읽음"},
+  {"id":"zh:杯:o1","kind":"word","lemma":"杯","read":"bēi","ko":"잔, 컵(음료를 세는 말)","rev":1,"pos":"M"},
+  {"id":"zh:珍珠奶茶:o1","kind":"word","lemma":"珍珠奶茶","read":"zhēnzhū nǎichá","ko":"버블티","rev":1,"pos":"N"},
+  {"id":"zh:大:o1","kind":"word","lemma":"大","read":"dà","ko":"크다","rev":1,"pos":"Vs"},
+  {"id":"zh:還是:o1","kind":"word","lemma":"還是","read":"háishì","ko":"아니면(둘 가운데 하나를 물을 때)","rev":1,"pos":"Conj"},
+  {"id":"zh:小:o1","kind":"word","lemma":"小","read":"xiǎo","ko":"작다","rev":1,"pos":"Vs"},
+  {"id":"zh:謝謝:o1","kind":"expr","lemma":"謝謝","read":"xièxie","ko":"감사합니다","rev":1},
+  {"id":"zh:多少:o1","kind":"word","lemma":"多少","read":"duōshǎo","ko":"얼마, 몇","rev":1,"pos":"N"},
+  {"id":"zh:錢:o1","kind":"word","lemma":"錢","read":"qián","ko":"돈","rev":1,"pos":"N"},
+  {"id":"zh:六十:o1","kind":"word","lemma":"六十","read":"liùshí","ko":"육십, 60","rev":1,"pos":"Num"},
+  {"id":"zh:塊:o1","kind":"word","lemma":"塊","read":"kuài","ko":"원(돈을 세는 말, 구어)","rev":1,"pos":"M"},
+  {"id":"zh:我要…:o1","kind":"pattern","lemma":"我要…","read":"wǒ yào …","ko":"…을 주세요(주문할 때)","rev":1},
+  {"id":"zh:…還是…？:o1","kind":"pattern","lemma":"…還是…？","read":"… háishì …?","ko":"…입니까, 아니면 …입니까?","rev":1},
+  {"id":"zh:多少錢:o1","kind":"expr","lemma":"多少錢","read":"duōshǎo qián","ko":"얼마예요?","rev":1}
+ ],
+ "questions":[
+  {"id":"Q1","qKo":"손님이 주문한 것은 무엇입니까?","options":["버블티 작은 컵","버블티 큰 컵","홍차 큰 컵"],"answer":1},
+  {"id":"Q2","qKo":"값은 얼마입니까?","options":["60원","16원","600원"],"answer":0},
+  {"id":"Q3","qKo":"점원이 손님에게 정해 달라고 한 것은 무엇입니까?","options":["한 잔인지 두 잔인지","따뜻한 것인지 차가운 것인지","큰 컵인지 작은 컵인지"],"answer":2}
+ ],
+ "tryouts":[
+  {"id":"T1","when":"now","promptKo":"홍차 한 잔을 주문하세요.","give":[{"text":"紅茶","read":"hóngchá","ko":"홍차"}],"model":{"text":"我要一杯紅茶。","seg":["我","要","一","杯","紅茶","。"],"read":["wǒ","yào","yì","bēi","hóngchá",""],"ko":"홍차 한 잔 주세요."},"items":["zh:我要…:o1"]},
+  {"id":"T2","when":"d3","promptKo":"점원입니다. 커피와 차 가운데 무엇을 원하는지 손님에게 물어보세요.","give":[{"text":"咖啡","read":"kāfēi","ko":"커피"},{"text":"茶","read":"chá","ko":"차"}],"model":{"text":"要咖啡還是茶？","seg":["要","咖啡","還是","茶","？"],"read":["yào","kāfēi","háishì","chá",""],"ko":"커피로 하시겠어요, 차로 하시겠어요?"},"items":["zh:…還是…？:o1"]},
+  {"id":"T3","when":"d14","promptKo":"버블티 한 잔이 얼마인지 물어보세요.","give":[],"model":{"text":"一杯珍珠奶茶多少錢？","seg":["一","杯","珍珠奶茶","多少","錢","？"],"read":["yì","bēi","zhēnzhū nǎichá","duōshǎo","qián",""],"ko":"버블티 한 잔에 얼마예요?"},"items":["zh:多少錢:o1"]},
+  {"id":"T4","when":"now","promptKo":"큰 컵은 얼마인지 물어보세요.","give":[],"model":{"text":"大杯多少錢？","seg":["大","杯","多少","錢","？"],"read":["dà","bēi","duōshǎo","qián",""],"ko":"큰 컵은 얼마예요?"},"items":["zh:多少錢:o1"]}
+ ],
+ "variants":[
+  {"id":"v:zh:…還是…？:o1:01","item":"zh:…還是…？:o1","text":"要一杯還是兩杯？","seg":["要","一","杯","還是","兩","杯","？"],"read":["yào","yì","bēi","háishì","liǎng","bēi",""],"ko":"한 잔으로 하시겠어요, 두 잔으로 하시겠어요?","cueKo":"점원입니다. 한 잔과 두 잔 가운데 무엇을 원하는지 물어보세요.","r":[[3,5],[7,8]],"give":[{"text":"兩","read":"liǎng","ko":"둘(수량)"}],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:喝:o1:01","item":"zh:喝:o1","text":"我要喝珍珠奶茶。","seg":["我","要","喝","珍珠奶茶","。"],"read":["wǒ","yào","hē","zhēnzhū nǎichá",""],"ko":"저는 버블티를 마실래요.","r":[[2,3]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:珍珠奶茶:o1:01","item":"zh:珍珠奶茶:o1","text":"我要兩杯珍珠奶茶。","seg":["我","要","兩","杯","珍珠奶茶","。"],"read":["wǒ","yào","liǎng","bēi","zhēnzhū nǎichá",""],"ko":"버블티 두 잔 주세요.","r":[[4,8]],"give":[{"text":"兩","read":"liǎng","ko":"둘(수량)"}],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:小:o1:01","item":"zh:小:o1","text":"小杯多少錢？","seg":["小","杯","多少","錢","？"],"read":["xiǎo","bēi","duōshǎo","qián",""],"ko":"작은 컵은 얼마예요?","r":[[0,1]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:我要…:o1:01","item":"zh:我要…:o1","text":"我要小杯，謝謝。","seg":["我","要","小","杯","，","謝謝","。"],"read":["wǒ","yào","xiǎo","bēi","","xièxie",""],"ko":"작은 컵으로 주세요. 감사합니다.","cueKo":"작은 컵으로 달라고 하고 고맙다고 말하세요.","r":[[0,2]],"give":[],"origin":"maker","checked":"machine"},
+  {"id":"v:zh:多少錢:o1:01","item":"zh:多少錢:o1","text":"珍珠奶茶多少錢？","seg":["珍珠奶茶","多少","錢","？"],"read":["zhēnzhū nǎichá","duōshǎo","qián",""],"ko":"버블티는 얼마예요?","cueKo":"버블티 값이 얼마인지 물어보세요.","r":[[4,7]],"give":[],"origin":"maker","checked":"machine"}
+ ]
+}
