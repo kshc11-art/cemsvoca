@@ -1,0 +1,279 @@
+// 엑셀·CSV의 표를 자료실의 행으로(자료실과 덱 계획 1.6, 1.8). 표는 저장 층이 읽어 준다
+import type { AttrBy, ColumnUse, Known, LibEntry, LibExample, LibFile, Recognized, Table, Upload, UploadPlan, UploadProblem } from './libraryTypes.ts';
+import type { Item, Lang } from './types.ts';
+import { frameOf, isZh, libId, libKey, senseIn, tagsOf, tonelessRead, usableExample, type LibClass } from './libkeys.ts';
+
+const HEADER_ROWS = 10;
+const MIN_KNOWN_COLS = 3;
+const CELL_MAX = 2000;
+/** 같은 틀의 예문이 이만큼의 행에 있으면 틀 문장이다 */
+export const FRAME_ROWS = 3;
+const EXAMPLES_MAX = 3;
+
+type Use = { to: ColumnUse; key?: string };
+const lemmaCol = (kind: Recognized['kind']): Use & { kind: Recognized['kind'] } => ({ to: 'lemma', kind });
+const attr = (key: string): Use => ({ to: 'attr', key });
+const extra = (key: string): Use => ({ to: 'extra', key });
+const IGNORE: Use = { to: 'ignore' };
+
+/** 열 이름(괄호 앞까지, 공백·밑줄·붙임표 없이, 소문자) → 쓰임. 옛 학습 기록 열은 들이지 않는다 */
+const COLUMNS: Record<string, Use & { kind?: Recognized['kind'] }> = {
+  word: lemmaCol('word'),
+  phrasalverb: lemmaCol('phrase'), idiom: lemmaCol('phrase'), collocation: lemmaCol('phrase'), expression: lemmaCol('phrase'),
+  form: lemmaCol('pattern'),
+  traditionalch: lemmaCol('zh'),
+  pinyin: { to: 'read' },
+  meaning1ko: { to: 'ko' }, meaningko: { to: 'ko' }, meaning: { to: 'ko' },
+  example1: { to: 'ex' }, example2: { to: 'ex' }, example: { to: 'ex' }, examplecorrect1: { to: 'ex' }, examplecorrect2: { to: 'ex' },
+  conversationexample: { to: 'ex' }, examplecht: { to: 'ex' },
+  exampleko: { to: 'exKo' },
+  cefr: attr('cefr'), frequency: attr('freq'), priority: attr('priority'), register: attr('register'), formality: attr('formality'),
+  currency: attr('currency'), medium: attr('medium'), toeflrel: attr('toefl'), hsk: attr('hsk'), tocfl: attr('tocfl'), tbcl: attr('tbcl'),
+  l1: attr('topic'), pos: attr('pos'), category: attr('category'), function: attr('function'), styletags: attr('style'),
+  meaning1en: extra('en'), meaningen: extra('en'), meaning2ko: extra('ko2'), meaning2en: extra('en2'),
+  synonyms: extra('syn'), synonymcht: extra('syn'), antonyms: extra('ant'), antonymsen: extra('ant'), antonymcht: extra('ant'), antonymsko: extra('antKo'),
+  keycollocation: extra('colloc'), collocationcht: extra('colloc'), commonerror: extra('error'), koreanerror: extra('error'), correctform: extra('correct'),
+  formalequivalent: extra('formal'), similarexpr: extra('similar'), literalmeaning: extra('literal'), origin: extra('origin'), koreanequiv: extra('koEquiv'),
+  measurecht: extra('measure'), simplifiedch: extra('simp'), l2: extra('topic2'), l3: extra('topic3'), use: extra('use'), signalwords: extra('signal'),
+  koreancomparison: extra('compare'), examplewrong: extra('wrong'), 비고: extra('memo'), baseverb: extra('base'), particle: extra('particle'),
+  baseword: extra('base'), collocate: extra('collocate'), transparency: extra('transparency'), separable: extra('separable'),
+  starred: { to: 'star' }, tags: { to: 'tags' },
+};
+
+export const columnName = (cell: string): string => cell.split(/[(（]/)[0]!.replace(/[\s_-]+/g, '').toLowerCase();
+
+const KIND_ORDER: Recognized['kind'][] = ['zh', 'word', 'phrase', 'pattern'];
+
+/** 시트마다 머리글 줄과 열의 쓰임을 정한다. 아는 열이 3개 미만이거나 기본형 열이 없으면 쓰지 않는 시트다 */
+export function recognize(tables: Table[]): Recognized[] {
+  return tables.map((t): Recognized => {
+    let best: { row: number; uses: (Use & { kind?: Recognized['kind'] })[]; n: number } | null = null;
+    for (let i = 0; i < Math.min(HEADER_ROWS, t.rows.length); i++) {
+      const uses = t.rows[i]!.map((cell) => COLUMNS[columnName(String(cell ?? ''))] ?? IGNORE);
+      const n = uses.filter((u) => u.to !== 'ignore').length;
+      if (uses.some((u) => u.to === 'lemma') && n > (best?.n ?? 0)) best = { row: i, uses, n };
+    }
+    const names = (row: number) => t.rows[row]!.map((cell) => String(cell ?? '').trim());
+    if (!best || best.n < MIN_KNOWN_COLS) return { sheet: t.name, kind: 'skip', headerRow: 0, cols: [] };
+    const kind = KIND_ORDER.find((k) => best.uses.some((u) => u.kind === k))!;
+    // 기본형 열은 하나: 시트의 종류를 정한 열. '문형' 시트의 Meaning만 뜻이고 낱말 시트의 Form은 쓰지 않는다
+    let lemmaSeen = false;
+    const cols = best.uses.map((u, i) => {
+      const name = names(best.row)[i]!;
+      if (u.to === 'lemma') {
+        if (u.kind !== kind || lemmaSeen) return { name, to: 'ignore' as const };
+        lemmaSeen = true;
+      }
+      return u.key === undefined ? { name, to: u.to } : { name, to: u.to, key: u.key };
+    });
+    return { sheet: t.name, kind, headerRow: best.row, cols };
+  });
+}
+
+/** 내용의 확인값(FNV-1a). 같은 내용이면 같은 값이다 */
+export function sumOf(e: Pick<LibEntry, 'lemma' | 'read' | 'ko' | 'kind' | 'pos' | 'note' | 'attrs' | 'by' | 'extra' | 'ex' | 'check' | 'z'> & { tags?: string[] }): string {
+  const sorted = (o: Record<string, unknown> | undefined) => (o ? Object.keys(o).sort().map((k) => [k, o[k]]) : []);
+  const text = JSON.stringify([e.lemma, e.read ?? '', e.ko, e.kind, e.pos ?? '', e.note ?? '', sorted(e.attrs), sorted(e.by), sorted(e.extra), e.ex, e.check ?? false, e.z ?? null, [...(e.tags ?? [])].sort()]);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
+
+const ERROR_VALUE = /^#(N\/A|REF!|VALUE!|NAME\?|DIV\/0!|NULL!|NUM!)$/;
+const HTML = /<\/?[a-zA-Z][^>]*>/;
+const CLASS: Record<Exclude<Recognized['kind'], 'skip'>, LibClass> = { word: 'w', zh: 'w', phrase: 'p', pattern: 'g' };
+
+export type UploadOptions = { lang: Lang; name: string; bytes: number; sha256: string; at: number; region?: 'TW' | 'CN'; known: Record<string, Known> };
+
+/**
+ * 가져오기 미리 보기에 보일 것과 저장할 것. 아무것도 저장하지 않는다.
+ * 빈 속성 칸에 기본값을 넣지 않고, 속성은 모두 근거 없는 값(guess)으로 들인다.
+ */
+export function planUpload(rec: Recognized[], tables: Table[], opts: UploadOptions): UploadPlan {
+  const { lang } = opts;
+  const uploadId = `up:${lang}:${opts.name}`;
+  const entries: LibEntry[] = [];
+  const problems: UploadPlan['problems'] = [];
+  const counts = { rows: 0, added: 0, changed: 0, same: 0, skipped: 0, deckable: 0 };
+  const sheets: Upload['sheets'] = [];
+  /** 같은 열쇠의 행: 뜻 번호를 나온 순서로 주고, 같은 뜻의 되풀이를 가린다 */
+  const seen = new Map<string, { sense: number; read: string; ko: string }[]>();
+  let n = 0;
+
+  rec.forEach((r, ti) => {
+    if (r.kind === 'skip') return;
+    const table = tables[ti]!;
+    const zh = r.kind === 'zh';
+    if (zh !== isZh(lang)) return;
+    const col = (to: ColumnUse) => r.cols.flatMap((c, i) => (c.to === to ? [i] : []));
+    const [lemmaAt] = col('lemma');
+    const koAt = col('ko');
+    const readAt = col('read')[0];
+    const exAt = col('ex');
+    const exKoAt = col('exKo');
+    const colBy: Record<string, AttrBy> = {};
+    const cols: Upload['sheets'][number]['cols'] = {};
+    for (const c of r.cols) {
+      if (c.to === 'ignore') continue;
+      cols[c.name] = { to: c.key ? `${c.to}:${c.key}` : c.to, by: 'guess' };
+      if (c.to === 'attr') colBy[c.key!] = 'guess';
+    }
+    const data = table.rows.slice(r.headerRow + 1).map((row, i) => ({ row, no: r.headerRow + 2 + i }));
+    const cell = (row: string[], i: number | undefined) => {
+      const v = i === undefined ? '' : String(row[i] ?? '').trim();
+      return ERROR_VALUE.test(v) ? '' : v;
+    };
+
+    // 틀 문장: 영어의 예문에서 기본형을 빈자리로 바꾼 틀이 같은 시트의 여러 행에서 같음
+    const frames = new Map<string, number>();
+    if (!zh) {
+      for (const { row } of data) {
+        const lemma = cell(row, lemmaAt);
+        const own = new Set(exAt.map((i) => frameOf(lang, lemma, cell(row, i))).filter((f): f is string => f !== null));
+        for (const f of own) frames.set(f, (frames.get(f) ?? 0) + 1);
+      }
+    }
+
+    let rows = 0;
+    for (const { row, no } of data) {
+      if (row.every((v) => String(v ?? '').trim() === '')) continue;
+      rows++;
+      counts.rows++;
+      const bad = (kind: UploadProblem) => problems.push({ sheet: r.sheet, row: no, kind });
+      const skip = (kind: UploadProblem) => {
+        bad(kind);
+        counts.skipped++;
+      };
+      const rawLemma = String(row[lemmaAt!] ?? '').trim();
+      const rawKo = koAt.map((i) => String(row[i] ?? '').trim()).find((v) => v !== '') ?? '';
+      if (ERROR_VALUE.test(rawLemma) || ERROR_VALUE.test(rawKo)) { skip('error-value'); continue; }
+      if (row.some((v) => String(v ?? '').length > CELL_MAX)) { skip('too-long'); continue; }
+      const lemmaText = rawLemma.normalize('NFC').replace(/[\u00b9\u00b2\u00b3\u2070-\u2079]+$/u, '').replace(/(?<=[A-Za-z])\d+$/, '').trim();
+      const key = libKey(lang, rawLemma);
+      if (!key) { skip('no-lemma'); continue; }
+      if (!rawKo) { skip('no-meaning'); continue; }
+      const read = cell(row, readAt) || undefined;
+
+      const cls = CLASS[r.kind as Exclude<Recognized['kind'], 'skip'>];
+      const mapKey = `${cls}:${key}`;
+      const list = seen.get(mapKey) ?? [];
+      if (list.some((x) => x.ko === rawKo && x.read === tonelessRead(read))) { skip('duplicate-key'); continue; }
+      const given = senseIn(rawLemma);
+      const sense = given !== undefined && !list.some((x) => x.sense === given) ? given : Math.max(0, ...list.map((x) => x.sense)) + 1;
+      list.push({ sense, read: tonelessRead(read), ko: rawKo });
+      seen.set(mapKey, list);
+      const id = libId(lang, cls, key, sense);
+      const old = opts.known[id];
+      if (old?.clean) { skip('in-clean'); continue; }
+
+      const ex: LibExample[] = [];
+      const why = new Set<UploadProblem>();
+      exAt.forEach((at, j) => {
+        const text = cell(row, at);
+        if (!text || ex.length >= EXAMPLES_MAX) return;
+        const use = usableExample(lang, lemmaText, text);
+        const frame = zh ? null : frameOf(lang, lemmaText, text);
+        if (use !== 'ok') why.add(use);
+        else if (frame !== null && (frames.get(frame) ?? 0) >= FRAME_ROWS) why.add('frame-example');
+        else {
+          const ko = zh ? cell(row, exKoAt[j]) : '';
+          ex.push(ko ? { text, ko } : { text });
+        }
+      });
+      for (const kind of why) bad(kind);
+      if (!ex.length && !why.size) bad('no-example');
+
+      const attrs: Record<string, string> = {};
+      const more: Record<string, string> = {};
+      r.cols.forEach((c, i) => {
+        const v = cell(row, i);
+        if (!v || !c.key) return;
+        if (c.to === 'attr') attrs[c.key] = c.key === 'style' ? v.split(/\s*[,;]\s*/).filter(Boolean).join('|') : v;
+        else if (c.to === 'extra') more[c.key] = v;
+      });
+      const starAt = col('star')[0];
+      if (/^(y|yes|true|1)$/i.test(cell(row, starAt))) more.star = 'Y';
+      const tagText = cell(row, col('tags')[0]);
+      if (tagText) more.tags = tagText;
+
+      const kind: Item['kind'] = r.kind === 'word' ? 'word' : r.kind === 'pattern' ? 'pattern' : r.kind === 'phrase' ? 'expr' : [...key].length >= 4 || /\p{P}/u.test(key) ? 'expr' : 'word';
+      const body = { lang, kind, lemma: lemmaText, key, read, ko: rawKo, pos: attrs.pos, attrs, extra: Object.keys(more).length ? more : undefined, ex };
+      const tags = tagsOf({ lang, kind, attrs, ex }, colBy, [`sheet:${r.kind}`]);
+      const sum = sumOf({ ...body, tags });
+      const same = old !== undefined && old.sum === sum;
+      const entry: LibEntry = { id, rev: old ? (same ? old.rev : old.rev + 1) : 1, ...body, tags, upload: uploadId, n: n++, sum };
+      if (sense > 1) entry.sense = sense;
+      for (const k of ['read', 'pos', 'extra'] as const) if (entry[k] === undefined) delete entry[k];
+      entries.push(entry);
+      counts[old ? (same ? 'same' : 'changed') : 'added']++;
+      if (ex.length) counts.deckable++;
+    }
+    sheets.push({ name: r.sheet, kind: r.kind, rows, cols });
+  });
+
+  const now = new Set(entries.map((e) => e.id));
+  const removed = Object.entries(opts.known).filter(([id, k]) => k.upload === uploadId && !k.clean && !now.has(id)).map(([id]) => id).sort();
+  const upload: Upload = { id: uploadId, name: opts.name, bytes: opts.bytes, sha256: opts.sha256, at: opts.at, lang, sheets };
+  if (opts.region) upload.region = opts.region;
+  return { entries, upload, removed, counts, problems };
+}
+
+const BY: AttrBy[] = ['source', 'calc', 'user', 'guess', 'ai'];
+const KINDS: Item['kind'][] = ['word', 'expr', 'pattern'];
+
+/** 정리본 파일의 검사. 통과한 것만 저장한다 */
+export function checkLibFile(file: unknown): { ok: true; file: LibFile } | { ok: false; errors: string[] } {
+  const errors: string[] = [];
+  const err = (m: string) => {
+    if (errors.length < 50) errors.push(m);
+  };
+  const obj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+  const str = (v: unknown): v is string => typeof v === 'string';
+  const clean = (v: unknown, where: string) => {
+    if (str(v) && HTML.test(v)) err(`${where}: 태그가 든 글자`);
+  };
+  if (!obj(file)) return { ok: false, errors: ['파일의 형식이 다름'] };
+  if (file.format !== 'cems-lib-1') err(`format: ${String(file.format)}`);
+  if (file.lang !== 'zh-TW' && file.lang !== 'en') err(`lang: ${String(file.lang)}`);
+  if (!str(file.name) || !file.name) err('name 없음');
+  if (!str(file.madeAt)) err('madeAt 없음');
+  if (!obj(file.attrs)) err('attrs 없음');
+  else {
+    for (const [name, a] of Object.entries(file.attrs)) {
+      if (!obj(a) || !str(a.label) || !Array.isArray(a.values) || !a.values.every(str)) err(`attrs.${name}: label과 values가 필요함`);
+    }
+  }
+  if (!Array.isArray(file.entries)) return { ok: false, errors: [...errors, 'entries 없음'] };
+  const ids = new Set<string>();
+  file.entries.forEach((e: unknown, i: number) => {
+    const w = `entries[${i}]`;
+    if (!obj(e)) return err(`${w}: 형식이 다름`);
+    if (!str(e.id) || !e.id) return err(`${w}: id 없음`);
+    if (ids.has(e.id)) err(`${w}: id 중복 ${e.id}`);
+    ids.add(e.id);
+    if (e.lang !== file.lang) err(`${w}: lang이 파일과 다름`);
+    if (!KINDS.includes(e.kind as Item['kind'])) err(`${w}: kind ${String(e.kind)}`);
+    for (const k of ['lemma', 'key', 'ko'] as const) if (!str(e[k]) || !e[k]) err(`${w}: ${k} 없음`);
+    if (!Number.isInteger(e.rev) || (e.rev as number) < 1) err(`${w}: rev`);
+    for (const k of ['lemma', 'ko', 'read', 'note', 'pos'] as const) clean(e[k], `${w}.${k}`);
+    if (!obj(e.attrs) || !Object.values(e.attrs).every(str)) err(`${w}: attrs는 글자 값이어야 함`);
+    if (e.by !== undefined && (!obj(e.by) || !Object.values(e.by).every((b) => BY.includes(b as AttrBy)))) err(`${w}: by의 값`);
+    if (e.extra !== undefined && (!obj(e.extra) || !Object.values(e.extra).every(str))) err(`${w}: extra는 글자 값이어야 함`);
+    else if (obj(e.extra)) for (const [k, v] of Object.entries(e.extra)) clean(v, `${w}.extra.${k}`);
+    if (!Array.isArray(e.tags) || !e.tags.every(str)) err(`${w}: tags`);
+    if (!Array.isArray(e.ex)) err(`${w}: ex 없음`);
+    else {
+      e.ex.forEach((x: unknown, j: number) => {
+        if (!obj(x) || !str(x.text) || !x.text) return err(`${w}.ex[${j}]: text 없음`);
+        clean(x.text, `${w}.ex[${j}]`);
+        clean(x.ko, `${w}.ex[${j}].ko`);
+      });
+      const usable = e.ex.some((x: unknown) => obj(x) && x.bad !== true);
+      if (Array.isArray(e.tags) && e.tags.includes('use:deck') !== usable) err(`${w}: use:deck 토막이 예문과 맞지 않음`);
+    }
+  });
+  return errors.length ? { ok: false, errors } : { ok: true, file: file as unknown as LibFile };
+}
