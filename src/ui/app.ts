@@ -165,7 +165,7 @@ export function createApp(store: Store) {
       turn++;
       set({ snapshot: { ...state.snapshot, settings: { ...state.snapshot.settings, feed } } });
     },
-    onReceived: () => refresh(),
+    onReceived: () => reread(),
     hold: (isBusy) => allowReload(!isBusy && state.view === 'home'),
   });
 
@@ -398,15 +398,15 @@ export function createApp(store: Store) {
     },
     async importLib(file: LibFile, bytes: number, sha256: string): Promise<void> {
       await store.library.saveLibFile(file, bytes, sha256, Date.now());
-      await refresh();
+      await reread();
     },
     async importRows(plans: UploadPlan[]): Promise<void> {
       await store.library.save(...plans);
-      await refresh();
+      await reread();
     },
     async removeUpload(id: string): Promise<void> {
       await store.library.removeUpload(id);
-      await refresh();
+      await reread();
     },
 
     // ── 읽을 글 ──
@@ -473,7 +473,7 @@ export function createApp(store: Store) {
     receive: receiver,
     async importPacks(text: string): Promise<ImportResult> {
       const result = await store.importPacks(text);
-      if (result.ok) await refresh();
+      if (result.ok) await reread();
       return result;
     },
     exportBackup: () => store.exportBackupFile(),
@@ -483,10 +483,12 @@ export function createApp(store: Store) {
       try {
         const result = await store.restoreBackup(file);
         isIn = result.ok;
-        // 복원은 되었는데 다시 읽지 못했으면 옛 자료로 이어 가지 않고 처음부터 연다
-        if (result.ok) await refresh().catch(() => load());
-        // 백업에 든 목록과 만료일은 이 기기의 열쇠의 것이 아닐 수 있다
-        if (result.ok) receiver.glance();
+        if (result.ok) {
+          await reread();
+          // 그 전에 받은 결과는 이제 없는 자료의 것이고, 백업에 든 목록과 만료일은 이 기기의 열쇠의 것이 아닐 수 있다
+          receiver.clear();
+          receiver.glance();
+        }
         return result;
       } finally {
         if (!isIn) set({ isOutdated: false });
@@ -514,6 +516,9 @@ export function createApp(store: Store) {
       ...(check && { check: { ...check, feed: check.feed.map((e, i) => (i < check.at ? e : rows.get(e.id) ?? e)) } }),
     };
   }
+
+  /** 저장소에 넣은 뒤에 다시 읽는다. 넣은 것은 이미 들어갔으므로 던지지 않는다: 읽지 못하면 한 번 더 해 보고, 그래도 안 되면 처음부터 연다 */
+  function reread(): Promise<void> { return refresh().catch(refresh).catch(() => load()); }
 
   /** 보고 있는 화면은 그대로 두고 자료만 다시 읽는다 */
   async function refresh(): Promise<void> {

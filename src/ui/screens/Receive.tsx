@@ -45,7 +45,7 @@ export function FeedList({ onNewDeck }: { onNewDeck?: (lang: Lang) => void }) {
     if (row.state === 'same') return `${amount(row)} · 받음 ${dayText(row.gotAt!, c)}`;
     return [amount(row), isDate(row.madeAt) && `${dateText(dayOfIso(row.madeAt.slice(0, 10)))} 자료`, row.gotAt !== null && `전에 받음 ${dayText(row.gotAt, c)}`].filter(Boolean).join(' · ');
   };
-  const said = <p className="note set-report" role="status">{gone && <><span data-learn>{gone}</span> · 올린 곳에 없음</>}</p>;
+  const said = <div className="note set-report" role="status">{gone.map((title) => <p key={title}><span data-learn>{title}</span> · 올린 곳에 없음</p>)}</div>;
   if (!rows.length) return <>{said}<p className="note">올라온 자료 없음</p></>;
   return (
     <>
@@ -181,8 +181,8 @@ export function KeyScreen() {
 
   const isEntering = hint === null || isNew || Boolean(tried?.trouble) || trouble?.problem === 'bad-key';
   const isRight = !isEntering && !trouble;
-  // 목록을 보는 일은 뒤에서도 한다. 붙여 넣으려는 화면을 그것이 가리지 않게 한다
-  const isChecking = (tried !== null && !tried.trouble) || (isLooking && !isEntering);
+  // 목록을 보는 일은 뒤에서도 하고 받는 도중에도 한다. 붙여 넣으려는 화면을 그것이 가리지 않게 한다
+  const isChecking = (tried !== null && !tried.trouble) || (isLooking && !isEntering && busy === null);
   const step = isChecking ? 'checking' : isRight ? 'right' : isEntering ? 'enter' : 'fix';
   const fresh = rowsOf(snapshot.settings.feed).filter((r) => r.state === 'new').length;
   const back = () => app.show('settings');
