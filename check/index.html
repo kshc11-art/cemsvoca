@@ -32,8 +32,12 @@
 
     <section id="install" aria-labelledby="install-title" hidden>
       <h1 id="install-title" tabindex="-1">홈 화면에 추가</h1>
-      <p id="install-how">Safari로 연 화면에서 공유 메뉴를 열고 '홈 화면에 추가'를 선택합니다. 공유 단추가 보이지 않으면 더 보기(…) 안에 있습니다. 추가한 후에는 홈 화면의 '아이폰 확인' 아이콘으로 다시 엽니다.</p>
-      <p id="install-done" hidden>홈 화면 앱으로 열렸습니다.</p>
+      <ol class="how" id="install-how">
+        <li>Safari 공유 메뉴 열기(없으면 더 보기 … 안)</li>
+        <li>'홈 화면에 추가' 선택</li>
+        <li>홈 화면의 '아이폰 확인' 아이콘으로 다시 열기</li>
+      </ol>
+      <p id="install-done" hidden>홈 화면 앱으로 열림</p>
       <div class="work">
         <div class="home" aria-hidden="true"></div>
       </div>
@@ -45,7 +49,6 @@
 
     <section id="zh" aria-labelledby="zh-title" hidden>
       <h1 id="zh-title" tabindex="-1">중국어 음성</h1>
-      <p>대화 다섯 줄을 이어서 들려줍니다.</p>
       <div class="work">
         <ol class="lines" id="zh-lines"></ol>
         <div class="acts"><button type="button" class="btn" id="zh-play">대화 듣기</button></div>
@@ -69,7 +72,6 @@
 
     <section id="en" aria-labelledby="en-title" hidden>
       <h1 id="en-title" tabindex="-1">영어 음성</h1>
-      <p>영어 한 문장을 들려줍니다.</p>
       <div class="work">
         <p class="sentence" id="en-line" lang="en"></p>
         <div class="acts"><button type="button" class="btn" id="en-play">문장 듣기</button></div>
@@ -92,7 +94,7 @@
 
     <section id="record" aria-labelledby="record-title" hidden>
       <h1 id="record-title" tabindex="-1">녹음</h1>
-      <p>3초 동안 녹음하고 다시 들려줍니다. 녹음한 소리는 저장하지 않습니다.</p>
+      <p>녹음은 저장되지 않음</p>
       <div class="work">
         <div class="subject">
           <div class="seconds" id="record-seconds" aria-hidden="true"></div>
@@ -130,7 +132,7 @@
 
     <section id="file" aria-labelledby="file-title" hidden>
       <h1 id="file-title" tabindex="-1">파일 가져오기</h1>
-      <p>시험 파일을 '파일' 앱에 저장한 후 다시 가져옵니다.</p>
+      <p>저장 위치: 파일 앱</p>
       <div class="work">
         <p class="sentence" id="file-name"></p>
         <div class="acts two">
@@ -148,7 +150,7 @@
 
     <section id="keep" aria-labelledby="keep-title" hidden>
       <h1 id="keep-title" tabindex="-1">저장 유지</h1>
-      <p id="keep-how">확인용 값을 이 아이폰에 저장했습니다. 앱을 완전히 닫은 후 홈 화면 아이콘으로 다시 엽니다.</p>
+      <p id="keep-how">앱을 완전히 닫고 홈 화면 아이콘으로 다시 열기</p>
       <p class="status" id="keep-status" role="status" aria-live="polite"></p>
       <div class="work">
         <div class="home" aria-hidden="true"></div>
@@ -160,7 +162,7 @@
 
     <section id="result" aria-labelledby="result-title" hidden>
       <h1 id="result-title" tabindex="-1">확인 결과</h1>
-      <p>결과를 복사해 대화창에 붙여 넣어 주세요.</p>
+      <p>복사 후 대화창에 붙여 넣기</p>
       <div class="work">
         <ul class="results" id="result-rows"></ul>
       </div>

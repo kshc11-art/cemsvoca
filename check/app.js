@@ -290,23 +290,23 @@ function setUpVoiceStep(step, texts, onLine) {
 
   onTap(play, async () => {
     if (!synth) {
-      say(step, "이 화면에서는 음성 재생 기능을 사용할 수 없습니다. '건너뛰기'를 누르면 다음 단계로 이동합니다.", { problem: true });
+      say(step, '음성 재생 기능 없음', { problem: true });
       return;
     }
-    say(step, '재생 중입니다.', { quiet: true });
+    say(step, '재생 중', { quiet: true });
     const mine = turn;
     const played = await playLines(texts, lang, onLine);
     const voice = await findVoice(lang);
     if (mine !== turn) return;
     showVoice(step, voice); // 처음 소리를 낸 후에야 목록을 주는 기기가 있다.
     update(step, { voice: voice?.name ?? null, lang: voice?.lang ?? null, played });
-    say(step, '재생이 완료되었습니다. 들린 소리를 선택합니다.', { quiet: true });
+    say(step, '재생 완료. 들린 소리 선택', { quiet: true });
     reveal(ask);
   });
 
   onAnswer(ask, (answer) => {
     update(step, { answer });
-    if (answer === '소리 없음') say(step, `음량과 무음 모드를 확인한 후 '${play.textContent}'를 다시 누릅니다.`);
+    if (answer === '소리 없음') say(step, `음량과 무음 모드 확인 후 ${play.textContent}`);
     else say(step, '');
     setNext(step, true);
   });
@@ -330,9 +330,9 @@ function stopAudio() {
 }
 
 const RECORD_PROBLEM = {
-  denied: "마이크 사용이 허용되지 않아 녹음하지 못했습니다. 아이폰 '설정'의 Safari 항목에서 마이크를 '허용'으로 변경한 후 '3초 녹음'을 다시 누릅니다.",
-  unsupported: "이 화면에서는 녹음 기능을 사용할 수 없습니다. '건너뛰기'를 누르면 다음 단계로 이동합니다.",
-  failed: "녹음하지 못했습니다. 마이크를 사용하는 다른 앱을 닫은 후 '3초 녹음'을 다시 누릅니다.",
+  denied: '마이크 사용 거부됨. 아이폰 설정의 Safari 항목에서 마이크 허용 후 다시 녹음',
+  unsupported: '녹음 기능 없음',
+  failed: '녹음 실패. 마이크를 사용하는 다른 앱을 닫고 다시 녹음',
 };
 
 function recordProblem(error) {
@@ -360,7 +360,7 @@ async function recordVoice() {
       recorder.onerror = (event) => reject(event.error);
     });
     recorder.start();
-    say('record', '녹음 중입니다. 3초 동안 말합니다.');
+    say('record', '녹음 중, 3초 동안 말하기');
     for (let i = 0; i < 3; i += 1) {
       showSeconds(i + 1, true);
       await sleep(RECORD_MS / 3);
@@ -411,14 +411,14 @@ function setUpRecordStep() {
   onTap($('record-start'), async () => {
     const mine = turn;
     resetRecord();
-    say('record', '마이크 사용을 허용하면 녹음을 시작합니다.');
+    say('record', '마이크 사용 허용 필요');
     try {
       const blob = await recordVoice();
       if (!blob) return;
       audio = new Audio(URL.createObjectURL(blob));
       showSeconds(3);
       showRecordPart('play');
-      say('record', "녹음이 완료되었습니다. '녹음 듣기'를 누릅니다.");
+      say('record', '녹음 완료');
     } catch (error) {
       if (mine !== turn) return;
       const problem = recordProblem(error);
@@ -431,7 +431,7 @@ function setUpRecordStep() {
   onTap($('record-play'), async () => {
     const mine = turn;
     const mineAudio = audio;
-    say('record', '재생 중입니다.');
+    say('record', '재생 중');
     let ok = true;
     try {
       const ended = new Promise((resolve) => {
@@ -445,8 +445,8 @@ function setUpRecordStep() {
       ok = false;
     }
     if (mine !== turn || mineAudio !== audio) return;
-    if (ok) say('record', '내 목소리가 들렸는지 선택합니다.');
-    else say('record', "녹음한 소리를 재생하지 못했습니다. '3초 녹음'을 다시 누르거나 '들리지 않음'을 선택합니다.", { problem: true });
+    if (ok) say('record', '');
+    else say('record', "재생 실패. 다시 녹음하거나 '들리지 않음' 선택", { problem: true });
     reveal($('heard-ask'));
   });
 
@@ -455,7 +455,7 @@ function setUpRecordStep() {
     update('record', { heard });
     $('heard-ask').classList.add('off');
     showRecordPart('zh');
-    say('record', '2단계의 첫 줄과 소리 크기를 비교합니다.');
+    say('record', '2단계에서 들은 크기와 비교');
   });
 
   onTap($('record-zh'), async () => {
@@ -493,13 +493,13 @@ function setUpFileStep() {
     } catch (error) {
       if (mine !== turn) return;
       if (error.name === 'AbortError') { // 공유 창을 닫은 것은 실패가 아니다.
-        say('file', "저장이 취소되었습니다. '시험 파일 저장'을 다시 누른 후 '파일에 저장'을 선택합니다.");
+        say('file', '저장 취소됨');
         return;
       }
       downloadFile(file);
     }
     if (mine !== turn) return;
-    say('file', "저장한 후 '저장한 파일 선택'을 누릅니다.");
+    say('file', '');
     emphasize($('file-pick'));
   });
 
@@ -516,9 +516,9 @@ function setUpFileStep() {
     if (mine !== turn) return;
     const ok = text !== null && checkFileText(text, state.token);
     update('file', { ok });
-    if (ok) say('file', '가져온 내용이 저장한 것과 같습니다.');
-    else if (text === null) say('file', `파일을 읽지 못했습니다. ${FILE_NAME} 파일을 다시 선택합니다.`, { problem: true });
-    else say('file', `가져온 내용이 저장한 것과 다릅니다. ${FILE_NAME} 파일을 다시 선택합니다.`, { problem: true });
+    if (ok) say('file', '저장한 내용과 같음');
+    else if (text === null) say('file', `파일 읽기 실패. ${FILE_NAME} 다시 선택`, { problem: true });
+    else say('file', `저장한 내용과 다름. ${FILE_NAME} 다시 선택`, { problem: true });
     setNext('file', true);
   });
 }
@@ -526,7 +526,7 @@ function setUpFileStep() {
 // ---------- 저장 유지 ----------
 
 function sayNotClosed() {
-  say('keep', "앱이 완전히 닫히지 않았습니다. 앱 전환 화면에서 '아이폰 확인'을 위로 밀어 닫은 후 홈 화면 아이콘으로 다시 엽니다.");
+  say('keep', '앱이 닫히지 않음. 앱 전환 화면에서 위로 밀어 닫고 다시 열기');
 }
 
 // ---------- 결과 ----------
@@ -576,9 +576,9 @@ function setUpResult() {
     });
     try {
       await navigator.clipboard.writeText(text);
-      say('result', '결과를 복사했습니다. 대화창에 붙여 넣어 주세요.');
+      say('result', '복사 완료');
     } catch {
-      say('result', '복사하지 못했습니다. 아래 글을 길게 눌러 복사합니다.', { problem: true });
+      say('result', '복사 실패. 아래 글을 길게 눌러 복사', { problem: true });
       const area = $('result-text');
       area.value = text;
       area.hidden = false;
@@ -621,7 +621,7 @@ const enter = {
     $('keep-how').hidden = !storageOk;
     if (!storageOk) {
       state.keep = { ok: false };
-      say('keep', "이 아이폰에 확인용 값을 저장하지 못했습니다. '지금 결과 보기'를 누르면 문제로 기록합니다.", { problem: true });
+      say('keep', '저장 실패', { problem: true });
       emphasize($('keep-result'));
     } else if (reopened) {
       sayNotClosed();

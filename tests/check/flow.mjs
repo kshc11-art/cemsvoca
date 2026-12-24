@@ -219,7 +219,7 @@ async function copyResult(page) {
   await heading(page, '확인 결과');
   await page.waitForFunction(() => document.querySelector('[data-item="ai"]')?.textContent.match(/통과|문제/));
   await tap(page, '결과 복사');
-  await seen(page, '결과를 복사했습니다. 대화창에 붙여 넣어 주세요.');
+  await seen(page, '복사 완료');
   return (await getLog(page)).copied.at(-1);
 }
 const lineOf = (text, label) => text.split('\n').find((l) => l.startsWith(`${label}:`));
@@ -228,7 +228,7 @@ const lineOf = (text, label) => text.split('\n').find((l) => l.startsWith(`${lab
 async function walk({ open, context }, visit = async () => {}) {
   let page = await open();
   await heading(page, '홈 화면에 추가');
-  await seen(page, '홈 화면 앱으로 열렸습니다.');
+  await seen(page, '홈 화면 앱으로 열림');
   await visit(page, '1-install-app');
   await tap(page, '다음');
 
@@ -254,7 +254,7 @@ async function walk({ open, context }, visit = async () => {}) {
   await heading(page, '녹음');
   await visit(page, '4-record-ready');
   await tap(page, '3초 녹음');
-  await seen(page, '녹음 중입니다. 3초 동안 말합니다.');
+  await seen(page, '녹음 중, 3초 동안 말하기');
   await visit(page, '4-record-recording');
   await button(page, '녹음 듣기').waitFor();
   await visit(page, '4-record-recorded');
@@ -274,7 +274,7 @@ async function walk({ open, context }, visit = async () => {}) {
   const { shared } = await getLog(page);
   await visit(page, '5-file-saved');
   await chooseFile(page, shared[0].name, shared[0].text);
-  await seen(page, '가져온 내용이 저장한 것과 같습니다.');
+  await seen(page, '저장한 내용과 같음');
   await visit(page, '5-file-done');
   await tap(page, '다음');
 
@@ -413,7 +413,7 @@ test('마이크 거부: 이유와 해결 방법을 보여 주고 건너뛸 수 �
   await tap(page, '다음');
   await skip(page, '중국어 음성', '영어 음성');
   await tap(page, '3초 녹음');
-  await page.getByText(/^마이크 사용이 허용되지 않아 녹음하지 못했습니다\..*설정.*Safari/).waitFor();
+  await page.getByText(/^마이크 사용 거부됨\..*설정.*Safari/).waitFor();
   await tap(page, '건너뛰기');
   await skip(page, '파일 가져오기');
   await tap(page, '지금 결과 보기');
@@ -426,7 +426,7 @@ test('녹음 기능이 없는 기기: 이유를 보여 주고 건너뛸 수 있�
   await tap(page, '다음');
   await skip(page, '중국어 음성', '영어 음성');
   await tap(page, '3초 녹음');
-  await page.getByText(/^이 화면에서는 녹음 기능을 사용할 수 없습니다\./).waitFor();
+  await page.getByText(/^녹음 기능 없음$/).waitFor();
   assert.equal((await getLog(page)).liveMic, 0);
   await tap(page, '건너뛰기');
   await skip(page, '파일 가져오기');
@@ -457,9 +457,9 @@ test('녹음을 들려주는 중에 다시 녹음할 수 있다', LIMIT, async (
   await skip(page, '중국어 음성', '영어 음성');
   await tap(page, '3초 녹음');
   await tap(page, '녹음 듣기');
-  await seen(page, '재생 중입니다.');
+  await seen(page, '재생 중');
   await tap(page, '3초 녹음');
-  await seen(page, '녹음 중입니다. 3초 동안 말합니다.');
+  await seen(page, '녹음 중, 3초 동안 말하기');
   assert.equal(await button(page, '들림').isVisible(), false);
   await button(page, '녹음 듣기').waitFor();
   assert.equal(await button(page, '녹음 듣기').getAttribute('aria-disabled'), null);
@@ -491,7 +491,7 @@ test('저장 취소는 실패가 아니고, 다른 파일은 문제로 기록한
   await tap(page, '다음');
   await skip(page, '중국어 음성', '영어 음성', '녹음');
   await tap(page, '시험 파일 저장');
-  await page.getByText(/^저장이 취소되었습니다\./).waitFor();
+  await page.getByText(/^저장 취소됨$/).waitFor();
   await button(page, '건너뛰기').waitFor();
   await tap(page, '시험 파일 저장');
   await page.waitForFunction(() => window.__log.shared.length === 1);
@@ -499,11 +499,11 @@ test('저장 취소는 실패가 아니고, 다른 파일은 문제로 기록한
   assert.equal(file.name, 'cems-check.json');
 
   await chooseFile(page, 'other.json', testFileText('다른 값'));
-  await page.getByText(/^가져온 내용이 저장한 것과 다릅니다\./).waitFor();
+  await page.getByText(/^저장한 내용과 다름\./).waitFor();
   await chooseFile(page, file.name, file.text); // 다시 선택하면 고쳐진다.
-  await seen(page, '가져온 내용이 저장한 것과 같습니다.');
+  await seen(page, '저장한 내용과 같음');
   await chooseFile(page, 'other.json', 'not json');
-  await page.getByText(/^가져온 내용이 저장한 것과 다릅니다\./).waitFor();
+  await page.getByText(/^저장한 내용과 다름\./).waitFor();
   await tap(page, '다음');
   await tap(page, '지금 결과 보기');
   assert.equal(lineOf(await copyResult(page), '파일 가져오기'), '파일 가져오기: 문제');
@@ -517,7 +517,7 @@ test('파일 공유가 안 되는 브라우저에서는 내려받는다', LIMIT,
   const [download] = await Promise.all([page.waitForEvent('download'), tap(page, '시험 파일 저장')]);
   assert.equal(download.suggestedFilename(), 'cems-check.json');
   await chooseFile(page, 'cems-check.json', await readFile(await download.path(), 'utf8'));
-  await seen(page, '가져온 내용이 저장한 것과 같습니다.');
+  await seen(page, '저장한 내용과 같음');
 });
 
 test('새로 고침만 하면 저장 유지가 통과가 아니고, 닫았다 열면 통과한다', LIMIT, async (t) => {
@@ -526,7 +526,7 @@ test('새로 고침만 하면 저장 유지가 통과가 아니고, 닫았다 �
   await tap(page, '다음');
   await skip(page, '중국어 음성', '영어 음성', '녹음', '파일 가져오기');
   await heading(page, '저장 유지');
-  const notClosed = page.getByText(/^앱이 완전히 닫히지 않았습니다\./);
+  const notClosed = page.getByText(/^앱이 닫히지 않음\./);
   assert.equal(await notClosed.isVisible(), false);
   await ev(page, () => document.dispatchEvent(new Event('visibilitychange'))); // 닫지 않고 돌아온 경우
   await notClosed.waitFor();
@@ -553,7 +553,7 @@ test('Safari 탭: 1단계에서 안내하고, 건너뛰어도 결과까지 간�
   const s = await start(t, { standalone: false, ai: 'offline', clipboardFails: true });
   let page = await s.open();
   await heading(page, '홈 화면에 추가');
-  await seen(page, "Safari로 연 화면에서 공유 메뉴를 열고 '홈 화면에 추가'를 선택합니다. 공유 단추가 보이지 않으면 더 보기(…) 안에 있습니다. 추가한 후에는 홈 화면의 '아이폰 확인' 아이콘으로 다시 엽니다.");
+  for (const line of ['Safari 공유 메뉴 열기(없으면 더 보기 … 안)', "'홈 화면에 추가' 선택", "홈 화면의 '아이폰 확인' 아이콘으로 다시 열기"]) await seen(page, line);
   assert.equal(await button(page, '다음').isVisible(), false);
   await tap(page, '추가하지 않고 계속');
   await skip(page, '중국어 음성', '영어 음성', '녹음', '파일 가져오기');
@@ -563,10 +563,10 @@ test('Safari 탭: 1단계에서 안내하고, 건너뛰어도 결과까지 간�
 
   // 복사가 막힌 브라우저에서는 글을 직접 복사하게 한다.
   await tap(page, '결과 복사');
-  await page.getByText(/^복사하지 못했습니다\./).waitFor();
+  await page.getByText(/^복사 실패\./).waitFor();
   const box = page.getByRole('textbox');
   const text = await box.inputValue();
-  assert.ok((await page.getByText(/^복사하지 못했습니다\./).boundingBox()).y < (await box.boundingBox()).y, '안내 아래에 글이 있다');
+  assert.ok((await page.getByText(/^복사 실패\./).boundingBox()).y < (await box.boundingBox()).y, '안내 아래에 글이 있다');
   assert.ok(await box.evaluate((el) => el.scrollHeight <= el.clientHeight, null, { timeout: WAIT }), '글이 잘리지 않는다');
   assert.equal(lineOf(text, '홈 화면 앱'), '홈 화면 앱: 문제');
   assert.equal(lineOf(text, '저장 유지'), '저장 유지: 미확인');
@@ -586,8 +586,8 @@ for (const [title, broken] of [['저장소 없음', { noStorage: true }], ['쓰�
     await tap(page, '다음');
     await skip(page, '중국어 음성', '영어 음성', '녹음', '파일 가져오기');
     await heading(page, '저장 유지');
-    await page.getByText(/^이 아이폰에 확인용 값을 저장하지 못했습니다\./).waitFor();
-    assert.equal(await page.getByText('확인용 값을 이 아이폰에 저장했습니다.').isVisible(), false);
+    await page.getByText(/^저장 실패$/).waitFor();
+    assert.equal(await page.getByText('앱을 완전히 닫고 홈 화면 아이콘으로 다시 열기').isVisible(), false);
     await tap(page, '지금 결과 보기');
     assert.equal(lineOf(await copyResult(page), '저장 유지'), '저장 유지: 문제 (저장 실패)');
     assert.deepEqual(s.problems, []);
@@ -684,7 +684,7 @@ test('배치: 375, 393, 1024px와 글자 200%, 밝은 화면과 어두운 화면
   await tap(mic, '다음');
   await skip(mic, '중국어 음성', '영어 음성');
   await tap(mic, '3초 녹음');
-  await mic.getByText(/^마이크 사용이/).waitFor();
+  await mic.getByText(/^마이크 사용 거부됨/).waitFor();
   await visit(mic, '4-record-denied');
 
   assert.equal(screens.length, 18);
@@ -697,14 +697,14 @@ test('문구: 계획서의 안내와 단추를 그대로 쓰고, 쓰지 않는 �
   const visible = html.replace(/<(script|style)[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]*>/g, '\n');
   const lines = visible.split('\n').map((l) => l.trim()).filter(Boolean);
   for (const copy of [
-    '홈 화면에 추가', '추가하지 않고 계속', '홈 화면 앱으로 열렸습니다.', '다음', '건너뛰기',
-    '중국어 음성', '대화 다섯 줄을 이어서 들려줍니다.', '대화 듣기', '들린 소리', '대만 중국어', '대륙 중국어', '구별하기 어려움', '소리 없음',
-    '영어 음성', '영어 한 문장을 들려줍니다.', '문장 듣기', '자연스러움', '어색함',
-    '녹음', '3초 동안 녹음하고 다시 들려줍니다. 녹음한 소리는 저장하지 않습니다.', '3초 녹음', '녹음 듣기', '내 목소리', '들림', '들리지 않음',
+    '홈 화면에 추가', '추가하지 않고 계속', '홈 화면 앱으로 열림', '다음', '건너뛰기',
+    '중국어 음성', '대화 듣기', '들린 소리', '대만 중국어', '대륙 중국어', '구별하기 어려움', '소리 없음',
+    '영어 음성', '문장 듣기', '자연스러움', '어색함',
+    '녹음', '녹음은 저장되지 않음', '3초 녹음', '녹음 듣기', '내 목소리', '들림', '들리지 않음',
     '중국어 다시 듣기', '녹음 전과 비교한 크기', '같음', '작아짐',
-    '파일 가져오기', "시험 파일을 '파일' 앱에 저장한 후 다시 가져옵니다.", '시험 파일 저장', '저장한 파일 선택',
-    '저장 유지', '확인용 값을 이 아이폰에 저장했습니다. 앱을 완전히 닫은 후 홈 화면 아이콘으로 다시 엽니다.', '지금 결과 보기',
-    '확인 결과', '결과를 복사해 대화창에 붙여 넣어 주세요.', '결과 복사', '처음부터 다시',
+    '파일 가져오기', '저장 위치: 파일 앱', '시험 파일 저장', '저장한 파일 선택',
+    '저장 유지', '앱을 완전히 닫고 홈 화면 아이콘으로 다시 열기', '지금 결과 보기',
+    '확인 결과', '복사 후 대화창에 붙여 넣기', '결과 복사', '처음부터 다시',
   ]) assert.ok(lines.includes(copy), `화면에 없는 문구: ${copy}`);
 
   const strings = [...lines, ...[...html.matchAll(/(?:content|alt|aria-label)="([^"]*)"/g)].map((m) => m[1])];
@@ -714,7 +714,7 @@ test('문구: 계획서의 안내와 단추를 그대로 쓰고, 쓰지 않는 �
     assert.doesNotMatch(code, /innerHTML|outerHTML|insertAdjacentHTML/, `${file}: 문자열은 textContent로 넣는다`);
   }
   assert.ok(strings.length > 50);
-  const banned = [/고르|고른|골라|골랐/, /끝나|끝난|끝났|끝내/, /(^|[^가-힣])(바로|꼭|따로|보통)([^가-힣]|$)/, /[—–]/, /\p{Extended_Pictographic}/u, /!/];
+  const banned = [/고르|고른|골라|골랐/, /끝나|끝난|끝났|끝내/, /(^|[^가-힣])(바로|꼭|따로|보통)([^가-힣]|$)/, /[—–]/, /\p{Extended_Pictographic}/u, /!/, /니다|세요|해요/];
   for (const text of strings) for (const rule of banned) assert.doesNotMatch(text, rule);
 
   const labels = [...html.matchAll(/<(button|h1)[^>]*>([\s\S]*?)<\/\1>/g)].map((m) => m[2].replace(/<[^>]*>/g, '').trim());
