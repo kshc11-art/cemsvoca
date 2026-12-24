@@ -1,11 +1,11 @@
 import type { Card, Clock, DayCheck, DayRecord, DayState, Deck, Item, Pack, PackProgress, Snapshot, Stage } from './types.ts';
 import {
-  BACK_AFTER_DAYS, EST_SAMPLE, EST_SCALE, FORECAST_DAYS, HOLD_CANDIDATES, HOLD_DAYS, HOLD_REVIEW_SHARE, NEW_CARDS_PER_DAY, SHARE,
+  BACK_AFTER_DAYS, HELD_REST_DAYS, EST_SAMPLE, EST_SCALE, FORECAST_DAYS, HOLD_CANDIDATES, HOLD_DAYS, HOLD_REVIEW_SHARE, NEW_CARDS_PER_DAY, SHARE,
 } from './constants.ts';
 import { studyDay } from './day.ts';
 import { nextDay } from './memory.ts';
 import { cardKey, courseOf, must, newProgress } from './util.ts';
-import { buildIndex, hasSentence } from './sentences.ts';
+import { buildIndex, hasSentence, usableSentences } from './sentences.ts';
 import { expired, reviewQueue } from './candidates.ts';
 import { buildReview } from './review.ts';
 import { WORDS, deckReviewSecs, isLib, libTally, mergeAliases, quotaOf, wordsDeck } from './decks.ts';
@@ -55,6 +55,27 @@ export function unstarted(s: Snapshot, course: string): Pack[] {
     .sort((a, b) => rank(a) - rank(b) || (a.order ?? 0) - (b.order ?? 0) || (a.id < b.id ? -1 : 1));
 }
 
+/** '몰랐음'으로 쉬어 가는 카드가 돌아올 날이 되었는지. 0.2.0의 기록은 마지막 복습일에서 센다 */
+export function rested(card: Card, today: number): boolean {
+  if (card.status !== 'suspended' || card.heldBy !== 'misses' || card.s === undefined) return false;
+  return today - (card.heldDay ?? card.lastDay ?? today) >= HELD_REST_DAYS;
+}
+
+/** '몰랐음'이 이어져 쉬어 가던 표현은 14일 후 스스로 돌아온다(5.9): 돌아올 날이 된 카드를 풀린 모습으로 돌려준다 */
+export function awake(card: Card, today: number): Card {
+  if (!rested(card, today)) return card;
+  const { heldBy: _h, heldDay: _d, checkDay: _c, ...rest } = card;
+  return { ...rest, status: 'active', lapses: 0, dueDay: today };
+}
+
+/**
+ * 그날의 눈으로 본 카드들. 저장된 카드를 읽는 곳(홈, 표현장, 자세히, 연습, 하루 시작)은 모두 이것을 거친다.
+ * 저장은 그 카드가 처음 판정되거나 하루를 시작할 때 일어난다.
+ */
+export function cardsOn(s: Snapshot, today: number): Card[] {
+  return s.cards.map((card) => awake(card, today));
+}
+
 /** 문장을 낼 수 있는 묶음: 진행 중이거나 종료한 것 */
 export function startedPacks(s: Snapshot): Set<string> {
   return new Set(s.progress.filter((p) => p.status === 'active' || p.status === 'done').map((p) => p.packId));
@@ -98,7 +119,11 @@ export function startDay(s: Snapshot, c: Clock): DayState {
   const cards: Card[] = [];
   for (const card of held) {
     if (expired(card, day, s.days)) changes.removedCards.push({ itemId: card.itemId, dir: card.dir });
-    else cards.push(card);
+    else {
+      const now = awake(card, day);
+      if (now !== card) changes.cards.push(now);
+      cards.push(now);
+    }
   }
 
   const courseOfCard = (card: Card) => {
@@ -211,11 +236,14 @@ export function startDay(s: Snapshot, c: Clock): DayState {
   const working: Record<string, Card> = {};
   const others = new Array<number>(FORECAST_DAYS).fill(0);
   const noSentence: string[] = [];
+  const sole: Record<string, string> = {};
   for (const card of cards) {
     const usable = hasSentence(card, index);
     if (items[card.itemId]) {
       working[cardKey(card)] = card;
       if (!usable) noSentence.push(cardKey(card));
+      const only = usableSentences(card, index);
+      if (only.length === 1 && only[0]) sole[cardKey(card)] = only[0].ref;
     } else if (usable && card.status === 'active' && nextDay(card) !== undefined) {
       const n = Math.max(1, nextDay(card)! - day);
       if (n <= FORECAST_DAYS) others[n - 1] = (others[n - 1] ?? 0) + 1;
@@ -233,7 +261,7 @@ export function startDay(s: Snapshot, c: Clock): DayState {
     total, cap, scale, screens, screenAt: 0, reviewClosed: false,
     stages, stageAt: -1, doneStages: [], extra: false, pos: 0,
     nextPack: nextPack?.id ?? null, packLeft: waiting.length, cand0, holdOver: streak >= HOLD_DAYS,
-    packs, items, cards: working, noSentence, progress,
+    packs, items, cards: working, noSentence, sole, progress,
     met: Object.keys(items).filter((id) => metAll.has(id)), looked: [], touched: [], doneLabels: [],
     tally: { known: 0, missed: 0, added: 0, ok: 0, other: 0, stuck: 0 },
     others, logBase: c.ms, logN: 0,

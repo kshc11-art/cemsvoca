@@ -98,7 +98,7 @@ test('열어 둔 앱이 다시 보이면 새 판으로 바뀌고, 다른 앱의 
   await buildTo('next', NEXT);
   phone = await openPhone(browser, site);
   const other = await phone.open(`${site.origin}/cemsvoca/check/`);
-  await other.evaluate(async () => { for (const name of ['cemsvoca-app:older', 'cemszh-v1']) await caches.open(name); });
+  await other.evaluate(async () => { for (const name of ['voca-app:older', 'cemszh-v1']) await caches.open(name); });
   await other.close();
   const page = await phone.open();
   await waitForOffline(page);
@@ -110,9 +110,11 @@ test('열어 둔 앱이 다시 보이면 새 판으로 바뀌고, 다른 앱의 
 
   const keys = await page.evaluate(() => caches.keys());
   assert.ok(keys.includes('cemszh-v1'));
-  assert.ok(!keys.includes('cemsvoca-app:older'), '두 판 전의 저장소');
+  assert.ok(!keys.includes('voca-app:older'), '두 판 전의 저장소');
   assert.deepEqual(keys.filter((k) => !before.includes(k)).length, 1, '새 판의 저장소 하나');
   assert.equal(keys.length, before.length, '바로 앞 판 하나만 남음');
+  // 같은 주소의 옛 앱은 'cems'로 시작하는 저장소를 모두 지운다
+  assert.ok(keys.filter((k) => k !== 'cemszh-v1').every((k) => !k.startsWith('cems')), '옛 앱이 지우지 않는 이름');
   site.online = false;
   await version(await phone.open(), NEXT);
 });

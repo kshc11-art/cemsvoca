@@ -2,7 +2,7 @@ import type { AttrValue, Card, Changes, Clock, Dir, Facets, Filter, Item, LogEnt
 import { isLib, libCandidate, naturalDir } from './decks.ts';
 import { isSure, matchTags } from './libkeys.ts';
 import { isDue, nextDay } from './memory.ts';
-import { emptyChanges, startedPacks, todayOf } from './plan.ts';
+import { cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
 import { courseOf, lineRef } from './util.ts';
 
@@ -102,7 +102,7 @@ const GROUPS: ((f: Filter, x: Ctx, today: number) => boolean)[] = [
 
 function rowsOf(s: Snapshot, recent: LogEntry[], today: number): Ctx[] {
   const cards = new Map<string, Card[]>();
-  for (const c of s.cards) cards.set(c.itemId, [...(cards.get(c.itemId) ?? []), c]);
+  for (const c of cardsOn(s, today)) cards.set(c.itemId, [...(cards.get(c.itemId) ?? []), c]);
   const marks = new Map(s.marks.map((m) => [m.itemId, m]));
   const missed = new Map<string, number>();
   for (const e of recent) if (e.grade === 1) missed.set(e.itemId, Math.max(missed.get(e.itemId) ?? -Infinity, e.day));
@@ -178,7 +178,7 @@ export function notebook(s: Snapshot, recent: LogEntry[], f: Filter, sort: 'due'
 export function notebookCounts(s: Snapshot, today: number): { all: number; due: number } {
   const met = metItems(s);
   const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags, s.items);
-  return { all: met.size, due: new Set(s.cards.filter((c) => isDue(c, today) && met.has(c.itemId) && hasSentence(c, index)).map((c) => c.itemId)).size };
+  return { all: met.size, due: new Set(cardsOn(s, today).filter((c) => isDue(c, today) && met.has(c.itemId) && hasSentence(c, index)).map((c) => c.itemId)).size };
 }
 
 /** 필터에 맞는 항목과 그 카드(연습의 대상) */
@@ -240,5 +240,5 @@ export function resumeItem(s: Snapshot, itemId: string, c: Clock): Changes {
 /** 표현장에서 뜻을 봄: 오늘 기한인 카드에만 남긴다. 그날의 '알았음'은 2로 계산된다 */
 export function peekItem(s: Snapshot, itemId: string, c: Clock): Changes {
   const today = todayOf(s, c);
-  return changesOf({ cards: s.cards.filter((k) => k.itemId === itemId && isDue(k, today) && k.peekDay !== today).map((k) => ({ ...k, peekDay: today })) });
+  return changesOf({ cards: cardsOn(s, today).filter((k) => k.itemId === itemId && isDue(k, today) && k.peekDay !== today).map((k) => ({ ...k, peekDay: today })) });
 }

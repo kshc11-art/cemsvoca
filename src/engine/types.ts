@@ -133,6 +133,8 @@ export type Card = CardKey & {
   hinted?: boolean;
   /** 보류한 까닭: '몰랐음' 4회, 사용자가 뺌 */
   heldBy?: 'misses' | 'user';
+  /** 보류한 학습일. 0.2.0의 기록에는 없고 그때는 lastDay로 본다 */
+  heldDay?: number;
   /** 확인일: 예정일은 두고 상태를 바꾸지 않은 채 다시 묻는 날(8장) */
   checkDay?: number;
   /** 표현장에서 뜻을 본 학습일. 그날의 '알았음'은 2로 계산 */

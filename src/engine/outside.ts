@@ -36,6 +36,18 @@ function fold<T extends Host>(h0: T, ch: Changes, at: number, ghosts: string[] =
     const targets = s.targets.filter(live);
     return targets.length && !flagged.has(s.sentence.ref) ? [{ ...s, targets }] : [];
   });
+  // 완료 후의 연습이 적은 하루 기록: 그 문장은 '더 하기'에서 빼고, 연습의 수치는 하루의 다음 사건이 지우지 않게 이어받는다
+  const rec = (h as Partial<DayState>).record;
+  if (ch.day && rec && ch.day.day === rec.day) {
+    const used = [...new Set([...(rec.usedRefs ?? []), ...(ch.day.usedRefs ?? [])])];
+    const merged = { ...rec, usedRefs: used.length ? used : rec.usedRefs, extra: ch.day.extra ?? rec.extra, reviewed: Math.max(rec.reviewed, ch.day.reviewed) };
+    if (JSON.stringify(merged) !== JSON.stringify(rec)) {
+      (h as Partial<DayState>).record = merged;
+      touched = true;
+    }
+    const shown = new Set(h.screens.slice(0, at + 1).map((s) => s.sentence.ref));
+    h.screens = h.screens.filter((s, i) => i <= at || shown.has(s.sentence.ref) || !(ch.day?.usedRefs ?? []).includes(s.sentence.ref));
+  }
   if (!touched && JSON.stringify(h.screens) === before && JSON.stringify(h.changes.cards) === JSON.stringify(h0.changes.cards)) return null;
   return { next: h, ghosts };
 }

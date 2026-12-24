@@ -1,7 +1,7 @@
 // 자료실에서 올라오기, 덱의 수와 하루 몫, 덱 만들기(설계서 5.17, 자료실과 덱 계획 1.8, 1.9)
 import type { AttrValue, Card, CardKey, Changes, Clock, Deck, DeckStatus, DayRecord, Item, Lang, LibEntry, Snapshot, Variant } from './types.ts';
 import { NEW_CARDS_PER_DAY } from './constants.ts';
-import { emptyChanges, startedPacks, textChoice, todayOf } from './plan.ts';
+import { cardsOn, emptyChanges, startedPacks, textChoice, todayOf } from './plan.ts';
 import { findForm, isZh, libKey, tonelessRead } from './libkeys.ts';
 import { cardKey } from './util.ts';
 
@@ -147,7 +147,8 @@ export function deckStatus(s: Snapshot, deck: Deck, m: Members & { noExample: nu
     else if (covered.has(m.keys[i]!)) met++;
     else unseen++;
   });
-  const t = tallyOf(own, s.cards);
+  // 쉬어 가던 카드가 돌아올 날이 되었으면 복습 중으로 센다(5.9)
+  const t = tallyOf(own, cardsOn(s, today));
   const reviewSecs = deckReviewSecs(s, textChoice(s).course !== null);
   const rate = rateOf(t);
   const finishDay = finishOf(s, deck, t.waiting + unseen * rate, today, reviewSecs);
@@ -197,7 +198,7 @@ export function adopt(s: Snapshot, e: LibEntry, c: Clock): Changes {
   const have = s.items.find((it) => it.id === e.id);
   const { item, variants } = promote(e, src, have?.met ?? today);
   const dir = naturalDir(e.lang);
-  const carded = s.cards.some((k) => k.itemId === (have?.aliasOf ?? e.id));
+  const carded = cardsOn(s, today).some((k) => k.itemId === (have?.aliasOf ?? e.id));
   const cards = carded || !variants.length ? [] : [libCandidate(e.id, dir, today, variants[0]!.id)];
   return changesOf(have ? { cards } : { items: [item], variants, cards });
 }

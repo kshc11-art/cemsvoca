@@ -159,6 +159,13 @@ test('5.4 같은 항목의 알아듣기 카드가 같은 날 대상이면 꺼내
   assert.deepEqual(candFirst.map((s) => s.dir), ['produce'], '둘 다 후보면 먼저 온 쪽만');
 });
 
+test('5.4 꺼내 쓰기가 더 오래 밀렸으면 그날은 꺼내 쓰기를 내고 알아듣기를 넘김(날마다 틀리는 알아듣기에 밀려 굶지 않게)', () => {
+  const screens = build([due('zh:多少錢:o1', 'produce', { dueDay: T - 2 }), due('zh:多少錢:o1', 'listen', { s: 0.5, dueDay: T }), due('zh:錢:o1', 'listen', { s: 0.4 })]);
+  assert.deepEqual(screens.map((s) => [s.dir, s.targets]), [['produce', ['zh:多少錢:o1|produce']]], '錢의 문장 L4는 꺼내 쓰기가 썼고, 多少錢 듣기는 함께 실리지 않음');
+  const next = build([due('zh:多少錢:o1', 'produce', { dueDay: T + 5 }), due('zh:多少錢:o1', 'listen', { dueDay: T - 1 })]);
+  assert.deepEqual(next.map((s) => s.dir), ['listen']);
+});
+
 test('5.4 방향이 섞이도록 순서를 정함', () => {
   const packs = synthPacks(1);
   const idx = buildIndex(packs, [], new Set([packs[0]!.id]), []);
