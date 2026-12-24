@@ -150,7 +150,8 @@ function evidenceWithUndo(d: Undoing, c: Clock, itemId: string, dir: Dir, priori
 }
 
 const sameBut = (a: Card, b: Card): boolean => {
-  const bare = ({ shown: _s, lastRef: _l, srcRef: _r, ...rest }: Card) => JSON.stringify(Object.entries(rest).sort(([x], [y]) => (x < y ? -1 : 1)));
+  // 낸 문장의 기록(shown)이 달라졌으면 그 카드의 화면에 답한 것이다: 다른 판정이 있었다
+  const bare = ({ lastRef: _l, srcRef: _r, ...rest }: Card) => JSON.stringify(Object.entries(rest).sort(([x], [y]) => (x < y ? -1 : 1)));
   return bare(a) === bare(b);
 };
 
@@ -194,7 +195,8 @@ export const actsOf = (d: Pick<Partial<DayState>, 'acts'>, key: string): Act[] =
 export function act(d: Undoing, c: Clock, itemId: string, dir: Dir, srcRef: string | undefined, at: Pick<Act, 'ref' | 'r' | 'hung'>, o: { judge?: boolean; made?: { items?: string[]; variants?: string[] } } = {}): boolean {
   const key = keyOf(itemId, dir);
   if (actsOf(d, key).some((a) => a.ref === at.ref && a.r === at.r)) return false;
-  if (o.judge !== false && !actsOf(d, key).length) evidenceWithUndo(d, c, itemId, dir, 3, srcRef, o.made);
+  // 그날의 첫 선택이 카드에 한 일을 한다. 그 뒤에 쉬게 한 카드는 다시 선택하면 푼다(5.4: 쉬어 가던 것은 풀려 다음 날)
+  if (o.judge !== false && (!actsOf(d, key).length || d.cards[key]?.status === 'suspended')) evidenceWithUndo(d, c, itemId, dir, 3, srcRef, o.made);
   (d.acts ??= []).push({ key, ...at });
   if (!d.looked.includes(itemId)) d.looked.push(itemId);
   return true;
@@ -204,9 +206,13 @@ export function act(d: Undoing, c: Clock, itemId: string, dir: Dir, srcRef: stri
  * 선택을 거둔다. which에 맞는 그 카드의 선택을 없애고, 서 있는 선택이 하나도 남지 않으면 그날 그 카드에 한 일을 되돌린다.
  * 거둔 선택이 없으면 null. left는 남은 선택의 수
  */
-export function unact(d: Undoing, c: Clock, key: string, which: (a: Act) => boolean): { removed: Act[]; left: number } | null {
+export function unact(d: Undoing, c: Clock, key: string, which: (a: Act) => boolean, strict = false): { removed: Act[]; left: number } | null {
   const removed = actsOf(d, key).filter(which);
   if (!removed.length) return null;
+  // strict: 마지막 선택인데 그 뒤에 다른 판정이 있어 카드를 되돌릴 수 없으면 거두지 않는다(되돌릴 것이 없다고 답한다)
+  const u = d.undo?.[key];
+  const cur = d.cards[key];
+  if (strict && removed.length === actsOf(d, key).length && u && cur && !sameBut(cur, u.after)) return null;
   d.acts = (d.acts ?? []).filter((a) => !removed.includes(a));
   const left = actsOf(d, key).length;
   if (!left) {
