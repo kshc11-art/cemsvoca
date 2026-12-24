@@ -4,9 +4,9 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { LIMIT, reopen, use } from './lib/day.mjs';
-import { ROOT, rowsIn } from './lib/harness.mjs';
-import { finishDay, firstRun, lookAll, press, step, where } from './lib/learner.mjs';
-import { restoreFile } from './lib/seed.mjs';
+import { ROOT, rowsIn, setTime } from './lib/harness.mjs';
+import { finishDay, firstRun, lookAll, press, settled, step, where } from './lib/learner.mjs';
+import { history, restore, restoreFile } from './lib/seed.mjs';
 
 const kit = use();
 const STORES = ['cards', 'progress', 'days', 'log', 'marks', 'flags', 'packs'];
@@ -53,6 +53,42 @@ test('백업하고 기기를 비운 후 복원하면 그대로다', LIMIT, async
   assert.deepEqual(await everything(page), before);
   await press(page, '홈으로');
   await page.getByRole('img', { name: '12.24. 완료' }).waitFor();
+});
+
+test('마지막 백업 후 학습한 날이 7일을 넘으면 영수증에 백업 한 줄이 나온다', LIMIT, async () => {
+  const receipt = async (page) => {
+    await press(page, '오늘 시작');
+    await settled(page);
+    await press(page, '홈으로');
+    await press(page, '오늘은 여기까지');
+    await page.locator('.receipt').waitFor();
+    return page.locator('.receipt-act');
+  };
+  const phone = await kit.phone({ acceptDownloads: true });
+  let page = await phone.open();
+  // 오늘까지 7일이면 아직이고, 8일이면 나온다.
+  await restore(page, await history({ days: 6 }));
+  assert.equal(await (await receipt(page)).count(), 0);
+
+  const other = await kit.phone({ acceptDownloads: true });
+  page = await other.open();
+  await restore(page, await history({ days: 7 }));
+  const line = await receipt(page);
+  assert.match(await line.textContent(), /백업 없음 · 학습 8일/);
+  const [download] = await Promise.all([page.waitForEvent('download'), line.getByRole('button', { name: '백업 저장' }).tap()]);
+  const file = JSON.parse(await readFile(await download.path(), 'utf8'));
+  assert.ok(file.state.days.length === 8, '오늘의 기록까지 들어 있다');
+  await line.getByText('백업 완료').waitFor();
+  assert.equal(await line.getByRole('button').count(), 0);
+  await setTime(other, '2026-12-25T09:00');
+  page = await reopen(other, page);
+  assert.equal(await (await receipt(page)).count(), 0, '백업한 다음 날에는 없다');
+
+  // 백업이 오래되었으면 다시 나온다.
+  const old = await kit.phone();
+  page = await old.open();
+  await restore(page, await history({ days: 10, edit: (s) => { s.settings.lastBackupAt = Date.parse('2026-12-16T10:00:00+09:00'); } }));
+  assert.match(await (await receipt(page)).textContent(), /마지막 백업 후 학습 8일/);
 });
 
 test('틀린 백업과 취소는 지금 기록을 바꾸지 않는다', LIMIT, async () => {

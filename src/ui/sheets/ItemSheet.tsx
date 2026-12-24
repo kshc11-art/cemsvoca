@@ -4,7 +4,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import type { Card, Dir, Item, LogEntry, Sentence, Snapshot, Status } from '../../engine/index.ts';
-import { addToReview, holdItem, lineSentence, markItem, memoryOf, resumeItem, statusOf } from '../../engine/index.ts';
+import { addToReview, holdItem, lineSentence, markItem, memoryOf, resumeItem } from '../../engine/index.ts';
 import { todayIn, useApp, useAppState } from '../app.ts';
 import { dateText, DIR, langName, langTag, posName, STATUS } from '../format.ts';
 import { Icon } from '../icons.tsx';
@@ -64,10 +64,11 @@ function Body({ item, lang, packs, isOpen, dir, snapshot, onClose }: Found & { i
     onClose();
   };
 
-  const dirs = cards.map((c) => ({ dir: c.dir, status: statusOf(c, today), day: memory?.dirs.find((d) => d.dir === c.dir)?.dueDay }));
+  // 상태는 엔진이 오늘의 눈으로 본 것이다. 쉬던 표현이 돌아올 날이면 저장된 카드가 보류여도 오늘 기한이다.
+  const dirs = memory?.dirs ?? [];
   const shown = dirs.find((d) => d.dir === side) ?? dirs[0];
-  const held = cards.filter((c) => c.status === 'suspended');
-  const hasActive = cards.some((c) => c.status !== 'suspended');
+  const held = cards.filter((c) => dirs.some((d) => d.dir === c.dir && d.status === 'held'));
+  const hasActive = dirs.some((d) => d.status !== 'held');
   const sentences = memory?.sentences.length ? memory.sentences : sentencesOf(snapshot, item.id);
   const alwaysRight = (memory?.reviews ?? []).every((r) => r.grade !== 1);
 
@@ -86,7 +87,13 @@ function Body({ item, lang, packs, isOpen, dir, snapshot, onClose }: Found & { i
       <p className="item-from">{posName(item)}{packs.map((p) => <span key={p.id} lang={langTag(lang)} data-learn> · {p.title}</span>)}</p>
       {item.note && <p className="item-note" data-learn>{item.note}</p>}
 
-      <h3 className="item-when">{headline(shown?.status ?? 'none', shown?.day, today)}</h3>
+      <h3 className="item-when">{headline(shown?.status ?? 'none', shown?.dueDay, today)}</h3>
+      {held.length > 0 && (
+        <div className="item-held">
+          <p className="note">{held.some((c) => c.heldBy === 'misses') ? '자주 틀려 보류' : '직접 뺌'}</p>
+          <Button label="다시 복습" variant="secondary" size="sm" onClick={() => app.outside((s, c) => resumeItem(s, item.id, c))} />
+        </div>
+      )}
       {memory && memory.curve.length > 0 && shown?.status !== 'held' && <p className="note">{(memory.dueDay ?? 0) >= today ? '기억 확률 90% 지점' : '기한 지남'}</p>}
       {memory && memory.curve.length > 0 ? <Curve memory={memory} today={today} /> : <p className="note">{hasActive ? '첫 복습 후 기억 곡선 표시' : ''}</p>}
 
@@ -95,7 +102,7 @@ function Body({ item, lang, packs, isOpen, dir, snapshot, onClose }: Found & { i
           {dirs.map((d) => (
             <li key={d.dir}>
               <button type="button" aria-pressed={d.dir === shown?.dir} onClick={() => setSide(d.dir)}>
-                {DIR[d.dir]}<i className="dots" aria-hidden="true" /><b data-status={d.status}>{d.day === undefined ? STATUS[d.status] : d.day <= today ? '오늘' : dateText(d.day)}</b>
+                {DIR[d.dir]}<i className="dots" aria-hidden="true" /><b data-status={d.status}>{d.dueDay === undefined ? STATUS[d.status] : d.dueDay <= today ? '오늘' : dateText(d.dueDay)}</b>
               </button>
             </li>
           ))}
@@ -122,12 +129,6 @@ function Body({ item, lang, packs, isOpen, dir, snapshot, onClose }: Found & { i
       <div className="item-acts">
         {!cards.length && <Button label="복습에 넣기" variant="secondary" size="lg" width="100%" onClick={() => { app.outside((s, c) => addToReview(s, [item.id], c)); setAdded(true); }} />}
         {isAdded && cards.some((c) => c.status === 'candidate') && <p className="note" role="status">내일부터 복습</p>}
-        {held.length > 0 && (
-          <>
-            <p className="note">{held.some((c) => c.heldBy === 'misses') ? '자주 틀려 보류' : '직접 뺌'}</p>
-            <Button label="다시 복습" variant="secondary" size="lg" width="100%" onClick={() => app.outside((s, c) => resumeItem(s, item.id, c))} />
-          </>
-        )}
         {hasActive && <Button label="복습에서 빼기" variant="ghost" size="lg" width="100%" onClick={() => app.outside((s, c) => holdItem(s, item.id, c))} />}
       </div>
     </Sheet>

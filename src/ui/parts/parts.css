@@ -86,6 +86,8 @@ button.word:active { background: var(--color-accent-muted); }
 .due-ko { grid-column: 1; margin-block-start: 2px; font-size: var(--font-size-sm); line-height: 1.4; }
 .due-day { grid-column: 2; grid-row: 1 / span 2; display: grid; justify-items: end; }
 .due-label { font-size: var(--font-size-2xs); line-height: 1.4; color: var(--color-text-secondary); }
+/* 날짜가 없으면 말이 날짜의 자리를 맡는다. */
+.due-label:only-child { font-size: var(--font-size-base); font-weight: 700; }
 .due-date { font-size: var(--font-size-xl); font-weight: 700; line-height: 1.25; color: var(--color-text-accent); }
 .due-day[data-tone='quiet'] .due-date { color: var(--color-text-secondary); }
 .due[data-missed] { background: var(--color-error-muted); }
@@ -187,6 +189,7 @@ button.word:active { background: var(--color-accent-muted); }
 .entry-steps { display: block; font-size: var(--font-size-sm); color: var(--color-tag-ink-secondary); }
 .receipt-sub { font-size: var(--font-size-base); font-weight: 700; line-height: 1.4; }
 .receipt .note { color: var(--color-tag-ink-secondary); }
+.receipt-act { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; min-block-size: 44px; font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 .receipt-words { margin-block: 6px 12px; font-size: var(--font-size-zh-md); }
 
 .forecast { margin-block-start: 8px; }
