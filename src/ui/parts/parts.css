@@ -174,7 +174,7 @@ button.word:active { background: var(--color-accent-muted); }
 .leader { display: flex; align-items: center; gap: 10px; inline-size: 100%; min-block-size: 48px; font-size: var(--font-size-base); }
 .leader > span { font-weight: 600; }
 .leader > b { font-weight: 600; }
-html:not([data-text='large']) .leader > :is(b, small) { flex: none; white-space: nowrap; }
+.leader > :is(b, small) { flex: none; white-space: nowrap; }
 .leader > .icon { margin-inline: -4px -4px; color: var(--color-text-secondary); }
 .leader:active { color: var(--color-text-accent); }
 
@@ -264,7 +264,7 @@ html:not([data-text='large']) .leader > :is(b, small) { flex: none; white-space:
 /* ── 읽는 글과 뜻 쪽지 ────────────────────────────── */
 
 .passage { position: relative; font-size: var(--font-size-read); line-height: 1.62; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.passage > p { text-wrap: pretty; overflow-wrap: break-word; }
+.passage > p { text-wrap: pretty; }
 .passage > p + p { margin-block-start: .95em; }
 .mark { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: .26em; }
 /* 찾아 둔 표현은 차림표의 점선, 복습에 넣은 것은 실선 */
@@ -292,7 +292,7 @@ html:not([data-text='large']) .leader > :is(b, small) { flex: none; white-space:
   animation: fade var(--duration-fast) var(--ease-standard);
 }
 .slip-head { display: flex; justify-content: space-between; align-items: center; min-block-size: 44px; padding-inline: 16px 4px; }
-.slip-word { min-inline-size: 0; font-size: var(--font-size-lg); font-weight: 700; line-height: 1.3; }
+.slip-word { min-inline-size: 0; padding-block: 8px; font-size: var(--font-size-lg); font-weight: 700; line-height: 1.3; }
 .slip-head button { color: var(--color-text-secondary); }
 .sense {
   appearance: none;

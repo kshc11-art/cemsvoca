@@ -30,6 +30,9 @@ export function Home() {
   const isGoing = isUnderway({ day, snapshot, now });
   const did = didToday(snapshot, day, today);
   const pack = snapshot.packs.find((p) => p.id === (isDone ? did[0]?.id ?? home.pack?.id : home.pack?.id));
+  // 마친 날에 보이는 것이 오늘 한 것이 아니면 다음 학습일의 것이다
+  const isNext = isDone && pack !== undefined && !did.includes(pack);
+  const stamp = isDone && !isNext ? dateText(today) : null;
   const nth = snapshot.days.filter((r) => r.course === home.course && r.day < today).length + 1;
   const { course, words } = home;
   const isReading = course?.endsWith('.reading') ?? false;
@@ -58,7 +61,7 @@ export function Home() {
   // 한 편을 마치고 오늘 이어서 시작한 것과, 시간이 남으면 이어서 시작할 것
   const startedToday = (p: Pack) => snapshot.progress.some((x) => x.packId === p.id && x.startedDay === today);
   const also = [...did.filter((p) => p.id !== pack?.id && (startedToday(p) || (pack !== undefined && startedToday(pack) && did[0] === p))).map((p) => p.title), ...(!isDone && home.then ? [home.then.title] : [])];
-  const label = pack ? { lang: titleTag(pack.title), title: pack.title, titleKo: pack.titleKo ?? null, left: isDone ? doneDays(snapshot, pack.id) : home.pack ? `${home.pack.studyDay}일째` : null, right: isDone ? null : stepName, also }
+  const label = pack ? { lang: titleTag(pack.title), title: pack.title, titleKo: pack.titleKo ?? null, left: isDone ? doneDays(snapshot, pack.id) : home.pack ? `${home.pack.studyDay}일째` : null, right: isNext ? '다음 학습' : isDone ? null : stepName, also }
     : words ? { lang: 'ko', title: words.name, titleKo: null, left: `${deckDays}일째`, right: words.targetDay === undefined ? null : `목표 ${farText(words.targetDay, today)}` } : null;
   const progress = pack && snapshot.progress.find((p) => p.packId === pack.id);
   const unread = textsOf(snapshot).filter((t) => t.progress?.status !== 'done').length;
@@ -84,8 +87,8 @@ export function Home() {
             <IconButton label="설정" icon={<Icon name="settings" />} size="sm" variant="on-scene-quiet" onClick={() => app.show('settings')} />
           </header>
           {pack && label && !hasArt(pack.scene)
-            ? <PageScene pack={pack} label={label} isHidden={!isDone && (progress?.days ?? 0) === 0} stamp={isDone ? dateText(today) : null} />
-            : <Scene scene={pack ? pack.scene : words ? 'cards' : undefined} label={label} stamp={isDone ? dateText(today) : null} />}
+            ? <PageScene pack={pack} label={label} isHidden={!isDone && (progress?.days ?? 0) === 0} stamp={stamp} />
+            : <Scene scene={pack ? pack.scene : words ? 'cards' : undefined} label={label} none={isReading || snapshot.settings.courses[0]?.endsWith('.reading') ? '읽을 글 없음' : '켠 덱 없음'} stamp={stamp} />}
         </section>
         <section className="home-plan" aria-label="오늘 분량">
           <div className="home-sum">

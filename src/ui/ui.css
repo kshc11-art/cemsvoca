@@ -18,6 +18,9 @@ button.pill { border-radius: 999px; font-size: var(--font-size-sm); }
 textarea { resize: none; }
 .num { font-variant-numeric: tabular-nums; }
 
+/* 배우는 글자와 사용자가 넣은 글자: 긴 주소처럼 빈칸이 없어도 줄을 바꾼다. 칸의 너비를 밀어내지도 않는다 */
+[data-learn] { overflow-wrap: anywhere; }
+
 p, h1, h2, h3, ul, ol, dl, dd, figure { margin: 0; }
 ul, ol { padding: 0; list-style: none; }
 

@@ -11,7 +11,7 @@ import { chipsOf, isPlain, sameFilter, tidy, toggle, toggleAttr } from '../../sr
 import { courseName, dateText, dayOfIso, dayText, examName, farText, isoOf, itemLang, posName, titleTag, weekdayText } from '../../src/ui/format.ts';
 import { groupPacks, previewOf } from '../../src/ui/imports.ts';
 import { findRanges, groupsOf, piecesOf } from '../../src/ui/parts/pieces.ts';
-import { lastRead, markedPieces, readMinutes, splitTitle } from '../../src/ui/reading.ts';
+import { lastRead, markedPieces, openingOf, readMinutes } from '../../src/ui/reading.ts';
 import { ace, runDay, save, world, type World } from '../engine/helpers.ts';
 import { failAt, newDevice, openApp, sorted } from '../store/device.ts';
 import { entry, file, manyEntries } from '../store/lib.ts';
@@ -45,12 +45,11 @@ test('읽는 글의 줄: 조각을 이으면 그 줄이고, 떨어진 표현과 
   assert.deepEqual(markedPieces(text, []).map((p) => p.text), [text]);
 });
 
-test('붙여 넣은 글의 제목: 짧고 마침표 없는 첫 줄만 떼어 낸다', () => {
-  assert.deepEqual(splitTitle('\nA Quiet Harbour\n\nThe boats came in. It was late.'), { title: 'A Quiet Harbour', body: 'The boats came in. It was late.' });
-  assert.deepEqual(splitTitle('Who Pays?\nNobody knows.'), { title: 'Who Pays?', body: 'Nobody knows.' });
-  assert.deepEqual(splitTitle('The boats came in.\n\nIt was late.'), { title: '', body: 'The boats came in.\n\nIt was late.' });
-  assert.deepEqual(splitTitle('A Quiet Harbour'), { title: '', body: 'A Quiet Harbour' }, '한 줄뿐이면 그것이 글이다');
-  assert.equal(splitTitle(`${'word '.repeat(30)}\nmore`).title, '');
+test('제목 없는 글의 이름: 첫 문장을 단어 사이에서 줄인다', () => {
+  assert.equal(openingOf('The boats came in.'), 'The boats came in');
+  assert.equal(openingOf('The ferry had been out of service since March, and most people gave up waiting.'), 'The ferry had been out of service since March…');
+  assert.equal(openingOf(`https://example.com/${'a'.repeat(80)} is gone.`), `https://example.com/${'a'.repeat(28)}…`);
+  assert.equal(openingOf(''), '');
 });
 
 test('여기까지 읽음: 기준선 위에서 끝난 마지막 문단', () => {
@@ -79,6 +78,16 @@ test('조각을 이으면 문장이 되고, 문장 부호는 앞 조각에 붙�
   const [first] = piecesOf({ lang: 'zh-TW', text: '「好」。', seg: ['「', '好', '」', '。'], read: ['', 'hǎo', '', ''] });
   assert.deepEqual([first!.head, first!.text, first!.tail], ['「', '好', '」。']);
   assert.deepEqual(piecesOf({ lang: 'en', text: 'Take it, please.' }).map((p) => p.text + p.tail), ['Take', 'it,', 'please.']);
+  // 영어의 틈은 원문에 빈칸이 있는 곳에만 난다. 여는 따옴표와 돈 표시는 뒤의 단어에 붙는다
+  const spaced = (text: string) => piecesOf({ lang: 'en', text }).map((p) => p.head + p.text + p.tail);
+  for (const text of [
+    'We met at 10:30 p.m. and/or 3.5 hours later.', 'She said "yes" and paid $5.50 (in cash).', "It's 1,000 miles, he wrote to a.b@example.com today.",
+    'The page https://example.com/a/b?c=one is gone.', '"Stop," he said.', "He called it 'odd'; we called it \"fine\".", 'About #3 & the U.S. team - a well-known one.',
+  ]) assert.equal(spaced(text).join(' ').replaceAll('\u00a0', ' '), text);
+  assert.deepEqual(spaced('Rain — heavy rain & wind.'), ['Rain\u00a0—', 'heavy', 'rain\u00a0&', 'wind.'], '홀로 선 부호는 앞 단어와 한 줄에 남는다');
+  assert.deepEqual(spaced('He waited—not long—for it.'), ['He', 'waited—', 'not', 'long—', 'for', 'it.']);
+  const marked = groupsOf(piecesOf({ lang: 'en', text: 'He said "give up" to me.' }), [{ key: 'k', ranges: [[9, 16]], state: 'key' }]).find((g) => g.mark)!;
+  assert.deepEqual([marked.pieces[0]!.head, marked.pieces.map((p) => p.text), marked.pieces.at(-1)!.tail], ['"', ['give', 'up'], '"']);
 });
 
 test('나누어 적지 않은 중국어 문장은 기기의 사전으로 나누고, 표시할 자리에서는 늘 끊는다', () => {

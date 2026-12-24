@@ -52,11 +52,11 @@ const ZH = [
 export const READ = { 散步: [['晚飯', 'wǎnfàn'], ['以後', 'yǐhòu'], ['我們', 'wǒmen'], ['去', 'qù'], ['散步', 'sànbù'], ['。', '']] };
 const readOf = (lemma) => READ[lemma] && { seg: READ[lemma].map(([t]) => t), read: READ[lemma].map(([, r]) => r) };
 /** 중국어 단어 여섯. 첫 뜻 없이 둘째 뜻만 있는 단어와, 대만에서 다르게 말하는 단어가 하나씩 더 있다 */
-export const chinese = () => file([
+export const chinese = (edit = (list) => list) => file(edit([
   ...ZH.map(([lemma, read, ko, text, koText, priority, tocfl, hsk], i) => entry(lemma, { lang: 'zh-TW', sheet: 'hsk', read, ko, pos: '명사', attrs: { priority, tocfl, hsk }, by: { priority: 'calc', tocfl: 'source', hsk: 'source' }, ex: [{ text, ko: koText, ...readOf(lemma) }], z: 900 - i })),
   entry('亂', { lang: 'zh-TW', sheet: 'hsk', sense: 2, read: 'luàn', ko: '함부로', attrs: { hsk: '3' }, by: { hsk: 'source' }, ex: [{ text: '不要在路上亂丟東西。', ko: '길에 함부로 물건을 버리지 마라.' }] }),
   entry('地鐵', { lang: 'zh-TW', sheet: 'hsk', read: 'dìtiě', ko: '지하철', attrs: { hsk: '2' }, by: { hsk: 'source' }, extra: { tw: '捷運' }, more: ['tw:other'], ex: [{ text: '我每天坐地鐵去上班。', ko: '나는 매일 지하철로 출근한다.' }] }),
-], { lang: 'zh-TW', name: '중국어 단어 자료', attrs: ZH_ATTRS });
+]), { lang: 'zh-TW', name: '중국어 단어 자료', attrs: ZH_ATTRS });
 
 export const packed = (lib) => gzipSync(JSON.stringify(lib));
 

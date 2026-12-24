@@ -167,6 +167,13 @@ export function createApp(store: Store) {
     store.saveChanges(changes, running).then(saved, failed);
   }
 
+  /** 덱과 글의 변경은 열려 있는 하루의 남은 일을 바꾼다. 남은 것이 없어지면 그날의 완료까지 함께 저장한다 */
+  function commitToDay(changes: Changes): void {
+    const { practice } = state;
+    const day = state.day && applyToDay(state.day, changes);
+    commit(day && day !== state.day ? { ...changes, day: day.record } : changes, { ...(day && { day }), ...(practice && { practice: applyToPractice(practice, changes) }) });
+  }
+
   /** 지난 학습일에 열어 둔 하루와 연습은 거기까지로 닫는다 */
   function closeOldDay(): void {
     const { day, practice, snapshot, now } = state;
@@ -307,8 +314,7 @@ export function createApp(store: Store) {
       const c = clock();
       const changes = make(state.snapshot, c);
       const words = await feeder.load(applyChanges(state.snapshot, changes), c).catch(() => ({}));
-      const day = state.day && applyToDay(state.day, changes);
-      commit(day && day !== state.day ? { ...changes, day: day.record } : changes, { ...(day && { day }) });
+      commitToDay(changes);
       feedDay = todayIn(state.snapshot, c);
       feedTurn++;
       set({ snapshot: { ...state.snapshot, ...words } });
@@ -347,7 +353,7 @@ export function createApp(store: Store) {
     },
     /** 글만 지운다. 만난 항목, 카드, 읽은 속도는 남는다 */
     removeText(packId: string): void {
-      commit(removeText(state.snapshot, packId, clock()));
+      commitToDay(removeText(state.snapshot, packId, clock()));
       void freshen();
     },
 

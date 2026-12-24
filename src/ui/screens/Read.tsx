@@ -223,8 +223,16 @@ function Slip({ box, line, r, word, look, chosen, noteOf, onPick, onUndo, onWrit
     const above = top - around.top - GAP * 2;
     const isAbove = slip.current!.offsetHeight > below && above > below;
     setPlace({ isAbove, y: isAbove ? own.bottom - top + GAP : bottom - own.top + GAP, room: Math.max(140, isAbove ? above : below) });
-    slip.current!.focus({ preventScroll: true });
   }, [box, line, r]);
+  // 자리가 정해져 보인 후에야 초점을 받는다. 닫으면 열기 전에 있던 곳으로 돌아간다
+  const isPlaced = place !== null;
+  useLayoutEffect(() => {
+    if (!isPlaced) return;
+    const paper = slip.current!;
+    const from = document.activeElement as HTMLElement | null;
+    paper.focus({ preventScroll: true });
+    return () => { if (paper.contains(document.activeElement)) from?.focus({ preventScroll: true }); };
+  }, [isPlaced]);
 
   const list = isAll ? [...look.senses, ...look.more] : look.senses;
   const head = list[0]?.lemma ?? look.word;
