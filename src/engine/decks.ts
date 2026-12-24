@@ -275,6 +275,36 @@ export function sameMeaning(a: string, b: string): boolean {
   return pa.some((x) => pb.some((y) => x === y || (Math.min(x.length, y.length) >= 2 && (x.includes(y) || y.includes(x)))));
 }
 
+/**
+ * 0.3.0은 뜻을 보지 않고 합쳤다. 대화의 항목으로 합쳐진 자료실의 말 가운데 뜻이 겹치지 않는 것은 푼다(8.4).
+ * 기억은 나눌 수 없으므로 대화의 항목에 그대로 두고, 덱의 뜻은 직접 넣은 후보로 다시 묻는다(만난 것으로만 세면 다시 묻지 않는다).
+ * 같은 행의 쌍둥이는 풀린 행을 가리킨다. 풀 것이 없으면 아무것도 돌려주지 않는다
+ */
+export function undoMerges(s: Snapshot, day: number): { items: Item[]; cards: Card[] } {
+  const merged = s.items.filter((it) => isLib(it) && aliasId(it) && it.lang !== undefined);
+  if (!merged.length) return { items: [], cards: [] };
+  const libIds = new Set(s.items.filter((it) => isLib(it)).map((it) => it.id));
+  const packItem = new Map<string, Item>();
+  for (const p of s.packs) for (const it of p.items) if (!libIds.has(it.id) && !isLib(it)) packItem.set(it.id, it);
+  const out = { items: [] as Item[], cards: [] as Card[] };
+  const rootOf = new Map<string, string>();
+  for (const it of [...merged].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+    const target = packItem.get(aliasId(it)!);
+    if (!target || sameMeaning(it.ko, target.ko)) continue;
+    const root = rootOf.get(twinKey(it));
+    if (root) {
+      out.items.push({ ...it, aliasOf: root });
+      continue;
+    }
+    rootOf.set(twinKey(it), it.id);
+    const { aliasOf: _, ...free } = it;
+    out.items.push(free);
+    const first = s.variants.filter((v) => v.item === it.id).sort((a, b) => (a.id < b.id ? -1 : 1))[0];
+    if (first && !s.cards.some((c) => c.itemId === it.id)) out.cards.push(libCandidate(it.id, naturalDir(it.lang!), day, first.id));
+  }
+  return out;
+}
+
 export function mergeAliases(s: Snapshot): { items: Item[]; cards: Card[]; removedCards: CardKey[]; marks: Mark[]; carried: { from: CardKey; to: CardKey }[] } {
   const none = { items: [] as Item[], cards: [] as Card[], removedCards: [] as CardKey[], marks: [] as Mark[], carried: [] as { from: CardKey; to: CardKey }[] };
   // 묶음 밖에서 온 항목(자료실, 사전, 직접 넣은 뜻)의 ID. 저장소의 items에는 내장 묶음과 가져온 묶음의 항목도 들어 있으므로 by로 가른다
