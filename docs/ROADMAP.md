@@ -297,7 +297,7 @@
 
 | 작업 | 맡는 쪽 | ① 받기 | ② 되돌리기 | ③ 고치기 | ④⑤ |
 |---|---|---|---|---|---|
-| E 규칙 `src/engine/*` | Fable | `feedRows`(목록 둘과 받은 것으로 화면의 줄과 상태), `feedKind`, `FEED` 상수 | `DayState.undo`, 거둘 때 되돌림, 기록의 `undo` | `fixItem`, `reapplyFixes`(위 표), `fixRows` | `unknowns`, `askText`, `planAnswer`, `applyAnswer`, `cut` 사건 |
+| E 규칙 `src/engine/*` | Fable | 완료(DESIGN 9.6): `feedRows`, `feedKind`, `FEED`, `newerApp` | 완료(DESIGN 5.4): `DayState.undo`, 사건 `undo`, 기록의 `undo` | `fixItem`, `reapplyFixes`(위 표), `fixRows` | `unknowns`, `askText`, `planAnswer`, `applyAnswer`, `cut` 사건 |
 | S 저장과 기기 `src/store/*`, `src/device/*`, `tools/` | Opus | `secrets`(백업에서 빼기), `FeedSource`의 GitHub 구현, 크기와 `sha` 확인, `feed.got` 적기, 서비스 워커가 그 주소를 지나가게, 도구 옮기기와 `index.json` | 없음 | 들어오는 세 길 끝에 `reapplyFixes`, CSV 파일, 비공개 쪽의 '표를 원본에 넣기' | 없음 |
 | U 화면 `src/ui/*` | Opus | 설정의 자료 줄, 열쇠 칸과 안내, 받는 동안의 줄, `check/`의 확인 줄 | [선택 취소]의 말 | 고치기 시트, 고친 것 목록 | 모르는 단어 시트, 끊는 자리 |
 

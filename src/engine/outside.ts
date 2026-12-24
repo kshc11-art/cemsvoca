@@ -84,9 +84,12 @@ function withNoted(d: DayState, ch: Changes): DayState {
  * 읽고 있던 글이면 다음 단계로 넘어간다. 그날의 다음 글은 다시 정하지 않는다(다음 학습일에 나온다)
  */
 function withoutPacks(d: DayState, ch: Changes): DayState {
-  const gone = (ch.removedPacks ?? []).filter((id) => d.packs[id] || d.nextPack === id || d.stages.some((st) => st.pack === id));
-  if (!gone.length) return d;
+  const removed = (ch.removedPacks ?? []).filter((id) => !d.gone?.includes(id));
+  if (!removed.length) return d;
+  const gone = removed.filter((id) => d.packs[id] || d.nextPack === id || d.stages.some((st) => st.pack === id));
   const next = structuredClone(d);
+  next.gone = [...(next.gone ?? []), ...removed];
+  if (!gone.length) return next;
   const here = next.phase === 'lesson' && next.stageAt >= 0 && gone.includes(next.stages[next.stageAt]!.pack);
   for (const id of gone) {
     delete next.packs[id];

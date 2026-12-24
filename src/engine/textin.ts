@@ -115,9 +115,12 @@ export function planText(text: string, title: string, s: Snapshot, c: Clock): Te
   if ((letters.match(/[A-Za-z]/g)?.length ?? 0) < letters.length * 0.6) return { packs: [], words, problem: 'not-english' };
   if (words < TEXT.minWords) return { packs: [], words, problem: 'short' };
   if (words > TEXT.maxWords) return { packs: [], words, problem: 'long' };
-  // 로마자로 쓴 다른 말(프랑스어 등): 영어의 흔한 말이 100단어에 넷도 없다
-  const common = clean.match(/\b(?:the|and|of|to|is|that|it|was|for|with|this|are|from|have|not|but|they|you|his|her|were|had|by|at)\b/gi)?.length ?? 0;
-  if (common < words * 0.04) return { packs: [], words, problem: 'not-english' };
+  // 로마자로 쓴 다른 말: 그 말의 흔한 말(프랑스어, 독일어, 스페인어의 관사와 접속사)이 100단어에 여덟 넘게 있고 영어의 흔한 말이 그보다 적을 때만이다.
+  // 영어의 흔한 말이 적다는 것만으로는 막지 않는다: 조리법이나 제목의 목록 같은 짧은 영어가 걸린다
+  const count = (re: RegExp) => clean.match(re)?.length ?? 0;
+  const english = count(/\b(?:the|and|of|to|is|that|it|was|for|with|this|are|from|have|not|but|they|you|his|her|were|had|by|at)\b/gi);
+  const other = count(/\b(?:le|la|les|des|et|est|une|dans|pour|que|qui|avec|der|die|das|und|ist|nicht|dem|den|mit|auf|el|los|las|por|para|una|del)\b/gi);
+  if (other > words * 0.08 && english < other) return { packs: [], words, problem: 'not-english' };
   const paras = parasOf(clean);
   const units = paras.map((p) => sentencesOf(p));
   // 문단 경계에서 나눈다. 한 문단이 600단어를 넘으면 문장 경계에서 나눈다
