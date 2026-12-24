@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { builtinPacks } from '../../src/content/index.ts';
-import { adopt, checkOf, dayOfYmd, deckStatus, homeSummary, lineSentence, makeDeck, markItem, removeDeck, setDeck, wordsDeck, type Clock, type LogEntry, type Snapshot, type Upload } from '../../src/engine/index.ts';
-import { createApp, isUnderway, todayIn } from '../../src/ui/app.ts';
+import { adopt, checkOf, dayOfYmd, deckStatus, homeSummary, lineSentence, makeDeck, markItem, practiceStep, removeDeck, setDeck, stepOf, wordsDeck, type Clock, type LogEntry, type Snapshot, type Upload } from '../../src/engine/index.ts';
+import { createApp, isUnderway, todayIn, type View } from '../../src/ui/app.ts';
 import { applyChanges, NO_CHANGES } from '../../src/ui/changes.ts';
 import { groupsOf as attrGroups, partsOf, registerParts } from '../../src/ui/attrs.ts';
 import { presetsOf, queryLabel, queryText, sortsOf } from '../../src/ui/decks.ts';
@@ -339,6 +339,76 @@ test('다른 창이 먼저 저장해 다시 읽는 동안과, 백업을 복원�
   answer();
   assert.equal(app.get().day!.check!.at, 4, '복원한 후에는 다시 받는다');
   await same();
+});
+
+/** 시험하는 동안의 시계. 돌려준 함수로 되돌린다 */
+function clockAt(iso: string): { go: (iso: string) => void; back: () => void } {
+  const real = Date.now;
+  const go = (at: string) => { const from = Date.parse(at) - real(); Date.now = () => real() + from; };
+  go(iso);
+  return { go, back: () => { Date.now = real; } };
+}
+
+test('볼 것이 없어진 화면은 비지 않고 홈으로 간다: 하루 없는 하루 화면, 연습 없는 연습 화면', async () => {
+  const views: Record<View, true> = { home: true, day: true, notebook: true, practice: true, settings: true, texts: true, key: true };
+  const { app, store, midway } = openMidway();
+  await app.load();
+  app.saveSettings({ courses: ['zh-TW.dialogue'], minutes: 20, levels: {} });
+  for (const view of Object.keys(views) as View[]) {
+    app.show(view);
+    const { view: shown, day, practice } = app.get();
+    assert.deepEqual([shown, day, practice], [view === 'day' || view === 'practice' ? 'home' : view, null, null], view);
+  }
+  app.show('home');
+  const { bytes: empty } = await store.exportBackupFile();
+  // 하루가 없는 백업을 하루 화면에서 되돌림(다른 창의 저장도 같은 길이다)
+  app.openDay();
+  assert.equal(app.get().view, 'day');
+  await store.recentLog(1, app.get().now);
+  assert.ok((await app.restoreBackup(empty)).ok);
+  assert.deepEqual([app.get().view, app.get().day], ['home', null]);
+  // 되돌리는 동안의 [오늘 시작]은 받지 않고, 끝나면 홈에서 시작할 수 있다
+  midway(() => { app.openDay(); });
+  assert.ok((await app.restoreBackup(empty)).ok);
+  assert.deepEqual([app.get().view, app.get().day, app.get().isOutdated], ['home', null, false]);
+  app.openDay();
+  assert.equal(app.get().view, 'day');
+});
+
+test('하루나 연습을 하는 동안 자료가 들어와도 보던 화면이 그대로다: 04시를 넘긴 하루, 마친 연습', async () => {
+  const time = clockAt('2026-12-24T09:00:00+09:00');
+  try {
+    const { app, same } = openMidway();
+    await app.load();
+    app.saveSettings({ courses: ['zh-TW.dialogue'], minutes: 20, levels: {} });
+    await app.importLib(file(manyEntries(20)), 1, 'a');
+    await app.changeDecks(WORD_DECK);
+    app.openDay();
+    for (let i = 0; i < 4; i++) app.move(app.get().day!.seq, { type: 'check', known: false });
+    app.show('home');
+    // 다음 날 새벽 3시 57분에 시작해 04시를 넘긴다
+    time.go('2026-12-26T03:57:00+09:00');
+    app.show('home');
+    app.openDay();
+    const { day } = app.get().day!;
+    time.go('2026-12-26T04:01:00+09:00');
+    await app.importLib(file(manyEntries(22)), 1, 'b');
+    assert.deepEqual([app.get().view, app.get().day?.day, app.get().day?.record.done], ['day', day, false], '쉬지 않고 이어 하던 하루');
+    await same();
+    // 복습한 카드로 하는 연습을 마친 화면
+    while (checkOf(app.get().day!) === null && stepOf(app.get().day!).kind === 'review') app.move(app.get().day!.seq, { type: 'review', missed: [], replayed: false });
+    app.move(app.get().day!.seq, { type: 'stop' });
+    time.go('2026-12-27T09:00:00+09:00');
+    app.show('home');
+    app.show('notebook');
+    assert.ok(app.startPractice({}));
+    for (let i = 0; i < 40 && practiceStep(app.get().practice!).kind !== 'done'; i++) app.movePractice(app.get().practice!.seq, { type: 'review', missed: [], replayed: false });
+    assert.equal(practiceStep(app.get().practice!).kind, 'done');
+    await app.importLib(file(manyEntries(24)), 1, 'c');
+    assert.deepEqual([app.get().view, app.get().practice === null], ['practice', false], '연습 완료의 화면');
+    app.closePractice();
+    assert.deepEqual([app.get().view, app.get().practice], ['notebook', null]);
+  } finally { time.back(); }
 });
 
 test('덱을 바꾸는 동안 들어온 다른 변경 위에 다시 계산한다', async () => {

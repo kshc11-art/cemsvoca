@@ -516,6 +516,8 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 
 /* ── 저장소의 문제 ───────────────────────────────── */
 
+.frame-stuck .frame-body { gap: 8px; padding-block-start: 56px; }
+
 .trouble {
   flex: none;
   display: flex;

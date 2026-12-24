@@ -125,7 +125,8 @@ const look = () => {
   }
   // 단추의 이름은 줄임표로도 잘리지 않는다. 표현장의 줄은 배우는 글자를 한 줄로 줄이므로 뺀다.
   for (const el of root.querySelectorAll('button *')) {
-    if (!shown(el) || el.closest('.vh,svg,.nb-row') || isHiddenText(el)) continue;
+    // 기다리는 단추는 이름을 감추고 도는 그림만 보인다
+    if (!shown(el) || el.closest('.vh,svg,.nb-row,[aria-busy="true"]') || isHiddenText(el)) continue;
     if (getComputedStyle(el).overflowX !== 'visible' && el.scrollWidth > el.clientWidth && ![...el.children].some((c) => c.scrollWidth > c.clientWidth)) say('단추 글자 잘림', el.closest('button'));
   }
   return { texts: [...new Set(texts)], faults: [...new Set(faults)] };
