@@ -6,7 +6,7 @@ import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { audit } from './lib/audit.mjs';
 import { LIMIT, reopen, use } from './lib/day.mjs';
-import { ROOT, rowsIn, setTime } from './lib/harness.mjs';
+import { ROOT, rowsIn, setTime, waitForOffline } from './lib/harness.mjs';
 import { finishDay, firstRun, lookAll, press, settled, step, where } from './lib/learner.mjs';
 import { history, restore, restoreFile } from './lib/seed.mjs';
 
@@ -219,14 +219,15 @@ test('대화를 많이 넣으면 권마다 모아 보이고, 새 글자의 글�
   await firstRun(page);
   await press(page, '설정');
   await settled(page);
-  await page.route('**/fonts/**', (route) => route.abort());
+  await waitForOffline(page);
+  kit.site.online = false;
   await importFile(page, await book(8));
   const report = page.locator('.set-report');
   await report.getByText('추가 8편').waitFor();
   assert.deepEqual([await report.locator('.packs li').count(), await report.locator('.packs-error').textContent()], [1, '1~8과']);
   await report.getByText('통신 없음').waitFor();
   await audit(page, '넣은 대화');
-  await page.unroute('**/fonts/**');
+  kit.site.online = true;
   const asked = kit.site.requests.length;
   await press(page, '다시 받기');
   await report.getByText('저장').waitFor();

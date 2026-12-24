@@ -162,8 +162,8 @@ test('놓친 표현: 뜻을 봤지만 2주 동안 복습에 오지 못한 것을
   await page.getByRole('button', { name: '你好 되돌리기' }).tap();
   assert.equal(await rows(page).count(), 2);
   await press(page, '모두 되돌리기 2');
-  await page.getByText('해당 표현 없음').waitFor();
-  await press(page, '전체 보기');
+  await page.getByRole('heading', { name: '해당 표현 없음' }).waitFor();
+  await press(page, '필터 지우기');
   for (const word of ['你好', '請問', '喝']) assert.equal(await page.locator('.nb-row', { hasText: word }).first().locator('.nb-when').textContent(), '대기');
   assert.equal(await quick(page, '놓친 표현').count(), 0);
 });
