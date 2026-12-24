@@ -67,6 +67,7 @@ export function save(w: World, ch: Changes): void {
   s.items = byId(s.items, ch.items);
   s.variants = byId(s.variants, ch.variants);
   if (ch.decks) s.decks = byId(s.decks ?? [], ch.decks);
+  if (ch.removedDecks) s.decks = (s.decks ?? []).filter((d) => !ch.removedDecks!.includes(d.id));
   if (ch.settings) s.settings = { ...s.settings, ...ch.settings };
   const log = new Map(w.log.map((e) => [e.id, e]));
   for (const e of ch.log) log.set(e.id, e);

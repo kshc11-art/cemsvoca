@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, Deck, LibEntry } from '../../src/engine/index.ts';
-import { adopt, cardKey, checkOf, deckQuery, deckStatus, dispatch, homeSummary, makeDeck, nextUnseen, notebook, promote, setDeck, startDay, tagsOf } from '../../src/engine/index.ts';
+import { adopt, cardKey, checkOf, deckQuery, deckStatus, dispatch, homeSummary, makeDeck, nextUnseen, notebook, promote, removeDeck, setDeck, startDay, tagsOf } from '../../src/engine/index.ts';
 import { WORDS, quotaOf } from '../../src/engine/decks.ts';
 import { ace, at, beginner, builtin, cardOf, rng, runDay, save, world, type World } from './helpers.ts';
 import { synthPacks } from './synth.ts';
@@ -240,6 +240,29 @@ test('덱 만들기와 켜기: 낱말 덱은 하나만 켜지고, 글·대화 �
   }
   assert.deepEqual(names, ['회화 앞', '회화 뒤', '회화 앞', '회화 뒤']);
   assert.ok(ids.slice(0, 2).includes(packs[0]!) && ids.slice(2).includes(packs[1]!) && ids.slice(0, 2).includes(packs[2]!));
+});
+
+test('덱 삭제: 덱만 없어지고, 켜져 있던 덱은 끈 것과 같다. 다른 덱을 스스로 켜지 않고 순서는 이어진다', () => {
+  const all = lib(40);
+  const w = wordsWorld(all, { packs: true, targetDays: 4 });
+  runDay(w, DAY, ace, { check: (k) => k.index % 2 === 0 });
+  save(w, makeDeck(w.s, { name: '둘째', kind: 'words', on: false, query: { lang: 'en' } }, at(DAY, 1)));
+  const [first, second] = w.s.decks!;
+  const off = structuredClone(w);
+  save(off, setDeck(off.s, first!.id, { on: false }, at(DAY)));
+  const before = structuredClone({ cards: w.s.cards, items: w.s.items, variants: w.s.variants, days: w.s.days, log: w.log });
+  const changes = removeDeck(w.s, first!.id);
+  assert.deepEqual([changes.removedDecks, changes.cards, changes.removedCards, changes.items], [[first!.id], [], [], undefined]);
+  save(w, changes);
+  assert.deepEqual({ cards: w.s.cards, items: w.s.items, variants: w.s.variants, days: w.s.days, log: w.log }, before);
+  assert.deepEqual(w.s.decks!.map((d) => [d.id, d.on]), [[second!.id, false]]);
+  // 다음 날의 계획과 홈이 끈 것과 같다
+  const plan = (x: World) => { const { logBase: _l, lastMs: _m, ...d } = startDay(x.s, at(DAY + 1)); return d; };
+  assert.deepEqual(plan(w), plan(off));
+  assert.deepEqual(homeSummary(w.s, at(DAY + 1)), homeSummary(off.s, at(DAY + 1)));
+  save(w, makeDeck(w.s, { name: '셋째', kind: 'words', on: true, query: { lang: 'en' } }, at(DAY, 2)));
+  assert.equal(w.s.decks!.at(-1)!.order, second!.order + 1);
+  assert.deepEqual(removeDeck(w.s, 'zh-TW.dialogue').removedDecks, undefined, '과정은 덱이 아니어서 지워지지 않는다');
 });
 
 test('대만에서 다른 말을 쓰는 행은 HSK 급수를 조건으로 한 덱에만 들어간다', () => {

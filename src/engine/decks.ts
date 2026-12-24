@@ -199,6 +199,11 @@ export function setDeck(s: Snapshot, id: string, patch: Partial<Pick<Deck, 'name
   return changesOf({ decks: withOthersOff(s, deck) });
 }
 
+/** 덱 삭제: 덱만 없어지고 그 덱에서 만난 항목, 카드, 기록은 남는다. 켜져 있던 덱이면 끈 것과 같다. 과정(대화)은 덱이 아니므로 지워지지 않는다 */
+export function removeDeck(s: Snapshot, id: string): Changes {
+  return changesOf((s.decks ?? []).some((d) => d.id === id) ? { removedDecks: [id] } : {});
+}
+
 /** 후보 한 장: 낱말 확인에서 몰랐거나 '복습에 넣기'를 한 자료실의 낱말(우선순위 2) */
 export function libCandidate(itemId: string, dir: 'listen' | 'read', day: number, srcRef: string | undefined): Card {
   return { itemId, dir, status: 'candidate', priority: 2, evidenceAt: [day], srcRef, reps: 0, lapses: 0, shown: {} };

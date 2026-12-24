@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { builtinPacks } from '../../src/content/index.ts';
-import { adopt, dayOfYmd, lineSentence, makeDeck, type Snapshot, type Upload } from '../../src/engine/index.ts';
+import { adopt, dayOfYmd, lineSentence, makeDeck, removeDeck, type Snapshot, type Upload } from '../../src/engine/index.ts';
 import { applyChanges } from '../../src/ui/changes.ts';
 import { groupsOf as attrGroups, partsOf, registerParts, uploadName } from '../../src/ui/attrs.ts';
 import { presetsOf, queryText, sortsOf } from '../../src/ui/decks.ts';
@@ -144,6 +144,8 @@ test('덱과, 자료실에서 올라온 단어도 저장소와 사본이 같다'
     (s: Snapshot) => makeDeck(s, { name: '하나', kind: 'words', on: true, query: { lang: 'en' }, sort: ['file'] }, c),
     (s: Snapshot) => makeDeck(s, { name: '둘', kind: 'words', on: true, query: { lang: 'en', kind: ['expr'] }, sort: ['file'] }, { ...c, ms: c.ms + 1 }),
     (s: Snapshot) => adopt(s, e, c),
+    (s: Snapshot) => makeDeck(s, { name: '셋', kind: 'words', on: false, query: { lang: 'en' }, sort: ['file'] }, { ...c, ms: c.ms + 2 }),
+    (s: Snapshot) => removeDeck(s, s.decks!.find((d) => d.name === '셋')!.id),
   ]) {
     const changes = make(mine);
     mine = applyChanges(mine, changes);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  checkOf, deckStatus, dispatch, homeSummary, makeDeck, matchTags, nextUnseen, planUpload, promote, recognize, startDay, startPractice, WORDS,
+  adopt, checkOf, deckStatus, dispatch, homeSummary, makeDeck, matchTags, nextUnseen, planUpload, promote, recognize, removeDeck, startDay, startPractice, WORDS,
 } from '../../src/engine/index.ts';
 import type { AttrValue, Changes, DayEvent, Deck, DeckQuery, Item, LibEntry, LibFile, Snapshot, Table, Variant } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
@@ -360,4 +360,32 @@ test('덱으로 하루: 낱말 확인에서 올라온 항목이 저장되고, �
   assert.deepEqual(after.cards.map((k) => k.itemId).sort(), seen.slice(1).sort());
   assert.deepEqual(after.uploads!.map((u) => u.name), ['시험 자료']);
   assert.deepEqual(nextUnseen(after, mine, m, 5), m.ids.slice(3, 8));
+});
+
+test('덱 삭제: 덱의 줄만 지워지고, 백업에도 없다. 앞의 백업을 복원하면 돌아오고 뒤의 백업을 복원하면 다시 없다', async () => {
+  const idb = newDevice();
+  const app = openApp(idb);
+  const c = at(DAY);
+  await app.loadSnapshot();
+  await put(app, file(manyEntries(20)));
+  const deck = async (name: string, ms: number) => app.saveChanges(makeDeck((await app.loadSnapshot()).snapshot, { name, kind: 'words', on: true, query: { lang: 'en' }, sort: ['file'] }, { ...c, ms: c.ms + ms }));
+  await deck('하나', 0);
+  await deck('둘', 1);
+  const [row] = await app.library.entries((await app.library.members((await app.loadSnapshot()).snapshot.decks![0]!)).ids.slice(0, 1));
+  await app.saveChanges(adopt((await app.loadSnapshot()).snapshot, row!, c));
+  const earlier = (await app.exportBackupFile()).bytes;
+  const { snapshot: before } = await app.loadSnapshot();
+  const two = before.decks!.find((d) => d.name === '둘')!;
+
+  await app.saveChanges(removeDeck(before, two.id));
+  const { snapshot: after } = await openApp(idb).loadSnapshot();
+  assert.deepEqual(after.decks!.map((d) => [d.name, d.on]), [['하나', false]]);
+  assert.deepEqual([after.cards, after.items, after.variants, after.uploads], [before.cards, before.items, before.variants, before.uploads]);
+  const later = (await app.exportBackupFile()).bytes;
+
+  const names = async () => (await app.loadSnapshot()).snapshot.decks!.map((d) => d.name).sort();
+  assert.ok((await app.restoreBackup(earlier)).ok);
+  assert.deepEqual(await names(), ['둘', '하나']);
+  assert.ok((await app.restoreBackup(later)).ok);
+  assert.deepEqual(await names(), ['하나']);
 });

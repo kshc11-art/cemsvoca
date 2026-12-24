@@ -26,7 +26,7 @@ export function applyChanges(s: Snapshot, ch: Changes): Snapshot {
     marks: put(s.marks, ch.marks, (m) => m.itemId),
     items: put(s.items, ch.items ?? [], (it) => it.id),
     variants: put(s.variants, ch.variants ?? [], (v) => v.id),
-    decks: put(s.decks ?? [], ch.decks ?? [], (d) => d.id),
+    decks: put(s.decks ?? [], ch.decks ?? [], (d) => d.id).filter((d) => !ch.removedDecks?.includes(d.id)),
     settings: { ...s.settings, ...ch.settings },
   };
 }

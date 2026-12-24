@@ -130,6 +130,8 @@ export type Changes = {
   items?: Item[];
   variants?: Variant[];
   decks?: Deck[];
+  /** 지운 덱의 id. 그 덱에서 온 항목, 카드, 기록은 그대로다 */
+  removedDecks?: string[];
 };
 
 export type PlannedScreen = {

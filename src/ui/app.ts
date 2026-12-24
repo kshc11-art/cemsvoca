@@ -140,7 +140,7 @@ export function createApp(store: Store) {
 
   /** 엔진이 돌려준 변경 하나를 화면과 저장소에 함께 넣는다 */
   function commit(changes: Changes, running: { day?: DayState | null; practice?: PracticeState | null } = {}): void {
-    if (changes.items?.length || changes.decks?.length || changes.progress.length) isFeedOld = true;
+    if (changes.items?.length || changes.decks?.length || changes.removedDecks?.length || changes.progress.length) isFeedOld = true;
     set({ snapshot: applyChanges(state.snapshot, changes), recent: addLog(state.recent, changes), ...running });
     store.saveChanges(changes, running).then(saved, failed);
   }

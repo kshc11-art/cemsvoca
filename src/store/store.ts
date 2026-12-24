@@ -43,6 +43,7 @@ async function putChanges(tx: IDBTransaction, changes: Changes): Promise<void> {
   put('marks', changes.marks);
   put('variants', changes.variants ?? []);
   put('decks', changes.decks ?? []);
+  for (const id of changes.removedDecks ?? []) tx.objectStore('decks').delete(id);
   for (const item of changes.items ?? []) {
     const old = await ask<ItemRow | undefined>(tx.objectStore('items').get(item.id));
     put('items', [{ ...item, lang: item.lang ?? old?.lang }]);
