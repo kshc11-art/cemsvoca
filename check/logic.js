@@ -1,6 +1,6 @@
 // 판정과 결과 문구. 화면과 기기 기능을 쓰지 않아 Node에서 그대로 시험한다.
 
-export const VERSION = '0.1.1';
+export const VERSION = '0.1.2';
 
 export const ZH_LINES = [
   '你好，請問要喝什麼？',
