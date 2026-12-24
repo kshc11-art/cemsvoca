@@ -282,7 +282,14 @@ export function mergeAliases(s: Snapshot): { items: Item[]; cards: Card[]; remov
       const moved: Card = { ...card, itemId: target.id };
       const there = byKey.get(cardKey(moved));
       // 묶음 쪽에 그 방향의 카드가 있으면 기억 상태가 있는 쪽을 남긴다. 둘 다 있으면 묶음 쪽
-      if (there && (there.s !== undefined || moved.s === undefined)) continue;
+      if (there && (there.s !== undefined || moved.s === undefined)) {
+        // 둘 다 후보이면 직접 넣은 표시와 앞선 순서를 잇는다: 잃으면 모른다고 한 말이 14일 뒤에 지워진다
+        if (there.status !== 'candidate' || !moved.pinned) continue;
+        const kept: Card = { ...there, pinned: true, priority: Math.min(there.priority ?? 3, moved.priority ?? 3) as Card['priority'], evidenceAt: [...new Set([...there.evidenceAt, ...moved.evidenceAt])].sort((a, b) => a - b) };
+        byKey.set(cardKey(kept), kept);
+        out.cards.push(kept);
+        continue;
+      }
       byKey.set(cardKey(moved), moved);
       out.cards.push(there ? { ...moved, evidenceAt: [...new Set([...there.evidenceAt, ...moved.evidenceAt])].sort((a, b) => a - b) } : moved);
     }

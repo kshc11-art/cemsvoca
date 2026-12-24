@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, Deck, LibEntry } from '../../src/engine/index.ts';
 import { adopt, cardKey, checkOf, deckQuery, deckStatus, dispatch, homeSummary, makeDeck, nextUnseen, notebook, promote, removeDeck, setDeck, startDay, tagsOf, unflag } from '../../src/engine/index.ts';
+import { expired } from '../../src/engine/candidates.ts';
 import { WORDS, quotaOf } from '../../src/engine/decks.ts';
 import { ace, at, beginner, builtin, cardOf, rng, runDay, save, world, type World } from './helpers.ts';
 import { synthPacks } from './synth.ts';
@@ -342,6 +343,18 @@ test('합치기: 덱에서 카드가 된 말이 시작한 묶음에 나오면 �
   assert.equal(w.s.cards.filter((c) => c.itemId === item.id || c.itemId === e.id).length, 1);
   const rows = notebook(w.s, [], { q: item.lemma }, 'due', at(DAY + 1)).rows.filter((r) => r.item.lemma === item.lemma);
   assert.deepEqual(rows.map((r) => r.item.id), [item.id], '표현장에는 묶음의 항목 하나만');
+  // 모른다고 한 날 대화에서도 뜻을 열어 봤으면 묶음 쪽에도 후보가 있다. 합친 후에도 직접 넣은 것이라 지워지지 않는다
+  const w3 = world(packs);
+  runDay(w3, DAY, ace);
+  save(w3, adopt(w3.s, e, at(DAY, 99)));
+  const own = cardOf(w3, e.id, 'listen')!;
+  assert.deepEqual([own.status, own.pinned], ['candidate', true]);
+  w3.s.cards = [...w3.s.cards.filter((c) => c.itemId !== item.id), { itemId: item.id, dir: 'listen', status: 'candidate', priority: 3, evidenceAt: [DAY], srcRef: own.srcRef, reps: 0, lapses: 0, shown: {} }];
+  save(w3, startDay(w3.s, at(DAY + 1)).changes);
+  const left = w3.s.cards.filter((c) => c.itemId === item.id || c.itemId === e.id);
+  assert.deepEqual(left.map((c) => [c.itemId, c.pinned, c.priority, c.evidenceAt]), [[item.id, true, 2, [DAY]]]);
+  const later = Array.from({ length: 20 }, (_, i) => ({ ...w3.s.days.at(-1)!, day: DAY + 2 + i }));
+  assert.equal(expired(left[0]!, DAY + 30, later), false);
   // 뜻이 둘인 쪽이 있으면 합치지 않는다
   const w2 = world(packs);
   save(w2, adopt(w2.s, e, at(DAY - 3)));
