@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, DayState, LibEntry, Pack } from '../../src/engine/index.ts';
-import { applyFound, applyToDay, cardKey, canTakeBack, dispatch, findInText, homeSummary, lookup, notebook, planText, promote, readOf, removeText, startDay, stepOf, tagsOf } from '../../src/engine/index.ts';
+import { applyFound, applyToDay, cardKey, canTakeBack, dispatch, findInText, holdItem, homeSummary, lookup, notebook, planText, promote, readOf, removeText, startDay, stepOf, tagsOf } from '../../src/engine/index.ts';
 import { emptyChanges } from '../../src/engine/plan.ts';
 import { ace, at, builtin, runDay, save, world, type World } from './helpers.ts';
 
@@ -391,4 +391,148 @@ test('조합(대화의 줄 보기와 복습 화면의 답): 뜻 열기, 되돌�
   // 복습 화면의 답에서 열 수 없는 상태(그 말이 그 화면의 대상이 되는 때)만 빠진다
   assert.deepEqual(skipped, ['candidate, review', 'checked, review'].filter((x) => skipped.includes(x)), String(skipped));
   assert.ok(skipped.length <= 2, String(skipped));
+});
+
+// ── 마지막 검토(0.5.0)에서 나온 것 ──────────────────────────
+
+const dictPick = (pack: Pack, line: number, word: string, ko: string, id = `en:${word}:d1`) => { const a = pack.lines[line]!.text.indexOf(word); return { type: 'pick', line, sense: { from: 'dict', lemma: word, ko, kind: 'word', r: [[a, a + word.length]], newId: id }, rank: 0 }; };
+const inNotebook = (w: World, id: string, day = DAY) => notebook(w.s, [], {}, 'recent', at(day, 900)).rows.some((r) => r.item.id === id);
+
+test('카드가 남으면 항목도 남는다: 그 말을 처음 만난 글을 지운 뒤에 다른 글의 선택을 거두거나 바꿔도, 쉬게 한 뒤에 거두어도', () => {
+  // 어제 글 A에서 선택해 카드가 된 사전의 뜻. 오늘 글 B에서 다시 선택하고, A를 지우고, B의 선택을 거둔다
+  const w = reading();
+  paste(w, TEXT1, 0, DAY - 3);
+  runDay(w, DAY - 1, ace, { read: (r) => (r.kind === 'chunk' ? { e: { type: 'next' }, secs: 5 } : { before: [dictPick(r.pack, 0, 'harbour', '항구') as never], e: { type: 'read', activeMs: 60_000 }, secs: 60 }) });
+  const a = w.s.packs[0]!.id;
+  paste(w, TEXT2, 1, DAY - 2);
+  const h = hand(w);
+  h.skipReview();
+  assert.equal(readOf(h.d)!.pack.id, w.s.packs[1]!.id);
+  assert.ok(h.pick(0, 'harbour', 0, []));
+  const gone = removeText(w.s, a, at(DAY, 50));
+  save(w, gone);
+  h.set(applyToDay(h.d, gone));
+  assert.ok(h.unpick(0, 'harbour'));
+  assert.ok(cardOf(w, 'en:harbour:d1'), '카드는 남는다');
+  assert.ok(w.s.items.some((it) => it.id === 'en:harbour:d1') || w.s.packs.some((p) => p.items.some((it) => it.id === 'en:harbour:d1')), '항목이 남는다');
+  assert.ok(inNotebook(w, 'en:harbour:d1'), '표현장에 보인다');
+  // 오늘 선택한 뜻을 쉬게 한 뒤에 거둔다: 카드가 달라져 되돌리지 않으므로 카드가 남고, 항목도 남는다
+  const w2 = reading();
+  paste(w2, TEXT1);
+  const h2 = hand(w2);
+  h2.send(dictPick(readOf(h2.d)!.pack, 0, 'quiet', '조용한'));
+  const hold = holdItem(w2.s, 'en:quiet:d1', at(DAY, 5));
+  save(w2, hold);
+  h2.set(applyToDay(h2.d, hold));
+  h2.unpick(0, 'quiet');
+  assert.equal(cardOf(w2, 'en:quiet:d1')?.status, 'suspended');
+  assert.ok(inNotebook(w2, 'en:quiet:d1'), '쉬어 가는 카드의 항목이 표현장에 있다');
+});
+
+test('첫 선택 뒤에 쉬게 한 말을 다른 자리에서 다시 선택하면 풀린다', () => {
+  for (const st of ['active', 'none'] as const) {
+    const w = reading();
+    if (st === 'active') learned(w, row('harbour', '항구'));
+    paste(w, TEXT1);
+    const h = hand(w);
+    const id = st === 'active' ? 'en:harbour:uw1' : 'en:harbour:d1';
+    if (st === 'active') h.pick(0, 'harbour');
+    else h.send(dictPick(readOf(h.d)!.pack, 0, 'harbour', '항구'));
+    const hold = holdItem(w.s, id, at(DAY, 5));
+    save(w, hold);
+    h.set(applyToDay(h.d, hold));
+    assert.equal(cardOf(w, id)!.status, 'suspended');
+    assert.ok(h.pick(1, 'harbour', 0, [{ key: 'harbour', ko: ['항구'] }]), st);
+    const now = cardOf(w, id)!;
+    assert.notEqual(now.status, 'suspended', `${st}: 풀린다`);
+    if (st === 'active') assert.equal(now.dueDay, DAY + 1);
+  }
+});
+
+test('하루 도중에 넣은 글에서 아는 말을 선택해도 영수증의 날짜별 수는 카드 수와 같다', () => {
+  const w = reading();
+  learned(w, row('harbour', '항구'));
+  const h = hand(w);
+  const plain = planText(TEXT1, '', w.s, at(DAY, 1)).packs[0]!;
+  const added = { ...emptyChanges(), packs: [applyFound(plain, findInText(plain, w.s, []), w.s)] };
+  save(w, added);
+  h.set(applyToDay(h.d, added));
+  const total = () => { const sum = h.d.others.reduce((n, x) => n + x, 0) + Object.values(h.d.cards).filter((c) => c.status === 'active').length; return sum; };
+  assert.equal(total(), 1);
+  h.pick(0, 'harbour');
+  assert.equal(total(), 1, '선택한 뒤');
+  h.unpick(0, 'harbour');
+  assert.equal(total(), 1, '거둔 뒤');
+});
+
+test('복습 화면에서 연 뜻: 그 뒤에 그 말의 화면에 답했으면 되돌릴 것이 없다(알았음도 몰랐음도 남는다)', () => {
+  for (const answer of ['known', 'missed'] as const) {
+    const w = world(builtin().slice(0, 1));
+    const pack = w.s.packs[0]!;
+    runDay(w, DAY - 1, ace);
+    const line = pack.lines.find((l) => l.spans.filter((sp) => { const it = pack.items.find((x) => x.id === sp.item); return it?.kind === 'word' && !it.name; }).length >= 2)!;
+    const [x, y] = line.spans.map((sp) => pack.items.find((it) => it.id === sp.item)!).filter((it) => it.kind === 'word' && !it.name) as [typeof pack.items[number], typeof pack.items[number]];
+    const ref = `${pack.id}/${line.id}`;
+    const base: Card = { itemId: x.id, dir: 'listen', status: 'active', evidenceAt: [DAY - 9], srcRef: ref, s: 0.5, d: 5, dueDay: DAY, lastDay: DAY - 2, reps: 2, lapses: 0, shown: {} };
+    // x는 오늘 기한(그 줄이 화면에 나온다), y는 아직 기한이 아니다(답에서 눌러 볼 수 있는 말)
+    w.s.cards = [base, { ...base, itemId: y.id, s: 20, dueDay: DAY + 9 }];
+    w.log = [];
+    const h = hand(w);
+    const first = stepOf(h.d);
+    assert.ok(first.kind === 'review' && first.screen.sentence.ref === ref && !first.screen.targets.some((t) => t.item.id === y.id), answer);
+    assert.ok(h.send({ type: 'lookup', itemId: y.id, line: 0, pos: line.spans.find((sp) => sp.item === y.id)!.r[0]![0] }));
+    assert.equal(cardOf(w, y.id)!.dueDay, DAY + 1);
+    // 그 뒤에 그 말의 화면에 답했다(같은 날의 연습): 알았음은 낸 문장의 기록만, 몰랐음은 확인일과 이어진 몰랐음의 수가 바뀐다
+    const cur = cardOf(w, y.id)!;
+    const judged: Card = answer === 'known' ? { ...cur, shown: { ...cur.shown, [ref]: { day: DAY, n: 1 } }, lastRef: ref } : { ...cur, shown: { ...cur.shown, [ref]: { day: DAY, n: 1 } }, lastRef: ref, checkDay: DAY + 1, lapses: cur.lapses + 1 };
+    const practice = { ...emptyChanges(), cards: [judged] };
+    save(w, practice);
+    h.set(applyToDay(h.d, practice));
+    assert.equal(h.send({ type: 'undo', itemId: y.id, dir: 'listen' }), false, `${answer}: 되돌릴 것이 없다`);
+    assert.deepEqual(cardOf(w, y.id), judged, answer);
+    // 그 말은 여전히 오늘 연 것이다: 다시 열어도 기록이 늘지 않는다
+    const logs = w.log.length;
+    h.send({ type: 'lookup', itemId: y.id, line: 0, pos: line.spans.find((sp) => sp.item === y.id)!.r[0]![0] });
+    assert.equal(w.log.length, logs, answer);
+  }
+});
+
+test('0.4.0에서 시작한 하루를 이어 할 때: 두 곳에서 선택한 말의 한 곳을 거두어도 기다리는 카드는 남는다', () => {
+  const w = reading();
+  const pack = paste(w, TEXT1);
+  const h = hand(w);
+  const ref = (n: number) => `${pack.id}/${pack.lines[n]!.id}`;
+  const at0 = pack.lines[0]!.text.indexOf('harbour');
+  const at1 = pack.lines[1]!.text.indexOf('harbour');
+  const item = { id: 'en:harbour:d1', rev: 1, kind: 'word' as const, lemma: 'harbour', ko: '항구', by: 'dict', lang: 'en' as const, met: DAY };
+  // 0.4.0이 남긴 모습: 선택은 looked의 열쇠로만 적혀 있고 acts가 없다
+  const d = structuredClone(h.d);
+  const p = d.packs[pack.id]!;
+  p.items.push(item);
+  p.lines[0]!.spans.push({ item: item.id, r: [[at0, at0 + 7]] });
+  p.lines[1]!.spans.push({ item: item.id, r: [[at1, at1 + 7]] });
+  d.items[item.id] = item;
+  d.cards[`${item.id}|read`] = { itemId: item.id, dir: 'read', status: 'candidate', priority: 3, evidenceAt: [DAY], srcRef: ref(0), reps: 0, lapses: 0, shown: {} };
+  d.looked = [item.id, `hung:${ref(0)}:${item.id}:${at0},${at0 + 7}`, `picked:${ref(0)}:${item.id}:${at0},${at0 + 7}`, `hung:${ref(1)}:${item.id}:${at1},${at1 + 7}`, `picked:${ref(1)}:${item.id}:${at1},${at1 + 7}`];
+  delete d.acts;
+  delete d.unread;
+  w.s.cards.push(d.cards[`${item.id}|read`]!);
+  h.set(d);
+  assert.ok(h.unpick(0, 'harbour'));
+  assert.deepEqual([cardOf(w, item.id)?.srcRef, h.d.packs[pack.id]!.lines.map((l) => l.spans.length)], [ref(1), [0, 1]]);
+  assert.ok(h.unpick(1, 'harbour'));
+  assert.equal(cardOf(w, item.id), undefined);
+});
+
+test('제외한 문장은 그 글을 지운 뒤에도 제외되어 있다', () => {
+  const w = reading();
+  paste(w, TEXT1, 0, DAY - 3);
+  runDay(w, DAY - 1, ace, { read: (r) => (r.kind === 'chunk' ? { e: { type: 'next' }, secs: 5 } : { before: [dictPick(r.pack, 0, 'harbour', '항구') as never], e: { type: 'read', activeMs: 60_000 }, secs: 60 }) });
+  const id = w.s.packs[0]!.id;
+  w.s.flags.push({ sentenceRef: `${id}/L1`, at: 1, kind: 'odd', resolved: false });
+  save(w, removeText(w.s, id, at(DAY, 1)));
+  const kept = w.s.variants.find((v) => v.item === 'en:harbour:d1')!;
+  assert.ok(w.s.flags.some((f) => f.sentenceRef === kept.id && !f.resolved), '남긴 문장에도 제외 표시가 있다');
+  const r = runDay(w, DAY, ace);
+  assert.equal(r.steps.some((s) => s.kind === 'review' && s.screen.sentence.ref === kept.id), false);
 });

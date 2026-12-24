@@ -1,6 +1,7 @@
 // 내 글 읽기의 규칙(0.4.0): 글을 나누고, 누른 자리의 기본형과 표현을 찾고, 뜻의 순서를 정하고, 긴 문장을 끊는다. 순수 함수다
 import type { Changes, Clock, DictEntry, Found, Item, Lang, LibEntry, Lookup, Pack, Range, Sense, Snapshot, Variant } from './types.ts';
 import { buildIndex } from './sentences.ts';
+import { lineRef } from './util.ts';
 import { libKey } from './libkeys.ts';
 import { GAP, countWords, lemmaKeys, phraseFits, phraseKeys, posHint, wordsOf } from './forms.ts';
 import { promote } from './decks.ts';
@@ -288,6 +289,7 @@ export function removeText(s: Snapshot, packId: string, _c: Clock): Changes {
   const rest = buildIndex(others, s.variants, startedPacks(s), s.flags, s.items);
   const items: Item[] = [];
   const variants: Variant[] = [];
+  const flags: Changes['flags'] = [];
   const cards = [];
   const sentence = (itemId: string, lineId: string): string | undefined => {
     const line = pack.lines.find((l) => l.id === lineId);
@@ -295,6 +297,9 @@ export function removeText(s: Snapshot, packId: string, _c: Clock): Changes {
     if (!line || !span) return undefined;
     const id = `v:${packId}/${lineId}:${itemId}`;
     if (!variants.some((v) => v.id === id)) variants.push({ id, item: itemId, text: line.text, ko: line.ko, r: span.r, origin: 'user' });
+    // 제외한 문장(문장 제외)은 남긴 문장에도 제외 표시를 옮긴다
+    const flag = s.flags.find((f) => f.sentenceRef === lineRef(packId, lineId) && !f.resolved);
+    if (flag && !flags.some((f) => f.sentenceRef === id)) flags.push({ ...flag, sentenceRef: id });
     return id;
   };
   for (const it of pack.items) {
@@ -314,5 +319,5 @@ export function removeText(s: Snapshot, packId: string, _c: Clock): Changes {
     if (!m.lost?.some((l) => l.ref?.startsWith(`${packId}/`))) return [];
     return [{ ...m, lost: m.lost.map((l) => { const id = l.ref?.startsWith(`${packId}/`) ? sentence(m.itemId, l.ref.slice(packId.length + 1)) : undefined; return id ? { ...l, ref: id } : l; }) }];
   });
-  return { ...emptyChanges(), cards, marks, items, variants, removedPacks: [packId] };
+  return { ...emptyChanges(), cards, marks, items, variants, flags, removedPacks: [packId] };
 }

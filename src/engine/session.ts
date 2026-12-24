@@ -61,7 +61,7 @@ function apply(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
   }
   if (d.phase === 'check') return checkEvent(d, e, c) && advance(d);
   // 잘못 연 뜻 되돌리기: 화면은 그대로이고 카드와 기록만 바뀐다
-  if (e.type === 'undo') return unact(d, c, keyOf(e.itemId, e.dir), (a) => a.r === undefined) !== null && (d.seq++, true);
+  if (e.type === 'undo') return unact(d, c, keyOf(e.itemId, e.dir), (a) => a.r === undefined, true) !== null && (d.seq++, true);
   return d.phase === 'review' ? review(d, e, c, stayMs) : lesson(d, e, c);
 }
 
