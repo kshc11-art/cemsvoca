@@ -65,11 +65,14 @@ export function reviewQueue(cards: Card[], items: Record<string, Item>, today: n
         // 켜 둔 필터 덱의 조건에 맞는 후보가 같은 우선순위 안에서 먼저
         Number(deck?.focus?.has(b.itemId) ?? false) - Number(deck?.focus?.has(a.itemId) ?? false) ||
         kindRank(items, a) - kindRank(items, b) ||
-        // 읽다가 찾아본 것(5.18): 내 자료에 있거나 흔한 말이 드문 말보다 먼저
-        readRank(items, a) - readRank(items, b) ||
         Math.min(...a.evidenceAt) - Math.min(...b.evidenceAt) ||
         byKey(a, b),
     );
+  // 읽다가 찾아본 것(5.18)은 그들끼리만 순서를 다시 정한다: 내 자료의 말과 흔한 말이 드문 말보다 먼저.
+  // 대화에서 온 후보와의 순서(먼저 찾아본 것이 먼저)는 그대로여서 한 언어가 다른 언어를 밀어내지 않는다
+  const slots = fresh.flatMap((c, i) => (c.dir === 'read' ? [i] : []));
+  const reads = slots.map((i) => fresh[i]!).sort((a, b) => (a.priority ?? 3) - (b.priority ?? 3) || Number(deck?.focus?.has(b.itemId) ?? false) - Number(deck?.focus?.has(a.itemId) ?? false) || readRank(items, a) - readRank(items, b) || Math.min(...a.evidenceAt) - Math.min(...b.evidenceAt) || byKey(a, b));
+  slots.forEach((i, k) => (fresh[i] = reads[k]!));
   if (!deck) return [...due, ...fresh];
   // 낱말 덱이 켜진 날(5.17): 써 보기에서 막힌 것, 낱말 덱의 오늘 몫, 나머지. 몫을 넘는 덱의 후보는 오늘 내지 않는다
   // own: 켜진 덱과 같은 언어의 자료실 낱말. ahead: 그 밖에 사람이 직접 넣은 것(앞 덱이나 다른 언어에서 모른다고 한 낱말, 복습에 넣기).
