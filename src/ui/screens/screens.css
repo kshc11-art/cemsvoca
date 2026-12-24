@@ -249,7 +249,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .add-text { display: grid; gap: 12px; padding-block: 8px; }
 .add-says { display: flex; justify-content: space-between; align-items: center; min-block-size: 44px; }
 .add-says [data-trouble] { color: var(--color-text-error); }
-.entry dd small { font-size: var(--font-size-xs); font-weight: 500; }
+.entry dd small { margin-inline-start: 2px; font-size: var(--font-size-xs); font-weight: 500; }
 
 /* ── 완료 ───────────────────────────────────────── */
 

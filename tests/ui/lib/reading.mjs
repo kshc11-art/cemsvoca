@@ -69,6 +69,7 @@ export async function readTo(page, goal, { ms } = {}) {
     const at = await where(page);
     if (at === goal) return;
     if (at === 'read') {
+      if (ms) await page.waitForTimeout(150); // 막 닫힌 쪽지 뒤에 시간이 다시 가기 시작할 틈
       if (ms) await page.evaluate((add) => { const real = performance.now.bind(performance); performance.now = () => real() + add; }, ms);
       await press(page, '다 읽음');
     } else if (at === 'chunk') await page.locator('.foot-pair button').last().tap();
