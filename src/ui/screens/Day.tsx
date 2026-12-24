@@ -41,7 +41,7 @@ export function Day() {
         </>
       );
     case 'listen':
-      return <Listen key={key} pack={step.pack} kind={step.again ? 'again' : 'first'} next={step.again ? '이어 따라 말하기' : step.pack.questions?.length ? '질문' : '줄 보기'} onNext={next} onLeave={onLeave} />;
+      return <Listen key={key} pack={step.pack} kind={step.again ? 'again' : 'first'} replays={step.replays} next={step.again ? '이어 따라 말하기' : step.pack.questions?.length ? '질문' : '줄 보기'} onNext={next} onLeave={onLeave} />;
     case 'questions':
       return <Questions key={key} pack={step.pack} onDone={(picked) => send({ type: 'answers', picked })} onLeave={onLeave} />;
     case 'lines':
