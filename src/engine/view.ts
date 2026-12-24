@@ -1,11 +1,11 @@
 import type { Clock, DaySummary, DayState, Pack, ReviewScreen, Snapshot, Stage, Step, TryoutTarget } from './types.ts';
-import { FORECAST_DAYS } from './constants.ts';
+import { FORECAST_DAYS, HELD_REST_DAYS } from './constants.ts';
 import { dueAfter, isDue, nextDay } from './memory.ts';
 import { cardKey, keyOf, must, stageLabel, stepLabel } from './util.ts';
 import { current, liveTargets, ownLines } from './lesson.ts';
 import { canMore } from './session.ts';
 import { holdsOnMiss } from './grading.ts';
-import { rested, startDay, startedPacks, todayOf } from './plan.ts';
+import { cardsOn, startDay, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
 import { notebookCounts } from './notebook.ts';
 
@@ -95,7 +95,26 @@ function stageSecs(st: Stage, pack: Pack): number {
 export function dueOn(s: Snapshot, c: Clock, ahead = 0): number {
   const day = todayOf(s, c) + ahead;
   const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags);
-  return new Set(s.cards.filter((x) => (isDue(x, day) || rested(x, day)) && hasSentence(x, index)).map((x) => x.itemId)).size;
+  return new Set(cardsOn(s, day).filter((x) => isDue(x, day) && hasSentence(x, index)).map((x) => x.itemId)).size;
+}
+
+/**
+ * 앞으로 14일의 날짜별 복습 카드 수를 지금의 자료로 센다. 완료 요약의 forecast와 같은 셈이며,
+ * 하루를 마친 후의 연습이나 표현장에서 바뀐 것까지 들어간다. 밀린 카드는 내일로 센다.
+ */
+export function forecastOf(s: Snapshot, c: Clock): { day: number; count: number }[] {
+  const today = todayOf(s, c);
+  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags);
+  const counts = new Array<number>(FORECAST_DAYS).fill(0);
+  for (const card of s.cards) {
+    if (!hasSentence(card, index)) continue;
+    const back = card.status === 'suspended' && card.heldBy === 'misses' && card.s !== undefined ? (card.heldDay ?? card.lastDay ?? today) + HELD_REST_DAYS : undefined;
+    const next = card.status === 'active' ? nextDay(card) : back;
+    if (next === undefined) continue;
+    const n = Math.max(1, next - today);
+    if (n <= FORECAST_DAYS) counts[n - 1] = (counts[n - 1] ?? 0) + 1;
+  }
+  return counts.map((count, i) => ({ day: today + i + 1, count }));
 }
 
 /** 홈 화면의 오늘 요약. 하루를 시작했을 때의 계획을 그대로 읽는다 */

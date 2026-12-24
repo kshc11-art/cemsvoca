@@ -179,6 +179,8 @@ export type DayState = {
   cards: Record<string, Card>;
   /** 쓸 문장이 남지 않아 예정에 세지 않는 카드(6.4) */
   noSentence: string[];
+  /** 쓸 문장이 하나뿐인 카드와 그 문장. 그 문장이 오늘 신고되면 예정에서 뺀다 */
+  sole?: Record<string, string>;
   /** 오늘 쉬어 가게 된 표현 */
   heldToday?: string[];
   progress: Record<string, PackProgress>;

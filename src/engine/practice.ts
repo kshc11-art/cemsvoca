@@ -2,7 +2,7 @@ import type {
   Card, Clock, Filter, Grade, Item, LogEntry, PlannedScreen, PracticeEvent, PracticeState, PracticeStep, ReviewScreen, Snapshot, Status,
 } from './types.ts';
 import { dueAfter, isDue, nextDay, retrievability } from './memory.ts';
-import { blankRecord, emptyChanges, startedPacks, todayOf } from './plan.ts';
+import { blankRecord, cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
 import { buildReview } from './review.ts';
 import { holdsOnMiss, log, reviewGrade, saidOtherwise } from './grading.ts';
@@ -22,12 +22,13 @@ function plan(s: Snapshot, recent: LogEntry[], f: Filter, c: Clock): Plan {
   const rec = s.days.find((r) => r.day === today);
   const { rows, packOf } = selection(s, recent, f, today);
   const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags);
+  const cards = cardsOn(s, today);
   const queue: Card[] = [];
   const outside: string[] = [];
   const itemMap: Record<string, Item> = {};
   for (const row of rows) {
     itemMap[row.item.id] = row.item;
-    const own = s.cards.filter((k) => k.itemId === row.item.id && k.status !== 'suspended' && hasSentence(k, index));
+    const own = cards.filter((k) => k.itemId === row.item.id && k.status !== 'suspended' && hasSentence(k, index));
     // 상태나 방향으로 걸렀으면 그 카드만 묻는다
     const picked = own.filter((k) => (!f.dir?.length || f.dir.includes(k.dir)) && (!f.status?.length || f.status.includes(statusOf(k, today))));
     // 보류되었거나 쓸 문장이 없는 카드는 묻지 않는다
