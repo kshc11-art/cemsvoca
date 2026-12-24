@@ -1,5 +1,5 @@
 // 자료실에서 올라오기, 덱의 수와 하루 몫, 덱 만들기(설계서 5.17, 자료실과 덱 계획 1.8, 1.9)
-import type { AttrValue, Card, CardKey, Changes, Clock, Deck, DeckStatus, DayRecord, Item, Lang, LibEntry, Snapshot, Variant } from './types.ts';
+import type { AttrValue, Card, CardKey, Changes, Clock, Deck, DeckQuery, DeckStatus, DayRecord, Item, Lang, LibEntry, Snapshot, Variant } from './types.ts';
 import { NEW_CARDS_PER_DAY } from './constants.ts';
 import { cardsOn, emptyChanges, startedPacks, textChoice, todayOf } from './plan.ts';
 import { findForm, isZh, libKey, tonelessRead } from './libkeys.ts';
@@ -168,11 +168,24 @@ function withOthersOff(s: Snapshot, deck: Deck): Deck[] {
   return [...(s.decks ?? []).filter((d) => d.id !== deck.id && d.on && d.kind === 'words').map((d) => ({ ...d, on: false })), deck];
 }
 
+/**
+ * 낱말 덱의 조건에 빠질 것을 채운다: 대만에서 다른 말을 쓰는 행(`tw:other`)은 HSK 급수를 조건으로 한 덱에만 들어간다(5.17).
+ * 화면은 낱말 수를 셀 때와 덱을 만들 때 같은 조건을 쓰도록 이것을 거친다. makeDeck도 거친다
+ */
+export function deckQuery(q: DeckQuery): DeckQuery {
+  const hsk = Object.entries(q.attrs ?? {}).some(([name, values]) => name.startsWith('hsk') && values.length > 0);
+  const not = new Set(q.not ?? []);
+  if (hsk) not.delete('tw:other');
+  else not.add('tw:other');
+  const { not: _n, ...rest } = q;
+  return not.size ? { ...rest, not: [...not].sort() } : rest;
+}
+
 export function makeDeck(s: Snapshot, d: Omit<Deck, 'id' | 'order' | 'createdDay'>, c: Clock): Changes {
   const all = s.decks ?? [];
   let id = `dk:${c.ms.toString(36)}`;
   while (all.some((x) => x.id === id)) id += 'x';
-  const deck: Deck = { ...d, name: d.name.trim(), id, order: Math.max(-1, ...all.map((x) => x.order)) + 1, createdDay: todayOf(s, c) };
+  const deck: Deck = { ...d, ...(d.kind === 'words' && d.query ? { query: deckQuery(d.query) } : {}), name: d.name.trim(), id, order: Math.max(-1, ...all.map((x) => x.order)) + 1, createdDay: todayOf(s, c) };
   return changesOf({ decks: withOthersOff(s, deck) });
 }
 

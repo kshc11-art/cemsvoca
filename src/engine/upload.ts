@@ -222,6 +222,8 @@ export function planUpload(rec: Recognized[], tables: Table[], opts: UploadOptio
 }
 
 const BY: AttrBy[] = ['source', 'calc', 'user', 'guess', 'ai'];
+/** 속성에서 나오지 않는 토막: 시트 종류, 대만에서 다른 말 */
+const EXTRA_TAG = /^(sheet:[a-z]+|tw:other)$/;
 const KINDS: Item['kind'][] = ['word', 'expr', 'pattern'];
 
 /** 정리본 파일의 검사. 통과한 것만 저장한다 */
@@ -273,6 +275,15 @@ export function checkLibFile(file: unknown): { ok: true; file: LibFile } | { ok:
       });
       const usable = e.ex.some((x: unknown) => obj(x) && x.bad !== true);
       if (Array.isArray(e.tags) && e.tags.includes('use:deck') !== usable) err(`${w}: use:deck 토막이 예문과 맞지 않음`);
+    }
+    // 토막은 덱의 조건과 필터가 읽는다: 속성에서 나오는 토막이 빠짐없이 있고, 그 밖에는 시트 종류와 대만 표시만
+    if (Array.isArray(e.tags) && e.tags.every(str) && obj(e.attrs) && Object.values(e.attrs).every(str) && Array.isArray(e.ex) && KINDS.includes(e.kind as Item['kind'])) {
+      const labels = obj(file.attrs) ? file.attrs : {};
+      const colBy = Object.fromEntries(Object.keys(e.attrs).map((name) => [name, obj(labels[name]) && labels[name].src ? 'source' : 'guess'])) as Record<string, AttrBy>;
+      const want = new Set(tagsOf(e as unknown as LibEntry, colBy));
+      const have = new Set(e.tags as string[]);
+      for (const t of want) if (!have.has(t)) err(`${w}: 토막 빠짐 ${t}`);
+      for (const t of have) if (!want.has(t) && !EXTRA_TAG.test(t)) err(`${w}: 모르는 토막 ${t}`);
     }
   });
   return errors.length ? { ok: false, errors } : { ok: true, file: file as unknown as LibFile };

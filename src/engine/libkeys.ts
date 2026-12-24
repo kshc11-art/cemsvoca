@@ -63,8 +63,10 @@ export function findForm(lang: Lang, lemma: string, text: string): Range[] | nul
     const at = text.normalize('NFC').indexOf(key);
     return at < 0 ? null : [[at, at + key.length]];
   }
+  // 글자 아닌 것이 든 기본형(24/7, 9-to-5)은 낱말로 나누지 않고 그대로 찾는다
+  if (/[^a-z' -]/.test(key)) return exact(key, text);
   const want = key.split(' ').flatMap((part) => tokens(part).map((t) => t.text));
-  if (!want.length) return null;
+  if (!want.length) return exact(key, text);
   const toks = tokens(text);
   const first = enForms(want[0]!);
   const last = want.length > 1 ? enForms(want.at(-1)!) : first;
@@ -74,6 +76,18 @@ export function findForm(lang: Lang, lemma: string, text: string): Range[] | nul
     if (!rest) continue;
     const end = toks[i + want.length - 1]!;
     return [[toks[i]!.at, end.at + end.text.length]];
+  }
+  return null;
+}
+
+/** 기본형 그대로의 자리(대소문자 구분 없음). 앞뒤가 글자나 숫자면 다른 말의 일부다 */
+function exact(key: string, text: string): Range[] | null {
+  const low = text.toLowerCase().replace(/[\u2018\u2019]/g, "'");
+  const edge = /[\p{L}\p{N}]/u;
+  for (let at = low.indexOf(key); at >= 0; at = low.indexOf(key, at + 1)) {
+    const before = at > 0 ? low[at - 1]! : ' ';
+    const after = low[at + key.length] ?? ' ';
+    if (!edge.test(before) && !edge.test(after)) return [[at, at + key.length]];
   }
   return null;
 }

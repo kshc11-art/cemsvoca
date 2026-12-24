@@ -138,6 +138,13 @@ const file = (): LibFile => ({
 
 test('정리본 검사: 바른 파일은 통과하고 틀린 파일은 사유가 나온다', () => {
   assert.equal(checkLibFile(file()).ok, true);
+  const extra = file();
+  extra.entries[0]!.tags.push('sheet:word', 'tw:other');
+  assert.equal(checkLibFile(extra).ok, true, '시트 종류와 대만 표시는 더할 수 있다');
+  const listed = file();
+  listed.attrs.cefr!.src = '공개 목록';
+  delete listed.entries[0]!.by;
+  assert.equal(checkLibFile(listed).ok, true, '값마다의 출처가 없으면 속성의 출처 이름이 있는 열은 확인된 값이다');
   const broken: [string, (f: any) => void][] = [
     ['format', (f) => { f.format = 'cems-lib-2'; }],
     ['lang', (f) => { f.lang = 'fr'; }],
@@ -149,6 +156,9 @@ test('정리본 검사: 바른 파일은 통과하고 틀린 파일은 사유가
     ['use:deck', (f) => { f.entries[0].ex = []; }],
     ['kind', (f) => { f.entries[0].kind = 'idiom'; }],
     ['lang이 파일과 다름', (f) => { f.entries[0].lang = 'zh-TW'; }],
+    ['모르는 토막', (f) => { f.entries[0].tags.push('level:easy'); }],
+    ['토막 빠짐', (f) => { f.entries[0].tags = f.entries[0].tags.filter((t: string) => t !== 'cefr!:A1'); }],
+    ['모르는 토막', (f) => { f.entries[0].by = {}; }],
   ];
   for (const [why, mutate] of broken) {
     const f = file();

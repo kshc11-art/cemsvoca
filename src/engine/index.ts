@@ -16,7 +16,7 @@ export { notebook, markItem, addToReview, holdItem, resumeItem, peekItem, status
 export { applyToDay, applyToPractice } from './outside.ts';
 export { practicePreview, startPractice, practiceStep, practiceDispatch } from './practice.ts';
 export { checkOf } from './deckday.ts';
-export { WORDS, promote, nextUnseen, deckStatus, makeDeck, setDeck, adopt, wordsDeck } from './decks.ts';
+export { WORDS, promote, nextUnseen, deckStatus, deckQuery, makeDeck, setDeck, adopt, wordsDeck } from './decks.ts';
 export { libKey, libId, tagsOf, matchTags, findForm, tonelessRead, isSure } from './libkeys.ts';
 export { recognize, planUpload, checkLibFile, sumOf } from './upload.ts';
 export { attrsOf } from './notebook.ts';

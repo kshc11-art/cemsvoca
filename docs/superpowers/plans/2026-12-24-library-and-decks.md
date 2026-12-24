@@ -226,13 +226,14 @@ attrsOf(item: Item, mark?: Mark): Record<string, AttrValue>;      // 묶음의 �
 저장 층이 지킬 것
 
 - `known(lang)`은 행마다 `sum`과 `upload`를 함께 준다. `save(plan)`은 `plan.entries`를 넣고 `plan.removed`를 지운다. 올린 파일의 id는 `up:<언어>:<파일 이름>`이다.
-- 정리본의 행은 속성 값마다 `by`를 가져야 한다(없는 값은 올라올 때 추정으로 본다). `tags`는 `tagsOf`의 규칙으로 만들고 `sheet:<종류>`와 `tw:other`를 더한다. 여러 값인 속성(`list`)은 `toefl|awl`처럼 `|`로 잇는다. 예문에 `at`을 주면 엔진이 자리를 찾지 않는다.
+- 정리본의 행은 속성 값마다 `by`를 가져야 한다(없는 값은 올라올 때 추정으로 본다). `tags`는 `tagsOf`의 규칙으로 만들고 `sheet:<종류>`와 `tw:other`를 더한다. 여러 값인 속성(`list`)은 `toefl|awl`처럼 `|`로 잇는다. 예문에 `at`을 주면 엔진이 자리를 찾지 않는다. `checkLibFile`은 속성에서 나오는 토막이 하나라도 빠졌거나 그 밖의 토막(`sheet:<종류>`, `tw:other` 제외)이 있으면 거절한다. 값마다의 `by`가 없는 속성은 `LibFile.attrs`의 그 속성에 출처 이름(`src`)이 있으면 확인된 값으로 본다.
 - `members`는 `use:deck` 토막이 있는 행만 돌려주고, 조건에는 맞지만 그 토막이 없는 수를 `noExample`로 준다.
 
 - 덱의 순서는 저장 층이 정한다: `priority`는 P1, P2, P3, 없음의 순서 다음 `z` 큰 순 다음 `n`. 급수 속성 이름이면 값의 순서(LibFile.attrs의 `values`) 다음 `z`. `file`은 올린 순서와 `n`.
 
 화면의 접착(`src/ui/app.ts`)
 
+- 낱말 덱의 조건은 `deckQuery(q)`를 거친다: 대만에서 다른 말을 쓰는 행(`tw:other`)을 HSK 급수 조건이 없는 덱에서 뺀다. `makeDeck`이 스스로 거치므로 덱에는 언제나 들어가고, 화면은 덱을 만들기 전에 낱말 수를 셀 때(`facets`, `members`)도 같은 함수를 거쳐야 수가 맞는다.
 - 하루를 시작하기 전과 홈을 그리기 전에, 켜진 낱말 덱(`wordsDeck(s)`)에 대해 `members(deck)` → `nextUnseen(s, deck, m, WORDS.feed)` → `entries(ids)`를 `Snapshot.feed[deck.id]`에, `deckStatus`의 `total`과 `unseen`을 `Snapshot.counts[deck.id]`에 싣는다. `Snapshot.uploads`도 싣는다.
 
 ## 4. 작업

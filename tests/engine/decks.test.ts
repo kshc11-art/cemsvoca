@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, Deck, LibEntry } from '../../src/engine/index.ts';
-import { adopt, cardKey, checkOf, deckStatus, dispatch, homeSummary, makeDeck, nextUnseen, notebook, promote, setDeck, startDay, tagsOf } from '../../src/engine/index.ts';
+import { adopt, cardKey, checkOf, deckQuery, deckStatus, dispatch, homeSummary, makeDeck, nextUnseen, notebook, promote, setDeck, startDay, tagsOf } from '../../src/engine/index.ts';
 import { WORDS, quotaOf } from '../../src/engine/decks.ts';
 import { ace, at, beginner, builtin, cardOf, rng, runDay, save, world, type World } from './helpers.ts';
 
@@ -221,6 +221,15 @@ test('덱 만들기와 켜기: 낱말 덱은 하나만 켜지고, 글·대화 �
   }
   assert.deepEqual(names, ['회화 앞', '회화 뒤', '회화 앞', '회화 뒤']);
   assert.ok(ids.slice(0, 2).includes(packs[0]!) && ids.slice(2).includes(packs[1]!) && ids.slice(0, 2).includes(packs[2]!));
+});
+
+test('대만에서 다른 말을 쓰는 행은 HSK 급수를 조건으로 한 덱에만 들어간다', () => {
+  assert.deepEqual(deckQuery({ lang: 'zh-TW', attrs: { tocfl: ['L1'] } }), { lang: 'zh-TW', attrs: { tocfl: ['L1'] }, not: ['tw:other'] });
+  assert.deepEqual(deckQuery({ lang: 'zh-TW', attrs: { hsk2021: ['4'] }, not: ['tw:other'] }), { lang: 'zh-TW', attrs: { hsk2021: ['4'] } });
+  assert.deepEqual(deckQuery({ lang: 'zh-TW', attrs: { hsk: [] } }).not, ['tw:other']);
+  const w = world([]);
+  save(w, makeDeck(w.s, { name: '대만 회화', kind: 'words', on: true, query: { lang: 'zh-TW', attrs: { priority: ['P1'] } } }, at(DAY)));
+  assert.deepEqual(w.s.decks![0]!.query!.not, ['tw:other'], '덱을 만드는 곳이 잊어도 엔진이 넣는다');
 });
 
 test('검색에서 복습에 넣기: 올라오고 후보가 된다. 쓸 예문이 없으면 항목만', () => {

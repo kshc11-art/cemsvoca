@@ -34,6 +34,11 @@ test('예문 속 자리: 낱말 경계를 지키고 못 찾으면 null', () => {
   assert.deepEqual(findForm('en', 'give up', 'He gave nothing but she gives up easily.'), [[24, 32]]);
   assert.deepEqual(findForm('zh-TW', '還是', '要大杯還是小杯？'), [[3, 5]]);
   assert.equal(findForm('zh-TW', '還是', '要大杯。'), null);
+  // 글자 아닌 것이 든 기본형은 그대로 찾되 다른 말의 일부는 아니다
+  assert.deepEqual(findForm('en', '24/7', 'The shop is open 24/7 now.'), [[17, 21]]);
+  assert.equal(findForm('en', '24/7', 'Call 124/75 instead.'), null);
+  assert.deepEqual(findForm('en', '9-to-5', 'She left her 9-to-5 job.'), [[13, 19]]);
+  assert.equal(usableExample('en', '24/7', 'The shop is open 24/7 now.'), 'ok');
 });
 
 test('틀: 기본형의 자리만 다른 문장은 같은 틀', () => {
