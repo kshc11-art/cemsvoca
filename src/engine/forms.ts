@@ -95,7 +95,8 @@ export function posHint(text: string, at: number): 'n' | 'v' | null {
   const w = toks[i]!.text.toLowerCase();
   const joined = i > 0 && !/[.!?:;,()"\u201c\u201d]/.test(text.slice(toks[i - 1]!.end, toks[i]!.at));
   const before = joined ? toks[i - 1]!.text.toLowerCase().replace('\u2019', "'") : '';
-  if (BEFORE_NOUN.has(before)) return /(ing|ed)$/.test(w) ? null : 'n';
+  // 분사는 명사 앞에 오므로 모름이다(a leaked letter, of frozen peas)
+  if (BEFORE_NOUN.has(before)) return /(ing|ed)$/.test(w) || (IRREGULAR[w] && /(en|wn|rn|ught)$/.test(w)) ? null : 'n';
   if (/[^e]ed$/.test(w)) return 'v';
   // 제목의 From Farm to Freezer
   if (before === 'to' && /^[A-Z]/.test(toks[i]!.text)) return null;

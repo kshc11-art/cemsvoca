@@ -1,4 +1,4 @@
-import type { CardKey, Pack, PackProgress, Stage } from './types.ts';
+import type { Card, CardKey, Changes, Item, Mark, Pack, PackProgress, Stage } from './types.ts';
 
 /** 엔진이 스스로 만든 상태에서 꺼내는 값. 없으면 상태가 깨진 것이다 */
 export function must<T>(v: T | undefined | null): T {
@@ -8,7 +8,45 @@ export function must<T>(v: T | undefined | null): T {
 
 export const cardKey = (k: CardKey): string => `${k.itemId}|${k.dir}`;
 export const keyOf = (itemId: string, dir: CardKey['dir']): string => `${itemId}|${dir}`;
+/** 북마크나 메모가 있는 항목 */
+export const notedIn = (marks: Mark[]): string[] => marks.filter((m) => m.star || m.note).map((m) => m.itemId);
 export const lineRef = (packId: string, lineId: string): string => `${packId}/${lineId}`;
+
+/** 다른 항목으로 합쳐진 항목이 가리키는 곳. 스스로를 가리키는 것(잘못된 기록)은 합쳐지지 않은 것으로 읽는다 */
+export const aliasId = (it: Pick<Item, 'id' | 'aliasOf'> | undefined): string | undefined => (it?.aliasOf && it.aliasOf !== it.id ? it.aliasOf : undefined);
+
+/** 글이나 대화의 줄에서 뜻을 찾아봐 생긴 카드인지. 덱의 낱말 확인과 '복습에 넣기'가 만든 것(pinned, 문장이 예문 `v:`)은 아니다 */
+export const fromText = (card: Pick<Card, 'pinned' | 'srcRef'>): boolean => card.pinned !== true && card.srcRef !== undefined && !card.srcRef.startsWith('v:');
+
+/**
+ * 복습한 카드(s가 있음)는 되살릴 수 없는 기록이다(10장). 지워도 되는 때는 같은 변경이 그 기억을 다른 카드로 옮길 때뿐이다:
+ * carried에 적혀 있고, 옮겨 갈 카드가 이 변경에 기억과 함께 들어 있거나 이미 기억을 가진 채 저장되어 있으며, 그 복습 횟수가 지우는 카드보다 적지 않다.
+ * 그렇지 않은 지움은 removedCards에서 빼고, 기억 있는 카드를 기억 없는 카드로 덮는 것은 cards에서 빼고(카드는 남는다) 그 열쇠를 돌려준다. 저장 층과 화면의 사본, 엔진이 모두 이것을 거친다
+ */
+export function guardRemovals(stored: (key: string) => Card | undefined, ch: Pick<Changes, 'cards' | 'removedCards' | 'carried'>): string[] {
+  const struck: string[] = [];
+  const gone = new Set(ch.removedCards.map(cardKey));
+  const coming = new Map(ch.cards.map((c) => [cardKey(c), c]));
+  const ok = (k: CardKey): boolean => {
+    if (stored(cardKey(k))?.s === undefined && coming.get(cardKey(k))?.s === undefined) return true;
+    // 같은 열쇠를 넣으면서 지우는 변경은 저장 순서에 따라 카드를 잃는다
+    if (coming.has(cardKey(k))) return false;
+    const to = ch.carried?.find((x) => cardKey(x.from) === cardKey(k))?.to;
+    if (!to) return false;
+    const target = coming.get(cardKey(to)) ?? (gone.has(cardKey(to)) ? undefined : stored(cardKey(to)));
+    // 이어받는 쪽이 복습을 덜 했으면 기억을 잃는 것이다
+    return target?.s !== undefined && target.reps >= (stored(cardKey(k))?.reps ?? 0);
+  };
+  const kept = ch.removedCards.filter((k) => ok(k) || (struck.push(cardKey(k)), false));
+  if (struck.length) ch.removedCards = kept;
+  // 기억이 있는 카드를 기억 없는 카드로 덮는 것도 같은 잃음이다(하루가 싣지 않은 카드 위에 새 후보를 쓰는 일)
+  const blank = ch.cards.filter((c) => c.s === undefined && stored(cardKey(c))?.s !== undefined);
+  if (blank.length) {
+    ch.cards = ch.cards.filter((c) => !blank.includes(c));
+    struck.push(...blank.map(cardKey));
+  }
+  return struck;
+}
 
 /** 과정: 언어와 묶음 종류의 조합 */
 export const courseOf = (p: Pick<Pack, 'lang' | 'kind'>): string => `${p.lang}.${p.kind}`;

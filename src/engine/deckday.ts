@@ -3,7 +3,7 @@ import type { CheckStep, Clock, DayEvent, DayState } from './types.ts';
 import { libCandidate, naturalDir, promote } from './decks.ts';
 import { putCard } from './grading.ts';
 import { variantSentence } from './sentences.ts';
-import { must } from './util.ts';
+import { keyOf, must } from './util.ts';
 
 /** 낱말 확인을 이어 갈지: 확인할 낱말이 있고, 기다리는 후보가 하루 몫의 2배가 안 되고, 시간이 남았을 때 */
 export function checkOpen(d: DayState): boolean {
@@ -34,7 +34,8 @@ export function checkEvent(d: DayState, e: DayEvent, _c: Clock): boolean {
   (d.changes.variants ??= []).push(...variants);
   // 열쇠, 읽기, 뜻이 같은 다른 행은 이 낱말로 합쳐 함께 만난 것이 된다
   for (const twin of k.twins?.[entry.id] ?? []) d.changes.items.push({ ...promote(twin, k.src, d.day).item, aliasOf: item.id });
-  if (!e.known) {
+  // 이 낱말의 카드가 이미 저장되어 있으면(하루가 싣지 않은 것) 새로 쓰지 않는다
+  if (!e.known && !d.elsewhere?.includes(keyOf(item.id, k.deck.dir ?? naturalDir(entry.lang)))) {
     putCard(d, libCandidate(item.id, k.deck.dir ?? naturalDir(entry.lang), d.day, must(variants[0]).id));
     d.tally.added++;
     k.pending++;

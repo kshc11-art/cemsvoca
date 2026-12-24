@@ -103,11 +103,15 @@ const within = (inner: Range[], outer: Range[]) => inner.every((x) => outer.some
 /** 영어 항목: 묶음의 것과 올라온 것. 열쇠 → 항목들 */
 function englishItems(s: Snapshot, pack?: Pack): Map<string, Item[]> {
   const out = new Map<string, Item[]>();
+  const seen = new Set<string>();
   const add = (it: Item, lang: Lang) => {
-    if (lang !== 'en' || it.aliasOf || it.name || it.kind === 'pattern') return;
+    if (lang !== 'en' || (it.aliasOf && it.aliasOf !== it.id) || it.name || it.kind === 'pattern') return;
+    if (seen.has(it.id)) return;
+    seen.add(it.id);
     const k = libKey('en', it.lemma);
-    const list = out.get(k) ?? [];
-    if (!list.some((x) => x.id === it.id)) out.set(k, [...list, it]);
+    const list = out.get(k);
+    if (list) list.push(it);
+    else out.set(k, [it]);
   };
   const started = startedPacks(s);
   for (const p of s.packs) if (started.has(p.id) || p.id === pack?.id) for (const it of p.items) add(it, p.lang);
@@ -195,8 +199,11 @@ export function lookup(pack: Pack, line: number, at: number, s: Snapshot, lib: L
   const text = pack.lines[line]!.text;
   const here: Range[] = [head.r];
   const all: Sense[] = [];
+  const cardOf = new Map(s.cards.filter((k) => k.dir === 'read').map((k) => [k.itemId, k]));
   const push = (x: Sense) => {
-    if (!all.some((y) => y.lemma === x.lemma && y.ko === x.ko && y.kind === x.kind)) all.push(x);
+    if (all.some((y) => (y.lemma === x.lemma && y.ko === x.ko && y.kind === x.kind) || (x.itemId !== undefined && y.itemId === x.itemId && y.r.join() === x.r.join()))) return;
+    const card = x.itemId === undefined ? undefined : cardOf.get(x.itemId);
+    all.push(card ? { ...x, card } : x);
   };
   const mine = englishItems(s, pack);
   // 1. 이 줄에 이미 걸린 것(넣을 때 찾은 표현, 전에 누른 것)
@@ -214,7 +221,10 @@ export function lookup(pack: Pack, line: number, at: number, s: Snapshot, lib: L
   // 3. 자료실
   for (const k of cands) {
     for (const e of lib.filter((x) => x.key === k.key && (x.kind === 'word') === (k.kind === 'word') && (x.kind === 'word' || phraseFits(text, k.r, x))).sort((a, b) => (a.sense ?? 1) - (b.sense ?? 1))) {
-      push({ from: 'library', lemma: e.lemma, ko: e.ko, kind: e.kind, r: k.r, entry: e });
+      // 이미 올라온 행은 내 것이다: 같은 항목을 두 번 올리지 않는다
+      const own = defs.get(e.id);
+      if (own) push({ from: 'mine', lemma: own.lemma, ko: own.ko, kind: own.kind, r: k.r, itemId: own.id, item: own });
+      else push({ from: 'library', lemma: e.lemma, ko: e.ko, kind: e.kind, r: k.r, entry: e });
     }
   }
   // 4. 사전, 5. 바탕말의 사전 뜻

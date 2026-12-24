@@ -1,7 +1,7 @@
 // 저장의 창구(설계서 6.4, 6.6, 6.7). 규칙은 엔진이 정하고 여기서는 받은 값을 그대로 넣고 꺼낸다.
 // 저장소의 문제는 StoreError로 던지고, 파일의 문제(틀린 묶음, 틀린 백업)는 값으로 돌려준다.
-import { studyDay, ymd } from '../engine/index.ts';
-import type { Changes, Clock, DayState, LogEntry, Pack, PracticeState, Settings, Snapshot, Upload } from '../engine/index.ts';
+import { cardKey, guardRemovals, studyDay, ymd } from '../engine/index.ts';
+import type { Card, Changes, Clock, DayState, LogEntry, Pack, PracticeState, Settings, Snapshot, Upload } from '../engine/index.ts';
 import { ALL, ask, LONG_WORK_MS, StoreError, transact, type StoreName } from './db.ts';
 import { itemOf, packsIn, putChecked, putNewer, type ImportResult, type ItemRow } from './packs.ts';
 import { pack, unpack, type BackupError, type Rows } from './backup.ts';
@@ -36,8 +36,16 @@ async function readRev(tx: IDBTransaction): Promise<number> {
 
 async function putChanges(tx: IDBTransaction, changes: Changes): Promise<void> {
   const put = (name: StoreName, rows: object[]) => rows.forEach((row) => tx.objectStore(name).put(row));
-  put('cards', changes.cards);
-  for (const { itemId, dir } of changes.removedCards) tx.objectStore('cards').delete([itemId, dir]);
+  // 복습한 카드는 그 기억을 이어받는 카드가 같은 변경에 있을 때만 지운다(DESIGN 10장). 막힌 것은 남기고 알린다
+  const stored = new Map<string, Card | undefined>();
+  for (const k of changes.removedCards) stored.set(cardKey(k), await ask<Card | undefined>(tx.objectStore('cards').get([k.itemId, k.dir])));
+  for (const k of changes.cards) if (k.s === undefined) stored.set(cardKey(k), await ask<Card | undefined>(tx.objectStore('cards').get([k.itemId, k.dir])));
+  for (const k of changes.carried ?? []) if (!stored.has(cardKey(k.to))) stored.set(cardKey(k.to), await ask<Card | undefined>(tx.objectStore('cards').get([k.to.itemId, k.to.dir])));
+  const safe = { cards: changes.cards, removedCards: changes.removedCards, carried: changes.carried };
+  const struck = guardRemovals((key) => stored.get(key), safe);
+  if (struck.length) console.error('복습한 카드를 지우려는 변경을 막음', struck);
+  put('cards', safe.cards);
+  for (const { itemId, dir } of safe.removedCards) tx.objectStore('cards').delete([itemId, dir]);
   put('progress', changes.progress);
   if (changes.day) put('days', [changes.day]);
   put('flags', changes.flags);
@@ -48,6 +56,9 @@ async function putChanges(tx: IDBTransaction, changes: Changes): Promise<void> {
   // 붙여 넣은 글. 뜻을 선택할 때마다 그 글의 묶음이 통째로 다시 온다
   put('packs', changes.packs ?? []);
   for (const id of changes.removedPacks ?? []) tx.objectStore('packs').delete(id);
+  // 읽다가 올라왔다 거둔 자료실의 행
+  for (const id of changes.removedItems ?? []) tx.objectStore('items').delete(id);
+  for (const id of changes.removedVariants ?? []) tx.objectStore('variants').delete(id);
   for (const item of changes.items ?? []) {
     const old = await ask<ItemRow | undefined>(tx.objectStore('items').get(item.id));
     put('items', [{ ...item, lang: item.lang ?? old?.lang }]);

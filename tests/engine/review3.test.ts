@@ -118,7 +118,7 @@ test('2. 합칠 때 대화 쪽이 기억 없는 후보이면 낱말 쪽의 기�
   const packs = builtin();
   const item = packs[0]!.items.find((it) => it.kind === 'word' && packs[0]!.items.filter((x) => x.lemma === it.lemma).length === 1)!;
   const w = world(packs);
-  save(w, adopt(w.s, zh(item.lemma, 0, { read: item.read }), at(DAY - 9)));
+  save(w, adopt(w.s, zh(item.lemma, 0, { read: item.read, ko: item.ko }), at(DAY - 9)));
   w.s.cards = w.s.cards.map((c) => ({ ...c, status: 'active', s: 57, d: 3, dueDay: DAY + 40, lastDay: DAY - 3, reps: 3 }));
   runDay(w, DAY, ace);
   // 대화에서 그 낱말의 뜻을 열어 대화 쪽에 후보가 생김
@@ -133,7 +133,7 @@ test('3. 합쳐진 낱말의 북마크와 메모가 따라가고, 지난 복습�
   const item = packs[0]!.items.find((it) => it.kind === 'word' && packs[0]!.items.filter((x) => x.lemma === it.lemma).length === 1)!;
   const libId = `zh:${item.lemma}:uw1`;
   const w = world(packs);
-  save(w, adopt(w.s, zh(item.lemma, 0, { read: item.read }), at(DAY - 9)));
+  save(w, adopt(w.s, zh(item.lemma, 0, { read: item.read, ko: item.ko }), at(DAY - 9)));
   save(w, markItem(w.s, libId, { star: true, note: '내 메모' }, at(DAY - 9)));
   w.s.cards = w.s.cards.map((c) => ({ ...c, status: 'active', s: 14, d: 3, dueDay: DAY + 10, lastDay: DAY - 4, reps: 2 }));
   const entry = (day: number, s: number): LogEntry => ({ id: `${day}:1:1`, ts: day, day, ymd: 0, tz: 540, itemId: libId, dir: 'listen', kind: 'word', src: 'review', grade: 3, changed: true, first: false, sAfter: s, dAfter: 3, dueDayAfter: day + 3, app: 'x', params: 'x' });
@@ -232,7 +232,7 @@ test('가벼움: 합쳐져 쉬어 가는 낱말도 덱으로 좁힌 표현장에
   const w = world(packs);
   const d0 = deck(w, '중국어', 'zh-TW', DAY - 9);
   w.s.decks = w.s.decks!.map((d) => ({ ...d, on: false }));
-  save(w, adopt(w.s, zh(item.lemma, 0, { read: item.read }), at(DAY - 9)));
+  save(w, adopt(w.s, zh(item.lemma, 0, { read: item.read, ko: item.ko }), at(DAY - 9)));
   w.s.cards = w.s.cards.map((c) => ({ ...c, status: 'suspended', heldBy: 'misses', heldDay: DAY, s: 2, d: 7, dueDay: DAY + 1, lastDay: DAY, reps: 5, lapses: 4 }));
   runDay(w, DAY, ace);
   save(w, startDay(w.s, at(DAY + 1)).changes);

@@ -46,6 +46,16 @@ export function world(packs: Pack[], minutes: 10 | 20 | 30 = 20): World {
 export function save(w: World, ch: Changes): void {
   const s = w.s;
   const cards = new Map(s.cards.map((c) => [cardKey(c), c]));
+  // 복습한 카드(s가 있음)는 그 기억을 이어받는 카드가 같은 변경에 있을 때만 지울 수 있다. 엔진의 guardRemovals와 따로 쓴 검사다
+  for (const k of ch.removedCards) {
+    const old = cards.get(cardKey(k));
+    if (old?.s === undefined) continue;
+    const to = ch.carried?.find((x) => cardKey(x.from) === cardKey(k))?.to;
+    const heir = to && (ch.cards.find((c) => cardKey(c) === cardKey(to)) ?? cards.get(cardKey(to)));
+    if (!heir || heir.s === undefined || heir.reps < old.reps || ch.cards.some((c) => cardKey(c) === cardKey(k))) throw new Error(`복습한 카드를 잃는 변경: ${cardKey(k)}`);
+  }
+  // 기억이 있는 카드를 기억 없는 카드로 덮는 것도 같은 잃음이다
+  for (const c of ch.cards) if (c.s === undefined && cards.get(cardKey(c))?.s !== undefined) throw new Error(`복습한 카드를 빈 카드로 덮는 변경: ${cardKey(c)}`);
   for (const c of ch.cards) cards.set(cardKey(c), c);
   for (const k of ch.removedCards) cards.delete(cardKey(k));
   s.cards = [...cards.values()];
@@ -66,6 +76,8 @@ export function save(w: World, ch: Changes): void {
   };
   s.items = byId(s.items, ch.items);
   s.variants = byId(s.variants, ch.variants);
+  if (ch.removedItems) s.items = s.items.filter((it) => !ch.removedItems!.includes(it.id));
+  if (ch.removedVariants) s.variants = s.variants.filter((v) => !ch.removedVariants!.includes(v.id));
   if (ch.packs) s.packs = byId(s.packs, structuredClone(ch.packs));
   if (ch.removedPacks) s.packs = s.packs.filter((p) => !ch.removedPacks!.includes(p.id));
   if (ch.decks) s.decks = byId(s.decks ?? [], ch.decks);
@@ -122,6 +134,7 @@ export function runDay(w: World, day: number, learner: Learner, o: { roundTrip?:
     }
     const step = stepOf(d);
     steps.push(step);
+    if (d.struck?.length) throw new Error(`복습한 카드를 지우려다 막힘: ${d.struck}`);
     if (step.kind === 'done') return { d, steps, refs, reviewSecsAtLastScreenStart: lastStart, reads };
     if (step.kind === 'review') {
       refs.push(step.screen.sentence.ref);
