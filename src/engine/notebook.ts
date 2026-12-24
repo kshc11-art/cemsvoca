@@ -13,8 +13,9 @@ const NOTE_MAX = 200;
 /** 카드 하나의 상태(5.16) */
 export function statusOf(card: Card | undefined, today: number, usable = true): Status {
   if (!card) return 'none';
-  // 쓸 문장이 남지 않은 카드는 저장된 상태와 관계없이 보류로 보인다(6.4)
-  if (card.status === 'suspended' || !usable) return 'held';
+  // 쓸 문장이 남지 않은 카드는 저장된 상태와 관계없이 그렇게 보인다. 보류를 풀어도 물을 것이 없다
+  if (!usable) return 'empty';
+  if (card.status === 'suspended') return 'held';
   if (card.status === 'candidate') return 'waiting';
   if (isDue(card, today)) return 'due';
   const s = card.s ?? 0;
@@ -23,7 +24,7 @@ export function statusOf(card: Card | undefined, today: number, usable = true): 
 }
 
 // 대표 상태: 손이 먼저 가야 하는 것부터
-const RANK: Status[] = ['due', 'weak', 'waiting', 'learning', 'stable', 'held', 'none'];
+const RANK: Status[] = ['due', 'weak', 'waiting', 'learning', 'stable', 'held', 'empty', 'none'];
 
 /** 성조와 띄어쓰기 없이도 찾게 한다. ü는 u로도 v로도 찾는다 */
 export function fold(text: string): string {
@@ -240,6 +241,11 @@ export function resumeItem(s: Snapshot, itemId: string, c: Clock): Changes {
     return k.s === undefined ? { ...rest, status: 'candidate', priority: 2, evidenceAt: [today], lapses: 0 } : { ...rest, status: 'active', lapses: 0, dueDay: today + 1 };
   });
   return changesOf({ cards });
+}
+
+/** 문장 제외를 되돌림: 그 문장이 유일하던 카드는 저장된 상태 그대로 돌아온다 */
+export function unflag(s: Snapshot, sentenceRef: string): Changes {
+  return changesOf({ flags: s.flags.filter((f) => f.sentenceRef === sentenceRef && !f.resolved).map((f) => ({ ...f, resolved: true })) });
 }
 
 /** 표현장에서 뜻을 봄: 오늘 기한인 카드에만 남긴다. 그날의 '알았음'은 2로 계산된다 */

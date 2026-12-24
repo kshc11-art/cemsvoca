@@ -3,6 +3,7 @@ import type { AttrValue, Card, CardKey, Changes, Clock, Deck, DeckQuery, DeckSta
 import { NEW_CARDS_PER_DAY } from './constants.ts';
 import { cardsOn, emptyChanges, startedPacks, textChoice, todayOf } from './plan.ts';
 import { findForm, isZh, libKey, tonelessRead } from './libkeys.ts';
+import { buildIndex, hasSentence } from './sentences.ts';
 import { cardKey } from './util.ts';
 
 /** 낱말 덱이 켜진 날의 배분과 어림값(계획 1.9) */
@@ -77,15 +78,17 @@ export function nextUnseen(s: Snapshot, deck: Deck, m: Members, n: number): stri
   return out;
 }
 
-type Tally = { known: number; waiting: number; cards: number; held: number };
+type Tally = { known: number; waiting: number; cards: number; held: number; empty: number };
 
-function tallyOf(items: Item[], cards: Card[]): Tally {
+function tallyOf(s: Snapshot, items: Item[], cards: Card[]): Tally {
+  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags, s.items);
   const by = new Map<string, Card[]>();
   for (const c of cards) by.set(c.itemId, [...(by.get(c.itemId) ?? []), c]);
-  const t: Tally = { known: 0, waiting: 0, cards: 0, held: 0 };
+  const t: Tally = { known: 0, waiting: 0, cards: 0, held: 0, empty: 0 };
   for (const it of items) {
     const own = by.get(it.aliasOf ?? it.id) ?? [];
     if (!own.length) t.known++;
+    else if (!own.some((c) => hasSentence(c, index))) t.empty++;
     else if (own.some((c) => c.status === 'active')) t.cards++;
     else if (own.some((c) => c.status === 'candidate')) t.waiting++;
     else t.held++;
@@ -95,13 +98,14 @@ function tallyOf(items: Item[], cards: Card[]): Tally {
 
 /** 확인한 낱말 가운데 몰랐던 비율. 확인이 30개가 되기 전에는 1로 본다 */
 const rateOf = (t: Tally): number => {
-  const checked = t.known + t.waiting + t.cards + t.held;
-  return checked >= WORDS.rateSample ? (t.waiting + t.cards + t.held) / checked : 1;
+  const missed = t.waiting + t.cards + t.held + t.empty;
+  const checked = t.known + missed;
+  return checked >= WORDS.rateSample ? missed / checked : 1;
 };
 
 /** 한 언어의 자료실 항목 전체로 본 수(하루를 시작할 때 쓴다. 덱의 정확한 수는 deckStatus) */
 export function libTally(s: Snapshot, lang: Lang): Tally & { rate: number } {
-  const t = tallyOf(s.items.filter((it) => isLib(it) && it.lang !== undefined && isZh(it.lang) === isZh(lang)), s.cards);
+  const t = tallyOf(s, s.items.filter((it) => isLib(it) && it.lang !== undefined && isZh(it.lang) === isZh(lang)), s.cards);
   return { ...t, rate: rateOf(t) };
 }
 
@@ -162,13 +166,13 @@ export function deckStatus(s: Snapshot, deck: Deck, m: Members & { noExample: nu
     else unseen++;
   });
   // 쉬어 가던 카드가 돌아올 날이 되었으면 복습 중으로 센다(5.9)
-  const t = tallyOf(own, cardsOn(s, today));
+  const t = tallyOf(s, own, cardsOn(s, today));
   const reviewSecs = deckReviewSecs(s, textChoice(s).course !== null);
   const rate = rateOf(t);
   const remain = t.waiting + unseen * rate;
   const finishDay = finishOf(s, deck, remain, today, reviewSecs);
   return {
-    total: m.ids.length, unseen, known: t.known + met, waiting: t.waiting, cards: t.cards, held: t.held, noExample: m.noExample,
+    total: m.ids.length, unseen, known: t.known + met, waiting: t.waiting, cards: t.cards, held: t.held, empty: t.empty, noExample: m.noExample,
     quota: quotaOf({ waiting: t.waiting, unseen, rate, targetDay: deck.targetDay, today, reviewSecs }),
     reviewSecs, finishDay: remain <= 0 ? null : finishDay,
     lateDays: lateOf(deck, remain, finishDay),

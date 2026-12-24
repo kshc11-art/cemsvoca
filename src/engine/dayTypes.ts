@@ -239,7 +239,8 @@ export type DayCheck = {
 
 // ── 표현장과 연습(5.16) ──────────────────────────────────
 
-export type Status = 'due' | 'waiting' | 'weak' | 'learning' | 'stable' | 'held' | 'none';
+/** held: 보류. empty: 문장을 제외했거나 자료에서 빠져 쓸 문장이 없음. 저장된 카드는 그대로이고 문장이 생기면 돌아온다 */
+export type Status = 'due' | 'waiting' | 'weak' | 'learning' | 'stable' | 'held' | 'empty' | 'none';
 
 export type Filter = {
   q?: string;

@@ -12,7 +12,7 @@ export { memoryOf } from './curve.ts';
 export { gloss } from './candidates.ts';
 export { lineSentence } from './sentences.ts';
 export { checkPack, checkFile } from './checkPack.ts';
-export { notebook, markItem, addToReview, holdItem, resumeItem, peekItem, statusOf } from './notebook.ts';
+export { notebook, markItem, addToReview, holdItem, resumeItem, peekItem, unflag, statusOf } from './notebook.ts';
 export { applyToDay, applyToPractice } from './outside.ts';
 export { practicePreview, startPractice, practiceStep, practiceDispatch } from './practice.ts';
 export { checkOf } from './deckday.ts';

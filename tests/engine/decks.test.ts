@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, Deck, LibEntry } from '../../src/engine/index.ts';
-import { adopt, cardKey, checkOf, deckQuery, deckStatus, dispatch, homeSummary, makeDeck, nextUnseen, notebook, promote, removeDeck, setDeck, startDay, tagsOf } from '../../src/engine/index.ts';
+import { adopt, cardKey, checkOf, deckQuery, deckStatus, dispatch, homeSummary, makeDeck, nextUnseen, notebook, promote, removeDeck, setDeck, startDay, tagsOf, unflag } from '../../src/engine/index.ts';
 import { WORDS, quotaOf } from '../../src/engine/decks.ts';
 import { ace, at, beginner, builtin, cardOf, rng, runDay, save, world, type World } from './helpers.ts';
 import { synthPacks } from './synth.ts';
@@ -186,7 +186,7 @@ test('덱의 수와 예상: 만남, 복습, 보류, 예상 완료일과 늦은 �
   const deck = deckOf(w);
   const m = { ...members(all), noExample: 7 };
   const s0 = deckStatus(w.s, deck, m, at(DAY));
-  assert.deepEqual(s0, { total: 100, unseen: 100, known: 0, waiting: 0, cards: 0, held: 0, noExample: 7, quota: 10, reviewSecs: 840, finishDay: DAY + 9, lateDays: 0 });
+  assert.deepEqual(s0, { total: 100, unseen: 100, known: 0, waiting: 0, cards: 0, held: 0, empty: 0, noExample: 7, quota: 10, reviewSecs: 840, finishDay: DAY + 9, lateDays: 0 });
   runDay(w, DAY, ace, { check: (k) => k.index % 2 === 0 });
   const s1 = deckStatus(w.s, deck, m, at(DAY + 1));
   assert.deepEqual([s1.unseen + s1.known + s1.waiting, s1.known, s1.waiting], [100, 20, 20]);
@@ -243,6 +243,30 @@ test('덱 만들기와 켜기: 낱말 덱은 하나만 켜지고, 글·대화 �
   }
   assert.deepEqual(names, ['회화 앞', '회화 뒤', '회화 앞', '회화 뒤']);
   assert.ok(ids.slice(0, 2).includes(packs[0]!) && ids.slice(2).includes(packs[1]!) && ids.slice(0, 2).includes(packs[2]!));
+});
+
+test('쓸 문장이 없는 낱말: 대기나 보류가 아니라 empty로 세고, 하루 몫과 예상과 멈추는 수에서 빠진다. 제외를 되돌리면 돌아온다', () => {
+  const all = lib(6).map((e) => ({ ...e, ex: e.ex.slice(0, 1) }));
+  const w = wordsWorld(all);
+  runDay(w, DAY, ace, { check: () => false });
+  const deck = deckOf(w);
+  const m = { ...members(all), noExample: 0 };
+  const status = () => deckStatus(w.s, deck, m, at(DAY + 1));
+  assert.deepEqual([status().waiting, status().empty], [6, 0]);
+  const refs = [0, 1].map((i) => `v:${id(i)}:1`);
+  save(w, { cards: [], removedCards: [], progress: [], day: null, log: [], marks: [], settings: null, flags: refs.map((sentenceRef) => ({ sentenceRef, at: 1, kind: 'odd', resolved: false })) });
+  assert.deepEqual([status().waiting, status().empty, status().held], [4, 2, 0]);
+  const row = () => notebook(w.s, [], {}, 'due', at(DAY + 1)).rows.find((r) => r.item.id === id(0))!;
+  assert.deepEqual([row().status, row().cards[0]!.status], ['empty', 'empty']);
+  assert.deepEqual(notebook(w.s, [], { status: ['empty'] }, 'due', at(DAY + 1)).rows.map((r) => r.item.id).sort(), [id(0), id(1)]);
+  assert.equal(notebook(w.s, [], { status: ['held', 'waiting'] }, 'due', at(DAY + 1)).rows.length, 4);
+  assert.equal(startDay(w.s, at(DAY + 1)).check!.pending, 4);
+  // 다른 낱말을 모두 익히면 덱은 다 마친 것이다
+  w.s.cards = w.s.cards.map((c) => (refs.includes(c.srcRef!) ? c : { ...c, status: 'active', s: 3, d: 3, dueDay: DAY + 9, lastDay: DAY }));
+  assert.deepEqual([status().finishDay, status().quota], [null, 0]);
+  save(w, unflag(w.s, refs[0]!));
+  assert.deepEqual([status().waiting, status().empty, row().status], [1, 1, 'waiting']);
+  assert.deepEqual(unflag(w.s, refs[0]!).flags, [], '이미 되돌린 문장');
 });
 
 test('덱 삭제: 덱만 없어지고, 켜져 있던 덱은 끈 것과 같다. 다른 덱을 스스로 켜지 않고 순서는 이어진다', () => {

@@ -134,6 +134,8 @@ export type DeckStatus = {
   waiting: number;
   cards: number;
   held: number;
+  /** 카드나 후보이지만 문장을 제외했거나 자료에서 빠져 물을 문장이 없음 */
+  empty: number;
   /** 조건에 맞지만 쓸 예문이 없어 덱에 들어가지 않은 수 */
   noExample: number;
   /** 오늘의 새 카드 몫과 덱이 쓰는 복습 시간(초) */

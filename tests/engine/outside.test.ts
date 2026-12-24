@@ -193,7 +193,7 @@ test('6.4 쓸 문장이 남지 않은 카드는 어디에서도 기한으로 세
   assert.ok(end.kind === 'done');
   assert.equal(end.summary.forecast.reduce((n, f) => n + f.count, 0), 1, '예정에 六十이 없음');
   assert.equal(practicePreview(w.s, [], {}, at(T + 1)).dueIncluded, 0);
-  assert.deepEqual(memoryOf('zh:六十:o1', w.s, [], at(T))!.dirs, [{ dir: 'listen', status: 'held', dueDay: undefined }]);
+  assert.deepEqual(memoryOf('zh:六十:o1', w.s, [], at(T))!.dirs, [{ dir: 'listen', status: 'empty', dueDay: undefined }]);
   assert.equal(JSON.stringify(w.s.cards.filter((c) => c.itemId === 'zh:六十:o1')), JSON.stringify(JSON.parse(before).filter((c: Card) => c.itemId === 'zh:六十:o1')));
 });
 
@@ -203,7 +203,7 @@ test('6.4 문장이 다시 생기면 카드가 스스로 돌아오고, 없어진
   gone.s.packs[0]!.items = fixture(P).items.filter((it) => it.id !== 'zh:塊:o1');
   const rows = notebook(gone.s, [], {}, 'due', at(T));
   // 六十은 묶음에 정의만 남고 쓰인 줄이 없다
-  assert.equal(rows.rows.find((r) => r.item.lemma === '六十')!.status, 'held');
+  assert.equal(rows.rows.find((r) => r.item.lemma === '六十')!.status, 'empty');
   assert.deepEqual(rows.counts.due, 1);
   assert.deepEqual(startDay(gone.s, at(T)).screens.map((s) => [s.sentence.ref, s.targets]), [['v:zh:喝:o1:01', ['zh:喝:o1|listen']]], '없어진 줄 대신 남은 문장으로');
   const back = met([due('zh:六十:o1', 'L5')]);
