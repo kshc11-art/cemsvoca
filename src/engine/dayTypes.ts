@@ -264,6 +264,8 @@ export type DayState = {
    * 그날 안에, 카드가 그 바뀐 모습 그대로일 때만(그 뒤에 다른 판정이 없을 때) 되돌리고, 기억이 바뀌었으면 기록에 되돌림 한 줄(src 'undo')을 더한다
    */
   undo?: Record<string, { before: Card | null; after: Card; log?: string }>;
+  /** 하루가 열려 있는 동안 지운 글. 복습 화면이 그 글의 문장을 들고 있을 수 있다: 거기서 뜻을 열면 그 문장을 교체 문장으로 남긴다 */
+  gone?: string[];
   /** 저장되어 있지만 오늘의 하루가 싣지 않은 카드의 열쇠. 이 열쇠에는 카드를 가져오지 않고는 쓰지 않는다(putCard) */
   elsewhere?: string[];
   /** 복습한 카드를 지우려다 막힌 것(guardRemovals). 비어 있어야 한다: 시험은 이것이 생기면 실패한다 */
