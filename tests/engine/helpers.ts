@@ -1,0 +1,124 @@
+import { readFileSync, existsSync } from 'node:fs';
+import type { Card, Changes, Clock, DayEvent, DayState, LogEntry, Pack, Snapshot, Step } from '../../src/engine/index.ts';
+import { cardKey, dispatch, startDay, stepOf } from '../../src/engine/index.ts';
+import { DAY_MS } from '../../src/engine/day.ts';
+
+// 시험에서만 쓰는 고정 난수(mulberry32)
+export function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export const TZ = 540;
+export const ZH = 'zh-TW.dialogue';
+
+export function fixture(name: string): Pack {
+  return JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
+}
+
+/** Task 3의 내장 묶음. 그 가지와 합치기 전에는 없다 */
+export function builtin(): Pack[] | null {
+  const names = ['0001', '0002', '0003', '0004'].map((n) => new URL(`../../src/content/zh.d.orig-${n}.json`, import.meta.url));
+  return names.every((u) => existsSync(u)) ? names.map((u) => JSON.parse(readFileSync(u, 'utf8'))) : null;
+}
+
+/** 학습일 day의 현지 09시에서 secs초 지난 시각 */
+export function at(day: number, secs = 0): Clock {
+  return { ms: day * DAY_MS + 9 * 3_600_000 - TZ * 60_000 + secs * 1000, tz: TZ };
+}
+
+export type World = { s: Snapshot; log: LogEntry[] };
+
+export function world(packs: Pack[], minutes: 10 | 20 | 30 = 20): World {
+  return {
+    s: { packs, variants: [], items: [], cards: [], progress: [], days: [], flags: [], settings: { courses: [ZH], minutes, levels: {} } },
+    log: [],
+  };
+}
+
+/** 저장소가 하는 일: 키로 덮어쓰기. 두 번 써도 같다 */
+export function save(w: World, ch: Changes): void {
+  const s = w.s;
+  const cards = new Map(s.cards.map((c) => [cardKey(c), c]));
+  for (const c of ch.cards) cards.set(cardKey(c), c);
+  for (const k of ch.removedCards) cards.delete(cardKey(k));
+  s.cards = [...cards.values()];
+  const prog = new Map(s.progress.map((p) => [p.packId, p]));
+  for (const p of ch.progress) prog.set(p.packId, p);
+  s.progress = [...prog.values()];
+  if (ch.day) s.days = [...s.days.filter((r) => r.day !== ch.day!.day), ch.day];
+  const flags = new Map(s.flags.map((f) => [f.sentenceRef, f]));
+  for (const f of ch.flags) flags.set(f.sentenceRef, f);
+  s.flags = [...flags.values()];
+  if (ch.settings) s.settings = { ...s.settings, ...ch.settings };
+  const log = new Map(w.log.map((e) => [e.id, e]));
+  for (const e of ch.log) log.set(e.id, e);
+  w.log = [...log.values()];
+}
+
+type Bare = DayEvent extends infer E ? (E extends unknown ? Omit<E, 'at'> : never) : never;
+export type Move = { e: Bare; secs: number; lookups?: { itemId: string; pos?: number }[] };
+export type Learner = (step: Step, d: DayState) => Move;
+
+export type DayRun = { d: DayState; steps: Step[]; refs: string[]; reviewSecsAtLastScreenStart: number };
+
+/** 하루를 처음부터 완료까지: 화면마다 learner가 정한 사건을 보낸다 */
+export function runDay(w: World, day: number, learner: Learner, o: { roundTrip?: boolean; from?: number } = {}): DayRun {
+  let t = o.from ?? 0;
+  let d = startDay(w.s, at(day, t));
+  save(w, d.changes);
+  const steps: Step[] = [];
+  const refs: string[] = [];
+  let lastStart = 0;
+  for (let guard = 0; guard < 2000; guard++) {
+    const step = stepOf(d);
+    steps.push(step);
+    if (step.kind === 'done') return { d, steps, refs, reviewSecsAtLastScreenStart: lastStart };
+    if (step.kind === 'review') {
+      refs.push(step.screen.sentence.ref);
+      lastStart = d.record.secs.review;
+    }
+    const move = learner(step, d);
+    for (const l of move.lookups ?? []) {
+      d = dispatch(d, { type: 'lookup', at: d.seq, itemId: l.itemId, pos: l.pos, line: step.kind === 'lines' ? step.line : 0 }, at(day, t));
+      save(w, d.changes);
+    }
+    t += move.secs;
+    d = dispatch(d, { ...move.e, at: d.seq } as DayEvent, at(day, t));
+    save(w, d.changes);
+    if (o.roundTrip) d = JSON.parse(JSON.stringify(d));
+  }
+  throw new Error('하루가 끝나지 않음');
+}
+
+/** 모든 것을 아는 학습자: 아무것도 누르지 않고 모두 맞힌다 */
+export const ace: Learner = (step) => {
+  switch (step.kind) {
+    case 'review': return step.screen.dir === 'produce' ? { e: { type: 'produce', result: 'known' }, secs: 15 } : { e: { type: 'review', missed: [], replayed: false }, secs: 10 };
+    case 'questions': return { e: { type: 'answers', picked: (step.pack.questions ?? []).map((q) => q.answer) }, secs: 20 };
+    case 'role': return { e: { type: 'role', ok: true }, secs: 10 };
+    case 'tryout': return { e: { type: 'tryout', result: 'ok' }, secs: 20 };
+    default: return { e: { type: 'next' }, secs: 15 };
+  }
+};
+
+/** 초급 학습자: 줄 보기에서 처음 보는 낱말을 모두 누른다 */
+export function beginner(seen: Set<string>): Learner {
+  return (step, d) => {
+    if (step.kind !== 'lines') return ace(step, d);
+    const line = step.pack.lines[step.line];
+    const lookups = line.spans
+      .filter((sp) => d.items[sp.item]?.kind === 'word' && !seen.has(sp.item))
+      .map((sp) => ({ itemId: sp.item, pos: sp.r[0][0] }));
+    for (const l of lookups) seen.add(l.itemId);
+    return { e: { type: 'next' }, secs: 20, lookups };
+  };
+}
+
+export const cardOf = (w: World, itemId: string, dir: Card['dir']): Card | undefined => w.s.cards.find((c) => c.itemId === itemId && c.dir === dir);

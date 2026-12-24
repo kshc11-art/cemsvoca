@@ -1,0 +1,173 @@
+import type { Card, Clock, DayRecord, DayState, Item, Pack, PackProgress, Snapshot, Stage } from './types.ts';
+import {
+  BACK_AFTER_DAYS, EST_SAMPLE, EST_SCALE, FORECAST_DAYS, HOLD_CANDIDATES, HOLD_DAYS, HOLD_REVIEW_SHARE, NEW_CARDS_PER_DAY, SHARE,
+} from './constants.ts';
+import { studyDay } from './day.ts';
+import { cardKey, courseOf, newProgress } from './util.ts';
+import { buildIndex } from './sentences.ts';
+import { expired } from './candidates.ts';
+import { buildReview } from './review.ts';
+import { settle, stagesFor } from './lesson.ts';
+
+export const emptyChanges = (): DayState['changes'] => ({ cards: [], removedCards: [], progress: [], day: null, log: [], flags: [], settings: null });
+
+/** 오늘의 학습일. 번호가 거꾸로 가면 기록된 마지막 날로 본다(8장) */
+export function todayOf(s: Snapshot, c: Clock): number {
+  return Math.max(studyDay(c), ...s.days.map((r) => r.day));
+}
+
+/** 하루에 한 과정: 실제로 학습한 날을 기준으로 번갈아(5.3). 이 판의 과정은 대화뿐이다 */
+export function pickCourse(s: Snapshot): string | null {
+  const have = new Set(s.packs.filter((p) => !p.heldOut && !p.draft).map(courseOf));
+  const list = s.settings.courses.filter((c) => c.endsWith('.dialogue') && have.has(c));
+  if (!list.length) return null;
+  const at = s.settings.lastCourse ? list.indexOf(s.settings.lastCourse) : -1;
+  return list[(at + 1) % list.length];
+}
+
+/** 다음 묶음의 순서(5.7): 가져온 글, 과정 수준, 가까운 아래 수준, 위 수준 */
+export function unstarted(s: Snapshot, course: string): Pack[] {
+  const level = s.settings.levels[course] ?? 1;
+  const prog = new Map(s.progress.map((p) => [p.packId, p]));
+  const rank = (p: Pack) => (p.source.type === 'pasted' ? -1 : p.level === level ? 0 : p.level < level ? level - p.level : 100 + p.level - level);
+  return s.packs
+    .filter((p) => courseOf(p) === course && !p.heldOut && !p.draft && (prog.get(p.id)?.status ?? 'new') === 'new')
+    .sort((a, b) => rank(a) - rank(b) || (a.order ?? 0) - (b.order ?? 0) || (a.id < b.id ? -1 : 1));
+}
+
+function estScale(days: DayRecord[]): number {
+  const screens = days.reduce((n, r) => n + r.screens, 0);
+  const est = days.reduce((n, r) => n + r.est, 0);
+  if (screens < EST_SAMPLE || est <= 0) return 1;
+  const ratio = days.reduce((n, r) => n + (r.screens ? r.secs.review : 0), 0) / est;
+  return Math.min(EST_SCALE[1], Math.max(EST_SCALE[0], ratio));
+}
+
+export function startDay(s: Snapshot, c: Clock): DayState {
+  const day = todayOf(s, c);
+  const existing = s.days.find((r) => r.day === day);
+  const course = existing ? existing.course : pickCourse(s);
+  const packById = new Map(s.packs.map((p) => [p.id, p]));
+  const prog = new Map(s.progress.map((p) => [p.packId, p]));
+  const coursePacks = s.packs.filter((p) => course !== null && courseOf(p) === course && !p.heldOut && !p.draft);
+  const changes = emptyChanges();
+
+  const cards: Card[] = [];
+  for (const card of s.cards) {
+    if (expired(card, day, s.days)) changes.removedCards.push({ itemId: card.itemId, dir: card.dir });
+    else cards.push(card);
+  }
+
+  const courseOfCard = (card: Card) => {
+    const p = packById.get(card.srcRef?.split('/')[0] ?? '');
+    return p ? courseOf(p) : null;
+  };
+  const cand0 = cards.filter((x) => x.status === 'candidate' && courseOfCard(x) === course).length;
+  const before = s.days.filter((r) => r.day < day).sort((a, b) => b.day - a.day);
+  const back = before.length > 0 && day - before[0].day - 1 >= BACK_AFTER_DAYS;
+  const courseDays = before.filter((r) => r.course === course);
+  let streak = 0;
+  while (streak < courseDays.length && courseDays[streak].hold) streak++;
+  const hold = existing ? existing.hold : course !== null && cand0 >= HOLD_CANDIDATES && streak < HOLD_DAYS;
+
+  const total = s.settings.minutes * 60;
+  const cap = total * (hold ? HOLD_REVIEW_SHARE : SHARE.review);
+  const scale = estScale(before);
+
+  // 복습
+  const allItems: Record<string, Item> = {};
+  for (const it of s.items) allItems[it.id] = it;
+  for (const p of s.packs) for (const it of p.items) allItems[it.id] ??= it;
+  const started = new Set(s.progress.filter((p) => p.status === 'active' || p.status === 'done').map((p) => p.packId));
+  const index = buildIndex(s.packs, s.variants, started, s.flags);
+  const screens = buildReview({
+    cards, items: allItems, index, today: day, cap: Math.max(0, cap - (existing?.secs.review ?? 0)), scale,
+    newLeft: NEW_CARDS_PER_DAY - (existing?.newCards ?? 0), idPrefix: `${day}-${existing?.screens ?? 0}-`,
+  });
+
+  // 글·대화와 써 보기
+  const progress: Record<string, PackProgress> = {};
+  const packs: Record<string, Pack> = {};
+  const use = (p: Pack) => {
+    packs[p.id] = p;
+    progress[p.id] ??= structuredClone(prog.get(p.id) ?? newProgress(p.id));
+    return progress[p.id];
+  };
+  const stages: Stage[] = [];
+  const byEnd = (a: Pack, b: Pack) => (prog.get(a.id)!.endedDay ?? 0) - (prog.get(b.id)!.endedDay ?? 0) || (a.id < b.id ? -1 : 1);
+  const ended = coursePacks.filter((p) => prog.get(p.id)?.status === 'done').sort(byEnd);
+  const active = coursePacks.filter((p) => prog.get(p.id)?.status === 'active').sort((a, b) => (prog.get(a.id)!.startedDay ?? 0) - (prog.get(b.id)!.startedDay ?? 0))[0];
+  const waiting = course === null ? [] : unstarted(s, course);
+  const replay = (p: Pack, kinds: ('D4' | 'D5')[]) => {
+    use(p);
+    stages.push(...kinds.map((kind): Stage => ({ sec: 'text', kind, pack: p.id, replay: true })));
+  };
+  const lastOf = (p: Pack) => Math.max(prog.get(p.id)?.endedDay ?? 0, prog.get(p.id)?.heardDay ?? 0);
+  let own: Stage[] = [];
+  if (active) {
+    const p = use(active);
+    // 첫날 하지 못한 역할 말하기는 넘기고 다음 학습일의 단계로 간다
+    if (p.step === 'R2' && !p.short) p.step = 'D4';
+    own = stagesFor(active, p);
+    if (back && own[0]?.sec === 'text' && own[0].kind !== 'D1' && own[0].kind !== 'D4') replay(active, ['D4']);
+    stages.push(...own.filter((x) => x.sec === 'text'));
+  } else if (ended.length && (hold || back)) {
+    // 보류일과 쉬다 온 날: 가장 최근에 종료한 묶음
+    replay(ended[ended.length - 1], hold ? ['D4', 'D5'] : ['D4']);
+  } else if (ended.length && !waiting.length) {
+    // 5.10은 '가장 오래전에 종료한 묶음'이지만 그대로면 매일 같은 묶음이다. 다시 들은 날도 함께 보아 돌아가며 낸다
+    replay([...ended].sort((a, b) => lastOf(a) - lastOf(b) || (a.id < b.id ? -1 : 1))[0], ['D4']);
+  }
+  // 지연 확인(5.8): 종료 후 달력으로 3일, 14일
+  for (const p of ended) {
+    const pr = prog.get(p.id)!;
+    const gone = day - (pr.endedDay ?? day);
+    for (const t of p.tryouts ?? []) {
+      if (pr.tryouts[t.id] || t.when === 'now' || gone < (t.when === 'd3' ? 3 : 14)) continue;
+      use(p);
+      stages.push({ sec: 'tryout', kind: 'tryout', pack: p.id, tryout: t.id });
+    }
+  }
+  stages.push(...own.filter((x) => x.sec === 'tryout'));
+  const nextPack = !active && waiting.length ? waiting[0] : null;
+  if (nextPack) use(nextPack);
+
+  // 오늘 다룰 수 있는 항목과 그 카드만 싣는다
+  const items: Record<string, Item> = {};
+  const take = (id: string) => {
+    if (allItems[id]) items[id] = allItems[id];
+  };
+  for (const p of Object.values(packs)) {
+    for (const it of p.items) take(it.id);
+    for (const l of p.lines) for (const sp of l.spans) take(sp.item);
+  }
+  for (const sc of screens) for (const sp of sc.sentence.spans) take(sp.item);
+  const working: Record<string, Card> = {};
+  const others = new Array<number>(FORECAST_DAYS).fill(0);
+  for (const card of cards) {
+    if (items[card.itemId]) working[cardKey(card)] = card;
+    else if (card.status === 'active' && card.dueDay !== undefined) {
+      const n = Math.max(1, card.dueDay - day);
+      if (n <= FORECAST_DAYS) others[n - 1]++;
+    }
+  }
+  const lessonIds = new Set(Object.keys(packs));
+  const metAll = new Set<string>();
+  for (const p of s.packs) if (started.has(p.id) && !lessonIds.has(p.id)) for (const it of p.items) metAll.add(it.id);
+
+  const record: DayRecord = existing ?? { day, course, secs: { review: 0, text: 0, tryout: 0 }, reviewed: 0, newCards: 0, done: false, screens: 0, est: 0, hold };
+  const d: DayState = {
+    v: 1, day, tz: c.tz, course, seq: 0, lastMs: c.ms, phase: 'review', more: false, hold, back,
+    total, cap, scale, screens, screenAt: 0, reviewClosed: false,
+    stages, stageAt: -1, doneStages: [], extra: false, pos: 0,
+    nextPack: nextPack?.id ?? null, packLeft: waiting.length, cand0,
+    packs, items, cards: working, progress,
+    met: Object.keys(items).filter((id) => metAll.has(id)), looked: [], touched: [], doneLabels: [],
+    tally: { known: 0, missed: 0, added: 0, ok: 0, other: 0, stuck: 0 },
+    others, logBase: c.ms, logN: 0,
+    record: structuredClone(record), changes,
+  };
+  settle(d);
+  d.changes.day = d.record;
+  return d;
+}

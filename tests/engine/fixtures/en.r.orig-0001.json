@@ -1,0 +1,23 @@
+{
+ "format":"cems-pack-1","id":"en.r.orig-0001","rev":1,"lang":"en","kind":"reading",
+ "title":"The Bakery on Mill Street","titleKo":"밀 스트리트의 빵집","level":4,"order":1,"source":{"type":"original","name":"설계서 예시","license":"repo","private":false},"heldOut":false,"coverage":"selected",
+ "lines":[
+  {"id":"L1","para":1,"text":"When the bakery on Mill Street changed hands last spring, most of the neighbors took it for granted that the new owner, a quiet man who had spent twenty years fixing ship engines, would give up within a month.","ko":"지난봄 밀 스트리트의 빵집 주인이 바뀌었을 때, 이웃 대부분은 20년 동안 배 엔진을 고치며 살아온 조용한 남자인 새 주인이 한 달 이내에 그만둘 것이라고 당연하게 여겼다.","spans":[{"item":"en:change hands:o1","r":[[31,44]]},{"item":"en:take it for granted that:o1","r":[[80,104]]},{"item":"en:give up:o1","r":[[186,193]]}],"chunks":[58,100,120,180],"core":[[58,99],[100,119],[180,193]]},
+  {"id":"L2","para":1,"text":"He did not.","ko":"그는 그만두지 않았다.","spans":[]},
+  {"id":"L3","para":1,"text":"He got up at three every morning, burned the first few batches, and kept at it.","ko":"그는 매일 새벽 세 시에 일어났고, 처음 몇 판은 태웠지만, 포기하지 않고 계속했다.","spans":[{"item":"en:batch:o1","r":[[55,62]]},{"item":"en:keep at it:o1","r":[[68,78]]}]},
+  {"id":"L4","para":1,"text":"By autumn the line outside his door ran around the corner, and nobody remembered ever having doubted him.","ko":"가을이 되자 가게 문 앞의 줄은 길모퉁이를 돌아 이어졌고, 그를 의심했던 일을 기억하는 사람은 아무도 없었다.","spans":[{"item":"en:run:o1","r":[[36,39]]},{"item":"en:remember having done:o1","r":[[70,80],[86,100]]}]}
+ ],
+ "items":[
+  {"id":"en:change hands:o1","kind":"expr","lemma":"change hands","ko":"주인이 바뀌다","rev":1},{"id":"en:take it for granted that:o1","kind":"expr","lemma":"take it for granted that","ko":"…을 당연하게 여기다","rev":1},{"id":"en:give up:o1","kind":"expr","lemma":"give up","ko":"그만두다, 포기하다","rev":1},
+  {"id":"en:batch:o1","kind":"word","lemma":"batch","ko":"한 번에 구워 내는 분량, 한 판","rev":1,"pos":"n"},{"id":"en:keep at it:o1","kind":"expr","lemma":"keep at it","ko":"포기하지 않고 계속하다","rev":1},{"id":"en:run:o1","kind":"word","lemma":"run","ko":"(줄·길이) 이어지다, 뻗어 있다","rev":1,"pos":"v"},
+  {"id":"en:remember having done:o1","kind":"pattern","lemma":"remember having done","ko":"…했던 일을 기억하다","rev":1}
+ ],
+ "questions":[
+  {"id":"Q1","qKo":"이웃들은 새 주인이 어떻게 될 것이라고 생각했습니까?","options":["곧 그만둘 것이다","빵값을 올릴 것이다","가게를 옮길 것이다"],"answer":0},
+  {"id":"Q2","qKo":"가을에 빵집은 어떻게 되었습니까?","options":["주인이 다시 바뀌었다","문을 닫았다","손님이 줄을 길게 설 만큼 잘되었다"],"answer":2}
+ ],
+ "tryouts":[],
+ "variants":[
+  {"id":"v:en:give up:o1:01","item":"en:give up:o1","text":"She wanted to give up after the first week, but her coach talked her out of it.","ko":"그녀는 첫 주가 지나자 그만두고 싶었지만, 코치가 설득해 마음을 돌렸다.","r":[[14,21]],"give":[],"origin":"maker","checked":"human"}
+ ]
+}

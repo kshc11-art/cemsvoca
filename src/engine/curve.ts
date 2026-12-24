@@ -1,0 +1,64 @@
+import type { Card, Clock, Dir, Grade, LogEntry, Snapshot } from './types.ts';
+import { grade, recall } from './memory.ts';
+import { todayOf } from './plan.ts';
+
+export type CurvePoint = { day: number; r: number; seg: 'past' | 'now' | 'next' };
+
+export type Memory = {
+  dir: Dir;
+  status: Card['status'];
+  dueDay: number | null;
+  /** 지금의 기억 확률 */
+  r: number | null;
+  s: number | null;
+  /** 복습 사이의 간격(일): 지난 간격들, 이어서 지금 간격 */
+  intervals: number[];
+  curve: CurvePoint[];
+  reviews: { day: number; grade: Grade }[];
+};
+
+const POINTS = 24;
+
+function segment(from: number, to: number, s: number, seg: CurvePoint['seg']): CurvePoint[] {
+  const out: CurvePoint[] = [];
+  const stepBy = Math.max(1, Math.ceil((to - from) / POINTS));
+  for (let day = from; day < to; day += stepBy) out.push({ day, r: recall(s, day - from), seg });
+  out.push({ day: to, r: recall(s, to - from), seg });
+  return out;
+}
+
+/**
+ * '표현 자세히'의 기억 곡선: 기록에서 지난 구간들, 마지막 복습부터 기한까지의 지금 구간,
+ * 기한에 '알았음'일 때의 다음 구간. dir을 주지 않으면 귀, 눈, 꺼내 쓰기 순으로 있는 카드를 쓴다.
+ */
+export function memoryOf(itemId: string, s: Snapshot, log: LogEntry[], c: Clock, dir?: Dir): Memory | null {
+  const order: Dir[] = dir ? [dir] : ['listen', 'read', 'produce'];
+  const card = order.map((x) => s.cards.find((k) => k.itemId === itemId && k.dir === x)).find((k) => k);
+  if (!card) return null;
+  const today = todayOf(s, c);
+  const done = log
+    .filter((e) => e.itemId === itemId && e.dir === card.dir && e.changed && e.grade !== undefined && e.sAfter !== undefined)
+    .sort((a, b) => a.day - b.day || a.ts - b.ts);
+  const reviews = done.map((e) => ({ day: e.day, grade: e.grade! }));
+  const curve: CurvePoint[] = [];
+  const intervals: number[] = [];
+  for (let i = 0; i + 1 < done.length; i++) {
+    intervals.push(done[i + 1].day - done[i].day);
+    curve.push(...segment(done[i].day, done[i + 1].day, done[i].sAfter!, 'past'));
+  }
+  const live = card.s !== undefined && card.lastDay !== undefined && card.dueDay !== undefined;
+  if (live) {
+    const end = Math.max(card.dueDay!, today);
+    intervals.push(card.dueDay! - card.lastDay!);
+    curve.push(...segment(card.lastDay!, end, card.s!, 'now'));
+    if (card.status === 'active') {
+      const next = grade(card, 3, end).card;
+      if (next.dueDay !== undefined && next.s !== undefined && next !== card) curve.push(...segment(end, next.dueDay, next.s, 'next'));
+    }
+  }
+  return {
+    dir: card.dir, status: card.status, dueDay: card.dueDay ?? null,
+    r: live ? recall(card.s!, today - card.lastDay!) : null, s: card.s ?? null,
+    intervals, curve, reviews,
+  };
+}
