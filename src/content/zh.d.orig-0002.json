@@ -1,5 +1,5 @@
 {
- "format":"cems-pack-1","id":"zh.d.orig-0002","rev":1,"lang":"zh-TW","kind":"dialogue",
+ "format":"cems-pack-1","id":"zh.d.orig-0002","rev":2,"lang":"zh-TW","kind":"dialogue",
  "title":"第一次見面","titleKo":"처음 만난 사람과 인사","level":1,"order":2,"scene":"namecard","source":{"type":"original","name":"자체 작성","license":"repo","private":false},"heldOut":false,"coverage":"all",
  "speakers":[{"id":"A","name":"林老師","roleKo":"린 선생님(대만 사람)"},{"id":"B","name":"金先生","roleKo":"김 씨(한국 사람)"}],
  "lines":[
@@ -30,7 +30,7 @@
   {"id":"zh:做:o1","kind":"word","lemma":"做","read":"zuò","ko":"하다","rev":1,"pos":"V"},
   {"id":"zh:工作:o1","kind":"word","lemma":"工作","read":"gōngzuò","ko":"일, 직업","rev":1,"pos":"N"},
   {"id":"zh:工程師:o1","kind":"word","lemma":"工程師","read":"gōngchéngshī","ko":"엔지니어","rev":1,"pos":"N"},
-  {"id":"zh:呢:o1","kind":"word","lemma":"呢","read":"ne","ko":"…은요?(같은 것을 되물을 때 붙이는 말)","rev":1,"pos":"Ptc"},
+  {"id":"zh:呢:o1","kind":"word","lemma":"呢","read":"ne","ko":"…은요?, …는요?(같은 것을 되물을 때 붙이는 말)","rev":2,"pos":"Ptc"},
   {"id":"zh:老師:o1","kind":"word","lemma":"老師","read":"lǎoshī","ko":"선생님, 교사","rev":1,"pos":"N"},
   {"id":"zh:這:o1","kind":"word","lemma":"這","read":"zhè","ko":"이것, 이","rev":1,"pos":"Det"},
   {"id":"zh:的:o1","kind":"word","lemma":"的","read":"de","ko":"…의","rev":1,"pos":"Ptc"},

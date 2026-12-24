@@ -481,9 +481,10 @@ test('내장 묶음의 새 판은 콘텐츠만 바꾸고, 낮은 판으로 되�
   assert.deepEqual(await everything(idb, builtinPacks), updated, '옛 앱으로 열어도 그대로');
   const second = { ...builtinPacks[1]!, rev: 5 };
   const both = await everything(idb, [first, second]);
-  assert.deepEqual(both.loaded.snapshot.packs.map((p) => p.rev), [2, 5, 1, 1]);
-  const last = await everything(idb, [builtinPacks[0]!, second, { ...builtinPacks[2]!, rev: 2 }]);
-  assert.deepEqual(last.loaded.snapshot.packs.map((p) => p.rev), [2, 5, 2, 1], '다른 묶음이 새 판일 때도 낮은 판은 넣지 않는다');
+  assert.deepEqual(both.loaded.snapshot.packs.map((p) => p.rev), [first.rev, 5, builtinPacks[2]!.rev, builtinPacks[3]!.rev]);
+  const third = { ...builtinPacks[2]!, rev: builtinPacks[2]!.rev + 1 };
+  const last = await everything(idb, [builtinPacks[0]!, second, third]);
+  assert.deepEqual(last.loaded.snapshot.packs.map((p) => p.rev), [first.rev, 5, third.rev, builtinPacks[3]!.rev], '다른 묶음이 새 판일 때도 낮은 판은 넣지 않는다');
 });
 
 test('카드 키는 엔진의 것과 같은 짝이다', async () => {
