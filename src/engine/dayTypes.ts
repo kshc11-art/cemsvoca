@@ -1,6 +1,6 @@
 // 엔진 창구의 형: 하루의 상태와 화면, 표현장과 연습
 import type { Card, CardKey, DayRecord, Dir, Flag, Give, Item, Lang, LogEntry, Mark, Pack, PackProgress, Secs, Settings, Span, Tryout, Variant } from './types.ts';
-import type { Deck, LibEntry, Upload } from './libraryTypes.ts';
+import type { Deck, DeckStatus, LibEntry, Upload } from './libraryTypes.ts';
 
 // ── 엔진 창구 ────────────────────────────────────────────
 
@@ -18,6 +18,11 @@ export type Snapshot = {
   /** 켜진 낱말 덱마다 다음에 확인할 행과 수. 저장 층이 자료실에서 읽어 준다 */
   feed?: Record<string, LibEntry[]>;
   counts?: Record<string, { total: number; unseen: number }>;
+  /**
+   * 켜진 낱말 덱의 deckStatus. 화면의 접착이 싣는다. 덱 시트, 홈, 하루가 하루 몫과 늦은 날을 여기서 함께 읽는다.
+   * 없으면 하루와 홈은 언어 전체의 수로 어림한다
+   */
+  status?: Record<string, DeckStatus>;
   /** 속성 값의 출처 이름을 읽는 데 쓴다 */
   uploads?: Upload[];
 };
