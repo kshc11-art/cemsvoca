@@ -340,9 +340,9 @@ test('선택한 뜻 거두기: 카드가 되기 전이면 후보와 이 자리�
   // 이미 복습한 카드는 여기서 없애지 않는다
   send({ type: 'pick', line: 2, sense: dictSense(pack(), 2, 'beans', '콩'), rank: 0 });
   d.cards['en:beans:d1|read'] = { ...d.cards['en:beans:d1|read']!, status: 'active', s: 3, d: 5, dueDay: DAY + 3, lastDay: DAY - 1, reps: 1 };
-  const kept = d;
+  const kept = d.cards['en:beans:d1|read'];
   send({ type: 'unpick', line: 2, word: place(2, 'beans') });
-  assert.equal(d, kept);
+  assert.deepEqual([d.cards['en:beans:d1|read'], d.changes.removedCards], [kept, []], '카드는 그대로이고 오늘 건 표시만 없어진다');
 });
 
 test('읽는 날: 문단에서 멈추면 다음 읽는 날 그 문단부터 잇고, 속도는 끝까지 읽은 날에 남는다', () => {

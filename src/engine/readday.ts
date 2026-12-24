@@ -11,7 +11,11 @@ import { promote } from './decks.ts';
 /** 누른 곳에 항목을 걸고 그 문장과 함께 읽기 후보로 한다(5.18) */
 function hang(d: DayState, c: Clock, pack: Pack, p: PackProgress, lineAt: number, item: Item, r: Range[], first: boolean): void {
   const line = must(pack.lines[lineAt]);
-  if (!line.spans.some((sp) => sp.item === item.id && sp.r.join() === r.join())) line.spans.push({ item: item.id, r });
+  if (!line.spans.some((sp) => sp.item === item.id && sp.r.join() === r.join())) {
+    line.spans.push({ item: item.id, r });
+    // 오늘 선택해 건 자리: 거둘 때 이 표시만 없앤다(넣을 때 찾아 건 것은 남는다)
+    d.looked.push(hungKey(pack, line, item.id, r));
+  }
   if (!pack.items.some((it) => it.id === item.id)) pack.items.push(item);
   (d.changes.packs ??= []).push(pack);
   const met = d.items[item.id] !== undefined && d.met.includes(item.id);
@@ -30,6 +34,8 @@ function hang(d: DayState, c: Clock, pack: Pack, p: PackProgress, lineAt: number
   if (!item.name) evidence(d, c, item.id, 'read', 3, lineRef(pack.id, line.id), 'lookup');
   d.changes.progress.push(p);
 }
+
+const hungKey = (pack: Pack, line: Line, itemId: string, r: Range[]): string => `hung:${lineRef(pack.id, line.id)}:${itemId}:${r.join(';')}`;
 
 /** 뜻을 연 자리: 하루에 한 번만 센다 */
 const openKey = (pack: Pack, line: Line, at: number | ''): string => `open:${lineRef(pack.id, line.id)}:${at}`;
@@ -52,8 +58,16 @@ function takeBack(d: DayState, pack: Pack, line: Line, r: Range[], keep?: string
     // 이 자리에서 생긴 것: 사전과 직접 넣은 뜻, 오늘 여기서 올라온 자료실의 행, 전에 만난 적 없는 단어
     // 북마크나 메모를 남긴 말은 항목을 남긴다(사전과 직접 넣은 뜻은 글이 항목을 들고 있어 자리도 남는다)
     const noted = d.noted?.includes(sp.item) === true;
-    const made = raised !== undefined || (!noted && (item?.by === 'dict' || item?.by === 'user' || (item?.kind === 'word' && !d.met.includes(sp.item))));
-    if (card?.status !== 'candidate') continue;
+    const hung = d.looked.includes(hungKey(pack, line, sp.item, sp.r));
+    const made = raised !== undefined || (!noted && (hung || item?.by === 'dict' || item?.by === 'user' || (item?.kind === 'word' && !d.met.includes(sp.item))));
+    if (card?.status !== 'candidate') {
+      // 복습 중이거나 쉬어 가는 말: 기록(오늘 적힌 몰랐음도)은 그대로 두고 오늘 건 표시만 거둔다
+      if (!hung) continue;
+      drop(sp);
+      d.looked = d.looked.filter((x) => x !== hungKey(pack, line, sp.item, sp.r));
+      any = true;
+      continue;
+    }
     const here = card.srcRef === lineRef(pack.id, line.id);
     const other = pack.lines.find((l) => l.spans.some((x) => x.item === sp.item && x !== sp));
     if (!card.srcRef?.startsWith(`${pack.id}/`) || (!here && made) || (here && made && other)) {
