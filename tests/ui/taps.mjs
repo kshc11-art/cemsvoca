@@ -88,12 +88,12 @@ test('신고한 문장은 다시 나오지 않고, 그 화면의 판정은 남�
   await press(page, '오늘 시작');
   await settled(page);
   if (await page.locator('.wave').count()) await press(page, '답 보기');
-  await press(page, '문장 신고');
+  await press(page, '문장 제외');
   await press(page, '취소');
   await page.waitForFunction(() => !document.querySelector('dialog[open]'));
   assert.equal((await rowsIn(page, 'flags')).length, 0);
-  await press(page, '문장 신고');
-  await page.getByRole('alertdialog').getByRole('button', { name: '신고', exact: true }).tap();
+  await press(page, '문장 제외');
+  await page.getByRole('alertdialog').getByRole('button', { name: '제외', exact: true }).tap();
   await page.waitForFunction(() => document.querySelector('.count')?.textContent.startsWith('2'));
   const [flag] = await rowsIn(page, 'flags');
   const today = (await rowsIn(page, 'log')).filter((e) => e.day === TODAY);

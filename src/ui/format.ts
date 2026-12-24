@@ -30,7 +30,7 @@ export function courseName(course: string): string {
 
 export const DIR: Record<Dir, string> = { listen: '듣기', read: '읽기', produce: '말하기' };
 export const STATUS: Record<Status, string> = { due: '오늘 기한', waiting: '대기', weak: '약함', learning: '익히는 중', stable: '안정', held: '보류', none: '복습 밖' };
-export const KIND_NAME: Record<Item['kind'], string> = { word: '낱말', expr: '굳은 표현', pattern: '문형' };
+export const KIND_NAME: Record<Item['kind'], string> = { word: '단어', expr: '굳은 표현', pattern: '문형' };
 
 const POS: Record<string, string> = {
   N: '명사', V: '동사', Vs: '상태 동사', Vaux: '조동사', Vst: '상태 동사', Vp: '동사', Adv: '부사', Conj: '접속사', Prep: '전치사', M: '양사', Num: '수사', Ptc: '조사', Det: '지시사',

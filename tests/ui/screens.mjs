@@ -25,7 +25,7 @@ async function laterScreens(page) {
   await settled(page);
   await audit(page, '표현장');
   await press(page, '필터');
-  await sheet(page).getByRole('button', { name: '낱말' }).tap();
+  await sheet(page).getByRole('button', { name: '단어' }).tap();
   await audit(page, '필터 시트');
   await sheet(page).getByRole('button', { name: /개 보기/ }).tap();
   await page.waitForFunction(() => !document.querySelector('dialog[open]'));

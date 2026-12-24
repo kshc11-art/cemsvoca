@@ -17,7 +17,7 @@ async function choose(page, tap, name, text) {
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), tap()]);
   await chooser.setFiles({ name, mimeType: 'application/json', buffer: Buffer.from(text) });
 }
-const importFile = (page, text) => choose(page, () => page.getByRole('button', { name: /묶음 가져오기/ }).tap(), 'pack.json', typeof text === 'string' ? text : JSON.stringify(text));
+const importFile = (page, text) => choose(page, () => page.getByRole('button', { name: /학습 자료 가져오기/ }).tap(), 'pack.json', typeof text === 'string' ? text : JSON.stringify(text));
 
 test('백업하고 기기를 비운 후 복원하면 그대로다', LIMIT, async () => {
   const phone = await kit.phone({ acceptDownloads: true });
@@ -84,7 +84,7 @@ test('틀린 묶음은 까닭을 보여 주고 넣지 않는다. 옳은 묶음�
   const before = await everything(page);
 
   await importFile(page, '글');
-  await page.getByText('묶음 파일 아님 · 자료 그대로').first().waitFor();
+  await page.getByText('학습 자료 파일 아님 · 바뀐 것 없음').first().waitFor();
 
   const wrong = await pack(2);
   wrong.rev += 1;

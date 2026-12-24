@@ -72,7 +72,7 @@ export function Home() {
           ))}
         </ul>
         <Leader label="표현장" value={home.notebook.all || '없음'} onPress={() => app.show('notebook')} />
-        {isExhausted(snapshot, home.course) && <Leader label="새 대화 없음" value="묶음 가져오기" onPress={() => app.show('settings')} />}
+        {isExhausted(snapshot, home.course) && <Leader label="새 대화 없음" value="자료 가져오기" onPress={() => app.show('settings')} />}
       </section>
     </Frame>
   );

@@ -54,7 +54,7 @@ export type SceneLabel = { lang: string; title: string; titleKo: string | null; 
 
 export function Scene({ scene, label, stamp }: { scene?: string; label: SceneLabel | null; stamp: string | null }) {
   const def = known(scene);
-  if (!def || !label) return <div className="scene scene-plain">{label ? <Tag scene="plain" label={label} stamp={stamp} /> : <p className="scene-none">대화 묶음 없음</p>}</div>;
+  if (!def || !label) return <div className="scene scene-plain">{label ? <Tag scene="plain" label={label} stamp={stamp} /> : <p className="scene-none">대화 없음</p>}</div>;
   const [x, y, w, h] = def.box;
   const pct = (n: number, of: number) => `${((n / of) * 100).toFixed(2)}%`;
   return (

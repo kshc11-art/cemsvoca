@@ -18,7 +18,7 @@ export function Done({ day, summary, onMore, onImport, onClose }: Props) {
         <div className="foot-stack">
           <Button label="닫기" size="lg" variant="on-scene" width="100%" onClick={onClose} />
           {canMore ? <Button label="더 하기" size="md" variant="on-scene-quiet" width="100%" onClick={onMore} />
-            : noNewPack && <Button label="묶음 가져오기" size="md" variant="on-scene-quiet" width="100%" onClick={onImport} />}
+            : noNewPack && <Button label="자료 가져오기" size="md" variant="on-scene-quiet" width="100%" onClick={onImport} />}
         </div>
       }
     >

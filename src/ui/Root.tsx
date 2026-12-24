@@ -58,7 +58,7 @@ const TROUBLE: Record<StoreErrorCode, { title: string; note?: string; act: strin
   full: { title: '저장 공간 부족', note: '기기 공간 확보 후 다시 저장', act: '다시 저장' },
   failed: { title: '저장 안 됨', note: '이 화면의 기록은 아직 저장 전', act: '다시 저장' },
   stale: { title: '다른 창에서 먼저 저장', note: '그 기록으로 갱신', act: '확인' },
-  newer: { title: '새 판 필요', act: '앱 다시 열기' },
+  newer: { title: '앱 업데이트 필요', act: '앱 다시 열기' },
 };
 
 function Trouble() {
