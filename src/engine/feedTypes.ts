@@ -1,11 +1,10 @@
-// 자료 바로 받기와 열쇠(0.5.0)의 창구(로드맵 6장 0.5.0). 아직 쓰는 코드가 없다.
-// 저장, 기기, 화면이 이 형만 보고 서로 기다리지 않고 만든다. 만들어지면 규칙은 DESIGN으로 옮긴다
+// 자료 바로 받기와 열쇠(0.5.0)의 창구. 규칙은 DESIGN 8.5
 import type { Lang } from './types.ts';
 
 /** 받는 곳의 기본값. 저장소의 이름은 열쇠가 아니다: 사용자가 넣는 것은 열쇠 하나다 */
 export type FeedPlace = { repo: string; dir: string };
 
-/** 파일의 종류. 받기 전에는 이름의 끝(`.lib.json`, `.packs.json`, 뒤에 `.gz`)과 목록 파일로, 받은 뒤에는 파일 안의 format으로 정한다 */
+/** 파일의 종류. 받기 전에는 이름의 끝(`.lib.json`, `.cemslib`, `.packs.json`, 뒤에 `.gz`)과 목록 파일로, 받은 뒤에는 파일 안의 format으로 정한다 */
 export type FeedKind = 'lib' | 'packs';
 
 /** 목록 파일 `for-app/index.json`. 도구가 파일들과 함께 만든다. 어긋나면 폴더 목록이 이긴다 */
@@ -34,7 +33,7 @@ export type FeedState = {
   keyExpires?: string;
 };
 
-/** 화면의 한 줄. 상태: 새 자료(받은 적 없거나 sha가 다름), 받음, 앱이 낮음 */
+/** 화면의 한 줄. 상태: 새 자료(받은 적 없거나 sha가 다름), 받음, 앱이 낮음. 받은 줄도 다시 받을 수 있다(지운 단어 자료를 되살리는 길) */
 export type FeedRow = {
   file: FeedFile;
   kind: FeedKind | null;
@@ -55,9 +54,9 @@ export type FeedProblem =
   | 'no-key'
   /** 401: 틀림, 만료, 거둠 */
   | 'bad-key'
-  /** 404: 저장소나 폴더가 없거나 열쇠에 권한이 없음(GitHub은 둘을 가르지 않는다) */
+  /** 404, 그리고 남은 횟수가 있는 403: 저장소나 폴더가 없거나 열쇠에 권한이 없음(GitHub은 둘을 가르지 않는다) */
   | 'not-found'
-  /** 403과 남은 횟수 0 */
+  /** 남은 횟수가 0인 403, 429, 5xx: 잠시 후 다시 */
   | 'limited'
   /** 크기나 sha가 목록과 다름: 받다가 끊김 */
   | 'broken'
@@ -75,8 +74,8 @@ export type FeedSource = {
 };
 
 /**
- * Settings.secrets: 열쇠를 두는 한 곳(이름으로 꺼낸다). 기기의 저장소에만 있다.
- * 쓰기 전에 지켜야 할 것(시험으로 고정): 백업에 넣지 않고 복원은 이 기기의 것을 남긴다, 기록과 오류의 글에 넣지 않는다, 화면에는 끝 네 글자만.
+ * 열쇠의 이름. 열쇠는 설정의 줄이 아니라 제 줄에 있다(저장 층의 secrets: 0.4.0의 백업은 설정의 줄을 그대로 베끼기 때문이다).
+ * 지키는 것(저장 시험이 고정): 백업에 넣지 않고 복원은 이 기기의 것을 남긴다, 기록과 오류의 글에 넣지 않는다, 화면에는 끝 네 글자만.
  * 0.7.0의 AI 열쇠(지금의 settings.ai.key)도 이리로 옮긴다
  */
 export type Secrets = { github?: string; ai?: string };

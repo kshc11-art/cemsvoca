@@ -238,8 +238,9 @@ export type Settings = {
   lastBackupAt?: number;
   notebook?: { filter: Filter; sort: 'due' | 'recent' };
   ai?: { provider?: string; model?: string; key?: string };
-  /** 자료 바로 받기(0.5.0)에서 받은 것과 마지막 목록, 열쇠들. 형은 feedTypes.ts. 아직 쓰는 코드가 없다: secrets를 쓰기 전에 백업이 빼야 한다 */
+  /** 자료 바로 받기(0.5.0)에서 받은 것과 마지막 목록. 형은 feedTypes.ts */
   feed?: FeedState;
+  /** 쓰지 않는다: 열쇠는 설정이 아니라 제 줄에 있다. 이 칸이 든 옛 모양이 와도 읽는 쪽이 뗀다 */
   secrets?: Secrets;
 };
 
