@@ -1,0 +1,125 @@
+// IndexedDB 열기와 트랜잭션 하나. 저장소 배치는 설계서 6.6이다.
+const NAME = 'cems';
+export const DB_VERSION = 1;
+
+type Layout = { key?: string | string[]; auto?: boolean; index?: Record<string, string | string[]>; unique?: string[] };
+
+export const STORES = {
+  packs: { key: 'id', index: { 'lang+kind+level': ['lang', 'kind', 'level'] } },
+  items: { key: 'id', index: { 'lang+lemma': ['lang', 'lemma'] } },
+  variants: { key: 'id', index: { item: 'item' } },
+  cards: { key: ['itemId', 'dir'], index: { 'status+dueDay': ['status', 'dueDay'] } },
+  progress: { key: 'packId', index: { status: 'status' } },
+  days: { key: 'day' },
+  checks: { key: ['day', 'course'] },
+  flags: { key: 'sentenceRef' },
+  marks: { key: 'itemId' },
+  // id는 엔진이 붙인 기록의 이름이다. 같은 기록이 두 번 들어가지 않게 색인으로 막는다.
+  log: { auto: true, index: { itemId: 'itemId', day: 'day', id: 'id' }, unique: ['id'] },
+  settings: { key: 'name' },
+  aijobs: { key: 'id', auto: true },
+  // 진행 중인 하루와 연습, 저장할 때마다 느는 번호.
+  running: { key: 'name' },
+} satisfies Record<string, Layout>;
+
+export type StoreName = keyof typeof STORES;
+export const ALL = Object.keys(STORES) as StoreName[];
+
+/**
+ * unavailable: IndexedDB가 없거나 막혔거나 답이 없음. full: 저장 공간 부족.
+ * stale: 다른 창이 먼저 저장함(다시 읽어야 함). newer: 더 새 앱이 쓰는 저장소(앱을 다시 열어야 함).
+ */
+export type StoreErrorCode = 'unavailable' | 'full' | 'stale' | 'newer' | 'failed';
+
+export class StoreError extends Error {
+  code: StoreErrorCode;
+  constructor(code: StoreErrorCode, cause?: unknown) {
+    super(code, { cause });
+    this.name = 'StoreError';
+    this.code = code;
+  }
+}
+
+function toStoreError(error: unknown, otherwise: StoreErrorCode): StoreError {
+  if (error instanceof StoreError) return error;
+  const name = (error as { name?: string } | null)?.name;
+  return new StoreError(name === 'QuotaExceededError' ? 'full' : name === 'VersionError' ? 'newer' : otherwise, error);
+}
+
+export const ask = <T>(request: IDBRequest<T>): Promise<T> => new Promise((resolve, reject) => {
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+});
+
+const OPEN_LIMIT_MS = 5000;
+/** 앱이 뒤로 가 있던 동안 응답이 끊긴 트랜잭션을 놓아 준다 */
+const WORK_LIMIT_MS = 10_000;
+export const LONG_WORK_MS = 60_000;
+
+function open(idb: IDBFactory): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    let late = false;
+    const request = idb.open(NAME, DB_VERSION);
+    const timer = setTimeout(() => {
+      late = true;
+      reject(new StoreError('unavailable', '응답 없음'));
+    }, OPEN_LIMIT_MS);
+    request.onupgradeneeded = () => {
+      for (const [name, layout] of Object.entries<Layout>(STORES)) {
+        const store = request.result.createObjectStore(name, { keyPath: layout.key ?? null, autoIncrement: layout.auto ?? false });
+        for (const [index, path] of Object.entries(layout.index ?? {})) store.createIndex(index, path, { unique: layout.unique?.includes(index) ?? false });
+      }
+    };
+    request.onsuccess = () => {
+      clearTimeout(timer);
+      if (late) request.result.close();
+      else resolve(request.result);
+    };
+    request.onerror = () => {
+      clearTimeout(timer);
+      reject(request.error);
+    };
+  });
+}
+
+/**
+ * 트랜잭션 하나로 일하고 닫는다. 앱이 뒤로 갔다 오면 열어 둔 연결이 끊길 수 있어 매번 새로 열며,
+ * 그래서 다른 창의 새 앱이 저장소의 판을 올릴 때(versionchange)도 막지 않는다.
+ * work가 실패하면 아무것도 저장되지 않는다. work 안에서는 저장소의 요청만 기다린다.
+ */
+export async function transact<T>(
+  mode: IDBTransactionMode, names: StoreName[], work: (tx: IDBTransaction) => Promise<T>, limitMs = WORK_LIMIT_MS, idb?: IDBFactory,
+): Promise<T> {
+  let db: IDBDatabase;
+  try {
+    db = await open(idb ?? globalThis.indexedDB);
+  } catch (error) {
+    throw toStoreError(error, 'unavailable');
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const tx = db.transaction(names, mode, { durability: 'strict' });
+      let value: T;
+      let reason: unknown;
+      const giveUp = (error: unknown) => {
+        reason ??= error;
+        try {
+          tx.abort();
+        } catch { /* 이미 멈췄다. */ }
+      };
+      timer = setTimeout(() => {
+        giveUp(new StoreError('unavailable', '응답 없음'));
+        reject(reason);
+      }, limitMs);
+      tx.oncomplete = () => resolve(value);
+      tx.onabort = () => reject(tx.error ?? reason); // 저장 공간 부족은 tx.error에만 남는다.
+      work(tx).then((result) => { value = result; }, giveUp);
+    });
+  } catch (error) {
+    throw toStoreError(error, 'failed');
+  } finally {
+    clearTimeout(timer);
+    db.close();
+  }
+}

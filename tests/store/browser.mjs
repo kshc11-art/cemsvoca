@@ -1,0 +1,227 @@
+// 실제 브라우저(Chromium)의 IndexedDB, 녹음, 파일로 하는 시험. 실행: node --test tests/store/browser.mjs
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test, { after, afterEach, before, beforeEach } from 'node:test';
+import { build } from 'vite';
+import { ROOT, openPhone, startSite } from '../ui/lib/harness.mjs';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const LIMIT = { timeout: 30_000 };
+const DAY_MS = 21_000 * 86_400_000;
+
+let scratch, browser, site, phone;
+before(async () => {
+  scratch = await mkdtemp(path.join(tmpdir(), 'cems-store-'));
+  const from = (file) => JSON.stringify(path.join(ROOT, 'src', file));
+  await writeFile(path.join(scratch, 'index.html'), '<!doctype html><title>시험</title><script type="module" src="./main.ts"></script>');
+  await writeFile(path.join(scratch, 'main.ts'), `
+    import * as engine from ${from('engine/index.ts')};
+    import * as device from ${from('device/index.ts')};
+    import { store } from ${from('store/index.ts')};
+    Object.assign(window, { cems: { engine, device, store } });`);
+  await build({ configFile: false, root: scratch, base: './', logLevel: 'error', build: { outDir: 'app', target: 'es2022', modulePreload: false } });
+  browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+});
+after(async () => {
+  await browser?.close();
+  await rm(scratch, { recursive: true, force: true });
+});
+beforeEach(async () => {
+  site = await startSite();
+  site.appDir = path.join(scratch, 'app');
+  phone = await openPhone(browser, site, { acceptDownloads: true, permissions: ['microphone'] });
+});
+afterEach(async () => {
+  await phone.close();
+  await site.close();
+});
+
+const open = async () => {
+  const page = await phone.open();
+  await page.waitForFunction(() => window.cems);
+  return page;
+};
+
+/** 앱을 연 화면이 하는 일. 저장된 하루가 있으면 이어 간다. */
+const begin = (page) => page.evaluate(async (ms) => {
+  const { engine, store } = window.cems;
+  const clock = (window.clock = { ms, tz: 540 });
+  let { snapshot, day } = await store.loadSnapshot();
+  if (!snapshot.settings.courses.length) {
+    await store.saveSettings({ courses: ['zh-TW.dialogue'] });
+    ({ snapshot, day } = await store.loadSnapshot());
+  }
+  if (!day) {
+    day = engine.startDay(snapshot, clock);
+    await store.saveChanges(day.changes, { day });
+  }
+  window.day = day;
+  /** 지금 화면에서 한 번 누른다: 줄 보기에서는 첫 낱말의 뜻, 그 밖에는 다음으로. */
+  window.press = () => {
+    clock.ms += 5000;
+    const step = engine.stepOf(window.day);
+    const at = window.day.seq;
+    let event = { type: 'next' };
+    if (step.kind === 'questions') event = { type: 'answers', picked: [0, 0, 0] };
+    if (step.kind === 'role') event = { type: 'role', ok: false };
+    if (step.kind === 'tryout') event = { type: 'tryout', result: 'stuck' };
+    if (step.kind === 'lines') {
+      const line = step.pack.lines[step.line];
+      const word = line.spans.find((s) => !window.day.looked.includes(s.item) && window.day.items[s.item].kind === 'word');
+      if (word) event = { type: 'lookup', itemId: word.item, line: step.line, pos: word.r[0][0] };
+    }
+    window.day = engine.dispatch(window.day, { ...event, at }, clock);
+    return store.saveChanges(window.day.changes, { day: window.day });
+  };
+  return day.seq;
+}, DAY_MS);
+
+const all = (page) => page.evaluate(async () => {
+  const { store } = window.cems;
+  return JSON.parse(JSON.stringify({ ...(await store.loadSnapshot()), log: await store.logSince(0) }));
+});
+
+test('저장하는 도중에 화면이 닫혀도 카드, 기록, 진행이 어긋나지 않는다', LIMIT, async () => {
+  let page = await open();
+  await begin(page);
+  let last = 0;
+  for (let round = 0; round < 10; round += 1) {
+    await page.evaluate(async (n) => {
+      for (let i = 0; i < 2; i += 1) await window.press();
+      window.press().catch(() => {}); // 기다리지 않고
+      if (n % 3) await new Promise((done) => { setTimeout(done, n); });
+    }, round);
+    await page.close();
+    page = await open();
+    const { snapshot, day, log } = await all(page);
+    // 하루의 상태에 든 카드는 저장된 카드와, 기록 수는 하루가 센 수와 같아야 한다.
+    const kept = Object.fromEntries(snapshot.cards.map((c) => [`${c.itemId}|${c.dir}`, c]));
+    assert.deepEqual(day.cards, kept, `${round}번째`);
+    assert.equal(log.length, day.logN);
+    assert.deepEqual(snapshot.progress.find((p) => p.packId === 'zh.d.orig-0001'), day.progress['zh.d.orig-0001']);
+    const moved = day.seq + day.looked.length;
+    assert.ok(moved === last + 2 || moved === last + 3, `기다린 저장 둘은 남아 있다: ${last} → ${moved}`);
+    last = moved;
+    await begin(page);
+  }
+  assert.deepEqual(phone.errors, []);
+});
+
+test('두 창에서 이어 하면 뒤진 창의 저장은 stale', LIMIT, async () => {
+  const [a, b] = [await open(), await open()];
+  await begin(a);
+  assert.equal(await begin(b), 0);
+  await a.evaluate(async () => { for (let i = 0; i < 4; i += 1) await window.press(); });
+  const before = await a.evaluate(() => window.cems.store.logSince(0).then((l) => l.length));
+  assert.equal(await b.evaluate(() => window.press().then(() => 'saved', (e) => e.code)), 'stale');
+  assert.equal(await a.evaluate(() => window.press().then(() => 'saved', (e) => e.code)), 'saved');
+  const seq = await a.evaluate(() => window.day.seq);
+  assert.equal(await begin(b), seq);
+  assert.equal(await b.evaluate(() => window.press().then(() => 'saved', (e) => e.code)), 'saved');
+  assert.ok((await all(b)).log.length >= before);
+});
+
+test('백업 → 저장소 삭제 → 파일로 복원하면 같다', LIMIT, async () => {
+  const page = await open();
+  await begin(page);
+  await page.evaluate(async () => {
+    for (let i = 0; i < 25; i += 1) await window.press();
+    await window.cems.store.saveSettings({ ai: { provider: 'gemini', key: 'SECRET' } });
+  });
+  const before = await all(page);
+  assert.ok(before.snapshot.cards.length > 3);
+
+  const [download, saved] = await Promise.all([
+    page.waitForEvent('download'),
+    page.evaluate(async () => { const { name, text } = await window.cems.store.exportBackup(); return window.cems.device.saveFile(name, text); }),
+  ]);
+  assert.equal(saved, 'downloaded');
+  assert.match(download.suggestedFilename(), /^cems-backup-\d{8}\.json$/);
+  const text = await readFile(await download.path(), 'utf8');
+  assert.ok(!text.includes('SECRET'));
+
+  const deleted = await page.evaluate(() => new Promise((resolve) => {
+    const request = indexedDB.deleteDatabase('cems');
+    request.onsuccess = () => resolve('deleted');
+    request.onblocked = () => resolve('blocked');
+  }));
+  assert.equal(deleted, 'deleted', '앱이 저장소를 잡고 있지 않다');
+  await page.reload();
+  await page.waitForFunction(() => window.cems);
+  assert.deepEqual((await all(page)).snapshot.cards, []);
+
+  const [chooser, restored] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.evaluate(async () => { const file = await window.cems.device.pickFile(); return window.cems.store.restoreBackup(file.text); }),
+    page.waitForEvent('filechooser').then((c) => c.setFiles({ name: '백업.json', mimeType: 'application/json', buffer: Buffer.from(text) })),
+  ]);
+  assert.ok(chooser && restored.ok);
+  delete before.snapshot.settings.ai.key;
+  assert.deepEqual(await all(page), before);
+});
+
+test('저장 공간이 차면 full이고 앞의 상태가 남으며, 공간이 생기면 이어 저장된다', LIMIT, async () => {
+  const page = await open();
+  const cdp = await phone.context.newCDPSession(page);
+  await cdp.send('Storage.overrideQuotaForOrigin', { origin: site.origin, quotaSize: 6_000_000 });
+  await begin(page);
+  await page.evaluate(() => window.press());
+  const before = await all(page);
+  /** 다른 자료가 남은 공간을 채운다. */
+  await page.evaluate(() => new Promise((resolve) => {
+    const request = indexedDB.open('other', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('junk', { autoIncrement: true });
+    request.onsuccess = () => {
+      const fill = (size) => {
+        const tx = request.result.transaction('junk', 'readwrite');
+        tx.objectStore('junk').add(Array.from({ length: size }, () => String.fromCharCode(33 + Math.random() * 90)).join(''));
+        tx.oncomplete = () => fill(size);
+        tx.onabort = () => (size > 2000 ? fill(size / 4) : resolve(request.result.close()));
+      };
+      fill(400_000);
+    };
+  }));
+  const press = () => page.evaluate(() => window.press().then(() => 'saved', (e) => e.code));
+  assert.equal(await press(), 'full');
+  assert.equal(await press(), 'full');
+  const other = await open();
+  assert.deepEqual(await all(other), before);
+  await page.evaluate(() => new Promise((resolve) => { indexedDB.deleteDatabase('other').onsuccess = resolve; }));
+  await cdp.send('Storage.overrideQuotaForOrigin', { origin: site.origin });
+  assert.equal(await press(), 'saved');
+  const after = await all(other);
+  assert.equal(after.log.length, after.day.logN, '저장하지 못했던 기록도 들어간다');
+  assert.deepEqual(after.day, await page.evaluate(() => JSON.parse(JSON.stringify(window.day))));
+});
+
+test('IndexedDB가 막힌 창에서는 unavailable', LIMIT, async () => {
+  await phone.context.addInitScript(() => Object.defineProperty(window, 'indexedDB', { value: undefined }));
+  const page = await open();
+  assert.equal(await page.evaluate(() => window.cems.store.loadSnapshot().then(() => 'ok', (e) => e.code)), 'unavailable');
+});
+
+test('녹음: 실제 녹음기로 녹음하고 듣고 마이크를 끈다. 소리가 없는 기기의 읽기는 값으로 끝난다', LIMIT, async () => {
+  const page = await open();
+  const result = await page.evaluate(async () => {
+    const { device } = window.cems;
+    const tracks = [];
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (o) => { const s = await real(o); tracks.push(...s.getTracks()); return s; };
+    const recording = device.record({ onStart: () => setTimeout(() => recording.stop(), 700) });
+    const done = await recording.done;
+    if (!done.ok) return done;
+    return {
+      type: done.clip.blob.type, size: done.clip.blob.size, tracks: tracks.map((t) => t.readyState), played: await done.clip.play(),
+      persisted: await device.requestPersistence(), spoken: (await device.speak('六十塊。', 'zh-TW')).end,
+    };
+  });
+  assert.match(result.type, /^audio\/(mp4|webm)/);
+  assert.ok(result.size > 1000);
+  assert.deepEqual(result.tracks, ['ended']);
+  assert.equal(result.played, 'done');
+  assert.equal(typeof result.persisted, 'boolean');
+  assert.ok(['no-voice', 'no-end', 'failed', 'unsupported'].includes(result.spoken), result.spoken);
+});

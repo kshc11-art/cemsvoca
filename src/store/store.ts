@@ -1,0 +1,198 @@
+// 저장의 창구(설계서 6.4, 6.6, 6.7). 규칙은 엔진이 정하고 여기서는 받은 값을 그대로 넣고 꺼낸다.
+// 저장소의 문제는 StoreError로 던지고, 파일의 문제(틀린 묶음, 틀린 백업)는 값으로 돌려준다.
+import { studyDay, ymd } from '../engine/index.ts';
+import type { Changes, Clock, DayState, LogEntry, Pack, PracticeState, Settings, Snapshot } from '../engine/index.ts';
+import { ALL, ask, LONG_WORK_MS, StoreError, transact, type StoreName } from './db.ts';
+import { itemOf, packsIn, putChecked, putNewer, type ImportResult, type ItemRow } from './packs.ts';
+import { pack, unpack, type BackupError, type Rows } from './backup.ts';
+
+/** 도중에 앱이 닫혀도 이어 갈 하루와 연습. 지난 날의 것일 수 있다 */
+export type Running = { day: DayState | null; practice: PracticeState | null };
+export type Loaded = Running & { snapshot: Snapshot };
+export type RestoreResult = { ok: true; exportedAt: string } | { ok: false; error: BackupError };
+
+export type StoreOptions = { builtins?: Pack[]; app?: string; idb?: IDBFactory };
+
+const NOTHING: Changes = { cards: [], removedCards: [], progress: [], day: null, log: [], flags: [], marks: [], settings: null };
+/** 과정이 비어 있으면 처음 실행이다 */
+const FIRST: Settings = { courses: [], minutes: 20, levels: {} };
+const MAIN = 'main';
+const REV = 'rev';
+
+const read = <T>(tx: IDBTransaction, name: StoreName) => ask<T[]>(tx.objectStore(name).getAll());
+const settingsIn = ({ name: _name, ...rest }: Settings): Settings => rest;
+
+async function readSettings(tx: IDBTransaction): Promise<Settings> {
+  return settingsIn((await ask<Settings | undefined>(tx.objectStore('settings').get(MAIN))) ?? FIRST);
+}
+
+async function readRev(tx: IDBTransaction): Promise<number> {
+  return (await ask<{ n: number } | undefined>(tx.objectStore('running').get(REV)))?.n ?? 0;
+}
+
+async function putChanges(tx: IDBTransaction, changes: Changes): Promise<void> {
+  const put = (name: StoreName, rows: object[]) => rows.forEach((row) => tx.objectStore(name).put(row));
+  put('cards', changes.cards);
+  for (const { itemId, dir } of changes.removedCards) tx.objectStore('cards').delete([itemId, dir]);
+  put('progress', changes.progress);
+  if (changes.day) put('days', [changes.day]);
+  put('flags', changes.flags);
+  put('marks', changes.marks);
+  if (changes.settings) put('settings', [{ ...(await readSettings(tx)), ...changes.settings, name: MAIN }]);
+  const log = tx.objectStore('log');
+  for (const entry of changes.log) {
+    if ((await ask(log.index('id').getKey(entry.id))) === undefined) log.add(entry); // 이미 있는 기록은 고치지 않는다.
+  }
+}
+
+export type Store = ReturnType<typeof createStore>;
+
+/** 창 하나의 저장소. 앱은 index.ts의 store를 쓰고, 시험은 여러 창을 만든다. */
+export function createStore({ builtins = [], app = '', idb }: StoreOptions = {}) {
+  /** 이 창이 마지막으로 읽거나 쓴 저장 번호. 저장소의 번호와 다르면 다른 창이 먼저 저장한 것이다 */
+  let seen: number | null = null;
+  /** 저장하지 못한 변경. 다음 저장에 함께 넣는다 */
+  let unsaved: { changes: Changes[]; running: Partial<Running> } | null = null;
+
+  // 쓰기는 부른 순서대로 하나씩 한다.
+  let last: Promise<unknown> = Promise.resolve();
+  const inOrder = <T>(job: () => Promise<T>): Promise<T> => {
+    const next = last.then(job);
+    last = next.catch(() => {});
+    return next;
+  };
+
+  const run = <T>(mode: IDBTransactionMode, names: StoreName[], work: (tx: IDBTransaction) => Promise<T>, limitMs?: number) => transact(mode, names, work, limitMs, idb);
+
+  const readAll = () => run('readonly', ['packs', 'variants', 'items', 'cards', 'progress', 'days', 'flags', 'marks', 'settings', 'running'], async (tx) => {
+    const snapshot: Snapshot = {
+      packs: await read(tx, 'packs'),
+      variants: await read(tx, 'variants'),
+      items: (await read<ItemRow>(tx, 'items')).map(itemOf),
+      cards: await read(tx, 'cards'),
+      progress: await read(tx, 'progress'),
+      days: await read(tx, 'days'),
+      flags: await read(tx, 'flags'),
+      marks: await read(tx, 'marks'),
+      settings: await readSettings(tx),
+    };
+    const state = async <T>(name: keyof Running) => (await ask<{ state: T } | undefined>(tx.objectStore('running').get(name)))?.state ?? null;
+    return { snapshot, day: await state<DayState>('day'), practice: await state<PracticeState>('practice'), rev: await readRev(tx) };
+  }, LONG_WORK_MS);
+
+  const save = (changes: Changes, running: Partial<Running>) => inOrder(async () => {
+    const given = Object.fromEntries(Object.entries(running).filter(([, state]) => state !== undefined));
+    const batch = { changes: [...(unsaved?.changes ?? []), changes], running: { ...unsaved?.running, ...given } };
+    try {
+      seen = await run('readwrite', ['cards', 'progress', 'days', 'log', 'flags', 'marks', 'settings', 'running'], async (tx) => {
+        const rev = await readRev(tx);
+        if (rev !== seen) throw new StoreError('stale');
+        for (const each of batch.changes) await putChanges(tx, each);
+        const store = tx.objectStore('running');
+        for (const [name, state] of Object.entries(batch.running)) {
+          if (state) store.put({ name, state });
+          else store.delete(name);
+        }
+        store.put({ name: REV, n: rev + 1 });
+        return rev + 1;
+      });
+      unsaved = null;
+    } catch (error) {
+      // 다른 창이 앞서 갔으면 이 창의 변경은 옛 상태로 계산한 것이라 버린다.
+      unsaved = (error as StoreError).code === 'stale' ? null : batch;
+      throw error;
+    }
+  });
+  const flush = async () => { if (unsaved) await save(NOTHING, {}); };
+
+  const logBy = (index: 'day' | 'itemId', range: () => IDBKeyRange) =>
+    run('readonly', ['log'], (tx) => ask<LogEntry[]>(tx.objectStore('log').index(index).getAll(range())), LONG_WORK_MS);
+  const logSince = (day: number) => logBy('day', () => IDBKeyRange.lowerBound(day));
+
+  return {
+    /** 앱을 열 때와, 저장이 'stale'로 거절되었을 때. 내장 묶음이 없거나 옛 판이면 먼저 넣는다. */
+    async loadSnapshot(): Promise<Loaded> {
+      await flush().catch((error: StoreError) => { if (error.code !== 'stale') throw error; });
+      return inOrder(async () => {
+        let all = await readAll();
+        const revs = new Map(all.snapshot.packs.map((p) => [p.id, p.rev]));
+        if (builtins.some((p) => p.rev > (revs.get(p.id) ?? 0))) {
+          await run('readwrite', ['packs', 'items'], (tx) => putNewer(tx, builtins));
+          all = await readAll();
+        }
+        const { rev, ...loaded } = all;
+        seen = rev;
+        return loaded;
+      });
+    },
+
+    /**
+     * 엔진이 만든 변경과 진행 중인 상태를 한 번에 저장한다. 전부 저장되거나 전혀 저장되지 않는다.
+     * running에서 준 것만 바꾸며 null은 지운다. 실패하면 StoreError를 던지고, 저장하지 못한 것은
+     * 다음 저장에 함께 들어간다('stale' 제외). 같은 변경을 다시 넣어도 결과는 같다.
+     */
+    saveChanges: (changes: Changes, running: Partial<Running> = {}): Promise<void> => save(changes, running),
+
+    saveSettings: (settings: Partial<Settings>): Promise<void> => save({ ...NOTHING, settings }, {}),
+
+    /** 그 학습일부터의 기록 */
+    logSince,
+
+    /** 오늘을 포함해 최근 며칠의 기록 */
+    recentLog: (days: number, c: Clock): Promise<LogEntry[]> => logSince(studyDay(c) - days + 1),
+
+    /** 한 항목의 기록 전체 */
+    itemLog: (itemId: string): Promise<LogEntry[]> => logBy('itemId', () => IDBKeyRange.only(itemId)),
+
+    /** 묶음 파일 하나를 가져온다. 통과한 묶음만 넣고 나머지는 사유를 돌려준다. 다음 loadSnapshot부터 보인다. */
+    async importPacks(text: string): Promise<ImportResult> {
+      const packs = packsIn(text);
+      if (typeof packs === 'string') return { ok: false, error: packs };
+      return inOrder(() => run('readwrite', ['packs', 'items'], (tx) => putChecked(tx, packs), LONG_WORK_MS));
+    },
+
+    /** 백업 파일의 이름과 내용. 저장한 뒤 saveSettings({ lastBackupAt })를 부른다. */
+    async exportBackup(now = new Date()): Promise<{ name: string; text: string }> {
+      await flush().catch(() => {}); // 저장 공간이 없어도 이미 저장된 것은 내보낸다.
+      const rows = await run('readonly', ALL, async (tx) => {
+        const { ai, ...settings } = await readSettings(tx);
+        const { key: _key, ...rest } = ai ?? {};
+        const out = { settings: ai ? { ...settings, ai: rest } : settings } as unknown as Rows;
+        for (const name of ALL) if (name !== 'settings' && name !== 'aijobs') out[name] = await read(tx, name);
+        out.running = out.running.filter((row) => (row as { name: string }).name !== REV);
+        return out;
+      }, LONG_WORK_MS);
+      const day = ymd(studyDay({ ms: now.getTime(), tz: -now.getTimezoneOffset() }));
+      return { name: `cems-backup-${day}.json`, text: await pack(rows, app, now) };
+    },
+
+    /**
+     * 지금 있는 것을 모두 지우고 백업의 것으로 바꾼다. 도중에 실패하면 아무것도 바뀌지 않는다.
+     * 성공하면 loadSnapshot을 다시 불러야 한다. 그 전의 저장은 'stale'로 거절된다.
+     */
+    async restoreBackup(text: string): Promise<RestoreResult> {
+      const backup = await unpack(text);
+      if (typeof backup === 'string') return { ok: false, error: backup };
+      const { log, settings, ...rows } = backup.rows;
+      try {
+        await inOrder(() => run('readwrite', ALL, async (tx) => {
+          const rev = await readRev(tx);
+          const mine = (await readSettings(tx)).ai;
+          for (const name of ALL) tx.objectStore(name).clear();
+          for (const [name, list] of Object.entries(rows)) for (const row of list) tx.objectStore(name).put(row);
+          for (const entry of log) tx.objectStore('log').add(entry);
+          // 열쇠는 백업에 없으므로 이 기기의 것을 남긴다.
+          const ai = mine?.key ? { ...(settings.ai as Settings['ai']), key: mine.key } : settings.ai;
+          tx.objectStore('settings').put({ ...settings, ...(ai ? { ai } : {}), name: MAIN });
+          tx.objectStore('running').put({ name: REV, n: rev + 1 });
+        }, LONG_WORK_MS));
+      } catch (error) {
+        const { name } = ((error as StoreError).cause ?? {}) as { name?: string };
+        if (name === 'DataError' || name === 'ConstraintError') return { ok: false, error: 'broken' }; // 키가 없거나 겹치는 줄
+        throw error;
+      }
+      unsaved = null;
+      return { ok: true, exportedAt: backup.exportedAt };
+    },
+  };
+}
