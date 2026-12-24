@@ -3,7 +3,7 @@ import { REVIEW_STEP_MAX_SECS, STEP_MAX_SECS } from './constants.ts';
 import { cardKey, fromText, guardRemovals, keyOf, lastByKey, lineRef, must } from './util.ts';
 import { lineSentence } from './sentences.ts';
 import { gloss } from './candidates.ts';
-import { OutsideCard, evidence, evidenceWithUndo, putCard, undoEvidence, reviewGrade, saidOtherwise, tryoutOk, tryoutOther } from './grading.ts';
+import { OutsideCard, act, evidence, putCard, unact, reviewGrade, saidOtherwise, tryoutOk, tryoutOther } from './grading.ts';
 import { completeStage, current, hasWork, isReadStage, liveTargets, ownLines, settle } from './lesson.ts';
 import { readEvent } from './readday.ts';
 import { emptyChanges } from './plan.ts';
@@ -61,7 +61,7 @@ function apply(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
   }
   if (d.phase === 'check') return checkEvent(d, e, c) && advance(d);
   // 잘못 연 뜻 되돌리기: 화면은 그대로이고 카드와 기록만 바뀐다
-  if (e.type === 'undo') return undoEvidence(d, c, keyOf(e.itemId, e.dir)) && (d.seq++, true);
+  if (e.type === 'undo') return unact(d, c, keyOf(e.itemId, e.dir), (a) => a.r === undefined) !== null && (d.seq++, true);
   return d.phase === 'review' ? review(d, e, c, stayMs) : lesson(d, e, c);
 }
 
@@ -153,13 +153,17 @@ function lookup(d: DayState, c: Clock, sentence: Sentence, e: Ev<'lookup'>, dir:
   const orphan = !sentence.variant && d.gone?.includes(sentence.ref.split('/')[0] ?? '') === true;
   for (const g of fresh) {
     let ref = sentence.ref;
+    let made: { items: string[]; variants: string[] } | undefined;
     const span = sentence.spans.find((sp) => sp.item === g.item.id);
     if (orphan && span) {
       ref = `v:${sentence.ref}:${g.item.id}`;
       (d.changes.variants ??= []).push({ id: ref, item: g.item.id, text: sentence.text, ko: sentence.ko, r: span.r, origin: 'user', ...(sentence.seg && sentence.read ? { seg: sentence.seg, read: sentence.read } : {}) });
       (d.changes.items ??= []).push({ ...g.item, lang: g.item.lang ?? sentence.lang });
+      // 이 열기로 저장소에 새로 생긴 것만 적는다: 글을 지울 때 남긴 것(kept)과 전부터 올라와 있던 자료실의 말(met)은 되돌려도 남는다
+      const had = (id: string) => d.kept?.includes(id) === true;
+      made = { items: had(g.item.id) || g.item.met !== undefined ? [] : [g.item.id], variants: had(ref) ? [] : [ref] };
     }
-    evidenceWithUndo(d, c, g.item.id, dir, 3, ref);
+    act(d, c, g.item.id, dir, ref, { ref: sentence.ref }, { made });
   }
   return true;
 }

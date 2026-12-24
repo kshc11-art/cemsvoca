@@ -58,11 +58,19 @@ export function githubFeed({ api = 'https://api.github.com', stallMs = STALL_MS 
     const parts: Uint8Array[] = [];
     let got = 0;
     let response: Response | undefined;
+    let isBlocked = false;
     try {
       waitMore();
       const url = `${api}/repos/${[...place.repo.split('/'), 'contents', ...path.split('/')].map(encodeURIComponent).join('/')}`;
       // X-GitHub-Api-Version은 붙이지 않는다: GitHub이 브라우저에 허용한 머리가 아니라서 요청 전체가 막힌다
-      response = await fetch(url, { headers: { Authorization: `Bearer ${key}`, Accept: accept }, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: stop.signal });
+      const request = () => fetch(url, { headers: { Authorization: `Bearer ${key}`, Accept: accept }, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: stop.signal });
+      response = await request().catch(async (error: unknown) => {
+        // 답을 받기 전에 끊김. 연결이 있으면 한 번만 더 묻는다: 한 번의 끊김과, 브라우저가 열쇠 붙인 요청을 늘 막는 것이 같은 오류로 온다
+        if (stop.signal.aborted || !(await isOpen())) throw error;
+        isBlocked = true;
+        waitMore();
+        return request();
+      });
       if (!response.ok) return fail(problemOf(response), String(response.status));
       const reader = response.body!.getReader();
       for (;;) {
@@ -74,7 +82,7 @@ export function githubFeed({ api = 'https://api.github.com', stallMs = STALL_MS 
       }
     } catch {
       if (response) return fail('broken', `${got}/${size ?? '?'}`);
-      return stop.signal.aborted ? fail('offline', '답 없음') : fail('offline', await isOpen() ? 'GitHub은 열림 · 열쇠를 붙인 요청만 막힘' : '');
+      return fail('offline', stop.signal.aborted ? '답 없음' : isBlocked ? 'GitHub은 열림 · 열쇠를 붙인 요청만 막힘' : '');
     } finally {
       clearTimeout(timer);
       stop.abort(); // 읽다 만 답을 놓아 준다. 다 읽었으면 하는 일이 없다
@@ -83,7 +91,7 @@ export function githubFeed({ api = 'https://api.github.com', stallMs = STALL_MS 
     return { ok: true, bytes: new Uint8Array(await new Blob(parts as BlobPart[]).arrayBuffer()), response };
   }
 
-  /** 머리 없는 요청은 되는지. 연결이 없는 것과 브라우저가 열쇠 붙인 요청을 막은 것은 같은 오류로 온다 */
+  /** 머리 없는 요청은 되는지. 되면 연결은 있는 것이다 */
   const isOpen = () => fetch(`${api}/`, { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(stallMs) }).then(() => true, () => false);
 
   return {

@@ -19,8 +19,14 @@ export async function startGithub(files: Record<string, Uint8Array | string> = {
   const github = {
     /** 이름 → 내용. 폴더는 for-app 하나 */
     files: files as Record<string, Uint8Array | string>,
-    /** 파일의 요청에만 하는 일. cut: 반만 보내고 끊는다. stall: 반만 보내고 멈춘다. stale: 목록을 준 뒤에 파일이 바뀌었다 */
-    trouble: null as null | 'cut' | 'stall' | 'stale',
+    /** 파일의 요청에 하는 일. cut: 보내다가 끊는다. short: 덜 보내고 제대로 마친 것처럼 닫는다. stall: 보내다가 멈춘다. stale: 목록을 준 뒤에 파일이 바뀌었다 */
+    trouble: null as null | 'cut' | 'short' | 'stall' | 'stale',
+    /** 몇 바이트를 보낸 뒤인지. null이면 반 */
+    after: null as null | number,
+    /** 그 이름의 파일에만. for-app이면 목록에, null이면 모든 파일에 */
+    only: null as null | string,
+    /** 앞으로 이만큼의 요청은 답하지 않고 끊는다(머리 없는 확인 요청은 아니다) */
+    drops: 0,
     /** 모든 요청에 주는 상태 번호 */
     status: 0,
     remaining: 4999,
@@ -38,6 +44,17 @@ export async function startGithub(files: Record<string, Uint8Array | string> = {
     github.seen.push({ method, path, headers });
     response.setHeader('Access-Control-Allow-Origin', '*');
     if (method === 'OPTIONS') return void response.writeHead(204, { 'Access-Control-Allow-Headers': ALLOWED, 'Access-Control-Allow-Methods': 'GET, POST, PATCH, PUT, DELETE' }).end();
+    if (github.drops > 0 && path !== '/') { github.drops -= 1; return void request.socket.destroy(); }
+    /** 반쯤 보내고 하는 일 */
+    const spoil = (bytes: Uint8Array) => {
+      const n = github.after ?? bytes.length >> 1;
+      response.writeHead(200, github.trouble === 'short' ? { Connection: 'close' } : { 'Content-Length': bytes.length });
+      response.flushHeaders();
+      if (n) response.write(bytes.subarray(0, n));
+      if (github.trouble === 'short') response.end();
+      else if (github.trouble === 'cut') setTimeout(() => response.destroy(), 20);
+    };
+    const isSpoiled = (what: string) => github.trouble !== null && (github.only === null ? what !== DIR : github.only === what);
     const send = (status: number, body: unknown) => response.writeHead(status, {
       'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=60', 'Access-Control-Expose-Headers': EXPOSED, 'X-RateLimit-Remaining': String(github.remaining),
       ...(github.expires && { 'GitHub-Authentication-Token-Expiration': github.expires }),
@@ -48,15 +65,16 @@ export async function startGithub(files: Record<string, Uint8Array | string> = {
     const name = path.startsWith(`/repos/${REPO}/contents/${DIR}/`) ? path.slice(`/repos/${REPO}/contents/${DIR}/`.length) : null;
     if (path === `/repos/${REPO}/contents/${DIR}`) {
       const row = (file: string) => ({ type: 'file', name: file, path: `${DIR}/${file}`, size: bytesOf(file).length, sha: shaOf(bytesOf(file)), url: 'https://example.invalid', download_url: null });
-      return void send(200, [...Object.keys(github.files).sort().map(row), { type: 'dir', name: 'old', path: `${DIR}/old`, size: 0, sha: '0'.repeat(40) }]);
+      const rows = [...Object.keys(github.files).sort().map(row), { type: 'dir', name: 'old', path: `${DIR}/old`, size: 0, sha: '0'.repeat(40) }];
+      return void (isSpoiled(DIR) ? spoil(new TextEncoder().encode(JSON.stringify(rows))) : send(200, rows));
     }
     if (name === null || !(name in github.files)) return void send(404, { message: 'made up' });
     const bytes = bytesOf(name);
     // 이 머리가 없으면 GitHub은 base64를 담은 JSON을 준다
     if (headers.accept !== 'application/vnd.github.raw+json') return void send(200, { type: 'file', name, content: Buffer.from(bytes).toString('base64') });
+    if (!isSpoiled(name)) return void send(200, bytes);
     if (github.trouble === 'stale') return void send(200, Uint8Array.from(bytes, (b, i) => (i === bytes.length - 1 ? b ^ 1 : b)));
-    if (!github.trouble) return void send(200, bytes);
-    response.writeHead(200, { 'Content-Length': bytes.length }).write(bytes.subarray(0, bytes.length >> 1), () => { if (github.trouble === 'cut') setTimeout(() => response.destroy(), 20); });
+    spoil(bytes);
   }
   await new Promise<void>((done) => { server.listen(0, '127.0.0.1', done); });
   github.api = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

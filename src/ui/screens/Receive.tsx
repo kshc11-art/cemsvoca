@@ -13,7 +13,7 @@ import { dateText, dayOfIso, farText, num, titleTag } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { Facts } from '../parts/Facts.tsx';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
-import { type Done, isKeyTrouble, keyProblem, leaveForKey, placeOf, rowsOf, tokenUrl, TOKENS_URL, type Trouble, troubleText } from '../receive.ts';
+import { backForKey, type Done, type Errand, isKeyTrouble, keyProblem, leaveForKey, placeOf, rowsOf, tokenUrl, TOKENS_URL, type Trouble, troubleText } from '../receive.ts';
 import type { PackReport } from '../../store/index.ts';
 import { glyphsOfPacks } from '../imports.ts';
 import { GlyphFact, PackReports } from './Import.tsx';
@@ -36,7 +36,7 @@ function Why({ trouble, hasTitle = true }: { trouble: Trouble; /** 화면의 제
 /** 받을 수 있는 자료의 줄 */
 export function FeedList({ onNewDeck }: { onNewDeck?: (lang: Lang) => void }) {
   const app = useApp();
-  const { snapshot, receive: { busy, done, trouble } } = useAppState();
+  const { snapshot, receive: { busy, done, gone, trouble } } = useAppState();
   const rows = rowsOf(snapshot.settings.feed);
   const c = clock();
   const lineOf = (row: FeedRow) => {
@@ -45,25 +45,29 @@ export function FeedList({ onNewDeck }: { onNewDeck?: (lang: Lang) => void }) {
     if (row.state === 'same') return `${amount(row)} · 받음 ${dayText(row.gotAt!, c)}`;
     return [amount(row), isDate(row.madeAt) && `${dateText(dayOfIso(row.madeAt.slice(0, 10)))} 자료`, row.gotAt !== null && `전에 받음 ${dayText(row.gotAt, c)}`].filter(Boolean).join(' · ');
   };
-  if (!rows.length) return <p className="note">올라온 자료 없음</p>;
+  const said = <p className="note set-report" role="status">{gone && <><span data-learn>{gone}</span> · 올린 곳에 없음</>}</p>;
+  if (!rows.length) return <>{said}<p className="note">올라온 자료 없음</p></>;
   return (
-    <List hasDividers className="set-list feed-list">
-      {rows.map((row) => {
-        const end = done[row.file.path];
-        return (
-          <ListItem
-            key={row.file.path} align="start" data-state={row.state} label={<span lang={titleTag(row.title)} data-learn>{row.title}</span>}
-            description={<><span className="feed-line">{lineOf(row)}</span>{end && <Ended end={end} onNewDeck={onNewDeck} />}</>}
-            endContent={row.state !== 'too-new' && (
-              <Button
-                label={row.state === 'same' ? '다시 받기' : '받기'} aria-label={`${row.title} ${row.state === 'same' ? '다시 받기' : '받기'}`} variant={row.state === 'same' ? 'ghost' : 'secondary'} size="sm"
-                isLoading={busy === row.file.path} isDisabled={(busy !== null && busy !== row.file.path) || trouble?.problem === 'offline' || trouble?.problem === 'bad-key'} onClick={() => { void app.receive.receive(row.file); }}
-              />
-            )}
-          />
-        );
-      })}
-    </List>
+    <>
+      <List hasDividers className="set-list feed-list">
+        {rows.map((row) => {
+          const end = done[row.file.path];
+          return (
+            <ListItem
+              key={row.file.path} align="start" data-state={row.state} label={<span lang={titleTag(row.title)} data-learn>{row.title}</span>}
+              description={<><span className="feed-line">{lineOf(row)}</span>{end && <Ended end={end} onNewDeck={onNewDeck} />}</>}
+              endContent={row.state !== 'too-new' && (
+                <Button
+                  label={row.state === 'same' ? '다시 받기' : '받기'} aria-label={`${row.title} ${row.state === 'same' ? '다시 받기' : '받기'}`} variant={row.state === 'same' ? 'ghost' : 'secondary'} size="sm"
+                  isLoading={busy === row.file.path} isDisabled={(busy !== null && busy !== row.file.path) || trouble?.problem === 'offline' || trouble?.problem === 'bad-key'} onClick={() => { void app.receive.receive(row.file); }}
+                />
+              )}
+            />
+          );
+        })}
+      </List>
+      {said}
+    </>
   );
 }
 
@@ -112,10 +116,11 @@ export function KeyRow() {
       <List className="set-list key-list">
         <ListItem
           label={<>열쇠 <span className="num">…{hint}</span></>}
-          description={trouble ? <Why trouble={trouble} /> : isLooking ? '확인 중' : left === null ? '있음' : <span className={isSoon ? 'feed-soon' : undefined}>만료 {farText(today + left, today)}</span>}
-          endContent={mustFix ? <Button label={isSoon ? '새로 넣기' : '고치기'} variant="secondary" size="sm" onClick={() => app.show('key')} />
-            : trouble ? <Button label="다시 확인" variant="secondary" size="sm" isLoading={isLooking} onClick={() => { void app.receive.look(); }} />
-              : <Button label="열쇠 삭제" variant="ghost" size="sm" onClick={() => setAsking(true)} />}
+          description={trouble ? (
+            <><Why trouble={trouble} />{!mustFix && trouble.problem !== 'kept' && <Button label="다시 확인" variant="secondary" size="sm" isLoading={isLooking} onClick={() => { void app.receive.look(); }} />}</>
+          ) : isLooking ? '확인 중' : left === null ? '있음' : <span className={isSoon ? 'feed-soon' : undefined}>만료 {farText(today + left, today)}</span>}
+          endContent={mustFix ? <Button label={isKeyTrouble(trouble) ? '고치기' : '새로 넣기'} variant="secondary" size="sm" onClick={() => app.show('key')} />
+            : <Button label="열쇠 삭제" variant="ghost" size="sm" onClick={() => setAsking(true)} />}
         />
       </List>
       <ForgetKey isOpen={isAsking} onClose={() => setAsking(false)} />
@@ -139,22 +144,22 @@ const NOT_KEY = { wide: { title: '다른 저장소까지 열리는 열쇠', todo
 
 export function KeyScreen() {
   const app = useApp();
-  const { snapshot, receive: { hint, trouble, isLooking, busy } } = useAppState();
+  const { snapshot, receive: { hint, trouble, tried, isLooking, busy } } = useAppState();
   const place = placeOf(snapshot.settings.feed);
   const repo = place.repo.split('/')[1];
   const [text, setText] = useState('');
   const [wrong, setWrong] = useState<'wide' | 'other' | null>(null);
   /** 만료가 다가와 새 열쇠를 넣으려고 연 때에도 넣는 칸부터 보인다 */
-  const [isNew, setNew] = useState(hint === null || trouble === null);
+  const [isNew, setNew] = useState(() => { const errand = backForKey(); return errand ? errand === 'new' : hint === null || trouble === null; });
   const [isCopied, setCopied] = useState(false);
   const [isAsking, setAsking] = useState(false);
   const form = useRef<HTMLFormElement>(null);
-  const isWrong = wrong !== null || trouble?.problem === 'bad-key';
+  const isWrong = wrong !== null || Boolean(tried?.trouble) || trouble?.problem === 'bad-key';
   // 틀렸다는 말이 칸을 아래 단추 뒤로 밀지 않게 한다
-  useLayoutEffect(() => { if (isWrong) form.current?.scrollIntoView({ block: 'end' }); }, [isWrong, wrong, trouble]);
+  useLayoutEffect(() => { if (isWrong) form.current?.scrollIntoView({ block: 'end' }); }, [isWrong, wrong, tried, trouble]);
   // 주소에 시각이 들어 있어 화면을 열 때 한 번 만든다
   const [url] = useState(() => tokenUrl(place, new Date()));
-  useEffect(() => () => leaveForKey(false), []);
+  useEffect(() => () => { leaveForKey(null); app.receive.leaveTried(); }, [app]);
 
   const enter = async (value: string) => {
     const problem = keyProblem(value);
@@ -162,7 +167,6 @@ export function KeyScreen() {
     setWrong(problem);
     if (problem) return;
     setNew(false);
-    leaveForKey(false);
     await app.receive.enter(value);
   };
   // 붙여 넣은 글자는 화면에 두지 않고 그 자리에서 확인한다
@@ -173,26 +177,30 @@ export function KeyScreen() {
     void enter(value);
   };
   const onSubmit = (e: FormEvent) => { e.preventDefault(); if (text.trim()) void enter(text); };
-  const copy = () => { void navigator.clipboard.writeText(url).then(() => { setCopied(true); leaveForKey(true); }, () => {}); };
+  const copy = () => { void navigator.clipboard.writeText(url).then(() => { setCopied(true); leaveForKey('new'); }, () => {}); };
 
-  const isRight = hint !== null && !isNew && !isLooking && !trouble;
-  const isEntering = hint === null || isNew || trouble?.problem === 'bad-key';
-  const step = isLooking ? 'checking' : isRight ? 'right' : isEntering ? 'enter' : 'fix';
+  const isEntering = hint === null || isNew || Boolean(tried?.trouble) || trouble?.problem === 'bad-key';
+  const isRight = !isEntering && !trouble;
+  // 목록을 보는 일은 뒤에서도 한다. 붙여 넣으려는 화면을 그것이 가리지 않게 한다
+  const isChecking = (tried !== null && !tried.trouble) || (isLooking && !isEntering);
+  const step = isChecking ? 'checking' : isRight ? 'right' : isEntering ? 'enter' : 'fix';
   const fresh = rowsOf(snapshot.settings.feed).filter((r) => r.state === 'new').length;
   const back = () => app.show('settings');
-  const github = (label: string, href: string, variant: 'primary' | 'secondary') => (
-    <Button label={label} size="lg" variant={variant} width="100%" href={href} target="_blank" rel="noopener noreferrer" onClick={() => leaveForKey(true)} />
+  const github = (label: string, href: string, variant: 'primary' | 'secondary', errand: Errand) => (
+    <Button label={label} size="lg" variant={variant} width="100%" href={href} target="_blank" rel="noopener noreferrer" onClick={() => leaveForKey(errand)} />
   );
+  /** 저장된 열쇠가 있으면 어느 때나 지울 수 있다 */
+  const saved = hint !== null && <p className="note">열쇠 …{hint} 저장됨 <Button label="열쇠 삭제" variant="ghost" size="sm" onClick={() => setAsking(true)} /></p>;
   return (
     <Frame
       step={`key:${step}`} className="frame-key" top={<TopBar leave={{ label: '설정으로', icon: 'back', onPress: back }}><p className="step-title">자료 받기</p></TopBar>}
       foot={step !== 'checking' && (
         <div className="foot-stack">
-          {step === 'enter' && <>{github('GitHub 열기', url, 'primary')}<Button label={isCopied ? '주소 복사됨' : 'Safari에서 열 주소 복사'} size="md" variant="ghost" width="100%" onClick={copy} /></>}
+          {step === 'enter' && <>{github('GitHub 열기', url, 'primary', 'new')}<Button label={isCopied ? '주소 복사됨' : 'Safari에서 열 주소 복사'} size="md" variant="ghost" width="100%" onClick={copy} /></>}
           {step === 'fix' && (
             <>
               <Button label="다시 확인" size="lg" variant="primary" width="100%" onClick={() => { void app.receive.look(); }} />
-              {isKeyTrouble(trouble) && github('GitHub에서 고치기', TOKENS_URL, 'secondary')}
+              {isKeyTrouble(trouble) && github('GitHub에서 고치기', TOKENS_URL, 'secondary', 'fix')}
               <Button label="다른 열쇠 넣기" size="md" variant="ghost" width="100%" onClick={() => setNew(true)} />
             </>
           )}
@@ -205,7 +213,7 @@ export function KeyScreen() {
         </div>
       )}
     >
-      {step === 'checking' && <><Title>열쇠 확인 중</Title><p className="import-wait" role="status"><Spinner size="md" /> …{hint}</p></>}
+      {step === 'checking' && <><Title>열쇠 확인 중</Title><p className="import-wait" role="status"><Spinner size="md" /> …{tried?.hint ?? hint}</p></>}
       {step === 'right' && (
         <>
           <Title><span className="key-right"><Icon name="right" size={26} />열쇠 맞음</span></Title>
@@ -216,9 +224,12 @@ export function KeyScreen() {
       {step === 'fix' && trouble && (
         <>
           <Title>{troubleText(trouble, place).title}</Title>
-          <div role="alert"><Why trouble={trouble} hasTitle={false} /></div>
+          <div role="alert">
+            {trouble.problem === 'not-found' && <p className="key-way">열쇠 목록의 CEMS … → Edit</p>}
+            <Why trouble={trouble} hasTitle={false} />
+          </div>
           {trouble.problem === 'not-found' && trouble.detail !== '403' && <GithubForm repo={repo!} />}
-          <p className="note">열쇠 …{hint} 저장됨 <Button label="열쇠 삭제" variant="ghost" size="sm" onClick={() => setAsking(true)} /></p>
+          {saved}
         </>
       )}
       {step === 'enter' && (
@@ -236,7 +247,10 @@ export function KeyScreen() {
             <li>
               <h2>여기에 붙여 넣기</h2>
               {isWrong && (
-                <div role="alert" className="key-why">{wrong ? <span className="why"><b>{NOT_KEY[wrong].title}</b><span>{NOT_KEY[wrong].todo}</span></span> : <Why trouble={trouble!} />}</div>
+                <div role="alert" className="key-why">
+                  {wrong ? <span className="why"><b>{NOT_KEY[wrong].title}</b><span>{NOT_KEY[wrong].todo}</span></span> : <Why trouble={(tried?.trouble ?? trouble)!} />}
+                  {tried?.trouble && hint !== null && <p>쓰던 열쇠 …{hint} 그대로</p>}
+                </div>
               )}
               <form className="key-paste" ref={form} onSubmit={onSubmit}>
                 <TextInput label="열쇠" isLabelHidden placeholder="github_pat_…" value={text} onChange={setText} onPaste={onPaste} width="100%" autoCapitalize="off" autoComplete="off" hasSpellCheck={false} hasAutoCorrect={false} enterKeyHint="done" data-learn />
@@ -244,6 +258,7 @@ export function KeyScreen() {
               </form>
             </li>
           </ol>
+          {saved}
         </>
       )}
       <ForgetKey isOpen={isAsking} onClose={() => { setAsking(false); }} />

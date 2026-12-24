@@ -23,3 +23,5 @@ export { attrsOf } from './notebook.ts';
 export { countWords, wordsOf, lemmaKeys, phraseKeys, phraseKeysOf } from './forms.ts';
 export { TEXT, planText, titleOf, isWrapped, sentencesOf, findInText, applyFound, lookupKeys, lookup, cutsOf, chunkLines, removeText } from './reading.ts';
 export { FEED, feedKind, feedRows, newerApp } from './feed.ts';
+export { canTakeBack } from './readday.ts';
+export { actsOf } from './grading.ts';
