@@ -1,5 +1,5 @@
 // 복습 화면 하나. 하루의 복습과 표현장의 연습이 함께 쓴다.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
@@ -233,9 +233,18 @@ function FlagButton({ onFlag }: { onFlag: () => void }) {
 
 /** 말하기의 답. 답의 자리를 처음부터 비워 두어 열 때 화면이 움직이지 않는다 */
 export function SpokenAnswer({ isOpen, children }: { isOpen: boolean; children: React.ReactNode }) {
+  const card = useRef<HTMLDivElement>(null);
+  const answer = useRef<HTMLDivElement>(null);
+  // 누른 단추가 사라지므로 초점을 답으로 옮긴다. 큰 글자에서는 답이 화면 아래에 있을 수 있어 보이는 곳까지 올린다.
+  useEffect(() => {
+    if (!isOpen || !card.current) return;
+    answer.current?.focus({ preventScroll: true });
+    const room = card.current.closest('.frame-main')!.clientHeight;
+    void card.current.scrollIntoView({ block: card.current.offsetHeight > room ? 'start' : 'nearest' });
+  }, [isOpen]);
   return (
-    <div className="spoken" data-open={isOpen || undefined}>
-      <div className="spoken-answer" inert={!isOpen} aria-hidden={!isOpen}>{children}</div>
+    <div className="spoken" data-open={isOpen || undefined} ref={card}>
+      <div className="spoken-answer" ref={answer} tabIndex={-1} inert={!isOpen} aria-hidden={!isOpen}>{children}</div>
       {!isOpen && <p className="spoken-wait"><Icon name="mic" size={24} />소리 내어 말하기</p>}
     </div>
   );
