@@ -20,6 +20,7 @@ const TEXT: [Name, Name][] = [
   ['inkSoft', 'page'], ['inkSoft', 'paper'], ['inkSoft', 'greenPale'], ['inkSoft', 'missedPale'],
   ['green', 'page'], ['green', 'paper'], ['green', 'greenPale'], ['onGreen', 'green'], ['onGreenPale', 'greenPale'],
   ['missed', 'page'], ['missed', 'paper'], ['missed', 'missedPale'], ['onMissed', 'missed'],
+  ['tagInk', 'tag'], ['tagInkSoft', 'tag'], ['sceneInk', 'tag'], ['sceneInk', 'onScene'], ['ink', 'segment'],
   ['onScene', 'scene'], ['onScene', 'sceneDeep'], ['onSceneSoft', 'scene'], ['onSceneSoft', 'sceneDeep'],
 ];
 

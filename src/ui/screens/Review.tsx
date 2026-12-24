@@ -224,7 +224,7 @@ function FlagButton({ onFlag }: { onFlag: () => void }) {
     <>
       <Button label="문장 신고" variant="ghost" size="sm" onClick={() => setAsking(true)} />
       <AlertDialog
-        isOpen={isAsking} onOpenChange={(open) => { setAsking(open); }} title="문장 신고" description="잘못된 문장으로 기록, 복습에서 제외. 이번 판정은 기록 안 함"
+        isOpen={isAsking} onOpenChange={(open) => { setAsking(open); }} title="문장 신고" description="이 문장은 복습에서 제외 · 이번 판정은 기록 안 함"
         actionLabel="신고" cancelLabel="취소" onAction={() => { setAsking(false); onFlag(); }}
       />
     </>

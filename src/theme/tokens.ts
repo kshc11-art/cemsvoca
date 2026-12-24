@@ -25,6 +25,9 @@ export const colors = {
   tagInk: ['#15211C', '#15211C'],
   tagInkSoft: ['#4B5A54', '#44534D'],
   stamp: ['#B92D22', '#B92D22'],
+  tagGreen: ['#0C5C45', '#0C5C45'],
+  tagGreenSoft: ['#9CC3B3', '#8DB3A3'],
+  shadow: ['#0014104D', '#00080666'], // 종이가 물건에 드리우는 그늘
   segment: ['#FFFFFF', '#3A4943'], // 둘 이상 가운데 켜진 칸
   line: ['#15211C1F', '#E9F0EC1F'],
   lineStrong: ['#15211C55', '#E9F0EC55'],

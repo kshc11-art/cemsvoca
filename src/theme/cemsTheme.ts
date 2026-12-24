@@ -106,6 +106,9 @@ export const cemsTheme = defineTheme({
     '--color-tag-ink': c.tagInk,
     '--color-tag-ink-secondary': c.tagInkSoft,
     '--color-stamp': c.stamp,
+    '--color-tag-accent': c.tagGreen,
+    '--color-tag-accent-soft': c.tagGreenSoft,
+    '--color-shadow-paper': c.shadow,
     '--color-segment': c.segment,
 
     '--font-ko': korean,

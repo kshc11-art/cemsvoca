@@ -164,7 +164,7 @@ button.word:active { background: var(--color-accent-muted); }
 
 /* ── 영수증 ──────────────────────────────────────── */
 
-.receipt { filter: drop-shadow(0 12px 20px #00231944); }
+.receipt { filter: drop-shadow(0 12px 20px var(--color-shadow-paper)); }
 .receipt-paper {
   --tooth: 9px;
   padding: 24px 24px calc(var(--tooth) + 16px);
@@ -193,9 +193,9 @@ button.word:active { background: var(--color-accent-muted); }
 .forecast ol { display: grid; grid-template-columns: repeat(14, 1fr); gap: 5px; block-size: 104px; }
 .forecast li { display: grid; grid-template-rows: auto 1fr; justify-items: center; align-items: end; }
 .forecast b { min-block-size: 20px; white-space: nowrap; font-size: var(--font-size-2xs); font-weight: 500; line-height: 20px; color: var(--color-tag-ink-secondary); }
-.forecast i { inline-size: 100%; min-block-size: 2px; border-radius: 3px; background: #BCD6CB; }
+.forecast i { inline-size: 100%; min-block-size: 2px; border-radius: 3px; background: var(--color-tag-accent-soft); }
 .forecast li[data-next] b { font-weight: 700; color: var(--color-scene-ink); }
-.forecast li[data-next] i { background: #0C5C45; }
+.forecast li[data-next] i { background: var(--color-tag-accent); }
 .forecast figcaption { display: flex; justify-content: space-between; margin-block-start: 6px; font-size: var(--font-size-xs); color: var(--color-tag-ink-secondary); }
 
 /* ── 기억 곡선 ───────────────────────────────────── */

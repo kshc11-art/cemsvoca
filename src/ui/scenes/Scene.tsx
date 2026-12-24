@@ -20,7 +20,7 @@ type Def = {
 
 const SCENES: Record<string, Def> = {
   cup: { Art: Cup, box: [28, -40, 288, 440], at: { x: 66, y: 142, w: 182, turn: -2.5 } },
-  namecard: { Art: Namecard, Front: NamecardFront, Blank: NamecardBlank, box: [22, 38, 296, 368], at: { x: 54, y: 150, w: 232, turn: -2 } },
+  namecard: { Art: Namecard, Front: NamecardFront, Blank: NamecardBlank, box: [22, 38, 296, 368], at: { x: 54, y: 170, w: 232, turn: -2 } },
   ticket: { Art: Bus, box: [6, 18, 328, 388], at: { x: 48, y: 196, w: 244, turn: -3 } },
   receipt: { Art: Bowl, box: [16, -6, 328, 410], at: { x: 58, y: 214, w: 206, turn: -3 } },
 };

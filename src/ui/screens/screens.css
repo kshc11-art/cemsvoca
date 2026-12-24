@@ -91,7 +91,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
   padding: 18px 18px 16px 22px;
   border-radius: 16px;
   background: var(--color-scene-deep);
-  box-shadow: inset 0 0 0 5px color-mix(in srgb, var(--color-scene-deep) 82%, #000);
+  box-shadow: inset 0 0 0 5px color-mix(in srgb, var(--color-scene-deep) 82%, black);
   color: var(--color-on-scene);
   overflow: hidden;
 }
@@ -156,7 +156,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
   border-radius: 6px;
   background: var(--color-tag);
   color: var(--color-tag-ink);
-  box-shadow: 0 1px 1px #00000022, 0 10px 22px #0014104d;
+  box-shadow: 0 10px 22px var(--color-shadow-paper);
 }
 .tag-title { font-size: max(8cqh, var(--font-size-xl)); font-weight: 700; line-height: 1.14; }
 .tag-title[data-length='mid'] { font-size: max(7.4cqh, var(--font-size-xl)); }
@@ -171,7 +171,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
   box-shadow: none;
   mask: radial-gradient(circle 1.7cqh at 0 66%, #0000 98%, #000) left / 51% 100% no-repeat, radial-gradient(circle 1.7cqh at 100% 66%, #0000 98%, #000) right / 51% 100% no-repeat;
 }
-.scene-tag:has([data-scene='ticket']), .scene-tag:has([data-scene='receipt']) { filter: drop-shadow(0 8px 12px #0014104d); }
+.scene-tag:has([data-scene='ticket']), .scene-tag:has([data-scene='receipt']) { filter: drop-shadow(0 8px 12px var(--color-shadow-paper)); }
 .tag[data-scene='receipt'] {
   --tooth: 7px;
   padding-block-end: calc(2.6cqh + var(--tooth));
