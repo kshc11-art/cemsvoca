@@ -103,7 +103,7 @@ export type DayEvent = { at: number } & (
   | { type: 'gloss'; line: number; r: [number, number]; lemma: string; ko: string }
   /** 뜻을 열어 봄. 선택하지 않고 닫아도 찾아본 수에 든다(카드는 되지 않는다). word: 누른 단어의 자리 */
   | { type: 'open'; line: number; word: [number, number] }
-  /** 그 자리에서 선택한 뜻이나 표시를 거둠. 카드가 되기 전의 후보만 */
+  /** 그 자리에서 오늘 선택한 뜻이나 표시를 거둠. 그 말의 마지막 선택이면 카드도 선택 전으로 돌아간다(5.4). 거둘 것이 있는지는 canTakeBack */
   | { type: 'unpick'; line: number; word: [number, number] }
   /** 잘못 연 뜻을 되돌림(대화의 줄 보기와 복습 화면에서 연 것. 읽는 글은 unpick이 함께 한다). 그날, 그 뒤에 다른 판정이 없을 때만 */
   | { type: 'undo'; itemId: string; dir: Dir }
@@ -270,7 +270,7 @@ export type DayState = {
   elsewhere?: string[];
   /** 복습한 카드를 지우려다 막힌 것(guardRemovals). 비어 있어야 한다: 시험은 이것이 생기면 실패한다 */
   struck?: string[];
-  /** 오늘 읽다가 뜻을 선택해 올라온 자료실의 행과 그 예문의 id. 거두면 함께 지운다 */
+  /** 0.4.0의 하루가 남긴 것(오늘 올라온 자료실의 행과 그 예문). 지금은 undo의 items와 variants에 적는다. 그 하루를 이어 하다 거둘 때만 읽는다 */
   raised?: Record<string, string[]>;
   /** 북마크나 메모를 남긴 항목. 뜻을 거두어도 항목은 지우지 않는다 */
   noted?: string[];

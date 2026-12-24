@@ -93,7 +93,17 @@ function takeBack(d: DayState, c: Clock, pack: Pack, line: Line, r: Range[], kee
     d.changes.removedCards.push({ itemId: sp.item, dir: 'read' });
     if (card.evidenceAt[0] === d.day) d.tally.added = Math.max(0, d.tally.added - 1);
     d.looked = d.looked.filter((x) => x !== sp.item);
-    if (!noted && (item?.by === 'dict' || item?.by === 'user' || (item?.kind === 'word' && !d.met.includes(sp.item)))) drop(sp);
+    const raised = d.raised?.[sp.item];
+    if (raised || (!noted && (item?.by === 'dict' || item?.by === 'user' || (item?.kind === 'word' && !d.met.includes(sp.item))))) drop(sp);
+    if (raised) {
+      // 0.4.0에서 시작한 하루에 올라온 자료실의 행
+      delete d.raised![sp.item];
+      if (!noted) {
+        (d.changes.removedItems ??= []).push(sp.item);
+        (d.changes.removedVariants ??= []).push(...raised);
+        delete d.items[sp.item];
+      }
+    }
     any = true;
   }
   if (any) (d.changes.packs ??= []).push(pack);
