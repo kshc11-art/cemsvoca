@@ -112,6 +112,15 @@ export function partnerLines(step: Extract<Step, { kind: 'role' }>) {
   return step.pack.lines.slice(from, step.line);
 }
 
+/** 그 자리에서 멈춘 하루. 손상되어 멈출 수 없으면 null이고 그 하루는 버린다: 답은 누를 때마다 저장했으므로 없어지는 것은 하던 자리뿐이다 */
+function stopped(day: DayState, c: Clock): DayState | null {
+  try { return dispatch(day, { type: 'stop', at: day.seq }, c); } catch { return null; }
+}
+/** 마친 연습. 손상된 연습도 더 할 것이 없다 */
+function isPracticeOver(practice: PracticeState): boolean {
+  try { return practiceStep(practice).kind === 'done'; } catch { return true; }
+}
+
 export function createApp(store: Store) {
   let state: AppState = { phase: 'loading', trouble: null, view: 'home', snapshot: EMPTY, recent: [], day: null, practice: null, receive: NOT_RECEIVED, isOutdated: false, now: clock() };
   /** 하루나 연습의 화면을 마지막으로 누른 시각 */
@@ -246,10 +255,10 @@ export function createApp(store: Store) {
     const today = todayIn(snapshot, now);
     if (day && day.day !== today) {
       // 쉬는 동안의 시간이 그날에 들어가지 않게 마지막 사건의 시각으로 닫는다.
-      const closed = isOpen(day) ? dispatch(day, { type: 'stop', at: day.seq }, { ms: day.lastMs, tz: day.tz }) : day;
-      commit(closed === day ? NO_CHANGES : closed.changes, { day: null });
+      const closed = isOpen(day) ? stopped(day, { ms: day.lastMs, tz: day.tz }) : day;
+      commit(closed === null || closed === day ? NO_CHANGES : closed.changes, { day: null });
     }
-    if (practice && (practice.day !== today || practiceStep(practice).kind === 'done')) commit(NO_CHANGES, { practice: null });
+    if (practice && (practice.day !== today || isPracticeOver(practice))) commit(NO_CHANGES, { practice: null });
   }
 
   /**
@@ -260,7 +269,7 @@ export function createApp(store: Store) {
     const { view, day, practice, snapshot } = state;
     const c = clock();
     const on = view === 'day' && day ? { day: day.day, isOver: day.phase === 'done' }
-      : view === 'practice' && practice ? { day: practice.day, isOver: practiceStep(practice).kind === 'done' }
+      : view === 'practice' && practice ? { day: practice.day, isOver: isPracticeOver(practice) }
         : null;
     if (!on || on.day === todayIn(snapshot, c) || (!on.isOver && c.ms - touchedAt < BREAK_MS)) return false;
     show('home');
@@ -343,6 +352,7 @@ export function createApp(store: Store) {
     /** 홈에서 '오늘은 여기까지': 멈추고 영수증을 보인다 */
     endDay(at: number): void {
       if (isYesterdaysTap()) return;
+      if (state.day && stopped(state.day, clock()) === null) return commit(NO_CHANGES, { day: null });
       this.move(at, { type: 'stop' });
       set({ view: 'day', now: clock() });
     },

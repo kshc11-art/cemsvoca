@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { builtinPacks } from '../../src/content/index.ts';
-import { adopt, checkOf, dayOfYmd, deckStatus, homeSummary, lineSentence, makeDeck, markItem, practiceStep, removeDeck, setDeck, stepOf, wordsDeck, type Clock, type LibFile, type LogEntry, type Snapshot, type Upload } from '../../src/engine/index.ts';
+import { adopt, checkOf, dayOfYmd, deckStatus, homeSummary, lineSentence, makeDeck, markItem, practiceStep, type PracticeState, removeDeck, setDeck, stepOf, wordsDeck, type Clock, type LibFile, type LogEntry, type Snapshot, type Upload } from '../../src/engine/index.ts';
 import { createApp, isUnderway, todayIn, type View } from '../../src/ui/app.ts';
 import { applyChanges, NO_CHANGES } from '../../src/ui/changes.ts';
 import { groupsOf as attrGroups, partsOf, registerParts } from '../../src/ui/attrs.ts';
@@ -375,6 +375,39 @@ test('볼 것이 없어진 화면은 비지 않고 홈으로 간다: 하루 없�
   assert.deepEqual([app.get().view, app.get().day, app.get().isOutdated], ['home', null, false]);
   app.openDay();
   assert.equal(app.get().view, 'day');
+});
+
+test('손상된 하루와 연습은 [오늘은 여기까지]나 다음 날에 하던 자리만 버리고, 답한 기록은 남는다', async () => {
+  const time = clockAt('2026-12-24T09:00:00+09:00');
+  try {
+    for (const when of ['그날', '다음 날'] as const) {
+      const { app, store, same } = openMidway();
+      await app.load();
+      app.saveSettings({ courses: ['zh-TW.dialogue'], minutes: 20, levels: {} });
+      app.openDay();
+      const { day } = app.get();
+      assert.ok(day?.record);
+      // 하루의 대화가 사라진 모습을 저장소에 둔다
+      await store.saveChanges(day.changes, { day: { ...day, packs: {} } });
+      if (when === '다음 날') time.go('2026-12-25T09:00:00+09:00');
+      await app.load();
+      const { days, cards } = app.get().snapshot;
+      if (when === '그날') {
+        assert.notEqual(app.get().day, null);
+        app.endDay(day.seq);
+      }
+      assert.deepEqual([app.get().phase, app.get().view, app.get().day], ['ready', 'home', null], when);
+      assert.deepEqual([app.get().snapshot.days, app.get().snapshot.cards], [days, cards], when);
+      app.openDay();
+      assert.deepEqual([app.get().view, Object.keys(app.get().day!.packs).length > 0], ['day', true], `${when}: 새로 시작한다`);
+      await same();
+      // 꺼낼 것이 없는 연습도 앱을 막지 않는다
+      await store.saveChanges(NO_CHANGES, { practice: { day: app.get().day!.day } as PracticeState });
+      await app.load();
+      assert.deepEqual([app.get().phase, app.get().practice], ['ready', null], when);
+      time.go('2026-12-24T09:00:00+09:00');
+    }
+  } finally { time.back(); }
 });
 
 test('하루나 연습을 하는 동안 자료가 들어와도 보던 화면이 그대로다: 04시를 넘긴 하루, 마친 연습', async () => {

@@ -236,8 +236,10 @@ test('어떤 화면도 비지 않는다: 볼 것이 없으면 홈, 그리다 멈
   await audit(page, '멈춘 화면');
   await page.getByRole('button', { name: '홈으로' }).tap();
   await page.locator('.home-date').waitFor();
-  await page.getByRole('button', { name: '설정' }).tap();
-  await page.getByRole('heading', { name: '설정' }).waitFor();
+  await page.getByRole('button', { name: '오늘은 여기까지' }).tap();
+  await page.getByRole('button', { name: '오늘은 여기까지' }).waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: '이어 하기' }).tap(); // 오늘의 기록은 있으므로 이어 하기이고, 하루는 새로 짠다
+  await page.locator('.frame-listen').waitFor();
   assert.ok(phone.errors.length > 0, '까닭은 기록에 남는다');
 });
 
