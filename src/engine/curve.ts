@@ -1,7 +1,7 @@
 import type { Card, Clock, Dir, Grade, LogEntry, Sentence, Snapshot, Status } from './types.ts';
 import { grade, recall } from './memory.ts';
 import { startedPacks, todayOf } from './plan.ts';
-import { buildIndex } from './sentences.ts';
+import { buildIndex, hasSentence } from './sentences.ts';
 import { statusOf } from './notebook.ts';
 import { nextDay } from './memory.ts';
 import { must } from './util.ts';
@@ -45,6 +45,7 @@ export function memoryOf(itemId: string, s: Snapshot, log: LogEntry[], c: Clock,
   const card = order.map((x) => s.cards.find((k) => k.itemId === itemId && k.dir === x)).find((k) => k);
   if (!card) return null;
   const today = todayOf(s, c);
+  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags);
   const done = log
     .filter((e) => e.itemId === itemId && e.dir === card.dir && e.changed && e.grade !== undefined && e.sAfter !== undefined)
     .sort((a, b) => a.day - b.day || a.ts - b.ts);
@@ -70,8 +71,11 @@ export function memoryOf(itemId: string, s: Snapshot, log: LogEntry[], c: Clock,
     dir: card.dir, status: card.status, dueDay: card.dueDay ?? null,
     r: live ? recall(card.s!, today - card.lastDay!) : null, s: card.s ?? null,
     intervals, curve, reviews,
-    dirs: s.cards.filter((k) => k.itemId === itemId).map((k) => ({ dir: k.dir, status: statusOf(k, today), dueDay: k.status === 'active' ? nextDay(k) : undefined })),
-    sentences: buildIndex(s.packs, s.variants, startedPacks(s), s.flags).byItem[itemId] ?? [],
+    dirs: s.cards.filter((k) => k.itemId === itemId).map((k) => {
+      const usable = hasSentence(k, index);
+      return { dir: k.dir, status: statusOf(k, today, usable), dueDay: k.status === 'active' && usable ? nextDay(k) : undefined };
+    }),
+    sentences: index.byItem[itemId] ?? [],
     heldBy: card.heldBy,
   };
 }

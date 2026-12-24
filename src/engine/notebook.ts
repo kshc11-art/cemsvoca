@@ -1,6 +1,7 @@
 import type { Card, Changes, Clock, Dir, Facets, Filter, Item, LogEntry, Mark, Pack, Row, Snapshot, Status } from './types.ts';
 import { isDue, nextDay } from './memory.ts';
-import { emptyChanges, todayOf } from './plan.ts';
+import { emptyChanges, startedPacks, todayOf } from './plan.ts';
+import { buildIndex, hasSentence } from './sentences.ts';
 import { courseOf, lineRef } from './util.ts';
 
 export const STABLE_DAYS = 21;
@@ -8,9 +9,10 @@ export const RECENT_DAYS = 7;
 const NOTE_MAX = 200;
 
 /** 카드 하나의 상태(5.16) */
-export function statusOf(card: Card | undefined, today: number): Status {
+export function statusOf(card: Card | undefined, today: number, usable = true): Status {
   if (!card) return 'none';
-  if (card.status === 'suspended') return 'held';
+  // 쓸 문장이 남지 않은 카드는 저장된 상태와 관계없이 보류로 보인다(6.4)
+  if (card.status === 'suspended' || !usable) return 'held';
   if (card.status === 'candidate') return 'waiting';
   if (isDue(card, today)) return 'due';
   const s = card.s ?? 0;
@@ -89,9 +91,13 @@ function rowsOf(s: Snapshot, recent: LogEntry[], today: number): Ctx[] {
   const missed = new Map<string, number>();
   for (const e of recent) if (e.grade === 1) missed.set(e.itemId, Math.max(missed.get(e.itemId) ?? -Infinity, e.day));
   const order: Dir[] = ['listen', 'read', 'produce'];
+  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags);
   return [...metItems(s).values()].map((met) => {
     const own = (cards.get(met.item.id) ?? []).sort((a, b) => order.indexOf(a.dir) - order.indexOf(b.dir));
-    const list = own.map((c) => ({ dir: c.dir, status: statusOf(c, today), dueDay: c.status === 'active' ? nextDay(c) : undefined }));
+    const list = own.map((c) => {
+      const usable = hasSentence(c, index);
+      return { dir: c.dir, status: statusOf(c, today, usable), dueDay: c.status === 'active' && usable ? nextDay(c) : undefined };
+    });
     const status = RANK.find((st) => list.some((c) => c.status === st)) ?? 'none';
     const days = list.flatMap((c) => (c.dueDay === undefined ? [] : [c.dueDay]));
     const mark = marks.get(met.item.id);
@@ -133,7 +139,8 @@ export function notebook(s: Snapshot, recent: LogEntry[], f: Filter, sort: 'due'
 
 export function notebookCounts(s: Snapshot, today: number): { all: number; due: number } {
   const met = metItems(s);
-  return { all: met.size, due: new Set(s.cards.filter((c) => isDue(c, today) && met.has(c.itemId)).map((c) => c.itemId)).size };
+  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags);
+  return { all: met.size, due: new Set(s.cards.filter((c) => isDue(c, today) && met.has(c.itemId) && hasSentence(c, index)).map((c) => c.itemId)).size };
 }
 
 /** 필터에 맞는 항목과 그 카드(연습의 대상) */
