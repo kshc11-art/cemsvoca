@@ -19,6 +19,8 @@ const USABLE = 'use:deck';
 /** 속성이 아닌 토막. kind와 sheet는 덱의 조건이므로 facets에 함께 준다 */
 const NOT_FACETS = new Set(['lang', 'use', 'tw']);
 const SEARCH_KEEP = 200;
+/** 누른 자리 하나의 열쇠는 많아야 3백 개다 */
+const MANY_KEYS = 1000;
 
 /** 순서를 정하는 데 필요한 것만 */
 type Light = Pick<LibEntry, 'key' | 'attrs' | 'z' | 'n' | 'upload'>;
@@ -199,7 +201,14 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     }),
 
     lookup: (lang, keys) => run('readonly', ['library'], async (tx) => {
-      const index = tx.objectStore('library').index('lang+key');
+      const store = tx.objectStore('library');
+      // 글 한 편에서 나올 수 있는 표현의 열쇠는 5천 개쯤이다. 그때는 여러 단어 표현을 한 번에 읽어 고른다(표현은 2천 행 남짓)
+      if (keys.length > MANY_KEYS) {
+        const want = new Set(keys);
+        const rows = await ask<LibEntry[]>(store.index('tags').getAll(IDBKeyRange.only('kind:expr')));
+        return rows.filter((row) => row.lang === lang && want.has(row.key)).sort((a, b) => a.n - b.n);
+      }
+      const index = store.index('lang+key');
       const found = await Promise.all([...new Set(keys)].map((key) => ask<LibEntry[]>(index.getAll(IDBKeyRange.only([lang, key])))));
       return found.flatMap((rows) => rows.sort((a, b) => (a.sense ?? 1) - (b.sense ?? 1) || a.n - b.n));
     }),

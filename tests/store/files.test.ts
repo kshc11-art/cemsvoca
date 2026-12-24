@@ -1,8 +1,8 @@
 // 묶음 가져오기(6.4)와 백업(6.7)
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { Card, Changes, LogEntry, Pack, Settings } from '../../src/engine/index.ts';
-import { startDay } from '../../src/engine/index.ts';
+import type { Card, Changes, Item, LogEntry, Pack, Settings } from '../../src/engine/index.ts';
+import { findInText, planText, removeText, startDay } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import type { Store } from '../../src/store/store.ts';
 import { DB_VERSION } from '../../src/store/db.ts';
@@ -56,6 +56,69 @@ const count = async (idb: IDBFactory, name: string) => (await rows(idb, 'readonl
 const bundle = (...packs: unknown[]) => JSON.stringify({ format: 'cems-bundle-1', packs });
 const edited = (p: Pack, edit: (p: Pack) => void) => { const q = structuredClone(p); edit(q); return q; };
 const results = (r: Awaited<ReturnType<Store['importPacks']>>) => (r.ok ? r.packs.map((p) => [p.id, p.result]) : r);
+
+/** 붙여 넣은 글 하나를 읽던 기기: 사전의 뜻과 직접 넣은 뜻, 표시만 한 곳, 빠진 후보, 함께 든 항목이 있는 교체 문장 */
+async function reader(): Promise<{ idb: IDBFactory; app: Store; pack: Pack }> {
+  const idb = newDevice();
+  const app = openApp(idb);
+  const { snapshot } = await app.loadSnapshot();
+  const text = 'The harbour was quiet at sunrise. Nobody had asked the fishermen why they stayed at home, and the gulls waited in vain for the boats.';
+  const pack = planText(text, '시험 글', snapshot, at(DAY)).packs[0]!;
+  await app.saveChanges({ ...NOTHING, packs: [pack], settings: { courses: ['en.reading'] } }, {});
+  const quiet: Item = { id: 'en:quiet:d1', rev: 1, kind: 'word', lemma: 'quiet', ko: '조용하다', by: 'dict', lang: 'en', attrs: { level: { v: '1', by: 'source', src: '사전' } } };
+  const picked: Pack = { ...pack, lines: pack.lines.map((l, i) => (i ? l : { ...l, spans: [{ item: quiet.id, r: [[16, 21]] }] })), items: [quiet] };
+  await app.saveChanges({
+    ...NOTHING, packs: [picked], items: [{ id: 'en:gull:m1', rev: 1, kind: 'word', lemma: 'gull', ko: '갈매기', by: 'user', lang: 'en' }],
+    cards: [card(quiet.id, { dir: 'read', srcRef: `${pack.id}/L1` })],
+    progress: [{ packId: pack.id, status: 'active', step: 'READ', days: 0, lookups: 2, relookups: 0, metTokens: 0, tokens: 0, wpm: [], marked: [], tryouts: {}, roles: {}, unknown: [{ line: 'L2', r: [105, 109], word: 'vain' }], notFirst: 1, words: 25, para: 1 }],
+    marks: [{ itemId: 'en:gull:m1', at: 3, lost: [{ day: DAY, dir: 'read', ref: `${pack.id}/L2` }] }],
+    variants: [{ id: 'v:t', item: quiet.id, text: 'A quiet harbour.', ko: '', r: [[2, 7]], more: [{ item: 'en:harbour:u1', r: [[8, 15]] }] }],
+  }, {});
+  return { idb, app, pack: picked };
+}
+
+test('붙여 넣은 글: 뜻을 선택할 때마다 글과 항목과 후보가 한 번에 저장되고, 지우면 글만 없어진다', async () => {
+  const { idb, app, pack } = await reader();
+  const { snapshot } = await openApp(idb).loadSnapshot();
+  assert.deepEqual(plain(snapshot.packs.find((p) => p.id === pack.id)), plain(pack));
+  assert.equal(snapshot.items.find((i) => i.id === 'en:gull:m1')!.lang, 'en', '묶음 밖의 항목은 언어를 알아야 다른 글에서 찾아진다');
+  // 도중에 실패하면 글도 그대로다
+  const before = await everything(idb);
+  const next = { ...pack, title: '바뀐 제목' };
+  for (const n of [1, 2, 3]) {
+    const window = openApp(idb);
+    await window.loadSnapshot();
+    const restore = failAt(n, 'killed');
+    await assert.rejects(window.saveChanges({ ...NOTHING, packs: [next], cards: [card('en:quiet:d1', { dir: 'read', reps: 2 })] }));
+    restore();
+    assert.deepEqual(await everything(idb), before, `${n}번째 쓰기`);
+  }
+  await app.loadSnapshot();
+  await app.saveChanges(removeText((await app.loadSnapshot()).snapshot, pack.id, at(DAY)), {});
+  const after = (await openApp(idb).loadSnapshot()).snapshot;
+  assert.equal(after.packs.some((p) => p.id === pack.id), false);
+  const quiet = after.items.find((i) => i.id === 'en:quiet:d1')!;
+  assert.deepEqual([quiet.by, quiet.lang, quiet.ko], ['dict', 'en', '조용하다'], '사전에서 선택한 뜻은 글 밖에 남는다');
+  assert.equal(after.cards[0]!.srcRef, `v:${pack.id}/L1:en:quiet:d1`);
+  assert.equal(after.variants.find((v) => v.id === after.cards[0]!.srcRef)!.text, 'The harbour was quiet at sunrise.');
+  assert.equal(after.progress[0]!.packId, pack.id);
+  // 새 글에서 전에 선택한 뜻으로 걸린다
+  const again = planText('It was a quiet evening and the two of them walked along the shore without saying a word to each other.', '', after, at(DAY + 1)).packs[0]!;
+  assert.deepEqual(findInText(again, after, []).map((f) => f.itemId), ['en:quiet:d1']);
+});
+
+test('백업 → 새 기기에 복원: 붙여 넣은 글, 표시만 한 곳, 빠진 후보, 함께 든 항목, 사전의 항목이 같다', async () => {
+  const { idb, app, pack } = await reader();
+  const next = newDevice();
+  assert.ok((await openApp(next).restoreBackup((await app.exportBackupFile()).bytes)).ok);
+  const [was, now] = [await everything(idb), await everything(next)];
+  assert.deepEqual(now, was);
+  const s = now.loaded.snapshot;
+  assert.equal(s.packs.find((p) => p.id === pack.id)!.items[0]!.by, 'dict');
+  assert.equal(s.progress[0]!.unknown![0]!.word, 'vain');
+  assert.equal(s.marks[0]!.lost![0]!.ref, `${pack.id}/L2`);
+  assert.equal(s.variants[0]!.more![0]!.item, 'en:harbour:u1');
+});
 
 test('여러 묶음 파일: 순서대로 검사해 통과한 것만 넣고 실패한 것은 사유를 돌려준다', async () => {
   const app = openApp(newDevice(), { builtins: [] });

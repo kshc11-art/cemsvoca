@@ -45,6 +45,9 @@ async function putChanges(tx: IDBTransaction, changes: Changes): Promise<void> {
   put('variants', changes.variants ?? []);
   put('decks', changes.decks ?? []);
   for (const id of changes.removedDecks ?? []) tx.objectStore('decks').delete(id);
+  // 붙여 넣은 글. 뜻을 선택할 때마다 그 글의 묶음이 통째로 다시 온다
+  put('packs', changes.packs ?? []);
+  for (const id of changes.removedPacks ?? []) tx.objectStore('packs').delete(id);
   for (const item of changes.items ?? []) {
     const old = await ask<ItemRow | undefined>(tx.objectStore('items').get(item.id));
     put('items', [{ ...item, lang: item.lang ?? old?.lang }]);
@@ -97,7 +100,7 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     const given = Object.fromEntries(Object.entries(running).filter(([, state]) => state !== undefined));
     const batch = { changes: [...(unsaved?.changes ?? []), changes], running: { ...unsaved?.running, ...given } };
     try {
-      seen = await run('readwrite', ['items', 'variants', 'cards', 'progress', 'days', 'log', 'flags', 'marks', 'decks', 'settings', 'running'], async (tx) => {
+      seen = await run('readwrite', ['packs', 'items', 'variants', 'cards', 'progress', 'days', 'log', 'flags', 'marks', 'decks', 'settings', 'running'], async (tx) => {
         const rev = await readRev(tx);
         if (rev !== seen) throw new StoreError('stale');
         for (const each of batch.changes) await putChanges(tx, each);

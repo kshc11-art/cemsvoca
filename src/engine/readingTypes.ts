@@ -23,7 +23,7 @@ export type Found = { line: string; r: Range[]; itemId?: string; entry?: LibEntr
 // ── 뜻 찾기 ────────────────────────────────────────────────
 
 /** 공개 사전의 한 낱말. ko는 보여 줄 순서대로. base: 파생형이 가리키는 바탕말 */
-export type DictEntry = { key: string; ko: string[]; base?: string; /** 흔한 정도: 1 초급, 2 중급, 3 고급. 없으면 모름. 후보의 순서에 쓴다 */ band?: number };
+export type DictEntry = { key: string; ko: string[]; /** 뜻마다의 품사 한 글자(n v a d i x). 앞 단어로 본 품사와 맞는 뜻을 먼저 보이는 데 쓴다 */ pos?: string; base?: string; /** 흔한 정도: 1 초급, 2 중급, 3 고급. 없으면 모름. 후보의 순서에 쓴다 */ band?: number };
 
 /** 누른 자리에서 보여 줄 뜻 하나. from: 내 것(묶음과 올라온 항목), 자료실, 사전, 바탕말의 사전 뜻 */
 export type Sense = {

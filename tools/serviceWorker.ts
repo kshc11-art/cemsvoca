@@ -35,12 +35,21 @@ export function serviceWorker(): Plugin {
           // 글꼴 주소는 CSS 파일(assets/) 기준이다.
           if (file.endsWith('.css')) slices = readSlices(String(body)).map((s) => ({ ...s, url: path.posix.join(path.posix.dirname(file), s.url) }));
         }
-        for (const file of await readdir(publicDir)) app.push([file, await readFile(path.join(publicDir, file))]);
+        const dict: [file: string, integrity: string][] = [];
+        for (const file of (await readdir(publicDir, { recursive: true, withFileTypes: true })).filter((f) => f.isFile())) {
+          const name = path.posix.join(...path.relative(publicDir, file.parentPath).split(path.sep), file.name);
+          const body = await readFile(path.join(publicDir, name));
+          if (!name.startsWith('dict/')) app.push([name, body]);
+          else if (name.endsWith('.json')) dict.push([name, `sha256-${digest(body, 'base64')}`]);
+        }
+        dict.sort(([a], [b]) => (a < b ? -1 : 1));
 
         const list = {
           app: app.map(([file, body]) => [file, `sha256-${digest(body, 'base64')}`]).sort(([a = ''], [b = '']) => (a < b ? -1 : 1)),
           fonts: slicesFor(kaiCharacters(code), slices).sort(),
           fontSet: digest(allFonts.sort().join()).slice(0, 12),
+          dict,
+          dictSet: digest(JSON.stringify(dict)).slice(0, 12),
         };
         const worker = await transformWithOxc(await readFile(path.join(root, 'sw.ts'), 'utf8'), 'sw.ts', { sourcemap: false });
         const version = digest(JSON.stringify(list) + worker.code).slice(0, 12);

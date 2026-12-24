@@ -23,7 +23,7 @@ before(async () => {
     import { store } from ${from('store/index.ts')};
     import { file, manyEntries } from ${JSON.stringify(path.join(ROOT, 'tests/store/lib.ts'))};
     Object.assign(window, { cems: { engine, device, store, file, manyEntries } });`);
-  await build({ configFile: false, root: scratch, base: './', logLevel: 'error', build: { outDir: 'app', target: 'es2022', modulePreload: false } });
+  await build({ configFile: false, root: scratch, base: './', publicDir: path.join(ROOT, 'src/public'), logLevel: 'error', build: { outDir: 'app', target: 'es2022', modulePreload: false } });
   browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
 });
 after(async () => {
@@ -268,6 +268,18 @@ test('자료실: 지어낸 20,000행의 저장, 찾기, 덱의 시간과 도중�
       cold.push(out.membersMs);
     }
     out.membersMs = Math.min(...cold);
+    // 글 한 편(600단어)을 넣을 때와 단어 하나를 누를 때
+    const text = Array.from({ length: 600 }, (_, i) => made.entries[(i * 37) % 20_000].key).join(' ');
+    const [pack] = window.cems.engine.planText(`${text}.`, '', (await window.cems.store.loadSnapshot()).snapshot, window.clock).packs;
+    const keys = window.cems.engine.phraseKeysOf(pack);
+    out.phraseKeys = keys.length;
+    await timed('phrasesMs', () => library.lookup('en', keys));
+    out.tapKeys = window.cems.engine.lookupKeys(pack, 0, pack.lines[0].text.length >> 1).keys;
+    await timed('tapMs', () => library.lookup('en', out.tapKeys));
+    out.tapKeys = out.tapKeys.length;
+    const { store } = window.cems;
+    out.dict = (await timed('dictFirstMs', () => store.dict(['give up', 'gave', 'give']))).map((e) => e.key).join();
+    await timed('dictAgainMs', () => store.dict(['give up', 'gave', 'give', 'garden']));
     out.lookup = (await timed('lookupMs', () => library.lookup('en', [made.entries[12_345].key]))).length;
     out.entries = (await timed('entriesMs', () => library.entries(made.entries.slice(500, 560).map((e) => e.id)))).length;
     await timed('facetsMs', () => library.facets(deck.query));
@@ -279,6 +291,8 @@ test('자료실: 지어낸 20,000행의 저장, 찾기, 덱의 시간과 도중�
   assert.deepEqual(time.counts, { added: 20_000, changed: 0, same: 0 });
   assert.ok(time.members > 1000 && time.lookup === 1 && time.entries === 60 && time.search > 0);
   const slow = process.env.CI ? 3 : 1; // 한도는 개발 기기에서 잰 값의 것이다.
+  assert.equal(time.dict, 'give up,give');
+  assert.ok(time.phraseKeys > 1000 && time.phrasesMs < 1000 * slow && time.tapMs < 100 * slow && time.dictFirstMs < 600 * slow && time.dictAgainMs < 30 * slow, JSON.stringify(time));
   assert.ok(time.save < 10_000 * slow && time.membersMs < 300 * slow && time.lookupMs < 50 * slow, JSON.stringify(time));
   await page.evaluate(() => window.press());
   assert.deepEqual(phone.errors, []);
