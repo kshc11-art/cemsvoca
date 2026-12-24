@@ -290,6 +290,8 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .uses { display: grid; margin-block-start: 6px; }
 .uses li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; padding-block: 8px; }
 .uses button { color: var(--color-icon-accent); margin-inline-end: -10px; }
+/* 글자 단추(되돌리기)는 소리 단추처럼 밖으로 당기지 않는다. 당기면 이름이 잘린다 */
+.uses button[data-variant='secondary'] { margin-inline-end: 0; }
 .use-text { font-size: var(--font-size-zh-md); line-height: 1.35; }
 .use-ko { font-size: var(--font-size-sm); line-height: 1.5; }
 .use-from { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
