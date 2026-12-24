@@ -1,6 +1,6 @@
 // 내 글 읽기와 사전(0.4.0), 고치기와 모르는 단어(0.5.0)의 창구(로드맵 6장).
 // 엔진, 저장과 자료, 화면이 이 형만 보고 서로 기다리지 않고 만든다. 만들어지면 규칙은 DESIGN으로 옮긴다
-import type { Changes, Clock, Item, Lang, Mark, Pack, Range, Snapshot, Variant } from './types.ts';
+import type { Card, Changes, Clock, Item, Lang, Mark, Pack, Range, Snapshot, Variant } from './types.ts';
 import type { LibEntry } from './libraryTypes.ts';
 
 // ── 글 넣기 ────────────────────────────────────────────────
@@ -36,6 +36,8 @@ export type Sense = {
   /** 내 것: 그 항목. 사전의 뜻: 선택하면 생길 항목의 id(newId) */
   itemId?: string;
   item?: Item;
+  /** 내 것: 그 항목의 읽기 카드(있으면). 하루가 싣지 않은 카드일 수 있어 pick이 이것을 받아 그 위에 적는다 */
+  card?: Card;
   newId?: string;
   entry?: LibEntry;
   band?: number;

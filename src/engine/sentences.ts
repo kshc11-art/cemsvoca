@@ -26,7 +26,7 @@ export function buildIndex(packs: Pack[], variants: Variant[], started: Set<stri
   const alias: Record<string, string> = {};
   for (const it of items) {
     if (it.lang) langOfItem[it.id] = it.lang;
-    if (it.aliasOf) alias[it.id] = it.aliasOf;
+    if (it.aliasOf && it.aliasOf !== it.id) alias[it.id] = it.aliasOf;
   }
   const add = (s: Sentence) => {
     if (flagged.has(s.ref) || idx.byRef[s.ref]) return;

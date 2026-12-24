@@ -93,6 +93,16 @@ export function readEvent(d: DayState, e: DayEvent, c: Clock, pack: Pack, p: Pac
     const sense = e.sense;
     if (!line || !sense.r.length || sense.r.some(([a, b]) => a < 0 || b > line.text.length || a >= b)) return false;
     let item: Item | undefined = (sense.itemId ? d.items[sense.itemId] : undefined) ?? sense.item;
+    if (item && !d.items[item.id]) {
+      // 전에 만났지만 오늘의 하루가 싣지 않은 항목(글을 넣은 뒤에 덱에서 배운 말): 그 카드를 받아 그 위에 적는다. 받지 않으면 빈 후보가 복습한 카드를 덮는다
+      d.items[item.id] = item;
+      if (!d.met.includes(item.id)) d.met.push(item.id);
+      const key = keyOf(item.id, 'read');
+      if (!d.cards[key] && sense.card?.itemId === item.id && sense.card.dir === 'read') {
+        d.cards[key] = sense.card;
+        if (d.elsewhere) d.elsewhere = d.elsewhere.filter((k) => k !== key);
+      }
+    }
     if (!item && sense.entry) {
       // 자료실의 행: 올라와 만난 항목이 되고 예문은 교체 문장이 된다
       const up = promote(sense.entry, '', d.day);

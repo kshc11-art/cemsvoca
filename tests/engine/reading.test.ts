@@ -5,7 +5,8 @@ import type { Card, DictEntry, LibEntry, Pack, ReadStep, Sense, Snapshot } from 
 import { applyToDay, checkOf, deckOfDay, dispatch, homeSummary, makeDeck, markItem, promote, notebook, notebookCounts, readOf, removeText, restoreLost, setDeck, startDay, stepOf, tagsOf } from '../../src/engine/index.ts';
 import { TEXT, applyFound, chunkLines, cutsOf, findInText, lookup, lookupKeys, planText, sentencesOf } from '../../src/engine/reading.ts';
 import { countWords, lemmaKeys, phraseKeys, phraseKeysOf } from '../../src/engine/forms.ts';
-import { ZH, ace, at, beginner, builtin, runDay, save, world } from './helpers.ts';
+import { ZH, ace, at, beginner, builtin, rng, runDay, save, world } from './helpers.ts';
+import { cardKey } from '../../src/engine/index.ts';
 import { buildIndex } from '../../src/engine/sentences.ts';
 import { buildReview } from '../../src/engine/review.ts';
 
@@ -789,4 +790,348 @@ test('열었다는 사건 없이 뜻을 바꿔 선택해도 찾아본 수는 한
   const back = JSON.parse(JSON.stringify(d));
   const next = dispatch(back, { type: 'pick', line: 2, sense: first, rank: 0, at: back.seq }, at(DAY, 6));
   assert.deepEqual([Object.keys(next.cards), next.progress[pack.id]!.lookups], [['en:shed:d1|read'], 1]);
+});
+
+// ── 자료실의 말과 글이 같은 ID를 쓸 때(0.4.0을 내보내기 전에 찾은 것) ──────────
+
+const libRow = (lemma: string, ko: string, n = 1, kind: 'word' | 'expr' = 'word'): LibEntry => ({ ...phrase(lemma, ko), id: `en:${lemma}:u${kind === 'word' ? 'w' : 'p'}${n}`, kind, sense: n });
+/** 덱에서 배워 복습 중인 말: 자료실에서 올라온 항목과 기억 상태가 있는 카드 */
+function learned(w: ReturnType<typeof world>, e: LibEntry, o: Partial<Card> = {}): Card {
+  const up = promote(e, '', DAY - 20);
+  w.s.items.push(up.item);
+  w.s.variants.push(...up.variants);
+  const card: Card = { itemId: e.id, dir: 'read', status: 'active', pinned: true, evidenceAt: [DAY - 20], srcRef: up.variants[0]!.id, s: 12, d: 5, dueDay: DAY + 9, lastDay: DAY - 3, reps: 3, lapses: 0, shown: {}, ...o };
+  w.s.cards.push(card);
+  return card;
+}
+/** 앱이 하는 대로 글을 넣는다: 나누고, 자료실의 표현과 만난 말을 찾아 건다 */
+function paste(w: ReturnType<typeof world>, text: string, lib: LibEntry[] = [], n = 0): Pack {
+  const plain = planText(text, '', w.s, at(DAY - 1, n)).packs[0]!;
+  const pack = applyFound(plain, findInText(plain, w.s, lib), w.s);
+  w.s.packs.push(pack);
+  return pack;
+}
+const reviewedOf = (w: ReturnType<typeof world>) => w.s.cards.filter((c) => c.s !== undefined).map((c) => `${c.itemId}|${c.dir}|${c.s}`).sort();
+
+test('복습 중인 덱의 말이 붙여 넣은 글에 나오기만 해도 그 카드와 항목은 그대로다', () => {
+  const w = world([]);
+  w.s.settings.courses = [EN];
+  const card = learned(w, libRow('harbour', '항구'));
+  paste(w, story(0));
+  const before = reviewedOf(w);
+  for (let i = 0; i < 4; i++) {
+    runDay(w, DAY + i, ace);
+    assert.deepEqual(reviewedOf(w), before, `${i + 1}일째`);
+    assert.deepEqual(w.s.items.filter((it) => it.aliasOf).map((it) => it.id), [], '스스로를 가리키는 항목이 없다');
+  }
+  assert.deepEqual(w.s.cards.find((c) => c.itemId === card.itemId), card);
+  assert.equal(notebook(w.s, [], {}, 'recent', at(DAY + 4)).rows.filter((r) => r.item.id === card.itemId).length, 1, '표현장에 한 번');
+});
+
+test('글에서 선택한 자료실의 뜻은 다음 날 그 문장으로 묻고, 맞히면 카드가 되어 남는다', () => {
+  const w = world([]);
+  w.s.settings.courses = [EN];
+  paste(w, story(0));
+  const entry = libRow('harbour', '항구');
+  runDay(w, DAY, ace, { read: (r) => (r.kind === 'chunk' ? { e: { type: 'next' }, secs: 5 } : { before: [{ type: 'pick', line: 0, sense: { ...dictSense(r.pack, 0, 'harbour', '항구'), from: 'library', entry, newId: undefined }, rank: 0 }], e: { type: 'read', activeMs: 60_000 }, secs: 60 }) });
+  const r2 = runDay(w, DAY + 1, ace);
+  assert.deepEqual(r2.steps.flatMap((s) => (s.kind === 'review' ? [s.screen.targets.map((t) => t.item.id)] : [])), [['en:harbour:uw1']]);
+  for (let i = 2; i < 6; i++) runDay(w, DAY + i, ace);
+  const card = w.s.cards.find((c) => c.itemId === 'en:harbour:uw1')!;
+  assert.deepEqual([card.status, card.s !== undefined, w.s.items.find((it) => it.id === 'en:harbour:uw1')!.aliasOf], ['active', true, undefined]);
+});
+
+test('글이 자료실의 ID와 같은 열쇠의 다른 뜻(사전)을 함께 들고 있어도 합치지 않고 카드는 둘 다 남는다', () => {
+  const w = world([]);
+  w.s.settings.courses = [EN];
+  const card = learned(w, libRow('harbour', '항구'));
+  const other = learned(w, libRow('harbour', '숨겨 주다', 2), { s: 30, dueDay: DAY + 20 });
+  paste(w, 'The old harbour was quiet that morning, and nobody on the long grey quay had anything to say about the weather. By noon the harbour was full of boats again.');
+  runDay(w, DAY, ace, { read: (r) => (r.kind === 'chunk' ? { e: { type: 'next' }, secs: 5 } : { before: [{ type: 'pick', line: 1, sense: dictSense(r.pack, 1, 'harbour', '피난처', { newId: 'en:harbour:d3' }), rank: 2 }], e: { type: 'read', activeMs: 60_000 }, secs: 60 }) });
+  for (let i = 1; i < 4; i++) runDay(w, DAY + i, ace);
+  assert.deepEqual([w.s.cards.find((c) => c.itemId === card.itemId), w.s.cards.find((c) => c.itemId === other.itemId)], [card, other]);
+  assert.ok(w.s.cards.some((c) => c.itemId === 'en:harbour:d3'));
+  assert.deepEqual(w.s.items.filter((it) => it.aliasOf), []);
+});
+
+test('두 글에 같은 덱의 말이 나오고 한 글에서 그 뜻을 다시 찾아봐도 카드는 하나이고 기억은 그 카드의 것이다', () => {
+  const w = readingWorld(0, 30);
+  const card = learned(w, libRow('harbour', '항구'));
+  paste(w, story(0), [], 0);
+  paste(w, story(1), [], 1);
+  const item = w.s.items[0]!;
+  runDay(w, DAY, ace, { read: (r) => (r.kind === 'chunk' ? { e: { type: 'next' }, secs: 5 } : { before: [{ type: 'pick', line: 0, sense: { ...dictSense(r.pack, 0, 'harbour', '항구'), from: 'mine', itemId: item.id, item, newId: undefined }, rank: 0 }], e: { type: 'read', activeMs: 60_000 }, secs: 60 }) });
+  // 복습 중인 말의 뜻을 다시 찾아본 것은 '몰랐음'이다(5.4): 카드는 그대로 하나, 내일 묻는다
+  const after = w.s.cards.filter((c) => c.itemId === card.itemId);
+  assert.deepEqual(after.map((c) => [c.status, c.dueDay, c.reps]), [['active', DAY + 1, 4]]);
+  for (let i = 1; i < 5; i++) runDay(w, DAY + i, ace);
+  const now = w.s.cards.filter((c) => c.itemId === card.itemId);
+  assert.deepEqual([now.length, now[0]!.status, now[0]!.reps >= 5], [1, 'active', true]);
+  assert.deepEqual(w.s.items.filter((it) => it.aliasOf), []);
+});
+
+test('자료실의 ID를 그대로 쓴 중국어 대화: 덱에서 배운 카드가 그 대화를 시작한 뒤에도 남는다', () => {
+  const pack: Pack = structuredClone(builtin()[0]!);
+  const word = pack.items.find((it) => it.kind === 'word' && !it.name && pack.items.filter((x) => x.lemma === it.lemma).length === 1)!;
+  const id = 'zh:lib-test:uw1';
+  for (const l of pack.lines) for (const sp of l.spans) if (sp.item === word.id) sp.item = id;
+  for (const t of pack.tryouts ?? []) t.items = t.items.map((x) => (x === word.id ? id : x));
+  pack.variants = (pack.variants ?? []).filter((v) => v.item !== word.id);
+  word.id = id;
+  const w = world([pack]);
+  w.s.items.push({ ...word, by: 'library', lang: 'zh-TW', met: DAY - 20, tags: [] });
+  const card: Card = { itemId: id, dir: 'listen', status: 'active', pinned: true, evidenceAt: [DAY - 20], s: 12, d: 5, dueDay: DAY + 9, lastDay: DAY - 3, reps: 3, lapses: 0, shown: {} };
+  w.s.cards.push(card);
+  for (let i = 0; i < 4; i++) runDay(w, DAY + i, ace);
+  assert.deepEqual(w.s.cards.find((c) => c.itemId === id && c.dir === 'listen'), card);
+  assert.deepEqual(w.s.items.map((it) => it.aliasOf), [undefined]);
+});
+
+test('스스로를 가리키는 항목이 기록에 있어도 읽는 쪽은 버티고, 하루를 시작하면 바로잡는다', () => {
+  const w = world([]);
+  w.s.settings.courses = [EN];
+  const card = learned(w, libRow('harbour', '항구'));
+  w.s.items[0]!.aliasOf = w.s.items[0]!.id;
+  paste(w, story(0));
+  assert.equal(notebook(w.s, [], {}, 'recent', at(DAY)).rows.filter((r) => r.item.id === card.itemId).length, 1);
+  assert.equal(homeSummary(w.s, at(card.dueDay!)).dueItems, 1);
+  runDay(w, DAY, ace);
+  assert.deepEqual([w.s.items[0]!.aliasOf, w.s.cards.find((c) => c.itemId === card.itemId)], [undefined, card]);
+  const r = runDay(w, card.dueDay!, ace);
+  assert.ok(r.steps.some((s) => s.kind === 'review' && s.screen.targets.some((t) => t.item.id === card.itemId)));
+});
+
+/**
+ * 모의 실행의 지킬 것 둘: ① 복습한 카드(s가 있음)는 어느 날에도 사라지지 않는다 ② 선택한 말은 카드이거나(후보, 복습 중, 보류) 빠진 것으로 적혀 있다.
+ * 글의 말이 자료실과 켜진 덱에서 오고, 글은 앱이 하는 대로 applyFound를 거친다. 0.4.0을 내보내기 전의 모의 실행은 글의 말을 모두 사전의 말로 지어 이 길을 지나지 않았다
+ */
+function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): void {
+  const next = rng(seed);
+  const w = world(builtin(), minutes);
+  w.s.settings.courses = [ZH, EN];
+  const words = Array.from({ length: 120 }, (_, i) => enWord(i));
+  const phrases = [libRow('give up', '그만두다', 1, 'expr'), libRow('come back', '돌아오다', 1, 'expr'), libRow('take it for granted', '당연하게 여기다', 1, 'expr')];
+  const lib = [...words, ...phrases];
+  const dict: DictEntry[] = [{ key: 'harbour', ko: ['항구', '피난처'] }, { key: 'shed', ko: ['헛간'] }, { key: 'roof', ko: ['지붕'] }, { key: 'bean', ko: ['콩'] }, { key: 'neighbour', ko: ['이웃'] }];
+  save(w, makeDeck(w.s, { name: '영어', kind: 'words', on: true, query: { lang: 'en' } }, at(DAY)));
+  const deck = w.s.decks![0]!;
+  // 글마다 덱의 말 넷(이미 배운 것과 아직 안 나온 것이 섞인다)과 자료실의 표현 하나
+  const textOf = (n: number) => `${story(n)}\n\nNobody expected the ${words[(n * 5) % 120]!.lemma} or the ${words[(n * 5 + 40) % 120]!.lemma} near the ${words[(n * 7 + 3) % 120]!.lemma}, and the ${words[n % 120]!.lemma} was gone. They did not ${['give up', 'come back', 'take it for granted'][n % 3]} that year.`;
+  // 자리마다 지금 선택되어 있는 뜻: 같은 자리에 다른 뜻을 선택하면 바뀌고, 거두면 없어진다
+  const placed: { pack: string; line: number; r: [number, number][]; id: string }[] = [];
+  let reviewed = new Map<string, number>();
+  for (let i = 0; i < days; i++) {
+    const day = DAY + i;
+    if (i % 2 === 0) paste(w, textOf(i / 2), lib, i);
+    w.s.feed = { [deck.id]: words.filter((e) => !w.s.items.some((it) => it.id === e.id)).slice(0, 60) };
+    w.s.counts = { [deck.id]: { total: 120, unseen: w.s.feed[deck.id]!.length } };
+    runDay(w, day, (step) => {
+      if (step.kind === 'review') return step.screen.dir === 'produce' ? { e: { type: 'produce', result: next() < 0.3 ? 'missed' : 'known' }, secs: 15 } : { e: { type: 'review', missed: step.screen.targets.filter(() => next() < 0.3).map((t) => t.item.id), replayed: false }, secs: 9 };
+      return ace(step, undefined as never);
+    }, {
+      check: () => next() < 0.4,
+      read: (r, d) => {
+        if (r.kind === 'chunk') return { e: { type: 'next' }, secs: 10 };
+        const before: Parameters<typeof dispatch>[1][] = [];
+        r.pack.lines.forEach((line, li) => {
+          for (const m of line.text.matchAll(/[A-Za-z]+/g)) {
+            if (m[0].length < 4 || next() > 0.12) continue;
+            const look = lookup({ ...r.pack, lines: d.packs[r.pack.id]!.lines }, li, m.index, w.s, lib.filter((e) => lookupKeys(r.pack, li, m.index)!.keys.includes(e.key)), dict);
+            const all = [...look.senses, ...look.more];
+            if (!all.length) continue;
+            const rank = Math.floor(next() * all.length);
+            before.push({ type: 'pick', line: li, sense: all[rank]!, rank } as never);
+            const id = all[rank]!.itemId ?? all[rank]!.entry?.id ?? all[rank]!.newId!;
+            const over = (a: [number, number][], q: [number, number][]) => a.some(([x, y]) => q.some(([u, v]) => x < v && u < y));
+            const drop = (q: [number, number][]) => { for (let k = placed.length - 1; k >= 0; k--) if (placed[k]!.pack === r.pack.id && placed[k]!.line === li && over(placed[k]!.r, q)) placed.splice(k, 1); };
+            drop(all[rank]!.r);
+            placed.push({ pack: r.pack.id, line: li, r: all[rank]!.r, id });
+            if (next() < 0.15) {
+              const word: [number, number] = [m.index, m.index + m[0].length];
+              before.push({ type: 'unpick', line: li, word } as never);
+              drop([word]);
+            }
+          }
+        });
+        return { before: before as never, e: { type: 'read', activeMs: r.words * 450 }, secs: r.words * 0.5 };
+      },
+    });
+    // ① 복습한 카드는 남아 있고 횟수가 줄지 않는다
+    const now = new Map(w.s.cards.filter((c) => c.s !== undefined).map((c) => [cardKey(c), c.reps]));
+    for (const [key, reps] of reviewed) assert.ok((now.get(key) ?? -1) >= reps, `${i + 1}일째: 복습한 카드가 사라짐 ${key} ${reps} → ${JSON.stringify(w.s.cards.find((c) => cardKey(c) === key))}`);
+    reviewed = now;
+    assert.deepEqual(w.s.items.filter((it) => it.aliasOf === it.id), [], `${i + 1}일째: 스스로를 가리키는 항목`);
+    // ② 지금 선택되어 있는 말은 카드이거나(후보, 복습 중, 보류) 빠진 것으로 적혀 있다
+    const carded = new Set(w.s.cards.map((c) => c.itemId));
+    const lost = new Set(w.s.marks.filter((m) => m.lost?.length).map((m) => m.itemId));
+    const gone = [...new Set(placed.map((x) => x.id))].filter((id) => !carded.has(id) && !lost.has(id));
+    assert.deepEqual(gone, [], `${i + 1}일째: 선택한 말이 흔적 없이 사라짐`);
+  }
+  assert.ok(reviewed.size > 20, `복습한 카드 ${reviewed.size}`);
+}
+
+test('모의 실행: 자료실과 덱의 말이 든 글을 40일. 복습한 카드는 사라지지 않고 선택한 말은 카드이거나 빠진 것으로 남는다', () => {
+  libraryRun(1, 40, 20);
+  libraryRun(2, 40, 10);
+  libraryRun(3, 30, 30);
+});
+
+test('글을 넣은 뒤에 덱에서 배운 말을 그 글에서 찾아보면 그 카드에 몰랐음이 적히고 기억은 남는다. 빈 카드로 덮지 않는다', () => {
+  const w = world([]);
+  w.s.settings.courses = [EN];
+  paste(w, story(0));
+  // 글을 넣은 뒤에 배웠으므로 글에는 걸려 있지 않다
+  const card = learned(w, libRow('harbour', '항구'));
+  const d0 = startDay(w.s, at(DAY));
+  assert.equal(d0.cards[cardKey(card)], undefined, '하루가 싣지 않은 카드');
+  const r = readOf(d0)!;
+  const at0 = r.pack.lines[0]!.text.indexOf('harbour');
+  const look = lookup(r.pack, 0, at0, w.s, [libRow('harbour', '항구')], []);
+  assert.deepEqual(look.senses.map((x) => [x.from, x.itemId, x.card?.reps]), [['mine', 'en:harbour:uw1', 3]]);
+  const d = dispatch(d0, { type: 'pick', line: 0, sense: look.senses[0]!, rank: 0, at: d0.seq }, at(DAY, 5));
+  save(w, d.changes);
+  const now = w.s.cards.find((c) => c.itemId === card.itemId)!;
+  assert.deepEqual([now.status, now.reps, now.lastGrade, now.dueDay, now.s !== undefined], ['active', 4, 1, DAY + 1, true]);
+  assert.equal(d.raised, undefined, '올라와 있던 항목은 오늘 올라온 것이 아니다');
+  // 거두어도 카드와 항목은 남는다
+  const back = dispatch(d, { type: 'unpick', line: 0, word: [at0, at0 + 7], at: d.seq }, at(DAY, 6));
+  save(w, back.changes);
+  assert.deepEqual([w.s.cards.length, w.s.items.length, w.s.variants.length], [1, 1, 1]);
+});
+
+// ── 카드의 상태 × 하루가 아는지 × 하는 일: 기억이 있는 카드는 어떤 길로도 잃지 않는다 ──────────
+
+type CardState = 'none' | 'candidate' | 'active' | 'judgedToday' | 'checked' | 'heldByMisses' | 'heldByUser';
+const STATES: CardState[] = ['none', 'candidate', 'active', 'judgedToday', 'checked', 'heldByMisses', 'heldByUser'];
+function stateCard(itemId: string, dir: 'read' | 'listen' | 'produce', st: CardState, srcRef: string | undefined): Card | undefined {
+  const base: Card = { itemId, dir, status: 'active', evidenceAt: [DAY - 20], srcRef, s: 12.5, d: 5.5, dueDay: DAY + 9, lastDay: DAY - 3, reps: 3, lapses: 0, shown: {} };
+  switch (st) {
+    case 'none': return undefined;
+    case 'candidate': return { itemId, dir, status: 'candidate', pinned: true, priority: 2, evidenceAt: [DAY - 2], srcRef, reps: 0, lapses: 0, shown: {} };
+    case 'active': return base;
+    case 'judgedToday': return { ...base, lastDay: DAY, dueDay: DAY + 12 };
+    case 'checked': return { ...base, checkDay: DAY };
+    case 'heldByMisses': return { ...base, status: 'suspended', heldBy: 'misses', heldDay: DAY - 2, lapses: 4 };
+    case 'heldByUser': return { ...base, status: 'suspended', heldBy: 'user' };
+  }
+}
+/** 기억이 있던 카드는 남고, 횟수가 줄지 않고, 기억이 바뀌었으면 그 판정이 기록에 하나 있다 */
+function keptMemory(w: ReturnType<typeof world>, before: Card | undefined, label: string): Card | undefined {
+  const now = before && w.s.cards.find((c) => cardKey(c) === cardKey(before));
+  if (before?.s === undefined) return now;
+  assert.ok(now && now.s !== undefined, `${label}: 복습한 카드가 사라지거나 비었다`);
+  const logs = w.log.filter((e) => e.itemId === before.itemId && e.dir === before.dir && e.changed);
+  assert.ok(now.reps === before.reps || now.reps === before.reps + 1, `${label}: 횟수 ${before.reps} → ${now.reps}`);
+  if (now.reps === before.reps) assert.deepEqual([now.s, now.d, logs.length], [before.s, before.d, 0], `${label}: 판정 없이 기억이 바뀜`);
+  else assert.deepEqual([logs.length, logs[0]!.sBefore, logs[0]!.sAfter], [1, before.s, now.s], `${label}: 판정과 기록이 맞지 않음`);
+  return now;
+}
+
+test('읽는 글: 카드의 상태마다, 하루가 그 말을 알든 모르든, 선택·바꾸기·거두기·뜻 입력 뒤에 기억이 남는다', () => {
+  for (const st of STATES) for (const known of [true, false]) for (const op of ['pick', 'pick-take', 'replace-by-it', 'replace-it', 'gloss-over', 'pick-without-card'] as const) {
+    const label = `${st}, ${known ? '아는 말' : '모르는 말'}, ${op}`;
+    const w = world([]);
+    w.s.settings.courses = [EN];
+    const entry = libRow('harbour', '항구');
+    const put = () => {
+      const up = promote(entry, '', DAY - 20);
+      w.s.items.push(up.item);
+      w.s.variants.push(...up.variants);
+      const card = stateCard(entry.id, 'read', st, up.variants[0]!.id);
+      if (card) w.s.cards.push(card);
+      return card;
+    };
+    // 아는 말: 배운 뒤에 글을 넣어 글에 걸려 있다. 모르는 말: 글을 넣은 뒤에 배웠다
+    let before: Card | undefined;
+    if (known) before = put();
+    paste(w, story(0));
+    if (!known) before = put();
+    let d = startDay(w.s, at(DAY));
+    save(w, d.changes);
+    const send = (e: object) => { const next = dispatch(d, { ...e, at: d.seq } as Parameters<typeof dispatch>[1], at(DAY, d.seq + 1)); const moved = next !== d; d = next; if (moved) save(w, d.changes); return moved; };
+    const outside = d.elsewhere?.includes(`${entry.id}|read`) === true;
+    if (before && !known && st !== 'candidate' && st !== 'checked') assert.ok(outside, `${label}: 하루가 싣지 않은 카드의 열쇠를 안다`);
+    // 복습 화면이 이 카드를 물으면 그날의 판정이 둘이 된다: 그 화면은 신고로 넘긴다(기억에 반영하지 않는다)
+    while (d.phase === 'review') send({ type: 'flag' });
+    const r = readOf(d)!;
+    const a = r.pack.lines[0]!.text.indexOf('harbour');
+    const word: [number, number] = [a, a + 7];
+    const mine = () => lookup(d.packs[r.pack.id]!, 0, a, w.s, [entry], [{ key: 'harbour', ko: ['피난처'] }]).senses.find((x) => x.itemId === entry.id)!;
+    const dict = () => lookup(d.packs[r.pack.id]!, 0, a, w.s, [entry], [{ key: 'harbour', ko: ['피난처'] }]).senses.find((x) => x.from === 'dict')!;
+    if (op === 'pick' || op === 'pick-take') assert.ok(send({ type: 'pick', line: 0, sense: mine(), rank: 0 }), label);
+    if (op === 'pick-take') send({ type: 'unpick', line: 0, word });
+    if (op === 'replace-by-it') { send({ type: 'pick', line: 0, sense: dict(), rank: 1 }); send({ type: 'pick', line: 0, sense: mine(), rank: 0 }); }
+    if (op === 'replace-it') { send({ type: 'pick', line: 0, sense: mine(), rank: 0 }); send({ type: 'pick', line: 0, sense: dict(), rank: 1 }); }
+    if (op === 'gloss-over') { send({ type: 'pick', line: 0, sense: mine(), rank: 0 }); send({ type: 'gloss', line: 0, r: word, lemma: 'harbour', ko: '부두' }); }
+    if (op === 'pick-without-card') {
+      // 화면이 카드를 싣지 않고 보낸 선택: 저장된 카드가 있는데 하루가 모르면 없던 일이 된다. 빈 후보로 덮지 않는다
+      const { card: _, ...bare } = mine();
+      const moved = send({ type: 'pick', line: 0, sense: bare, rank: 0 });
+      if (outside) assert.equal(moved, false, label);
+    }
+    const now = keptMemory(w, before, label);
+    assert.equal(d.struck, undefined, label);
+    assert.equal(w.s.items.filter((it) => it.id === entry.id).length, 1, `${label}: 항목`);
+    assert.equal(w.s.variants.length, 1, `${label}: 예문`);
+    if (op === 'pick' && (known || st === 'none')) {
+      // 5.4: 카드가 없으면 후보, 후보면 증거가 더해지고, 복습 중이면 몰랐음, 쉬어 가던 것은 풀려 내일
+      const got = w.s.cards.find((c) => c.itemId === entry.id)!;
+      const want = { none: ['candidate', 0], candidate: ['candidate', 0], active: ['active', 4], judgedToday: ['active', 3], checked: ['active', 4], heldByMisses: ['active', 3], heldByUser: ['active', 3] }[st];
+      assert.deepEqual([got.status, got.reps], want, label);
+      if (st === 'candidate') assert.deepEqual([got.evidenceAt, got.pinned], [[DAY - 2, DAY], true], label);
+      if (st === 'heldByMisses' || st === 'heldByUser') assert.deepEqual([got.dueDay, got.lapses, got.heldBy], [DAY + 1, 0, undefined], label);
+    }
+    if (op === 'pick' && !known && before) assert.deepEqual(now?.status === 'suspended', false, `${label}: 가져온 카드 위에 적는다`);
+    // 덱에서 온 후보(직접 넣은 것)는 거두어도 남는다
+    if (st === 'candidate') assert.ok(w.s.cards.some((c) => c.itemId === entry.id), `${label}: 직접 넣은 후보`);
+  }
+});
+
+test('대화: 카드의 상태마다 줄 보기에서 뜻을 열거나 새 상황에서 막히고 되어도 기억이 남는다. 묶음에 없는 말은 사건이 되지 않는다', () => {
+  for (const st of STATES) for (const op of ['lookup', 'stuck', 'ok'] as const) {
+    const label = `${st}, ${op}`;
+    const w = world(builtin().slice(0, 1));
+    const pack = w.s.packs[0]!;
+    const tryout = pack.tryouts!.find((t) => t.when === 'now')!;
+    const dir = op === 'lookup' ? 'listen' : 'produce';
+    const item = op === 'lookup' ? pack.items.find((it) => it.kind === 'word' && !it.name)! : pack.items.find((it) => tryout.items.includes(it.id) && it.kind !== 'word')!;
+    const line = pack.lines.find((l) => l.spans.some((sp) => sp.item === item.id && (dir === 'listen' || sp.cue)))!;
+    // 어제 시작한 묶음: 오늘은 다시 듣는 날이라 새 상황까지 간다
+    runDay(w, DAY - 1, ace);
+    const before = stateCard(item.id, dir, st, `${pack.id}/${line.id}`);
+    w.s.cards = w.s.cards.filter((c) => !(c.itemId === item.id && c.dir === dir));
+    if (before) w.s.cards.push(before);
+    w.log = [];
+    if (op === 'lookup') {
+      // 다시 듣는 날에는 줄 보기가 없다: 복습 화면에서 대상이 아닌 조각을 여는 길과 같은 evidence를 직접 부른다
+      w.s.progress[0] = { ...w.s.progress[0]!, status: 'active', step: 'D2' };
+      delete w.s.progress[0]!.endedDay;
+    }
+    let d = startDay(w.s, at(DAY));
+    save(w, d.changes);
+    let guard = 0;
+    for (; guard < 300 && d.phase !== 'done'; guard++) {
+      const step = d.phase === 'check' ? null : stepOf(d);
+      if (!step) break;
+      let e: object = { type: 'next' };
+      if (step.kind === 'review') e = step.screen.dir === 'produce' ? { type: 'produce', result: 'known' } : { type: 'review', missed: [], replayed: false };
+      else if (step.kind === 'questions') e = { type: 'answers', picked: [] };
+      else if (step.kind === 'role') e = { type: 'role', ok: true };
+      else if (step.kind === 'tryout') e = { type: 'tryout', result: op === 'stuck' && step.tryout.id === tryout.id ? 'stuck' : 'ok' };
+      else if (step.kind === 'lines' && op === 'lookup' && step.line === pack.lines.indexOf(line)) {
+        const none = dispatch(d, { type: 'lookup', itemId: 'zh:없는말:o1', line: step.line, at: d.seq }, at(DAY, guard));
+        assert.equal(none, d, `${label}: 묶음에 없는 말`);
+        const next = dispatch(d, { type: 'lookup', itemId: item.id, line: step.line, pos: line.spans.find((sp) => sp.item === item.id)!.r[0]![0], at: d.seq }, at(DAY, guard));
+        save(w, next.changes);
+        d = next;
+      }
+      // 복습 화면이 이 카드를 먼저 물으면 그날의 판정이 둘이 된다: 그 화면은 넘긴다
+      if (step.kind === 'review' && step.screen.targets.some((t) => t.item.id === item.id)) e = { type: 'flag' };
+      d = dispatch(d, { ...e, at: d.seq } as Parameters<typeof dispatch>[1], at(DAY, guard + 1));
+      save(w, d.changes);
+    }
+    assert.ok(guard < 300, label);
+    keptMemory(w, before, label);
+    assert.equal(d.struck, undefined, label);
+  }
 });

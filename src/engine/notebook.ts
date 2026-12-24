@@ -4,7 +4,7 @@ import { isSure, matchTags } from './libkeys.ts';
 import { isDue, nextDay } from './memory.ts';
 import { cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
-import { courseOf, lineRef } from './util.ts';
+import { aliasId, courseOf, lineRef } from './util.ts';
 
 export const STABLE_DAYS = 21;
 export const RECENT_DAYS = 7;
@@ -55,7 +55,11 @@ function metItems(s: Snapshot): Map<string, Met> {
   }
   // 자료실에서 올라온 항목(5.17). 묶음의 항목으로 합쳐진 것은 그 항목으로 보인다
   for (const item of s.items) {
-    if ((isLib(item) || isOwn(item)) && !item.aliasOf && !out.has(item.id)) out.set(item.id, { item, packs: [], metDay: item.met ?? 0 });
+    if (!(isLib(item) || isOwn(item)) || aliasId(item)) continue;
+    // 묶음이 같은 ID를 들고 있으면(글에 걸린 자료실의 말) 같은 항목이다: 정의는 자료실에서 올라온 쪽을 쓴다
+    const m = out.get(item.id);
+    if (m) Object.assign(m, { item, metDay: Math.min(m.metDay, item.met ?? m.metDay) });
+    else out.set(item.id, { item, packs: [], metDay: item.met ?? 0 });
   }
   return out;
 }
@@ -140,7 +144,7 @@ function inDeck(s: Snapshot, f: Filter, x: Ctx, today: number): boolean {
     if (!deck.query) return false;
     // 묶음의 항목으로 합쳐진 낱말은 그 묶음의 항목으로 보인다
     const q = deck.query;
-    return (isLib(x.met.item) && matchTags(x.met.item.tags ?? [], q)) || s.items.some((it) => it.aliasOf === x.met.item.id && isLib(it) && matchTags(it.tags ?? [], q));
+    return (isLib(x.met.item) && matchTags(x.met.item.tags ?? [], q)) || s.items.some((it) => aliasId(it) === x.met.item.id && isLib(it) && matchTags(it.tags ?? [], q));
   }
   return x.met.packs.some((p) => (deck.packIds ? deck.packIds.includes(p.id) : courseOf(p) === deck.course));
 }

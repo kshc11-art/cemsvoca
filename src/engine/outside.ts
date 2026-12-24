@@ -15,12 +15,28 @@ function fold<T extends Host>(h0: T, ch: Changes, at: number, ghosts: string[] =
   const same = (a: Card | undefined, b: Card) => a !== undefined && JSON.stringify(a) === JSON.stringify(b);
   for (const card of ch.cards) {
     const key = cardKey(card);
-    if (!h.items[card.itemId] || same(h.cards[key], card)) continue;
+    if (!h.items[card.itemId]) {
+      // 하루가 싣지 않는 카드가 밖에서 생겼다: 열쇠만 알아 둔다
+      const day = h as Partial<DayState>;
+      if (day.elsewhere !== undefined || day.record !== undefined) {
+        if (!day.elsewhere?.includes(key)) {
+          day.elsewhere = [...(day.elsewhere ?? []), key];
+          touched = true;
+        }
+      }
+      continue;
+    }
+    if (same(h.cards[key], card)) continue;
     h.cards[key] = card;
     ghosts = ghosts.filter((k) => k !== key);
     touched = true;
   }
   for (const k of ch.removedCards) {
+    const day = h as Partial<DayState>;
+    if (day.elsewhere?.includes(cardKey(k))) {
+      day.elsewhere = day.elsewhere.filter((x) => x !== cardKey(k));
+      touched = true;
+    }
     if (!h.cards[cardKey(k)]) continue;
     delete h.cards[cardKey(k)];
     touched = true;

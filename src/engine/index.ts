@@ -4,7 +4,7 @@ export type { Memory, CurvePoint } from './curve.ts';
 export type { CheckResult, CheckError } from './checkPack.ts';
 export { APP, PARAMS } from './constants.ts';
 export { studyDay, ymd, dayOfYmd, dateOf } from './day.ts';
-export { cardKey, courseOf } from './util.ts';
+export { cardKey, courseOf, guardRemovals, aliasId, fromText } from './util.ts';
 export { startDay, returnDay, usablePack, pickCourse } from './plan.ts';
 export { dispatch } from './session.ts';
 export { stepOf, readOf, homeSummary, dueOn, forecastOf } from './view.ts';

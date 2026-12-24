@@ -7,9 +7,17 @@ import { cardKey, keyOf, must } from './util.ts';
 type LogExtra = Pick<LogEntry, 'screen' | 'targets' | 'hinted' | 'sentenceRef' | 'sentenceShown' | 'revealMs' | 'totalMs' | 'plays' | 'due' | 'peeked'>;
 
 /** 판정을 받아 적는 곳: 하루(DayState)와 연습(PracticeState)이 함께 쓴다 */
-export type Board = Pick<DayState, 'day' | 'cards' | 'items' | 'changes' | 'logBase' | 'logN' | 'record'>;
+export type Board = Pick<DayState, 'day' | 'cards' | 'items' | 'changes' | 'logBase' | 'logN' | 'record'> & Pick<Partial<DayState>, 'elsewhere'>;
 
+/** 하루가 싣지 않은 카드의 열쇠에 쓰려 함. dispatch가 받아 그 사건을 없던 것으로 한다 */
+export class OutsideCard extends Error {}
+
+/**
+ * 카드를 쓰는 곳은 여기 하나다. 하루는 기록의 일부(오늘의 묶음과 화면의 항목)만 싣는다: 싣지 않았지만 저장되어 있는 열쇠(elsewhere)에는
+ * 쓰지 않는다. 그 카드를 모르는 채 쓰면 빈 후보가 복습한 카드를 덮는다. 그런 열쇠를 건드리는 사건은 카드를 가져와야 한다(readday의 pick)
+ */
 export function putCard(d: Board, card: Card): void {
+  if (!d.cards[cardKey(card)] && d.elsewhere?.includes(cardKey(card))) throw new OutsideCard(cardKey(card));
   d.cards[cardKey(card)] = card;
   d.changes.cards.push(card);
 }

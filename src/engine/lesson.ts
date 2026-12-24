@@ -1,7 +1,7 @@
 import type { DayState, Pack, PackProgress, Stage, Tryout } from './types.ts';
 import { HOLD_CANDIDATES, LINE_SECS, START_MIN_SECS } from './constants.ts';
 import { langOf } from '../lang/index.ts';
-import { must, newProgress, stageLabel } from './util.ts';
+import { fromText, must, newProgress, stageLabel } from './util.ts';
 import { checkOpen } from './deckday.ts';
 import { isLib } from './decks.ts';
 import { TEXT, chunkLines } from './reading.ts';
@@ -135,7 +135,7 @@ export function completeStage(d: DayState): void {
 
 /** 이 과정의 기다리는 후보 수. cand0처럼 낱말 덱에서 온 것은 세지 않는다: 덱의 양은 하루 몫이 따로 정한다(5.17) */
 function waitingOf(d: DayState): number {
-  const fromDeck = Object.values(d.cards).filter((c) => c.status === 'candidate' && c.evidenceAt.at(-1) === d.day && isLib(d.items[c.itemId])).length;
+  const fromDeck = Object.values(d.cards).filter((c) => c.status === 'candidate' && c.evidenceAt.at(-1) === d.day && isLib(d.items[c.itemId]) && !fromText(c)).length;
   return d.cand0 + d.tally.added - fromDeck - (d.record.newCards - (d.record.deckNew ?? 0));
 }
 

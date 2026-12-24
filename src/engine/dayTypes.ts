@@ -150,6 +150,8 @@ export type DaySummary = {
 export type Changes = {
   cards: Card[];
   removedCards: CardKey[];
+  /** 지우는 카드의 기억을 이어받는 카드. 복습한 카드는 여기에 적혀야만 지워진다(guardRemovals) */
+  carried?: { from: CardKey; to: CardKey }[];
   progress: PackProgress[];
   day: DayRecord | null;
   log: LogEntry[];
@@ -255,6 +257,10 @@ export type DayState = {
   read?: { packId: string; again: boolean; words: number; wpm: number | null; lastWpm: number | null; lookups: number }[];
   /** 오늘 아침 14학습일이 지나 빠진 후보의 수 */
   fellOut?: number;
+  /** 저장되어 있지만 오늘의 하루가 싣지 않은 카드의 열쇠. 이 열쇠에는 카드를 가져오지 않고는 쓰지 않는다(putCard) */
+  elsewhere?: string[];
+  /** 복습한 카드를 지우려다 막힌 것(guardRemovals). 비어 있어야 한다: 시험은 이것이 생기면 실패한다 */
+  struck?: string[];
   /** 오늘 읽다가 뜻을 선택해 올라온 자료실의 행과 그 예문의 id. 거두면 함께 지운다 */
   raised?: Record<string, string[]>;
   /** 북마크나 메모를 남긴 항목. 뜻을 거두어도 항목은 지우지 않는다 */
