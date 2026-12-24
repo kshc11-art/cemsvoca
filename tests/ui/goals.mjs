@@ -11,7 +11,7 @@ const kit = use();
 
 test('늦은 덱: 세 가지 방법이 나오고, 목표일을 바꾸면 사라진다', LIMIT, async () => {
   const phone = await kit.phone();
-  const page = await phone.open();
+  let page = await phone.open();
   // 20분에 대화와 함께면 하루 5개로 어림한다. 표현 10개를 하루에 마칠 수 없다.
   await begin(page, english());
   await deckSheet(page);
@@ -20,18 +20,18 @@ test('늦은 덱: 세 가지 방법이 나오고, 목표일을 바꾸면 사라�
   await sheet(page).getByText(/예상 12\.26\. · 하루 10개/).waitFor();
   await sheet(page).getByText('1일 늦음').waitFor();
   await inSheet(page, '만들기').tap();
-  const late = sheet(page).locator('.deck-late button');
-  await late.first().waitFor();
-  assert.deepEqual(await late.allTextContents(), ['목표일 12.26.로', '하루 30분으로', '이 덱만 켜기']);
+  const late = () => sheet(page).locator('.deck-late button');
+  await late().first().waitFor();
+  assert.deepEqual(await late().allTextContents(), ['목표일 12.26.로', '하루 30분으로', '이 덱만 켜기']);
   await closeSheet(page);
   await page.getByRole('button', { name: /영어 표현.*1일 늦음/ }).tap();
-  await late.nth(0).tap();
+  await late().nth(0).tap();
   await sheet(page).getByText('늦음').waitFor({ state: 'detached' });
-  assert.equal(await late.count(), 0);
+  assert.equal(await late().count(), 0);
   assert.equal(await target(page).inputValue(), '2026-12-26');
   await target(page).fill('2026-12-25');
-  await late.nth(2).tap();
-  await late.first().waitFor({ state: 'detached' });
+  await late().nth(2).tap();
+  await late().first().waitFor({ state: 'detached' });
   assert.equal(await sheet(page).getByRole('switch', { name: '중국어 대화' }).isChecked(), false);
   await closeSheet(page);
   // 단어 덱만 켠 날의 홈: 대화 칸이 없고 덱의 이름이 물건에 적힌다.
@@ -42,6 +42,13 @@ test('늦은 덱: 세 가지 방법이 나오고, 목표일을 바꾸면 사라�
   await page.getByRole('heading', { name: '오늘 완료' }).waitFor();
   await press(page, '닫기');
   await page.getByRole('img', { name: '12.24. 완료' }).waitFor();
+
+  // 다 마친 덱은 목표일이 지나도 늦지 않는다.
+  await setTime(phone, '2026-12-28T09:00');
+  page = await reopen(phone, page);
+  await page.getByRole('button', { name: /영어 표현.*10 \/ 10/ }).tap();
+  await sheet(page).locator('.deck-more').waitFor();
+  assert.deepEqual([await sheet(page).getByText(/늦음|예상/).count(), await late().count()], [0, 0]);
 });
 
 test('단어 덱은 하나만 켜지고, 오늘을 시작한 후에 켠 덱은 내일부터다', LIMIT, async () => {
