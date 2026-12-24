@@ -1,5 +1,5 @@
 // 자료실에서 올라오기, 덱의 수와 하루 몫, 덱 만들기(설계서 5.17, 자료실과 덱 계획 1.8, 1.9)
-import type { AttrValue, Card, CardKey, Changes, Clock, Deck, DeckQuery, DeckStatus, DayRecord, Item, Lang, LibEntry, Snapshot, Variant } from './types.ts';
+import type { AttrValue, Card, CardKey, Changes, Clock, Deck, DeckQuery, DeckStatus, DayRecord, Item, Lang, LibEntry, Mark, Snapshot, Variant } from './types.ts';
 import { NEW_CARDS_PER_DAY } from './constants.ts';
 import { cardsOn, emptyChanges, startedPacks, textChoice, todayOf } from './plan.ts';
 import { findForm, isZh, libKey, tonelessRead } from './libkeys.ts';
@@ -120,7 +120,7 @@ export function quotaOf(x: { waiting: number; unseen: number; rate: number; targ
 }
 
 /** 최근에 실제로 카드가 된 수의 하루 평균. 덱을 한 날이 7일이 되기 전에는 복습 시간으로 어림한다 */
-function paceOf(days: DayRecord[], deckId: string, today: number, reviewSecs: number): number {
+export function paceOf(days: DayRecord[], deckId: string, today: number, reviewSecs: number): number {
   const own = days.filter((r) => r.words === deckId && r.day < today).sort((a, b) => b.day - a.day);
   const guess = Math.max(1, Math.min(NEW_CARDS_PER_DAY, Math.floor(reviewSecs / WORDS.secsPerNew)));
   if (own.length < WORDS.paceDays) return guess;
@@ -131,6 +131,20 @@ function paceOf(days: DayRecord[], deckId: string, today: number, reviewSecs: nu
 /** 남은 낱말이 모두 카드가 될 것으로 보는 날 */
 export function finishOf(s: Snapshot, deck: Deck, remain: number, today: number, reviewSecs: number): number {
   return remain <= 0 ? today : today + Math.ceil(remain / paceOf(s.days, deck.id, today, reviewSecs));
+}
+
+/** 남은 것이 없는 덱은 늦지 않는다 */
+export function lateOf(deck: Deck, remain: number, finishDay: number): number {
+  return remain <= 0 || deck.targetDay === undefined ? 0 : Math.max(0, finishDay - deck.targetDay);
+}
+
+/** 같은 말인지 가리는 표시: 열쇠, 성조 뺀 읽기, 뜻이 모두 같으면 같은 행이다 */
+export const twinKey = (x: { lang?: Lang; lemma: string; read?: string; ko: string }): string => `${x.lang && isZh(x.lang) ? 'zh' : x.lang}|${libKey(x.lang ?? 'en', x.lemma)}|${tonelessRead(x.read)}|${x.ko.trim()}`;
+
+/** 한 항목과 그 항목으로 합쳐진 항목들의 ID. 기록과 표시는 옛 ID로 남아 있으므로 읽을 때 함께 본다 */
+export function idsOf(s: Snapshot, itemId: string): string[] {
+  const root = s.items.find((it) => it.id === itemId)?.aliasOf ?? itemId;
+  return [root, ...s.items.filter((it) => it.aliasOf === root).map((it) => it.id)];
 }
 
 /** 덱의 수와 예상. m은 저장 층의 members(덱의 조건에 맞고 쓸 예문이 있는 행) */
@@ -151,12 +165,13 @@ export function deckStatus(s: Snapshot, deck: Deck, m: Members & { noExample: nu
   const t = tallyOf(own, cardsOn(s, today));
   const reviewSecs = deckReviewSecs(s, textChoice(s).course !== null);
   const rate = rateOf(t);
-  const finishDay = finishOf(s, deck, t.waiting + unseen * rate, today, reviewSecs);
+  const remain = t.waiting + unseen * rate;
+  const finishDay = finishOf(s, deck, remain, today, reviewSecs);
   return {
     total: m.ids.length, unseen, known: t.known + met, waiting: t.waiting, cards: t.cards, held: t.held, noExample: m.noExample,
     quota: quotaOf({ waiting: t.waiting, unseen, rate, targetDay: deck.targetDay, today, reviewSecs }),
-    reviewSecs, finishDay,
-    lateDays: deck.targetDay === undefined ? 0 : Math.max(0, finishDay - deck.targetDay),
+    reviewSecs, finishDay: remain <= 0 ? null : finishDay,
+    lateDays: lateOf(deck, remain, finishDay),
   };
 }
 
@@ -206,7 +221,7 @@ export function removeDeck(s: Snapshot, id: string): Changes {
 
 /** 후보 한 장: 낱말 확인에서 몰랐거나 '복습에 넣기'를 한 자료실의 낱말(우선순위 2) */
 export function libCandidate(itemId: string, dir: 'listen' | 'read', day: number, srcRef: string | undefined): Card {
-  return { itemId, dir, status: 'candidate', priority: 2, evidenceAt: [day], srcRef, reps: 0, lapses: 0, shown: {} };
+  return { itemId, dir, status: 'candidate', priority: 2, pinned: true, evidenceAt: [day], srcRef, reps: 0, lapses: 0, shown: {} };
 }
 
 /** 검색에서 '복습에 넣기': 자료실의 행이 올라오고 후보가 된다. 쓸 예문이 없으면 항목만 생긴다 */
@@ -225,9 +240,10 @@ export function adopt(s: Snapshot, e: LibEntry, c: Clock): Changes {
  * 덱에서 올라온 항목과 같은 말이 시작한 묶음에 있으면 묶음의 항목으로 합친다(계획 1.8).
  * 양쪽 다 그 열쇠의 뜻이 하나뿐일 때만, 중국어는 성조 뺀 읽기까지 같을 때만 합친다.
  */
-export function mergeAliases(s: Snapshot): { items: Item[]; cards: Card[]; removed: CardKey[] } {
+export function mergeAliases(s: Snapshot): { items: Item[]; cards: Card[]; removed: CardKey[]; marks: Mark[] } {
+  const none = { items: [] as Item[], cards: [] as Card[], removed: [] as CardKey[], marks: [] as Mark[] };
   const libs = s.items.filter((it) => isLib(it) && !it.aliasOf && it.lang !== undefined && it.kind !== 'pattern');
-  if (!libs.length) return { items: [], cards: [], removed: [] };
+  if (!libs.length) return none;
   const started = startedPacks(s);
   const packSide = new Map<string, Item[]>();
   for (const p of s.packs) {
@@ -241,12 +257,13 @@ export function mergeAliases(s: Snapshot): { items: Item[]; cards: Card[]; remov
   }
   const libSide = new Map<string, Item[]>();
   for (const it of s.items) {
-    if (!isLib(it) || it.lang === undefined || it.kind === 'pattern') continue;
+    // 같은 행의 쌍둥이(다른 자료실 항목으로 합쳐진 것)는 뜻의 수로 세지 않는다
+    if (!isLib(it) || it.lang === undefined || it.kind === 'pattern' || (it.aliasOf && s.items.some((x) => x.id === it.aliasOf && isLib(x)))) continue;
     const k = `${isZh(it.lang) ? 'zh' : it.lang}:${libKey(it.lang, it.lemma)}`;
     libSide.set(k, [...(libSide.get(k) ?? []), it]);
   }
-  const out = { items: [] as Item[], cards: [] as Card[], removed: [] as CardKey[] };
-  const taken = new Set(s.cards.map(cardKey));
+  const out = none;
+  const byKey = new Map(s.cards.map((c) => [cardKey(c), c]));
   for (const lib of libs) {
     const k = `${isZh(lib.lang!) ? 'zh' : lib.lang}:${libKey(lib.lang!, lib.lemma)}`;
     const packs = packSide.get(k) ?? [];
@@ -254,13 +271,27 @@ export function mergeAliases(s: Snapshot): { items: Item[]; cards: Card[]; remov
     const target = packs[0]!;
     if (isZh(lib.lang!) && tonelessRead(lib.read) !== tonelessRead(target.read)) continue;
     out.items.push({ ...lib, aliasOf: target.id });
+    // 이 항목으로 합쳐져 있던 쌍둥이도 묶음의 항목을 가리키게 한다
+    for (const twin of s.items) if (twin.aliasOf === lib.id) out.items.push({ ...twin, aliasOf: target.id });
     for (const card of s.cards.filter((x) => x.itemId === lib.id)) {
       out.removed.push({ itemId: card.itemId, dir: card.dir });
       const moved: Card = { ...card, itemId: target.id };
-      // 묶음 쪽에 그 방향의 카드가 있으면 그것을 남긴다
-      if (taken.has(cardKey(moved))) continue;
-      taken.add(cardKey(moved));
-      out.cards.push(moved);
+      const there = byKey.get(cardKey(moved));
+      // 묶음 쪽에 그 방향의 카드가 있으면 기억 상태가 있는 쪽을 남긴다. 둘 다 있으면 묶음 쪽
+      if (there && (there.s !== undefined || moved.s === undefined)) continue;
+      byKey.set(cardKey(moved), moved);
+      out.cards.push(there ? { ...moved, evidenceAt: [...new Set([...there.evidenceAt, ...moved.evidenceAt])].sort((a, b) => a - b) } : moved);
+    }
+    // 북마크와 메모, 붙인 속성도 따라간다
+    const from = s.marks.find((m) => m.itemId === lib.id);
+    if (from) {
+      const to = s.marks.find((m) => m.itemId === target.id);
+      const note = [to?.note, from.note].filter((x): x is string => !!x).join(' / ');
+      const mark: Mark = { itemId: target.id, at: Math.max(from.at, to?.at ?? 0) };
+      if (from.star || to?.star) mark.star = true;
+      if (note) mark.note = [...note].slice(0, 200).join('');
+      if (from.attrs || to?.attrs) mark.attrs = { ...from.attrs, ...to?.attrs };
+      out.marks.push(mark);
     }
   }
   return out;

@@ -159,6 +159,7 @@ export function settle(d: DayState): void {
     }
     if (d.phase === 'check') {
       if (checkOpen(d)) return;
+      if (d.check) d.record.checkDone = true;
       d.phase = 'lesson';
     }
     if (!d.stages.some((s, i) => s.sec === 'text' && stageValid(d, i)) && tryStartPack(d)) continue;

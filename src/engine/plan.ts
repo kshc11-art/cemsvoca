@@ -8,7 +8,8 @@ import { cardKey, courseOf, must, newProgress } from './util.ts';
 import { buildIndex, hasSentence, usableSentences } from './sentences.ts';
 import { expired, reviewQueue } from './candidates.ts';
 import { buildReview } from './review.ts';
-import { WORDS, deckReviewSecs, isLib, libTally, mergeAliases, quotaOf, wordsDeck } from './decks.ts';
+import { WORDS, deckReviewSecs, isLib, libTally, mergeAliases, paceOf, promote, quotaOf, twinKey, wordsDeck } from './decks.ts';
+import { isZh } from './libkeys.ts';
 import { selection } from './notebook.ts';
 import { settle, stagesFor } from './lesson.ts';
 
@@ -112,16 +113,20 @@ export function startDay(s: Snapshot, c: Clock): DayState {
   if (merged.items.length) {
     const replaced = new Map(merged.items.map((it) => [it.id, it]));
     known = s.items.map((it) => replaced.get(it.id) ?? it);
-    const gone = new Set(merged.removed.map(cardKey));
+    // 옮겨 온 카드가 묶음 쪽의 기억 없는 후보를 갈음할 수 있다: 그 열쇠의 옛 카드도 뺀다
+    const gone = new Set([...merged.removed, ...merged.cards].map(cardKey));
     held = [...s.cards.filter((x) => !gone.has(cardKey(x))), ...merged.cards];
     changes.items = merged.items;
     changes.cards.push(...merged.cards);
     changes.removedCards.push(...merged.removed);
+    changes.marks.push(...merged.marks);
   }
 
+  const libIds = new Set(known.filter((it) => isLib(it)).map((it) => it.id));
   const cards: Card[] = [];
   for (const card of held) {
-    if (expired(card, day, s.days)) changes.removedCards.push({ itemId: card.itemId, dir: card.dir });
+    // 자료실에서 올라온 낱말의 후보는 사람이 모른다고 한 것이다. 표시가 없던 때의 것도 지우지 않는다
+    if (expired(card, day, s.days) && !libIds.has(card.itemId)) changes.removedCards.push({ itemId: card.itemId, dir: card.dir });
     else {
       const now = awake(card, day);
       if (now !== card) changes.cards.push(now);
@@ -161,18 +166,44 @@ export function startDay(s: Snapshot, c: Clock): DayState {
   if (words?.query || filters.length) {
     const focus = new Set(filters.flatMap((x) => selection({ ...s, items: known, cards }, [], x.filter!, day).rows.map((r) => r.item.id)));
     let quota = Infinity;
+    let own: (c: Card) => boolean = () => false;
     if (words?.query) {
       const lang = words.query.lang;
-      const feed = (s.feed?.[words.id] ?? []).filter((e) => !allItems[e.id] && e.ex.some((x) => !x.bad));
+      own = (card) => lib(card) && isZh(allItems[card.itemId]!.lang ?? 'en') === isZh(lang);
+      // 열쇠, 읽기, 뜻이 같은 행은 한 번만 묻는다(5.17). 이미 만난 낱말의 쌍둥이는 그 낱말로 합쳐 만난 것으로 한다
+      const metTwin = new Map<string, string>();
+      for (const it of known) if (isLib(it) && it.lang) metTwin.set(twinKey(it), it.aliasOf ?? it.id);
+      const feed: DayCheck['feed'] = [];
+      const twins: NonNullable<DayCheck['twins']> = {};
+      const firstOf = new Map<string, string>();
+      for (const e of s.feed?.[words.id] ?? []) {
+        if (allItems[e.id] || !e.ex.some((x) => !x.bad)) continue;
+        const sig = twinKey(e);
+        const met = metTwin.get(sig);
+        if (met) {
+          (changes.items ??= []).push({ ...promote(e, '', day).item, aliasOf: met });
+          continue;
+        }
+        const first = firstOf.get(sig);
+        if (first) (twins[first] ??= []).push(e);
+        else {
+          firstOf.set(sig, e.id);
+          feed.push(e);
+        }
+      }
       const t = libTally({ ...s, items: known, cards }, lang);
       const reviewSecs = deckReviewSecs(s, course !== null);
-      quota = quotaOf({ waiting: t.waiting, unseen: s.counts?.[words.id]?.unseen ?? feed.length, rate: t.rate, targetDay: words.targetDay, today: day, reviewSecs });
-      check = {
+      // 덱 시트와 같은 수를 쓴다: 화면의 접착이 실어 준 deckStatus가 있으면 그 하루 몫
+      quota = s.status?.[words.id]?.quota ?? quotaOf({ waiting: t.waiting, unseen: s.counts?.[words.id]?.unseen ?? feed.length, rate: t.rate, targetDay: words.targetDay, today: day, reviewSecs });
+      // 모른다고 한 낱말이 쌓이지 않게, 확인은 실제로 카드가 되는 속도의 2배에서 멈춘다
+      const limit = 2 * Math.max(1, Math.min(quota, Math.floor(paceOf(s.days, words.id, day, reviewSecs))));
+      if (!existing?.checkDone) check = {
         deck: { id: words.id, name: words.name, dir: words.dir }, lang, src: (s.uploads ?? []).find((u) => u.id === feed[0]?.upload)?.name ?? words.name,
-        feed, at: 0, quota, pending: t.waiting, budget: total * (course === null ? WORDS.checkAlone : WORDS.checkWithText), secs: 0,
+        feed, at: 0, quota, pending: t.waiting, limit, budget: total * (course === null ? WORDS.checkAlone : WORDS.checkWithText), secs: 0,
+        ...(Object.keys(twins).length ? { twins } : {}),
       };
     }
-    queue = reviewQueue(cards, allItems, day, { lib: words ? lib : () => false, quota: Math.max(0, quota - (existing?.deckNew ?? 0)), focus });
+    queue = reviewQueue(cards, allItems, day, { own, ahead: (card) => card.pinned === true || lib(card), quota: Math.max(0, quota - (existing?.deckNew ?? 0)), focus });
   }
   const screens = buildReview({
     cards, items: allItems, index, today: day, cap: Math.max(0, cap - (existing?.secs.review ?? 0)), scale,

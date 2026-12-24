@@ -63,7 +63,11 @@ function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
   const tally = (g: Grade, r: { wasNew: boolean; held: boolean }, itemId: string) => {
     if (r.held) d.heldToday = [...new Set([...(d.heldToday ?? []), itemId])];
     if (r.wasNew) d.record.newCards++;
-    if (r.wasNew && d.check && isLib(d.items[itemId])) d.record.deckNew = (d.record.deckNew ?? 0) + 1;
+    if (r.wasNew && isLib(d.items[itemId])) {
+      d.record.deckNew = (d.record.deckNew ?? 0) + 1;
+      // 카드가 된 만큼 기다리는 후보가 준다: 그만큼 오늘의 낱말 확인이 더 묻는다
+      if (d.check) d.check.pending = Math.max(0, d.check.pending - 1);
+    }
     d.tally[g === 1 ? 'missed' : 'known']++;
     d.record.reviewed++;
   };

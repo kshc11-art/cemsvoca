@@ -120,9 +120,12 @@ test('홈의 요약: 새 대화를 시작할 날에는 복습과 낱말 확인�
 });
 
 test('낱말 확인에서 몰랐던 낱말이 20개여도 그날의 새 대화는 시작한다: 보류는 그 과정의 후보만 센다', () => {
-  const w = wordsWorld(lib(200), { packs: true, targetDays: 10 });
+  const all = lib(200);
+  const w = wordsWorld(all, { packs: true, targetDays: 10 });
+  // 앞서 모른다고 한 낱말 25개가 기다리고 있다
+  for (const e of all.slice(100, 125)) save(w, adopt(w.s, e, at(DAY - 1)));
+  assert.equal(w.s.cards.filter((c) => c.status === 'candidate').length, 25);
   const r = runDay(w, DAY, ace, { check: () => false });
-  assert.equal(r.d.tally.added >= 20, true);
   assert.deepEqual(r.d.touched, [homeSummary(world(builtin()).s, at(DAY)).pack!.id]);
 });
 
@@ -144,9 +147,9 @@ test('확인을 멈추는 때: 기다리는 후보가 하루 몫의 2배, 시간
 test('새 카드: 낱말 덱의 몫만큼만 오늘 카드가 되고 하루 20개를 넘지 않는다', () => {
   const all = lib(120);
   const w = wordsWorld(all, { targetDays: 2 });
-  // 첫날 확인에서 모두 몰랐음: 몫 20의 2배인 40개가 후보
+  // 첫날 확인에서 모두 몰랐음: 실제로 카드가 되는 속도(하루 12개)의 2배인 24개가 후보
   runDay(w, DAY, ace, { check: () => false, checkSecs: 1 });
-  assert.equal(w.s.cards.filter((c) => c.status === 'candidate').length, 40);
+  assert.equal(w.s.cards.filter((c) => c.status === 'candidate').length, 24);
   feedOf(w, all);
   const d = startDay(w.s, at(DAY + 1));
   const fresh = d.screens.flatMap((sc) => sc.targets).filter((k) => d.cards[k]?.status === 'candidate');
