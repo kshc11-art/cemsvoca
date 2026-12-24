@@ -6,6 +6,8 @@ import { gloss } from './candidates.ts';
 import { evidence, putCard, reviewGrade, saidOtherwise, tryoutOk, tryoutOther } from './grading.ts';
 import { completeStage, current, hasWork, liveTargets, ownLines, settle } from './lesson.ts';
 import { emptyChanges } from './plan.ts';
+import { checkEvent } from './deckday.ts';
+import { isLib } from './decks.ts';
 
 type Ev<T extends DayEvent['type']> = Extract<DayEvent, { type: T }>;
 
@@ -19,7 +21,8 @@ export function dispatch(d0: DayState, e: DayEvent, c: Clock): DayState {
   d.changes = emptyChanges();
   if (d.phase !== 'done') {
     const dt = Math.min(STEP_MAX_SECS, Math.max(0, (c.ms - d.lastMs) / 1000));
-    d.record.secs[d.phase === 'review' ? 'review' : current(d).st.sec] += dt;
+    d.record.secs[d.phase === 'review' ? 'review' : d.phase === 'check' ? 'text' : current(d).st.sec] += dt;
+    if (d.phase === 'check' && d.check) d.check.secs += dt;
   }
   d.lastMs = c.ms;
   if (!apply(d, e, c, Math.max(0, c.ms - d0.lastMs))) return d0;
@@ -45,6 +48,7 @@ function apply(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
     d.seq++;
     return true;
   }
+  if (d.phase === 'check') return checkEvent(d, e, c) && advance(d);
   return d.phase === 'review' ? review(d, e, c, stayMs) : lesson(d, e, c);
 }
 
@@ -56,8 +60,9 @@ function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
   const no = d.record.screens + 1;
   const extra = { revealMs: 'revealMs' in e ? e.revealMs : undefined, plays: 'plays' in e ? e.plays : undefined, totalMs: stayMs };
   const how = { src: 'review', countMiss: true, show: true } as const;
-  const tally = (g: Grade, r: { wasNew: boolean }) => {
+  const tally = (g: Grade, r: { wasNew: boolean }, key: string) => {
     if (r.wasNew) d.record.newCards++;
+    if (r.wasNew && d.check && isLib(d.items[card(key).itemId])) d.record.deckNew = (d.record.deckNew ?? 0) + 1;
     d.tally[g === 1 ? 'missed' : 'known']++;
     d.record.reviewed++;
   };
@@ -78,7 +83,7 @@ function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
       const missed = new Set(e.missed);
       for (const key of live) {
         const g: Grade = missed.has(card(key).itemId) ? 1 : e.replayed && screen.dir === 'listen' ? 2 : 3;
-        tally(g, reviewGrade(d, c, key, g, screen, no, extra, how));
+        tally(g, reviewGrade(d, c, key, g, screen, no, extra, how), key);
       }
       return close(true);
     }
@@ -89,7 +94,7 @@ function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
         else {
           // 앞면에 뜻을 함께 보여 준 화면의 '알았음'은 '겨우'로 기록한다(5.5)
           const g: Grade = e.result === 'missed' ? 1 : e.result === 'partly' || screen.hinted ? 2 : 3;
-          tally(g, reviewGrade(d, c, key, g, screen, no, extra, how));
+          tally(g, reviewGrade(d, c, key, g, screen, no, extra, how), key);
         }
       }
       return close(true);

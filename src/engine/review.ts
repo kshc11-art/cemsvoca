@@ -21,6 +21,8 @@ export type ReviewInput = {
   /** 오늘 이미 낸 문장 */
   usedRefs?: string[];
   maxScreens?: number;
+  /** 한 무리의 카드가 쓸 수 있는 시간의 상한(초): 낱말 덱의 카드는 복습 상한의 절반까지(5.17) */
+  group?: { has: (c: Card) => boolean; cap: number };
 };
 
 export function screenEst(dir: Card['dir'], targets: Card[]): number {
@@ -41,6 +43,7 @@ export function buildReview(inp: ReviewInput): PlannedScreen[] {
   const screens: Omit<PlannedScreen, 'id'>[] = [];
   let newLeft = inp.newLeft;
   let total = 0;
+  let grouped = 0;
 
   for (const card of queue) {
     if (placed.has(cardKey(card))) continue;
@@ -77,6 +80,10 @@ export function buildReview(inp: ReviewInput): PlannedScreen[] {
 
     const est = screenEst(card.dir, targets);
     if (total + est * inp.scale > inp.cap || screens.length >= (inp.maxScreens ?? Infinity)) break;
+    if (inp.group?.has(card)) {
+      if (grouped + est * inp.scale > inp.group.cap) continue;
+      grouped += est * inp.scale;
+    }
     total += est * inp.scale;
     usedRefs.add(sentence.ref);
     for (const t of targets) {

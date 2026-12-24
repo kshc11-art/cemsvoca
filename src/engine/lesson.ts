@@ -2,6 +2,7 @@ import type { DayState, Pack, PackProgress, Stage, Tryout } from './types.ts';
 import { HOLD_CANDIDATES, LINE_SECS, START_MIN_SECS } from './constants.ts';
 import { langOf } from '../lang/index.ts';
 import { must, newProgress, stageLabel } from './util.ts';
+import { checkOpen } from './deckday.ts';
 
 export const ownLines = (pack: Pack, speaker: string): number[] =>
   pack.lines.map((l, i) => (l.sp === speaker ? i : -1)).filter((i) => i >= 0);
@@ -60,9 +61,10 @@ function inBudget(d: DayState, i: number): boolean {
   const left = d.total - review - text - tryout;
   if (d.extra) return left > 0;
   const rest = d.total - review;
-  if (d.stages[i]?.sec === 'tryout') return tryout < rest / 3 || left > 0;
+  const part = d.textPart ?? 2 / 3;
+  if (d.stages[i]?.sec === 'tryout') return tryout < rest * (1 - part) || left > 0;
   const tryoutWaits = d.stages.some((s, j) => j > i && s.sec === 'tryout' && !d.doneStages.includes(j));
-  return text < (tryoutWaits ? (rest * 2) / 3 : rest);
+  return text < (tryoutWaits ? rest * part : rest);
 }
 
 export function hasWork(d: DayState): boolean {
@@ -146,6 +148,10 @@ export function settle(d: DayState): void {
         while (d.screenAt < d.screens.length && liveTargets(d, d.screenAt).length === 0) d.screenAt++;
         if (d.screenAt < d.screens.length) return;
       }
+      d.phase = 'check';
+    }
+    if (d.phase === 'check') {
+      if (checkOpen(d)) return;
       d.phase = 'lesson';
     }
     if (!d.stages.some((s, i) => s.sec === 'text' && stageValid(d, i)) && tryStartPack(d)) continue;

@@ -77,7 +77,7 @@ test('5.16 시작하지 않은 묶음의 항목은 보여 주지 않음', () => 
   const unstarted = synthPacks(1)[0]!.items[0]!;
   assert.equal(ids(w, { q: unstarted.lemma }).length, 0);
   assert.equal(list(world([fixture(P)])).rows.length, 0, '첫날');
-  assert.deepEqual(list(w).facets, { packs: [{ id: P, title: '買飲料', n: 21 }], levels: [1], exams: ['none'], courses: ['zh-TW.dialogue'] });
+  assert.deepEqual(list(w).facets, { packs: [{ id: P, title: '買飲料', n: 21 }], levels: [1], exams: ['none'], courses: ['zh-TW.dialogue'], attrs: {} });
 });
 
 test("5.16 급수 필터: 'none'은 exam이 없는 항목만", () => {
