@@ -1,5 +1,5 @@
 // 설정: 덱과 하루 시간, 단어 자료, 백업. 파일은 [가져오기] 하나로 받아 내용으로 가린다.
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { List, ListItem } from '@astryxdesign/core/List';
 import type { Lang, Upload } from '../../engine/index.ts';
@@ -9,13 +9,14 @@ import { pickFile } from '../../device/index.ts';
 import { APP_VERSION } from '../../version.ts';
 import { clock, useApp, useAppState } from '../app.ts';
 import { useBackup } from '../backup.ts';
-import { courseName, dateText, langName, langTag, num } from '../format.ts';
-import type { Opened } from '../imports.ts';
-import { studyDay, wordsDeck } from '../../engine/index.ts';
+import { courseName, dateText, langName, num, titleTag } from '../format.ts';
+import { glyphsOfPacks, groupPacks, type Opened } from '../imports.ts';
+import { studyDay, wordDecks } from '../../engine/index.ts';
+import { Facts } from '../parts/Facts.tsx';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
 import { DeckSheet } from '../sheets/DeckSheet.tsx';
 import { MinutesControl } from './FirstRun.tsx';
-import { Import } from './Import.tsx';
+import { GlyphFact, Import } from './Import.tsx';
 
 const BACKUP_TROUBLE: Record<BackupError, string> = {
   'not-json': '백업 파일 아님', format: '백업 파일 아님', newer: '더 새 앱의 백업 · 앱을 다시 연 후 복원', checksum: '손상된 파일 · 기록 그대로', broken: '빠진 내용 있음 · 기록 그대로',
@@ -80,13 +81,12 @@ export function Settings() {
     void app.removeUpload(upload.id).then(() => { setBusy(null); setReport({ of: 'upload', text: `${upload.name} 삭제` }); }).catch(failed('upload'));
   };
   const said = (of: Row) => (busy === of || (of === 'backup' && backup.isWaiting) ? '준비 중' : report?.of === of ? report.text : null);
-  const words = wordsDeck(snapshot);
-  const decks = [...courses.map(courseName), ...(words ? [words.name] : [])];
+  const decks = [...courses.map(courseName), ...wordDecks(snapshot).map((d) => d.name)];
 
   const closeDecks = () => {
     setDeckSheet(null);
     // 가져온 후에 덱까지 만들었으면 할 일은 홈에 있다.
-    if (opened && wordsDeck(app.get().snapshot)) app.show('home');
+    if (opened && wordDecks(app.get().snapshot).length) app.show('home');
   };
   const sheet = <DeckSheet isOpen={deckSheet !== null} newIn={deckSheet?.newIn} onClose={closeDecks} onImport={() => { setDeckSheet(null); onImport(); }} />;
   if (opened) return <><Import key={opened.n} file={opened.file} onClose={() => setOpened(null)} onPick={onImport} onNewDeck={(newIn) => setDeckSheet({ newIn })} />{sheet}</>;
@@ -109,7 +109,7 @@ export function Settings() {
           </List>
           <div role="status" className="set-report">
             {report && <span className="vh">{report.text}</span>}
-            {report?.packs && <PackReports result={report.packs} />}
+            {report?.packs && <PackReports key={report.packs.packs.map((p) => p.id).join()} result={report.packs} />}
             {said('upload') && <p className="note">{said('upload')}</p>}
           </div>
         </section>
@@ -120,7 +120,10 @@ export function Settings() {
             <ListItem label="백업 복원" description={said('restore') ?? '지금 기록과 교체'} onClick={() => setAsking({})} />
           </List>
         </section>
-        <p className="set-version">버전 {APP_VERSION}</p>
+        <p className="set-version">
+          버전 {APP_VERSION}<br />
+          영어 사전 <a href="./dict/LICENSE.txt" target="_blank" rel="noreferrer">한국어기초사전(국립국어원)</a> · CC BY-SA 2.0 KR · 영한으로 고침
+        </p>
       </Frame>
       <AlertDialog isOpen={asking !== null} onOpenChange={(open) => { if (!open) setAsking(null); }} title="백업 복원" description="이 기기의 기록 삭제 후 백업 내용으로 교체" actionLabel={asking?.bytes ? '교체' : '파일 선택'} cancelLabel="취소" onAction={onRestore} />
       <AlertDialog isOpen={removing?.isOpen === true} onOpenChange={(open) => { if (!open && removing) setRemoving({ ...removing, isOpen: false }); }} title={`${removing?.upload.name ?? ''} 삭제`} description="자료실에서 삭제 · 만난 표현과 복습은 그대로" actionLabel="삭제" cancelLabel="취소" onAction={() => { if (removing) remove(removing.upload); }} />
@@ -135,17 +138,32 @@ const backupDay = (iso: string) => {
 };
 
 const ERRORS_SHOWN = 3;
+/** 이보다 많으면 묶음마다 한 줄씩 늘어놓지 않는다 */
+const PACKS_SHOWN = 6;
 
 function PackReports({ result }: { result: Extract<ImportResult, { ok: true }> }) {
+  const { snapshot } = useAppState();
+  const { bad, groups } = useMemo(() => groupPacks(result.packs, snapshot.packs), [result, snapshot.packs]);
+  const fresh = useMemo(() => new Set(result.packs.filter((p) => p.result === 'added' || p.result === 'replaced').map((p) => p.id)), [result]);
+  const isShort = result.packs.length <= PACKS_SHOWN;
   return (
-    <ul className="packs">
-      {result.packs.map((p, i) => (
-        <li key={p.id ?? i} data-result={p.result}>
-          <p><span className="packs-title" lang={langTag('zh-TW')} data-learn>{p.title ?? '제목 없음'}</span><b>{PACK_RESULT[p.result]}</b></p>
-          {p.errors.slice(0, ERRORS_SHOWN).map((e, n) => <p key={n} className="packs-error">{e.where} · {e.message} ({e.rule})</p>)}
-          {p.errors.length > ERRORS_SHOWN && <p className="packs-error">외 {p.errors.length - ERRORS_SHOWN}건</p>}
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="packs">
+        {(isShort ? result.packs : bad).map((p, i) => (
+          <li key={p.id ?? i} data-result={p.result}>
+            <p><span className="packs-title" lang={titleTag(p.title ?? '')} data-learn>{p.title ?? '제목 없음'}</span><b>{PACK_RESULT[p.result]}</b></p>
+            {p.errors.slice(0, ERRORS_SHOWN).map((e, n) => <p key={n} className="packs-error">{e.where} · {e.message} ({e.rule})</p>)}
+            {p.errors.length > ERRORS_SHOWN && <p className="packs-error">외 {p.errors.length - ERRORS_SHOWN}건</p>}
+          </li>
+        ))}
+        {!isShort && groups.map((g) => (
+          <li key={`${g.result}:${g.name}`} data-result={g.result}>
+            <p><span className="packs-title" data-learn>{g.name}</span><b>{PACK_RESULT[g.result]} {g.list.length}편</b></p>
+            {g.lessons && <p className="packs-error">{g.lessons}</p>}
+          </li>
+        ))}
+      </ul>
+      {fresh.size > 0 && <Facts><GlyphFact needs={() => glyphsOfPacks(snapshot.packs.filter((p) => fresh.has(p.id)))} /></Facts>}
+    </>
   );
 }

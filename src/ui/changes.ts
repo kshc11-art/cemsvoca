@@ -1,6 +1,6 @@
 // 저장소에 넣은 변경을 화면이 들고 있는 사본에도 넣는다. 저장소처럼 키로 덮어쓴다.
 import type { Changes, LogEntry, Snapshot } from '../engine/index.ts';
-import { cardKey } from '../engine/index.ts';
+import { cardKey, guardRemovals } from '../engine/index.ts';
 
 export const NO_CHANGES: Changes = { cards: [], removedCards: [], progress: [], day: null, log: [], flags: [], marks: [], settings: null };
 
@@ -16,16 +16,20 @@ function put<T>(list: T[], rows: T[], key: (row: T) => string | number): T[] {
 }
 
 export function applyChanges(s: Snapshot, ch: Changes): Snapshot {
-  const gone = new Set(ch.removedCards.map(cardKey));
+  const byKey = new Map(s.cards.map((card) => [cardKey(card), card]));
+  const safe = { cards: ch.cards, removedCards: ch.removedCards, carried: ch.carried };
+  guardRemovals((key) => byKey.get(key), safe);
+  const gone = new Set(safe.removedCards.map(cardKey));
   return {
     ...s,
-    cards: put(s.cards, ch.cards, cardKey).filter((card) => !gone.has(cardKey(card))),
+    packs: put(s.packs, ch.packs ?? [], (p) => p.id).filter((p) => !ch.removedPacks?.includes(p.id)),
+    cards: put(s.cards, safe.cards, cardKey).filter((card) => !gone.has(cardKey(card))),
     progress: put(s.progress, ch.progress, (p) => p.packId),
     days: put(s.days, ch.day ? [ch.day] : [], (r) => r.day),
     flags: put(s.flags, ch.flags, (f) => f.sentenceRef),
     marks: put(s.marks, ch.marks, (m) => m.itemId),
-    items: put(s.items, ch.items ?? [], (it) => it.id),
-    variants: put(s.variants, ch.variants ?? [], (v) => v.id),
+    items: put(s.items, ch.items ?? [], (it) => it.id).filter((it) => !ch.removedItems?.includes(it.id)),
+    variants: put(s.variants, ch.variants ?? [], (v) => v.id).filter((v) => !ch.removedVariants?.includes(v.id)),
     decks: put(s.decks ?? [], ch.decks ?? [], (d) => d.id).filter((d) => !ch.removedDecks?.includes(d.id)),
     settings: { ...s.settings, ...ch.settings },
   };

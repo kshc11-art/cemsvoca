@@ -326,11 +326,19 @@ test('검색에서 복습에 넣기: 올라오고 후보가 된다. 쓸 예문�
   assert.deepEqual(rows.map((r) => [r.item.id, r.status]), [[id(3), 'waiting']], '올라온 항목은 표현장에 나온다');
 });
 
+test('올라오기: 예문의 단어 나눔과 병음도 교체 문장으로 간다. 없는 예문에는 생기지 않는다', () => {
+  const seg = ['我們', '去', '散步', '。'];
+  const e: LibEntry = { id: 'zh:散步:w1', rev: 1, lang: 'zh-TW', kind: 'word', lemma: '散步', key: '散步', read: 'sànbù', ko: '산책하다', attrs: {}, ex: [{ text: '我們去散步。', seg, read: ['wǒmen', 'qù', 'sànbù', ''] }, { text: '他喜歡散步。' }], tags: [], upload: 'u', n: 0 };
+  const [a, b] = promote(e, '').variants;
+  assert.deepEqual([a!.seg, a!.read], [seg, ['wǒmen', 'qù', 'sànbù', '']]);
+  assert.deepEqual(['seg' in b!, 'read' in b!], [false, false]);
+});
+
 test('합치기: 덱에서 카드가 된 말이 시작한 묶음에 나오면 묶음의 항목으로, 카드는 하나', () => {
   const packs = builtin();
   const item = packs[0]!.items.find((it) => it.kind === 'word' && packs[0]!.items.filter((x) => x.lemma === it.lemma).length === 1)!;
   const w = world(packs);
-  const e: LibEntry = { id: `zh:${item.lemma}:uw1`, rev: 1, lang: 'zh-TW', kind: 'word', lemma: item.lemma, key: item.lemma, read: item.read, ko: '자료실의 뜻', attrs: { hsk: '1' }, by: { hsk: 'source' }, ex: [{ text: `我們今天也有${item.lemma}這個詞。`, ko: '번역' }], tags: [], upload: 'u', n: 0 };
+  const e: LibEntry = { id: `zh:${item.lemma}:uw1`, rev: 1, lang: 'zh-TW', kind: 'word', lemma: item.lemma, key: item.lemma, read: item.read, ko: `${item.ko}; 자료실의 뜻`, attrs: { hsk: '1' }, by: { hsk: 'source' }, ex: [{ text: `我們今天也有${item.lemma}這個詞。`, ko: '번역' }], tags: [], upload: 'u', n: 0 };
   save(w, adopt(w.s, e, at(DAY - 3)));
   w.s.cards = w.s.cards.map((c) => ({ ...c, status: 'active', s: 5, d: 3, dueDay: DAY + 9, lastDay: DAY - 1, reps: 2 }));
   runDay(w, DAY, ace);

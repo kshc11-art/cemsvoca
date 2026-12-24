@@ -10,7 +10,7 @@ export function lineSentence(pack: Pack, line: Line): Sentence {
 export function variantSentence(v: Variant, lang: Lang): Sentence {
   return {
     ref: v.id, lang, text: v.text, seg: v.seg, read: v.read, ko: v.ko,
-    spans: [{ item: v.item, r: v.r, cue: v.cueKo }], give: v.give, variant: true,
+    spans: [{ item: v.item, r: v.r, cue: v.cueKo }, ...(v.more ?? [])], give: v.give, variant: true,
   };
 }
 
@@ -26,7 +26,7 @@ export function buildIndex(packs: Pack[], variants: Variant[], started: Set<stri
   const alias: Record<string, string> = {};
   for (const it of items) {
     if (it.lang) langOfItem[it.id] = it.lang;
-    if (it.aliasOf) alias[it.id] = it.aliasOf;
+    if (it.aliasOf && it.aliasOf !== it.id) alias[it.id] = it.aliasOf;
   }
   const add = (s: Sentence) => {
     if (flagged.has(s.ref) || idx.byRef[s.ref]) return;
@@ -36,8 +36,9 @@ export function buildIndex(packs: Pack[], variants: Variant[], started: Set<stri
   const all: Variant[] = [];
   for (const p of packs) {
     for (const it of p.items) langOfItem[it.id] ??= p.lang;
-    all.push(...(p.variants ?? []));
     if (!started.has(p.id) || p.heldOut) continue;
+    // 교체 문장도 시작한 묶음의 것만 쓴다(5.3): 뒤의 과의 문장은 모르는 말이 가득하다
+    all.push(...(p.variants ?? []));
     for (const line of p.lines) add(lineSentence(p, line));
   }
   for (const v of [...all, ...variants]) {

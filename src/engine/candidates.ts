@@ -41,16 +41,24 @@ export function expired(card: Card, today: number, days: DayRecord[]): boolean {
 }
 
 const kindRank = (items: Record<string, Item>, c: Card) => (items[c.itemId]?.kind === 'word' ? 1 : 0);
+/** 읽기 후보의 순서: 자료실의 말 0, 사전의 초급·중급 1·2, 직접 넣은 뜻 2, 사전의 고급 3, 흔한 정도를 모르는 사전의 말 4. 읽기 후보가 아니면 0 */
+function readRank(items: Record<string, Item>, c: Card): number {
+  const it = items[c.itemId];
+  if (c.dir !== 'read' || !it || it.by === 'library' || (it.by !== 'dict' && it.by !== 'user')) return 0;
+  if (it.by === 'user') return 2;
+  const band = Number(it.attrs?.level?.v);
+  return band >= 1 && band <= 3 ? band : 4;
+}
 const byKey = (a: Card, b: Card) => (cardKey(a) < cardKey(b) ? -1 : 1);
 
 /** 5.4의 대상 목록: 예정일이나 확인일이 된 카드(기억 확률이 낮은 순), 이어서 후보(5.9의 순서). 새 항목의 순서를 정하는 곳은 여기 하나다 */
-export function reviewQueue(cards: Card[], items: Record<string, Item>, today: number, deck?: { own: (c: Card) => boolean; ahead: (c: Card) => boolean; quota: number; focus?: Set<string> }): Card[] {
+export function reviewQueue(cards: Card[], items: Record<string, Item>, today: number, deck?: { own: (c: Card) => boolean; ahead: (c: Card) => boolean; quota: number; focus?: Set<string>; wait?: (c: Card) => boolean }): Card[] {
   const due = cards
     .filter((c) => isDue(c, today) && items[c.itemId])
     .sort((a, b) => retrievability(a, today) - retrievability(b, today) || byKey(a, b));
   const fresh = cards
     // 후보는 다음 학습일부터 대상이다
-    .filter((c) => c.status === 'candidate' && items[c.itemId] && Math.min(...c.evidenceAt) < today)
+    .filter((c) => c.status === 'candidate' && items[c.itemId] && Math.min(...c.evidenceAt) < today && !deck?.wait?.(c))
     .sort(
       (a, b) =>
         (a.priority ?? 3) - (b.priority ?? 3) ||
@@ -60,6 +68,11 @@ export function reviewQueue(cards: Card[], items: Record<string, Item>, today: n
         Math.min(...a.evidenceAt) - Math.min(...b.evidenceAt) ||
         byKey(a, b),
     );
+  // 읽다가 찾아본 것(5.18)은 그들끼리만 순서를 다시 정한다: 내 자료의 말과 흔한 말이 드문 말보다 먼저.
+  // 대화에서 온 후보와의 순서(먼저 찾아본 것이 먼저)는 그대로여서 한 언어가 다른 언어를 밀어내지 않는다
+  const slots = fresh.flatMap((c, i) => (c.dir === 'read' ? [i] : []));
+  const reads = slots.map((i) => fresh[i]!).sort((a, b) => (a.priority ?? 3) - (b.priority ?? 3) || Number(deck?.focus?.has(b.itemId) ?? false) - Number(deck?.focus?.has(a.itemId) ?? false) || readRank(items, a) - readRank(items, b) || Math.min(...a.evidenceAt) - Math.min(...b.evidenceAt) || byKey(a, b));
+  slots.forEach((i, k) => (fresh[i] = reads[k]!));
   if (!deck) return [...due, ...fresh];
   // 낱말 덱이 켜진 날(5.17): 써 보기에서 막힌 것, 낱말 덱의 오늘 몫, 나머지. 몫을 넘는 덱의 후보는 오늘 내지 않는다
   // own: 켜진 덱과 같은 언어의 자료실 낱말. ahead: 그 밖에 사람이 직접 넣은 것(앞 덱이나 다른 언어에서 모른다고 한 낱말, 복습에 넣기).

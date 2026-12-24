@@ -8,9 +8,10 @@ import { applyChanges, NO_CHANGES } from '../../src/ui/changes.ts';
 import { groupsOf as attrGroups, partsOf, registerParts } from '../../src/ui/attrs.ts';
 import { presetsOf, queryLabel, queryText, sortsOf } from '../../src/ui/decks.ts';
 import { chipsOf, isPlain, sameFilter, tidy, toggle, toggleAttr } from '../../src/ui/filters.ts';
-import { courseName, dateText, dayOfIso, dayText, examName, farText, isoOf, posName, weekdayText } from '../../src/ui/format.ts';
-import { previewOf } from '../../src/ui/imports.ts';
+import { courseName, dateText, dayOfIso, dayText, examName, farText, isoOf, itemLang, posName, titleTag, weekdayText } from '../../src/ui/format.ts';
+import { groupPacks, previewOf } from '../../src/ui/imports.ts';
 import { findRanges, groupsOf, piecesOf } from '../../src/ui/parts/pieces.ts';
+import { lastRead, markedPieces, openingOf, readMinutes } from '../../src/ui/reading.ts';
 import { ace, runDay, save, world, type World } from '../engine/helpers.ts';
 import { failAt, newDevice, openApp, sorted } from '../store/device.ts';
 import { entry, file, manyEntries } from '../store/lib.ts';
@@ -29,6 +30,42 @@ test('날짜와 이름', () => {
   assert.deepEqual(['tocfl:L1', 'hsk:3', 'cefr:B1', 'none'].map(examName), ['TOCFL 入門', 'HSK 3', 'CEFR B1', '미지정']);
 });
 
+test('제목과 항목의 언어: 한자가 있으면 중국어, 한글 없이 로마자면 영어, 나머지는 정하지 않는다', () => {
+  assert.deepEqual(['買飲料', 'A Quiet Harbour', 'BBC 기사', '2026.12.24.', '좋은 아침 早安'].map(titleTag), ['zh-Hant-TW', 'en', undefined, undefined, 'zh-Hant-TW']);
+  assert.deepEqual([{ id: 'en:harbour:uw1', lang: 'en' as const }, { id: 'en:give up:d1' }, { id: 'zh:你:o1' }].map(itemLang), ['en', 'en', 'zh-TW']);
+});
+
+test('읽는 글의 줄: 조각을 이으면 그 줄이고, 떨어진 표현과 겹친 표시와 덩어리에서도 맞다', () => {
+  const text = 'He put it off until spring.';
+  const marks = [{ key: 'a', r: [[3, 6], [10, 13]] as [number, number][], look: 'found' as const }, { key: 'b', r: [[3, 6]] as [number, number][], look: 'picked' as const }];
+  const list = markedPieces(text, marks, [[10, 13]]);
+  assert.equal(list.map((p) => p.text).join(''), text);
+  assert.deepEqual(list.filter((p) => p.look).map((p) => [p.text, p.look, p.key, p.isOpen]), [['put', 'picked', 'b', false], ['off', 'found', 'a', true]]);
+  assert.deepEqual(markedPieces(text, marks, [], 7, 19).map((p) => p.text), ['it ', 'off', ' until']);
+  assert.deepEqual(markedPieces(text, []).map((p) => p.text), [text]);
+});
+
+test('제목 없는 글의 이름: 첫 문장을 단어 사이에서 줄인다', () => {
+  assert.equal(openingOf('The boats came in.'), 'The boats came in');
+  assert.equal(openingOf('The ferry had been out of service since March, and most people gave up waiting.'), 'The ferry had been out of service since March…');
+  assert.equal(openingOf(`https://example.com/${'a'.repeat(80)} is gone.`), `https://example.com/${'a'.repeat(28)}…`);
+  assert.equal(openingOf(''), '');
+});
+
+test('여기까지 읽음: 기준선 위에서 끝난 마지막 문단', () => {
+  const paras = [{ para: 2, bottom: -200 }, { para: 3, bottom: 300 }, { para: 4, bottom: 900 }];
+  assert.deepEqual([lastRead(paras, 500), lastRead(paras, -900), lastRead([], 500), readMinutes(412), readMinutes(20, 180)], [3, 2, 1, 3, 1]);
+});
+
+test('넣은 대화가 많으면 권마다 모으고, 문제가 있는 것만 하나씩 앞에 둔다', () => {
+  const packs = Array.from({ length: 9 }, (_, i) => ({ ...builtinPacks[0]!, id: `zh.d.t-${i}`, title: `題${i}`, source: { type: 'textbook' as const, name: `책 ${i < 6 ? 1 : 2}권 ${1 + (i % 6)}과`, private: true } }));
+  const reports = packs.map((p, i) => ({ id: p.id, title: p.title, result: i === 8 ? 'failed' as const : 'added' as const, errors: [] }));
+  const { bad, groups } = groupPacks(reports, packs);
+  assert.deepEqual(bad.map((r) => r.title), ['題8']);
+  assert.deepEqual(groups.map((g) => [g.name, g.lessons, g.list.length]), [['책 1권', '1~6과', 6], ['책 2권', '1~2과', 2]]);
+  assert.deepEqual(groupPacks([{ id: 'x', title: '題', result: 'same', errors: [] }], []).groups.map((g) => [g.name, g.lessons]), [['대화', null]]);
+});
+
 test('조각을 이으면 문장이 되고, 문장 부호는 앞 조각에 붙는다', () => {
   for (const pack of builtinPacks) {
     for (const line of pack.lines) {
@@ -41,6 +78,16 @@ test('조각을 이으면 문장이 되고, 문장 부호는 앞 조각에 붙�
   const [first] = piecesOf({ lang: 'zh-TW', text: '「好」。', seg: ['「', '好', '」', '。'], read: ['', 'hǎo', '', ''] });
   assert.deepEqual([first!.head, first!.text, first!.tail], ['「', '好', '」。']);
   assert.deepEqual(piecesOf({ lang: 'en', text: 'Take it, please.' }).map((p) => p.text + p.tail), ['Take', 'it,', 'please.']);
+  // 영어의 틈은 원문에 빈칸이 있는 곳에만 난다. 여는 따옴표와 돈 표시는 뒤의 단어에 붙는다
+  const spaced = (text: string) => piecesOf({ lang: 'en', text }).map((p) => p.head + p.text + p.tail);
+  for (const text of [
+    'We met at 10:30 p.m. and/or 3.5 hours later.', 'She said "yes" and paid $5.50 (in cash).', "It's 1,000 miles, he wrote to a.b@example.com today.",
+    'The page https://example.com/a/b?c=one is gone.', '"Stop," he said.', "He called it 'odd'; we called it \"fine\".", 'About #3 & the U.S. team - a well-known one.',
+  ]) assert.equal(spaced(text).join(' ').replaceAll('\u00a0', ' '), text);
+  assert.deepEqual(spaced('Rain — heavy rain & wind.'), ['Rain\u00a0—', 'heavy', 'rain\u00a0&', 'wind.'], '홀로 선 부호는 앞 단어와 한 줄에 남는다');
+  assert.deepEqual(spaced('He waited—not long—for it.'), ['He', 'waited—', 'not', 'long—', 'for', 'it.']);
+  const marked = groupsOf(piecesOf({ lang: 'en', text: 'He said "give up" to me.' }), [{ key: 'k', ranges: [[9, 16]], state: 'key' }]).find((g) => g.mark)!;
+  assert.deepEqual([marked.pieces[0]!.head, marked.pieces.map((p) => p.text), marked.pieces.at(-1)!.tail], ['"', ['give', 'up'], '"']);
 });
 
 test('나누어 적지 않은 중국어 문장은 기기의 사전으로 나누고, 표시할 자리에서는 늘 끊는다', () => {

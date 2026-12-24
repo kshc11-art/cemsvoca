@@ -7,7 +7,7 @@ import { langName } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { Frame } from '../parts/Frame.tsx';
 import { Recorder } from '../parts/Recorder.tsx';
-import { PlayIcon, SoundNote, Speaker } from '../parts/Turns.tsx';
+import { PlayIcon, Slow, SoundNote, Speaker } from '../parts/Turns.tsx';
 import { Words } from '../parts/Words.tsx';
 import { sound, soundTrouble, useSound } from '../sound.ts';
 import { StepTop } from './StepTop.tsx';
@@ -28,8 +28,9 @@ export function Shadow({ pack, at, onNext, onLeave }: Props) {
     <Frame
       step={line.id} top={<StepTop pack={pack} name="따라 말하기" at={[at + 1, pack.lines.length]} onLeave={onLeave} />}
       foot={
-        <div className="foot-pair">
+        <div className="foot-pair" data-slow>
           <IconButton label={now.playing ? '멈춤' : '줄 듣기'} icon={<PlayIcon isPlaying={now.playing} />} size="lg" variant="secondary" onClick={() => sound.toggle(key, line.text, pack.lang)} />
+          <Slow size="lg" onPlay={() => sound.slow(key, line.text, pack.lang)} />
           <Button label={at === pack.lines.length - 1 ? '다음 단계' : '다음 줄'} size="lg" variant="primary" width="100%" onClick={onNext} />
         </div>
       }

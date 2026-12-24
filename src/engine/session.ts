@@ -1,10 +1,11 @@
 import type { Clock, DayEvent, DayState, Grade, Sentence } from './types.ts';
 import { REVIEW_STEP_MAX_SECS, STEP_MAX_SECS } from './constants.ts';
-import { cardKey, keyOf, lastByKey, lineRef, must } from './util.ts';
+import { cardKey, fromText, guardRemovals, keyOf, lastByKey, lineRef, must } from './util.ts';
 import { lineSentence } from './sentences.ts';
 import { gloss } from './candidates.ts';
-import { evidence, putCard, reviewGrade, saidOtherwise, tryoutOk, tryoutOther } from './grading.ts';
-import { completeStage, current, hasWork, liveTargets, ownLines, settle } from './lesson.ts';
+import { OutsideCard, evidence, putCard, reviewGrade, saidOtherwise, tryoutOk, tryoutOther } from './grading.ts';
+import { completeStage, current, hasWork, isReadStage, liveTargets, ownLines, settle } from './lesson.ts';
+import { readEvent } from './readday.ts';
 import { emptyChanges } from './plan.ts';
 import { checkEvent } from './deckday.ts';
 import { isLib } from './decks.ts';
@@ -25,7 +26,17 @@ export function dispatch(d0: DayState, e: DayEvent, c: Clock): DayState {
     if (d.phase === 'check' && d.check) d.check.secs += dt;
   }
   d.lastMs = c.ms;
-  if (!apply(d, e, c, Math.max(0, c.ms - d0.lastMs))) return d0;
+  try {
+    if (!apply(d, e, c, Math.max(0, c.ms - d0.lastMs))) return d0;
+  } catch (err) {
+    // 싣지 않은 카드에 쓰려는 사건은 없던 것으로 한다
+    if (err instanceof OutsideCard) return d0;
+    throw err;
+  }
+  // 복습한 카드를 지우는 변경은 막는다: 카드는 남고 struck에 적힌다(시험은 이것이 생기면 실패한다)
+  const struck = guardRemovals((k) => d0.cards[k], d.changes);
+  for (const k of struck) if (d0.cards[k]) d.cards[k] = d0.cards[k];
+  if (struck.length) d.struck = [...(d.struck ?? []), ...struck];
   d.changes.cards = lastByKey(d.changes.cards, cardKey);
   d.changes.progress = lastByKey(d.changes.progress, (p) => p.packId);
   d.changes.day = d.record;
@@ -60,10 +71,12 @@ function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
   const no = d.record.screens + 1;
   const extra = { revealMs: 'revealMs' in e ? e.revealMs : undefined, plays: 'plays' in e ? e.plays : undefined, totalMs: stayMs };
   const how = { src: 'review', countMiss: true, show: true } as const;
+  // 글에서 찾아본 자료실의 말은 덱의 몫으로 세지 않는다
+  const textKeys = new Set(live.filter((k) => fromText(card(k))));
   const tally = (g: Grade, r: { wasNew: boolean; held: boolean }, itemId: string) => {
     if (r.held) d.heldToday = [...new Set([...(d.heldToday ?? []), itemId])];
     if (r.wasNew) d.record.newCards++;
-    if (r.wasNew && isLib(d.items[itemId])) {
+    if (r.wasNew && isLib(d.items[itemId]) && !textKeys.has(keyOf(itemId, screen.dir))) {
       d.record.deckNew = (d.record.deckNew ?? 0) + 1;
       // 카드가 된 만큼 기다리는 후보가 준다: 그만큼 오늘의 낱말 확인이 더 묻는다
       if (d.check) d.check.pending = Math.max(0, d.check.pending - 1);
@@ -151,6 +164,7 @@ function lesson(d: DayState, e: DayEvent, c: Clock): boolean {
     return true;
   };
 
+  if (isReadStage(st)) return readEvent(d, e, c, pack, p, finish);
   if (st.sec === 'text') {
     if (e.type === 'lookup') {
       if (st.kind !== 'D2' || st.replay || e.line !== d.pos) return false;
@@ -175,6 +189,7 @@ function lesson(d: DayState, e: DayEvent, c: Clock): boolean {
     if (st.kind === 'D2' || st.kind === 'D3') return step(st.replay ? 0 : pack.lines.length - 1);
     return finish();
   }
+  if (st.kind === 'again') return false;
 
   if (st.kind === 'role') {
     if (e.type !== 'role') return false;
@@ -194,7 +209,7 @@ function lesson(d: DayState, e: DayEvent, c: Clock): boolean {
     return step(mine.length - 1);
   }
 
-  if (e.type !== 'tryout') return false;
+  if (e.type !== 'tryout' || st.kind !== 'tryout') return false;
   const t = (pack.tryouts ?? []).find((x) => x.id === st.tryout)!;
   p.tryouts[t.id] = { day: d.day, result: e.result };
   d.tally[e.result]++;

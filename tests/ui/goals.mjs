@@ -51,17 +51,27 @@ test('늦은 덱: 세 가지 방법이 나오고, 목표일을 바꾸면 사라�
   assert.deepEqual([await sheet(page).getByText(/늦음|예상/).count(), await late().count()], [0, 0]);
 });
 
-test('단어 덱은 하나만 켜지고, 오늘을 시작한 후에 켠 덱은 내일부터다', LIMIT, async () => {
+test('단어 덱은 언어마다 하나씩 켜지고, 오늘을 시작한 후에 켠 덱은 내일부터다', LIMIT, async () => {
   const phone = await kit.phone();
   let page = await phone.open();
   await begin(page, english(), chinese());
   await newDeck(page);
-  await inSheet(page, '새 덱').tap();
-  await sheet(page).getByRole('radio', { name: '중국어' }).tap();
-  await inSheet(page, '만들기').tap();
+  const add = async (lang, preset) => {
+    await inSheet(page, '새 덱').tap();
+    await sheet(page).getByRole('radio', { name: lang }).tap();
+    if (preset) await inSheet(page, preset).tap();
+    await inSheet(page, '만들기').tap();
+    await sheet(page).getByRole('heading', { name: '덱', exact: true }).waitFor();
+  };
+  await add('중국어');
   const on = (name) => sheet(page).getByRole('switch', { name }).isChecked();
   await sheet(page).getByRole('switch', { name: '중국어 자주 쓰는 단어' }).waitFor();
-  assert.deepEqual([await on('영어 표현'), await on('중국어 자주 쓰는 단어')], [false, true]);
+  assert.deepEqual([await on('영어 표현'), await on('중국어 자주 쓰는 단어')], [true, true], '언어가 다르면 함께 켜진다');
+  await add('영어', '자주 쓰는 단어');
+  assert.deepEqual([await on('영어 표현'), await on('영어 자주 쓰는 단어'), await on('중국어 자주 쓰는 단어')], [false, true, true], '같은 언어의 앞 덱만 꺼진다');
+  // 영어 덱만 남기고 하루를 시작한 후에 다른 영어 덱을 켠다
+  await sheet(page).getByRole('switch', { name: '중국어 자주 쓰는 단어' }).tap();
+  await sheet(page).locator('.deck[data-on]', { hasText: '중국어 자주' }).waitFor({ state: 'detached' });
   await closeSheet(page);
   await press(page, '오늘 시작');
   await settled(page);
@@ -69,7 +79,7 @@ test('단어 덱은 하나만 켜지고, 오늘을 시작한 후에 켠 덱은 �
   await deckSheet(page);
   await sheet(page).getByRole('switch', { name: '영어 표현' }).tap();
   await sheet(page).getByText('표현 · 파일순 · 내일부터').waitFor();
-  assert.deepEqual([await on('영어 표현'), await on('중국어 자주 쓰는 단어')], [true, false]);
+  assert.deepEqual([await on('영어 표현'), await on('영어 자주 쓰는 단어')], [true, false]);
   await closeSheet(page);
   await page.getByRole('button', { name: /영어 표현.*내일부터/ }).waitFor();
   await press(page, '오늘은 여기까지');

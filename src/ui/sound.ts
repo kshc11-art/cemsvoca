@@ -17,9 +17,19 @@ export type SoundState = {
   heard: number;
   /** 이 key를 재생한 횟수. 한 줄도 들리지 않은 것은 세지 않는다 */
   spent: number;
+  /** 이번 재생의 빠르기와 번호. 막대가 처음부터 다시 차게 한다 */
+  rate: number;
+  turn: number;
 };
 
-const IDLE: SoundState = { key: null, playing: false, line: null, read: 0, end: null, heard: 0, spent: 0 };
+const IDLE: SoundState = { key: null, playing: false, line: null, read: 0, end: null, heard: 0, spent: 0, rate: 1, turn: 0 };
+
+/** [느리게]의 빠르기 */
+export const SLOW = 0.75;
+/** 한 글자를 읽는 시간(초): 중국어는 한 글자가 한 소리, 영어는 1분에 150단어쯤 */
+const SECS_PER_CHAR = { zh: 0.27, latin: 0.068 };
+/** 읽는 데 걸리는 시간의 어림(초). 막대의 길이와 채워지는 빠르기로만 쓴다 */
+export const readSecs = (text: string, lang: string, rate = 1): number => Math.max(1, [...text].length * SECS_PER_CHAR[lang.startsWith('zh') ? 'zh' : 'latin']) / rate;
 
 let state = IDLE;
 let run: AbortController | null = null;
@@ -31,13 +41,14 @@ const set = (next: SoundState) => {
   listeners.forEach((tell) => tell());
 };
 
-function play(key: string, lines: string | string[], lang: string, options: { gapMs?: number } = {}): void {
+function play(key: string, lines: string | string[], lang: string, options: { gapMs?: number; rate?: number } = {}): void {
   run?.abort();
   const mine = new AbortController();
   run = mine;
   startedAt = performance.now();
-  const { heard, spent } = state.key === key ? state : IDLE;
-  set({ key, playing: true, line: null, read: 0, end: null, heard, spent });
+  const old = state.key === key ? state : IDLE;
+  // 듣던 중에 처음부터 다시 낸 것도 한 번 들은 것이다.
+  set({ key, playing: true, line: null, read: 0, end: null, heard: old.heard, spent: old.spent + (old.playing && old.read > 0 ? 1 : 0), rate: options.rate ?? 1, turn: state.turn + 1 });
   const total = typeof lines === 'string' ? 1 : lines.length;
   void speak(lines, langOf(lang)?.ttsLang ?? lang, {
     ...options,
@@ -70,13 +81,19 @@ function toggle(...what: Parameters<typeof play>): void {
   else if (state.playing ? now - startedAt > TWICE_MS : now - endedAt > TWICE_MS) state.playing ? stop() : play(...what);
 }
 
+/** [느리게]: 멈추어 있든 듣던 중이든 처음부터 느리게. 막 누른 것을 또 누르면 그대로 둔다 */
+function slow(key: string, lines: string | string[], lang: string, options: { gapMs?: number } = {}): void {
+  if (state.key === key && state.playing && state.rate === SLOW && performance.now() - startedAt < TWICE_MS) return;
+  play(key, lines, lang, { ...options, rate: SLOW });
+}
+
 /** 다른 화면으로 옮길 때 */
 function reset(): void {
   stop();
   if (state !== IDLE) set(IDLE);
 }
 
-export const sound = { play, toggle, stop, reset, now: () => state };
+export const sound = { play, toggle, slow, stop, reset, now: () => state };
 
 const subscribe = (tell: () => void) => {
   listeners.add(tell);

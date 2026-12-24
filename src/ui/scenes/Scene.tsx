@@ -1,6 +1,8 @@
-// 오늘의 물건: 상황마다 그림 하나와 이름표. 모르는 상황이면 이름표만 크게 둔다.
+// 오늘의 물건: 상황마다 그림 하나와 이름표. 그림이 없는 대화와 넣은 글은 인쇄한 종이 한 장으로 보인다.
 import type { ReactNode } from 'react';
-import { langTag } from '../format.ts';
+import type { Pack } from '../../engine/index.ts';
+import { langTag, titleTag } from '../format.ts';
+import { readSecs } from '../sound.ts';
 import { Bowl } from './Bowl.tsx';
 import { Bus } from './Bus.tsx';
 import { Cards } from './Cards.tsx';
@@ -52,11 +54,14 @@ export function Shelf({ scenes }: { scenes: (string | undefined)[] }) {
   );
 }
 
-export type SceneLabel = { lang: string; title: string; titleKo: string | null; left: string | null; right: string | null };
+/** also: 오늘 함께 한 다른 대화나 글의 제목 */
+export type SceneLabel = { lang: string | undefined; title: string; titleKo: string | null; left: string | null; right: string | null; also?: string[] };
+export const hasArt = (scene: string | undefined): boolean => known(scene) !== null;
 
-export function Scene({ scene, label, stamp }: { scene?: string; label: SceneLabel | null; stamp: string | null }) {
+/** none: 이름표에 적을 것이 없을 때의 말 */
+export function Scene({ scene, label, none, stamp }: { scene?: string; label: SceneLabel | null; none?: string; stamp: string | null }) {
   const def = known(scene);
-  if (!def || !label) return <div className="scene scene-plain">{label ? <Tag scene="plain" label={label} stamp={stamp} /> : <p className="scene-none">켠 덱 없음</p>}</div>;
+  if (!def || !label) return <div className="scene scene-plain">{label ? <Tag scene="plain" label={label} stamp={stamp} /> : <p className="scene-none">{none}</p>}</div>;
   const [x, y, w, h] = def.box;
   const pct = (n: number, of: number) => `${((n / of) * 100).toFixed(2)}%`;
   return (
@@ -72,13 +77,41 @@ export function Scene({ scene, label, stamp }: { scene?: string; label: SceneLab
   );
 }
 
+const PAGE_LINES = 7;
+
+/** 그림 없는 대화와 글: 종이 한 장에 제목과 그 글의 첫머리. 아직 듣지 않은 대화는 글자 대신 줄의 길이만 보인다 */
+export function PageScene({ pack, label, isHidden, stamp }: { pack: Pack; label: SceneLabel; isHidden: boolean; stamp: string | null }) {
+  const isText = pack.kind === 'reading';
+  const names = new Map(pack.speakers?.map((s) => [s.id, s.name]));
+  return (
+    <div className="scene scene-page">
+      <div className="tag page" data-kind={pack.kind}>
+        <p className="page-top"><span data-learn>{isText ? '내 글' : pack.source.name ?? '대화'}</span><span>{[label.left, label.right].filter(Boolean).join(' · ')}</span></p>
+        <p className="page-title" lang={label.lang} data-learn>{label.title}</p>
+        {label.titleKo && <p className="tag-ko" data-learn>{label.titleKo}</p>}
+        <Also titles={label.also} />
+        <div className="page-body" lang={langTag(pack.lang)} aria-hidden="true" data-learn>
+          {isText ? <p>{pack.lines.slice(0, PAGE_LINES).map((l) => l.text).join(' ')}</p>
+            : pack.lines.slice(0, PAGE_LINES).map((l) => (
+              <p key={l.id}><b>{names.get(l.sp ?? '')}</b>{isHidden ? <i style={{ inlineSize: `${Math.round(24 + 76 * Math.min(1, readSecs(l.text, pack.lang) / 4))}%` }} /> : <span>{l.text}</span>}</p>
+            ))}
+        </div>
+        {stamp && <Stamp day={stamp} />}
+      </div>
+    </div>
+  );
+}
+
+const Also = ({ titles }: { titles?: string[] }) => (titles?.length ? <p className="tag-also">{titles.map((t) => <span key={t} lang={titleTag(t)} data-learn>{t}</span>)}</p> : null);
+
 function Tag({ scene, label, stamp }: { scene: string; label: SceneLabel; stamp: string | null }) {
   const { lang, title, titleKo, left, right } = label;
   const length = [...title].length;
   return (
     <div className="tag" data-scene={scene}>
-      <p className="tag-title" lang={langTag(lang)} data-length={length <= 3 ? 'short' : length <= 5 ? 'mid' : 'long'} data-learn>{title}</p>
+      <p className="tag-title" lang={lang} data-length={length <= 3 ? 'short' : length <= 5 ? 'mid' : 'long'} data-learn>{title}</p>
       {titleKo && <p className="tag-ko" data-learn>{titleKo}</p>}
+      <Also titles={label.also} />
       {(left || right) && <p className="tag-foot"><span>{left}</span><span>{right}</span></p>}
       {stamp && <Stamp day={stamp} />}
     </div>

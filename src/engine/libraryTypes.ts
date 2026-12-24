@@ -12,7 +12,17 @@ export type AttrBy = 'source' | 'calc' | 'user' | 'guess' | 'ai';
 export type AttrValue = { v: string; by: AttrBy; src?: string };
 
 /** 덱에 들어가는 예문. ai: AI가 쓴 예문(화면에 표시) */
-export type LibExample = { text: string; ko?: string; ai?: boolean; bad?: boolean; /** 예문 속 기본형의 자리. 없으면 엔진이 찾는다 */ at?: [number, number] };
+export type LibExample = {
+  text: string;
+  ko?: string;
+  ai?: boolean;
+  bad?: boolean;
+  /** 예문 속 기본형의 자리. 없으면 엔진이 찾는다 */
+  at?: [number, number];
+  /** 중국어 예문의 단어 나눔과 단어마다의 병음(0.4.0). seg를 이으면 text이고 문장부호의 병음은 빈 글자다 */
+  seg?: string[];
+  read?: string[];
+};
 
 /** not: 빼는 토막(예: `tw:other`). sure: 확인된 값(AttrBy의 source, calc, user)만 조건에 맞는 것으로 본다 */
 export type DeckQuery = { lang: Lang; sheet?: string[]; kind?: Item['kind'][]; attrs?: Record<string, string[]>; upload?: string[]; not?: string[]; sure?: boolean };
@@ -157,7 +167,7 @@ export type LibraryStore = {
   /** 언어가 둘인 파일은 계획이 둘이다. 함께 저장되거나 전혀 저장되지 않는다 */
   save(...plans: UploadPlan[]): Promise<void>;
   saveLibFile(file: LibFile, bytes: number, sha256: string, at: number): Promise<{ added: number; changed: number; same: number }>;
-  /** 기본형 열쇠(여러 후보)로 찾기 */
+  /** 기본형 열쇠(여러 후보)로 찾기. 열쇠가 1,000개를 넘으면(글 한 편의 phraseKeysOf) 여러 단어 표현만 찾는다 */
   lookup(lang: Lang, keys: string[]): Promise<LibEntry[]>;
   search(lang: Lang | null, q: string, limit: number): Promise<LibEntry[]>;
   /** 덱의 조건에 맞는 행의 id와 열쇠(순서대로), 쓸 예문이 없어 빠진 수 */

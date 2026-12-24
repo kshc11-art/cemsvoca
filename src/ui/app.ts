@@ -1,10 +1,12 @@
 // 화면이 읽는 상태와 사건. 규칙은 엔진, 저장은 store가 맡고 여기서는 둘을 잇기만 한다.
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import type {
-  Changes, CheckStep, Clock, DayEvent, DayState, Filter, LibFile, LogEntry, PracticeEvent, PracticeState, ReviewScreen, Settings, Snapshot, Step, UploadPlan,
+  Changes, CheckStep, Clock, DayEvent, DayState, Deck, DictStore, Filter, LibFile, LogEntry, Lookup, Pack, PracticeEvent, PracticeState, ReadStep, ReviewScreen, Settings, Snapshot, Step,
+  UploadPlan,
 } from '../engine/index.ts';
 import {
-  addToReview, applyToDay, applyToPractice, checkOf, dispatch, holdItem, idsOf, markItem, peekItem, practiceDispatch, practiceStep, resumeItem, startDay, startPractice, stepOf, studyDay,
+  addToReview, applyFound, applyToDay, applyToPractice, checkOf, dispatch, findInText, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, readOf,
+  removeText, resumeItem, startDay, startPractice, stepOf, studyDay, wordDecks,
 } from '../engine/index.ts';
 import { requestPersistence } from '../device/index.ts';
 import type { ImportResult, RestoreResult, StoreErrorCode } from '../store/index.ts';
@@ -15,7 +17,10 @@ import { addLog, applyChanges, NO_CHANGES } from './changes.ts';
 import { createFeeder } from './feed.ts';
 import { sound } from './sound.ts';
 
-export type View = 'home' | 'day' | 'notebook' | 'practice' | 'settings';
+export type View = 'home' | 'day' | 'notebook' | 'practice' | 'settings' | 'texts';
+
+/** 영어 글 읽기의 과정. 묶음이 없어도 켤 수 있는 과정은 이것뿐이다 */
+export const READING = 'en.reading';
 
 export type AppState = {
   /** loading: 처음 읽는 중. blocked: 읽지 못함 */
@@ -54,23 +59,28 @@ export function isUnderway({ day, snapshot, now }: Pick<AppState, 'day' | 'snaps
   return isOpen(day) || (record?.started === true && !record.done);
 }
 
-/** 오늘을 시작한 후에 켠 단어 덱인지. 그 덱의 확인은 다음 학습일부터 나온다 */
-export function isDeckLater({ day, snapshot, now }: Pick<AppState, 'day' | 'snapshot' | 'now'>, deckId: string): boolean {
+/**
+ * 켜진 단어 덱의 오늘 차례. later: 오늘을 시작한 후에 켜서 다음 학습일부터 나옴.
+ * rest: 언어마다 덱이 하나씩 둘일 때 오늘은 다른 언어의 차례(엔진의 deckOfDay)
+ */
+export function deckTurn({ day, snapshot, now }: Pick<AppState, 'day' | 'snapshot' | 'now'>, deck: Deck, ofToday: string | undefined): 'today' | 'later' | 'rest' {
   const today = todayIn(snapshot, now);
   const record = snapshot.days.find((r) => r.day === today && r.started);
-  if (!record) return false;
-  const isAsked = day?.day === today ? day.check?.deck.id === deckId : true;
-  return record.words !== deckId || (!isAsked && !record.done);
+  if (!record) return deck.id === ofToday ? 'today' : 'rest';
+  if (record.words === deck.id) return day?.day === today && day.check?.deck.id !== deck.id && !record.done ? 'later' : 'today';
+  const other = wordDecks(snapshot).find((d) => d.id === record.words);
+  return other && other.query?.lang !== deck.query?.lang ? 'rest' : 'later';
 }
 
-/** 지금 보일 화면. 단어 확인은 엔진의 Step에 없어 먼저 본다 */
-export const screenOf = (day: DayState): Step | CheckStep => checkOf(day) ?? stepOf(day);
+export type AnyStep = Step | CheckStep | ReadStep;
+/** 지금 보일 화면. 단어 확인과 읽기는 엔진의 Step에 없어 먼저 본다 */
+export const screenOf = (day: DayState): AnyStep => checkOf(day) ?? readOf(day) ?? stepOf(day);
 
 /** 단어 확인을 소리로 묻는지. 덱에 방향이 없으면 중국어는 소리, 영어는 글자 */
 export const isHeard = ({ deck, entry }: CheckStep): boolean => (deck.dir ?? (entry.lang.startsWith('zh') ? 'listen' : 'read')) === 'listen';
 
 /** 화면이 열리면서 나는 소리: 누른 순간에 시작한다 */
-export function openingSound(step: Step | CheckStep): { key: string; lines: string | string[]; lang: string } | null {
+export function openingSound(step: AnyStep): { key: string; lines: string | string[]; lang: string } | null {
   if (step.kind === 'check') return isHeard(step) ? { key: `check:${step.entry.id}`, lines: step.sentence.text, lang: step.entry.lang } : null;
   if (step.kind === 'review') return screenSound(step.screen);
   if (step.kind === 'lines' || (step.kind === 'shadow' && step.line !== 'all')) {
@@ -99,6 +109,7 @@ export function createApp(store: Store) {
   /** 하루나 연습의 화면을 마지막으로 누른 시각 */
   let touchedAt = 0;
   const feeder = createFeeder(store.library);
+  const dict = (keys: string[]) => (store as Partial<DictStore>).dict?.(keys) ?? Promise.resolve([]);
   /** 단어 덱의 수와 다음 단어를 읽은 학습일. 그 후에 기록이나 하루 시간이 바뀌었으면 null */
   let feedDay: number | null = null;
   let feedTurn = 0;
@@ -156,6 +167,13 @@ export function createApp(store: Store) {
     store.saveChanges(changes, running).then(saved, failed);
   }
 
+  /** 덱과 글의 변경은 열려 있는 하루의 남은 일을 바꾼다. 남은 것이 없어지면 그날의 완료까지 함께 저장한다 */
+  function commitToDay(changes: Changes): void {
+    const { practice } = state;
+    const day = state.day && applyToDay(state.day, changes);
+    commit(day && day !== state.day ? { ...changes, day: day.record } : changes, { ...(day && { day }), ...(practice && { practice: applyToPractice(practice, changes) }) });
+  }
+
   /** 지난 학습일에 열어 둔 하루와 연습은 거기까지로 닫는다 */
   function closeOldDay(): void {
     const { day, practice, snapshot, now } = state;
@@ -194,7 +212,7 @@ export function createApp(store: Store) {
     sound.reset();
     const now = clock();
     set({ view, now });
-    if (view === 'home' || view === 'notebook') closeOldDay();
+    if (view === 'home' || view === 'notebook' || view === 'texts') closeOldDay();
     void freshen();
     allowReload(view === 'home');
   }
@@ -296,8 +314,7 @@ export function createApp(store: Store) {
       const c = clock();
       const changes = make(state.snapshot, c);
       const words = await feeder.load(applyChanges(state.snapshot, changes), c).catch(() => ({}));
-      const day = state.day && applyToDay(state.day, changes);
-      commit(day && day !== state.day ? { ...changes, day: day.record } : changes, { ...(day && { day }) });
+      commitToDay(changes);
       feedDay = todayIn(state.snapshot, c);
       feedTurn++;
       set({ snapshot: { ...state.snapshot, ...words } });
@@ -313,6 +330,31 @@ export function createApp(store: Store) {
     async removeUpload(id: string): Promise<void> {
       await store.library.removeUpload(id);
       await refresh();
+    },
+
+    // ── 읽을 글 ──
+    /** 글에서 누른 자리의 뜻. 자료실이나 사전을 읽지 못하면 찾은 것만 보인다 */
+    async findSenses(pack: Pack, line: number, at: number): Promise<Lookup> {
+      const head = lookupKeys(pack, line, at);
+      if (!head) return { word: '', keys: [], senses: [], more: [] };
+      const [rows, words] = await Promise.all([store.library.lookup(pack.lang, head.keys).catch(() => []), dict(head.keys).catch(() => [])]);
+      return lookup(pack, line, at, state.snapshot, rows, words);
+    },
+    /** 나눈 글을 넣는다. 자료실의 여러 단어 표현과 이미 만난 것을 문장에서 찾아 둔다. 처음 넣는 글이면 읽기 과정이 켜진다 */
+    async addTexts(plan: Pack[]): Promise<void> {
+      const packs: Pack[] = [];
+      for (const pack of plan) {
+        const rows = await store.library.lookup(pack.lang, phraseKeysOf(pack)).catch(() => []);
+        packs.push(applyFound(pack, findInText(pack, state.snapshot, rows.filter((e) => e.kind !== 'word')), state.snapshot));
+      }
+      const { courses } = state.snapshot.settings;
+      commit({ ...NO_CHANGES, packs, settings: courses.includes(READING) ? null : { courses: [...courses, READING] } });
+      void freshen();
+    },
+    /** 글만 지운다. 만난 항목, 카드, 읽은 속도는 남는다 */
+    removeText(packId: string): void {
+      commitToDay(removeText(state.snapshot, packId, clock()));
+      void freshen();
     },
 
     // ── 연습 ──

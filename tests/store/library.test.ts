@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  adopt, checkOf, deckStatus, dispatch, homeSummary, makeDeck, matchTags, nextUnseen, planUpload, promote, recognize, removeDeck, startDay, startPractice, WORDS,
+  adopt, checkOf, deckStatus, dispatch, homeSummary, makeDeck, matchTags, nextUnseen, phraseKeysOf, planText, planUpload, promote, recognize, removeDeck, startDay, startPractice, WORDS,
 } from '../../src/engine/index.ts';
 import type { AttrValue, Changes, DayEvent, Deck, DeckQuery, Item, LibEntry, LibFile, Snapshot, Table, Variant } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
@@ -311,6 +311,37 @@ test('찾기: 열쇠로, 글자로(성조와 띄어쓰기 없이), 뜻으로', a
   assert.deepEqual((await app.library.lookup('en', ['badoki', 'none', 'lubado', 'badoki'])).map((e) => e.id), ['en:badoki:uw1', 'en:badoki:uw2', 'en:lubado:uw1']);
   assert.deepEqual((await app.library.entries(['en:lubado:uw1', 'none', 'en:badoki:uw2'])).map((e) => e.lemma), ['lubado', 'badoki']);
   assert.deepEqual([(await app.library.lookup('en', ['9/10'])).map((e) => e.id), await names('en', '9/10', 20)], [['en:9/10:uw1'], ['9/10']], '글자가 없는 기본형');
+});
+
+test('글 한 편의 열쇠 수천 개로 찾으면 그 글에 나올 수 있는 여러 단어 표현만 한 번에 준다', async () => {
+  const app = openApp(newDevice());
+  await app.loadSnapshot();
+  const expr = (lemma: string, ko: string) => entry(lemma, { ko, kind: 'expr', sheet: 'phrasalverb', ex: [] });
+  await app.library.saveLibFile(file([entry('harbour'), expr('give up', '포기하다'), expr('look after', '돌보다'), expr('run out of', '다 쓰다')]), 1, 'a', 1);
+  const text = 'They gave up in the end. The harbour was looked after by two old men who ran out of paint long before the summer was over.';
+  const pack = planText(Array(20).fill(text).join(' '), '', (await app.loadSnapshot()).snapshot, at(DAY)).packs[0]!;
+  const keys = [...phraseKeysOf(pack), ...Array.from({ length: 1000 }, (_, i) => `badoki ${i}`)]; // 실제 글 600단어의 열쇠는 1만 개쯤이다
+  const found = await app.library.lookup('en', keys);
+  assert.deepEqual(found.map((e) => e.key), ['give up', 'look after', 'run out of']);
+  assert.deepEqual(await app.library.lookup('zh-TW', keys), []);
+  assert.deepEqual((await app.library.lookup('en', ['harbour', ...phraseKeysOf(pack).slice(0, 50)])).some((e) => e.key === 'harbour'), true, '누른 자리의 열쇠로는 단어도');
+});
+
+test('중국어 예문의 단어 나눔과 병음은 항목이 올라올 때 교체 문장으로 옮겨 가고, 자료를 다시 넣으면 따라 바뀐다', async () => {
+  const idb = newDevice();
+  const app = openApp(idb);
+  await app.loadSnapshot();
+  const umbrella = (read: string[]) => entry('雨傘', { lang: 'zh-TW', sheet: 'hsk', read: 'yǔsǎn', ko: '우산', ex: [{ text: '你帶雨傘了嗎？', ko: '우산 가져왔어?', ...(read.length && { seg: ['你', '帶', '雨傘', '了', '嗎', '？'], read }) }] });
+  const bring = (read: string[], sum: string) => app.library.saveLibFile(file([umbrella(read)], { lang: 'zh-TW' }), 1, sum, 1);
+  await bring([], 'a');
+  const [row] = await app.library.lookup('zh-TW', ['雨傘']);
+  const up = promote(row!, '시험');
+  assert.equal(up.variants[0]!.seg, undefined);
+  await app.saveChanges({ ...NOTHING, items: [up.item], variants: up.variants });
+  const read = ['nǐ', 'dài', 'yǔsǎn', 'le', 'ma', ''];
+  assert.deepEqual(await bring(read, 'b'), { added: 0, changed: 1, same: 0 });
+  const [variant] = (await openApp(idb).loadSnapshot()).snapshot.variants;
+  assert.deepEqual([variant!.seg!.join(''), variant!.read], ['你帶雨傘了嗎？', read]);
 });
 
 test('들고 있던 것은 다른 창이 가져오거나 지우거나 복원하면 버린다', async () => {

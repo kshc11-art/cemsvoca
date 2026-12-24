@@ -23,7 +23,7 @@ before(async () => {
     import { store } from ${from('store/index.ts')};
     import { file, manyEntries } from ${JSON.stringify(path.join(ROOT, 'tests/store/lib.ts'))};
     Object.assign(window, { cems: { engine, device, store, file, manyEntries } });`);
-  await build({ configFile: false, root: scratch, base: './', logLevel: 'error', build: { outDir: 'app', target: 'es2022', modulePreload: false } });
+  await build({ configFile: false, root: scratch, base: './', publicDir: path.join(ROOT, 'src/public'), logLevel: 'error', build: { outDir: 'app', target: 'es2022', modulePreload: false } });
   browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
 });
 after(async () => {
@@ -268,6 +268,19 @@ test('자료실: 지어낸 20,000행의 저장, 찾기, 덱의 시간과 도중�
       cold.push(out.membersMs);
     }
     out.membersMs = Math.min(...cold);
+    // 글 한 편(600단어)을 넣을 때와 단어 하나를 누를 때
+    // 지어낸 낱말만 있으면 영어 글로 받지 않으므로 스물에 하나는 흔한 말을 둔다
+    const text = Array.from({ length: 600 }, (_, i) => (i % 20 ? made.entries[(i * 37) % 20_000].key : 'the')).join(' ');
+    const [pack] = window.cems.engine.planText(`${text}.`, '', (await window.cems.store.loadSnapshot()).snapshot, window.clock).packs;
+    const keys = window.cems.engine.phraseKeysOf(pack);
+    out.phraseKeys = keys.length;
+    await timed('phrasesMs', () => library.lookup('en', keys));
+    out.tapKeys = window.cems.engine.lookupKeys(pack, 0, pack.lines[0].text.indexOf(' ', 2000) + 1).keys;
+    await timed('tapMs', () => library.lookup('en', out.tapKeys));
+    out.tapKeys = out.tapKeys.length;
+    const { store } = window.cems;
+    out.dict = (await timed('dictFirstMs', () => store.dict(['give up', 'gave', 'give']))).map((e) => e.key).join();
+    await timed('dictAgainMs', () => store.dict(['give up', 'gave', 'give', 'garden']));
     out.lookup = (await timed('lookupMs', () => library.lookup('en', [made.entries[12_345].key]))).length;
     out.entries = (await timed('entriesMs', () => library.entries(made.entries.slice(500, 560).map((e) => e.id)))).length;
     await timed('facetsMs', () => library.facets(deck.query));
@@ -279,7 +292,48 @@ test('자료실: 지어낸 20,000행의 저장, 찾기, 덱의 시간과 도중�
   assert.deepEqual(time.counts, { added: 20_000, changed: 0, same: 0 });
   assert.ok(time.members > 1000 && time.lookup === 1 && time.entries === 60 && time.search > 0);
   const slow = process.env.CI ? 3 : 1; // 한도는 개발 기기에서 잰 값의 것이다.
+  assert.equal(time.dict, 'give up,give');
+  assert.ok(time.phraseKeys > 1000 && time.phrasesMs < 1000 * slow && time.tapMs < 100 * slow && time.dictFirstMs < 600 * slow && time.dictAgainMs < 30 * slow, JSON.stringify(time));
   assert.ok(time.save < 10_000 * slow && time.membersMs < 300 * slow && time.lookupMs < 50 * slow, JSON.stringify(time));
   await page.evaluate(() => window.press());
+  assert.deepEqual(phone.errors, []);
+});
+
+test('카드 5,000장: 복습 하나, 후보 열, 후보 서른의 지움, 옮기며 지움을 저장하는 시간', LIMIT, async (t) => {
+  const page = await open();
+  await begin(page);
+  const time = await page.evaluate(async () => {
+    const { store } = window.cems;
+    const nothing = { cards: [], removedCards: [], progress: [], day: null, log: [], flags: [], marks: [], settings: null };
+    const shown = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`p/L${i}`, { day: 20_990 + i, n: 1 }]));
+    const learnt = (i, o = {}) => ({ itemId: `en:w${i}:uw1`, dir: 'read', status: 'active', evidenceAt: [20_900], srcRef: `v:en:w${i}:uw1:1`, s: 10, d: 5, reps: 4, lapses: 0, dueDay: 21_010, lastDay: 20_999, shown, ...o });
+    const blank = (i) => ({ itemId: `en:w${i}:uw1`, dir: 'read', status: 'candidate', evidenceAt: [21_000], reps: 0, lapses: 0, shown: {} });
+    const key = (i) => ({ itemId: `en:w${i}:uw1`, dir: 'read' });
+    await store.saveChanges({ ...nothing, cards: Array.from({ length: 5000 }, (_, i) => learnt(i)) });
+    const out = {};
+    let n = 10_000;
+    const median = async (name, make) => {
+      const all = [];
+      for (let i = 0; i < 25; i += 1) {
+        const change = await make(i);
+        const from = performance.now();
+        await store.saveChanges({ ...nothing, ...change }, { day: window.day });
+        all.push(performance.now() - from);
+      }
+      out[name] = Math.round(all.sort((a, b) => a - b)[12] * 10) / 10;
+    };
+    const log = (i) => ({ id: `t:${n}:${i}`, ts: i, day: 21_000, ymd: 20270701, tz: 540, itemId: `en:w${i}:uw1`, dir: 'read', kind: 'word', src: 'review', changed: true, first: true });
+    const fresh = (size) => Array.from({ length: size }, () => { n += 1; return n; });
+    await median('복습', (i) => ({ cards: [learnt(i, { reps: 5 })], log: [log(i)] }));
+    await median('후보 10', () => ({ cards: fresh(10).map(blank) }));
+    await median('후보 30 지움', async () => { const ids = fresh(30); await store.saveChanges({ ...nothing, cards: ids.map(blank) }); return { removedCards: ids.map(key) }; });
+    await median('5장 옮김', (i) => { const ids = fresh(5); const from = ids.map((_, k) => 4999 - i * 5 - k); return { cards: ids.map((id) => learnt(id)), removedCards: from.map(key), carried: from.map((x, k) => ({ from: key(x), to: key(ids[k]) })) }; });
+    out.cards = (await store.loadSnapshot()).snapshot.cards.length;
+    return out;
+  });
+  t.diagnostic(JSON.stringify(time));
+  assert.equal(time.cards, 5000 + 250, '옮긴 카드는 수가 그대로다');
+  const slow = process.env.CI ? 3 : 1;
+  assert.ok(time['복습'] < 50 * slow && time['후보 10'] < 50 * slow && time['후보 30 지움'] < 100 * slow && time['5장 옮김'] < 50 * slow, JSON.stringify(time));
   assert.deepEqual(phone.errors, []);
 });

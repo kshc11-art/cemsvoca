@@ -187,3 +187,19 @@ test('같은 입력은 같은 화면', () => {
   const cards = pack.items.map((it, i) => (i % 2 ? cand(it.id) : due(it.id, 'listen', { s: 1 + i })));
   assert.deepEqual(build(cards), build([...cards].reverse()));
 });
+
+test('5.1 기한이 된 카드만으로 복습 시간이 차는 날에는 새 카드를 싣지 않는다(같은 문장에 얹는 것도). 다 들어가는 날에는 얹는다', () => {
+  const words = pack.items.filter((it) => it.kind === 'word' && !it.name);
+  const lineItems = (l: (typeof pack.lines)[number]) => [...new Set(l.spans.map((sp) => sp.item))].filter((id) => words.some((w) => w.id === id));
+  // 줄마다 첫 단어는 기한, 둘째 단어는 후보
+  const dueCards = pack.lines.flatMap((l) => lineItems(l).slice(0, 1)).filter((id, i, all) => all.indexOf(id) === i).map((id, i) => due(id, 'listen', { s: 1 + i }));
+  const taken = new Set(dueCards.map((c) => c.itemId));
+  const cands = pack.lines.flatMap((l) => lineItems(l).slice(1, 2)).filter((id, i, all) => all.indexOf(id) === i && !taken.has(id)).map((id) => cand(id));
+  assert.ok(dueCards.length >= 4 && cands.length >= 2);
+  const fresh = (screens: { targets: string[] }[]) => screens.flatMap((s) => s.targets).filter((k) => cands.some((c) => `${c.itemId}|listen` === k)).length;
+  const roomy = build([...dueCards, ...cands]);
+  assert.ok(fresh(roomy) > 0, '시간이 남으면 같은 문장의 후보를 얹는다');
+  const tight = build([...dueCards, ...cands], { cap: 25 });
+  assert.ok(tight.length < dueCards.length, '기한인 카드가 다 들어가지 못한다');
+  assert.equal(fresh(tight), 0);
+});

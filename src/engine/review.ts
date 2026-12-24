@@ -34,17 +34,30 @@ export function screenEst(dir: Card['dir'], targets: Card[]): number {
 
 /** 복습 구간의 문장 화면 구성(5.4) */
 export function buildReview(inp: ReviewInput): PlannedScreen[] {
+  // 기한이 된 카드만으로 상한이 차는 날에는 새 카드를 싣지 않는다. 같은 문장에 얹는 것도 싣지 않는다: 밀린 날에 일이 더 는다
+  if (inp.newLeft > 0 && inp.maxScreens === undefined) {
+    const dueOnly = build({ ...inp, newLeft: 0 });
+    if (dueOnly.capped) return dueOnly.screens;
+  }
+  return build(inp).screens;
+}
+
+function build(inp: ReviewInput): { screens: PlannedScreen[]; capped: boolean } {
   const { items, index, today } = inp;
   const listed = inp.queue ?? reviewQueue(inp.cards, items, today);
   // 어제 넘긴 꺼내 쓰기는 쓸 문장이 적으므로 먼저 자리를 잡는다. 뒤에 두면 그 문장을 알아듣기 화면이 날마다 먼저 쓴다
   const carried = (c: Card) => c.status === 'active' && c.dir === 'produce' && (nextDay(c) ?? Infinity) < today;
   const queue = inp.queue ? listed : [...listed.filter(carried), ...listed.filter((c) => !carried(c))];
   const dueRecognise = new Set(queue.filter((c) => c.status === 'active' && c.dir !== 'produce').map((c) => c.itemId));
-  // 꺼내 쓰기가 더 오래 밀렸으면 그날은 꺼내 쓰기 차례다. 알아듣기가 날마다 틀려 돌아오면 꺼내 쓰기가 끝내 나오지 못한다
-  const waited = (c: Card) => nextDay(c) ?? Infinity;
+  // 한 표현은 하루에 한 방향만 묻는다. 둘 다 기한이면 더 오래전에 물은 방향의 차례다(5.4): 말하기가 듣기 뒤에서 하루 넘게 밀리지 않는다
+  const asked = (c: Card) => c.lastDay ?? -Infinity;
+  const due = (c: Card) => nextDay(c) ?? Infinity;
+  // 물은 날이 같으면(둘 다 물은 적이 없을 때도) 기한이 더 밀린 쪽
+  const first = (c: Card, o: Card) => asked(c) < asked(o) || (asked(c) === asked(o) && due(c) < due(o));
   const produceFirst = new Set(
-    queue.filter((c) => c.status === 'active' && c.dir === 'produce' && queue.some((o) => o.itemId === c.itemId && o.dir !== 'produce' && o.status === 'active' && waited(c) < waited(o))).map((c) => c.itemId),
+    queue.filter((c) => c.status === 'active' && c.dir === 'produce' && queue.some((o) => o.itemId === c.itemId && o.dir !== 'produce' && o.status === 'active' && first(c, o))).map((c) => c.itemId),
   );
+
   const placed = new Set<string>();
   const usedRefs = new Set<string>(inp.usedRefs ?? []);
   const produced = new Set<string>();
@@ -53,6 +66,7 @@ export function buildReview(inp: ReviewInput): PlannedScreen[] {
   let newLeft = inp.newLeft;
   let total = 0;
   let grouped = 0;
+  let capped = false;
 
   for (const card of queue) {
     if (placed.has(cardKey(card))) continue;
@@ -88,7 +102,10 @@ export function buildReview(inp: ReviewInput): PlannedScreen[] {
     if (!sentence) continue;
 
     const est = screenEst(card.dir, targets);
-    if (total + est * inp.scale > inp.cap || screens.length >= (inp.maxScreens ?? Infinity)) break;
+    if (total + est * inp.scale > inp.cap || screens.length >= (inp.maxScreens ?? Infinity)) {
+      capped = true;
+      break;
+    }
     if (inp.group?.has(card)) {
       // 상한은 새 카드에만 건다. 기한이 된 카드는 무리와 관계없이 급한 순서로 나온다: 기한을 굶기면 일정이 무너진다
       if (isNew && grouped + est * inp.scale > inp.group.cap) continue;
@@ -107,7 +124,7 @@ export function buildReview(inp: ReviewInput): PlannedScreen[] {
       hinted: card.dir === 'produce' && card.hinted === true,
     });
   }
-  return mix(screens).map((s, i) => ({ ...s, id: `${inp.idPrefix}${i + 1}` }));
+  return { screens: mix(screens).map((s, i) => ({ ...s, id: `${inp.idPrefix}${i + 1}` })), capped };
 }
 
 /** 방향이 섞이도록 꺼내 쓰기 화면을 알아보기 화면 사이에 고르게 놓는다. 각 방향 안의 순서는 그대로다 */

@@ -1,0 +1,47 @@
+영어-한국어 사전 자료 / English-Korean dictionary data
+
+a.json ~ z.json, phrases.json
+  한국어기초사전(국립국어원, https://krdict.korean.go.kr)을 고쳐 만든 것: 뜻마다의 영어 대역을 표제어로 뒤집고, 일부를 골라 순서를 새로 정함.
+  Adapted from the Basic Korean Dictionary, National Institute of Korean Language: English equivalents inverted to headwords, selected and reordered.
+  이용 조건: CC BY-SA 2.0 KR (https://creativecommons.org/licenses/by-sa/2.0/kr/). 이 파일들도 같은 조건으로 공개한다.
+  받은 곳: https://github.com/spellcheck-ko/korean-dict-nikl-krdict (2019.8.2.)
+  만든 도구: https://github.com/kshc11-art/cemsvoca 의 tools/dict.ts
+
+  이 사전에 없는 보통 명사 약 6,200개의 뜻: 위키데이터(CC0, https://github.com/open-dict-data/wikidict-en).
+  파생형이 가리키는 바탕말 약 3,700개: WordNet 3.0 (아래 고지).
+
+bands.json (단어마다의 흔한 정도)
+  wordfreq 3.1.1 (Robyn Speer, https://github.com/rspeer/wordfreq)의 빈도를 세 단계로 나눈 것. 이용 조건: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+
+----------------------------------------------------------------------
+WordNet Release 3.0
+
+This software and database is being provided to you, the LICENSEE, by
+Princeton University under the following license.  By obtaining, using
+and/or copying this software and database, you agree that you have
+read, understood, and will comply with these terms and conditions.:
+
+Permission to use, copy, modify and distribute this software and
+database and its documentation for any purpose and without fee or
+royalty is hereby granted, provided that you agree to comply with
+the following copyright notice and statements, including the disclaimer,
+and that the same appear on ALL copies of the software, database and
+documentation, including modifications that you make for internal
+use or for distribution.
+
+WordNet 3.0 Copyright 2006 by Princeton University.  All rights reserved.
+
+THIS SOFTWARE AND DATABASE IS PROVIDED "AS IS" AND PRINCETON
+UNIVERSITY MAKES NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR
+IMPLIED.  BY WAY OF EXAMPLE, BUT NOT LIMITATION, PRINCETON
+UNIVERSITY MAKES NO REPRESENTATIONS OR WARRANTIES OF MERCHANT-
+ABILITY OR FITNESS FOR ANY PARTICULAR PURPOSE OR THAT THE USE
+OF THE LICENSED SOFTWARE, DATABASE OR DOCUMENTATION WILL NOT
+INFRINGE ANY THIRD PARTY PATENTS, COPYRIGHTS, TRADEMARKS OR
+OTHER RIGHTS.
+
+The name of Princeton University or Princeton may not be used in
+advertising or publicity pertaining to distribution of the software
+and/or database.  Title to copyright in this software, database and
+any associated documentation shall at all times remain with
+Princeton University and LICENSEE agrees to preserve same.

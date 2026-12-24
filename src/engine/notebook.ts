@@ -4,7 +4,7 @@ import { isSure, matchTags } from './libkeys.ts';
 import { isDue, nextDay } from './memory.ts';
 import { cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
-import { courseOf, lineRef } from './util.ts';
+import { aliasId, courseOf, lineRef } from './util.ts';
 
 export const STABLE_DAYS = 21;
 export const RECENT_DAYS = 7;
@@ -33,6 +33,9 @@ export function fold(text: string): string {
 
 type Met = { item: Item; packs: Pack[]; metDay: number };
 
+/** 읽다가 사전에서 선택했거나 직접 뜻을 넣은 항목. 글을 지우면 묶음 밖에 남는다 */
+const isOwn = (item: Item): boolean => (item.by === 'dict' || item.by === 'user') && item.lang !== undefined;
+
 /** 시작한 묶음(진행 중, 완료, 아는 묶음)의 항목. 인명·지명은 복습할 수 없어 뺀다 */
 function metItems(s: Snapshot): Map<string, Met> {
   const prog = new Map(s.progress.map((p) => [p.packId, p]));
@@ -52,7 +55,11 @@ function metItems(s: Snapshot): Map<string, Met> {
   }
   // 자료실에서 올라온 항목(5.17). 묶음의 항목으로 합쳐진 것은 그 항목으로 보인다
   for (const item of s.items) {
-    if (isLib(item) && !item.aliasOf && !out.has(item.id)) out.set(item.id, { item, packs: [], metDay: item.met ?? 0 });
+    if (!(isLib(item) || isOwn(item)) || aliasId(item)) continue;
+    // 묶음이 같은 ID를 들고 있으면(글에 걸린 자료실의 말) 같은 항목이다: 정의는 자료실에서 올라온 쪽을 쓴다
+    const m = out.get(item.id);
+    if (m) Object.assign(m, { item, metDay: Math.min(m.metDay, item.met ?? m.metDay) });
+    else out.set(item.id, { item, packs: [], metDay: item.met ?? 0 });
   }
   return out;
 }
@@ -93,6 +100,7 @@ const GROUPS: ((f: Filter, x: Ctx, today: number) => boolean)[] = [
   (f, { attrs }) => Object.entries(f.attrs ?? {}).every(([name, want]) => any(want, valuesOf(attrs[name], f.sure))),
   (f, { row }) => !f.star || row.star,
   (f, { row }) => !f.noted || row.note !== undefined,
+  (f, { row }) => !f.lost || row.lost === true,
   (f, { row }, today) => f.recent !== 'met' || today - row.metDay < RECENT_DAYS,
   (f, { row }, today) => f.recent !== 'missed' || (row.missedDay !== undefined && today - row.missedDay < RECENT_DAYS),
   (f, { row }) => {
@@ -122,6 +130,8 @@ function rowsOf(s: Snapshot, recent: LogEntry[], today: number): Ctx[] {
       item: met.item, status, cards: list, nextDay: days.length ? Math.min(...days) : undefined,
       star: mark?.star === true, note: mark?.note || undefined, metDay: met.metDay, missedDay: missed.get(met.item.id), hideKo: status === 'due',
     };
+    // 되돌릴 수 있는 것만 빠진 것으로 센다: 쓸 문장이 없으면(문장 제외) [모두 되돌리기]가 할 일이 없다
+    if (mark?.lost?.length && !own.length && index.byItem[met.item.id]?.length) row.lost = true;
     return { row, met, attrs: attrsOf(met.item, mark) };
   });
 }
@@ -135,7 +145,7 @@ function inDeck(s: Snapshot, f: Filter, x: Ctx, today: number): boolean {
     if (!deck.query) return false;
     // 묶음의 항목으로 합쳐진 낱말은 그 묶음의 항목으로 보인다
     const q = deck.query;
-    return (isLib(x.met.item) && matchTags(x.met.item.tags ?? [], q)) || s.items.some((it) => it.aliasOf === x.met.item.id && isLib(it) && matchTags(it.tags ?? [], q));
+    return (isLib(x.met.item) && matchTags(x.met.item.tags ?? [], q)) || s.items.some((it) => aliasId(it) === x.met.item.id && isLib(it) && matchTags(it.tags ?? [], q));
   }
   return x.met.packs.some((p) => (deck.packIds ? deck.packIds.includes(p.id) : courseOf(p) === deck.course));
 }
@@ -147,7 +157,7 @@ const byId = (a: Row, b: Row) => (a.item.id < b.item.id ? -1 : a.item.id > b.ite
 /** 표현장의 목록. recent는 최근 7일의 기록 */
 export function notebook(s: Snapshot, recent: LogEntry[], f: Filter, sort: 'due' | 'recent', c: Clock): {
   rows: Row[];
-  counts: { all: number; due: number; weak: number; held: number; star: number };
+  counts: { all: number; due: number; weak: number; held: number; star: number; lost: number };
   facets: Facets;
 } {
   const today = todayOf(s, c);
@@ -170,7 +180,7 @@ export function notebook(s: Snapshot, recent: LogEntry[], f: Filter, sort: 'due'
   const uniq = <T>(list: T[]) => [...new Set(list)].sort();
   return {
     rows,
-    counts: { all: all.length, due: has('due'), weak: has('weak'), held: has('held'), star: all.filter((x) => x.row.star).length },
+    counts: { all: all.length, due: has('due'), weak: has('weak'), held: has('held'), star: all.filter((x) => x.row.star).length, lost: all.filter((x) => x.row.lost).length },
     facets: {
       packs: [...packs.values()],
       levels: uniq(all.flatMap((x) => x.met.packs.map((p) => p.level))),
@@ -181,10 +191,12 @@ export function notebook(s: Snapshot, recent: LogEntry[], f: Filter, sort: 'due'
   };
 }
 
-export function notebookCounts(s: Snapshot, today: number): { all: number; due: number } {
+export function notebookCounts(s: Snapshot, today: number): { all: number; due: number; lost: number } {
   const met = metItems(s);
   const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags, s.items);
-  return { all: met.size, due: new Set(cardsOn(s, today).filter((c) => isDue(c, today) && met.has(c.itemId) && hasSentence(c, index)).map((c) => c.itemId)).size };
+  const carded = new Set(s.cards.map((c) => c.itemId));
+  const lost = s.marks.filter((m) => m.lost?.length && met.has(m.itemId) && !carded.has(m.itemId) && index.byItem[m.itemId]?.length).length;
+  return { all: met.size, due: new Set(cardsOn(s, today).filter((c) => isDue(c, today) && met.has(c.itemId) && hasSentence(c, index)).map((c) => c.itemId)).size, lost };
 }
 
 /** 필터에 맞는 항목과 그 카드(연습의 대상) */
@@ -226,6 +238,30 @@ export function addToReview(s: Snapshot, itemIds: string[], c: Clock): Changes {
     cards.push({ itemId, dir, status: 'candidate', priority: 2, pinned: true, evidenceAt: [today], srcRef: line ? lineRef(pack.id, line.id) : undefined, reps: 0, lapses: 0, shown: {} });
   }
   return changesOf({ cards });
+}
+
+/**
+ * 빠진 것 되돌리기(5.9): 뜻을 찾아봤지만 14학습일 동안 카드가 되지 못해 빠진 후보를 다시 후보로 한다.
+ * 되돌린 후보는 카드가 될 때까지 지워지지 않는다. ids를 주지 않으면 모두
+ */
+export function restoreLost(s: Snapshot, c: Clock, ids?: string[]): Changes {
+  const today = todayOf(s, c);
+  const met = metItems(s);
+  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags, s.items);
+  const cards: Card[] = [];
+  const marks: Mark[] = [];
+  for (const m of s.marks) {
+    if (!m.lost?.length || !met.has(m.itemId) || (ids && !ids.includes(m.itemId)) || s.cards.some((k) => k.itemId === m.itemId)) continue;
+    for (const l of m.lost) {
+      const srcRef = l.ref !== undefined && index.byRef[l.ref] ? l.ref : index.byItem[m.itemId]?.[0]?.ref;
+      if (srcRef === undefined) continue;
+      cards.push({ itemId: m.itemId, dir: l.dir, status: 'candidate', priority: 2, pinned: true, evidenceAt: [today], srcRef, reps: 0, lapses: 0, shown: {} });
+    }
+    if (!cards.some((k) => k.itemId === m.itemId)) continue;
+    const { lost: _, ...rest } = m;
+    marks.push(rest);
+  }
+  return changesOf({ cards, marks });
 }
 
 /** 빼기: 그 항목의 모든 방향을 보류 */

@@ -1,10 +1,23 @@
 // 앱이 쓰는 저장소 하나.
 import { builtinPacks } from '../content/index.ts';
 import { APP_VERSION } from '../version.ts';
+import { createDict } from './dict.ts';
 import { createStore } from './store.ts';
 
-export const store = createStore({ builtins: builtinPacks, app: APP_VERSION });
-export const { library } = store;
+const base = createStore({ builtins: builtinPacks, app: APP_VERSION });
+export const { library } = base;
+export const store = {
+  ...base,
+  /** 공개 사전. 조각을 읽지 못하면(설치를 마치기 전의 오프라인) 거절한다. 그때도 자료실의 뜻은 보일 수 있다 */
+  ...createDict({
+    load: async (name) => {
+      const response = await fetch(`./dict/${name}.json`);
+      if (!response.ok) throw new Error(`${response.status} dict/${name}`);
+      return response.json();
+    },
+    inLibrary: (keys) => library.lookup('en', keys),
+  }),
+};
 
 export { StoreError } from './db.ts';
 export type { StoreErrorCode } from './db.ts';

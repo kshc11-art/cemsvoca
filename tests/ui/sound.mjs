@@ -1,9 +1,12 @@
-// 소리: 한 번 누르면 나고, 음성이 없거나 종료 신호가 없어도 멈춰 있지 않는다. 녹음과 내 소리 듣기.
+// 소리: 한 번 누르면 나고, 음성이 없거나 종료 신호가 없어도 멈춰 있지 않는다. 녹음과 내 소리 듣기, 느리게 듣기.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { audit } from './lib/audit.mjs';
 import { LIMIT, use } from './lib/day.mjs';
-import { rowsIn } from './lib/harness.mjs';
-import { finishDay, firstRun, press, step, where } from './lib/learner.mjs';
+import { rowsIn, setTextSize } from './lib/harness.mjs';
+import { finishDay, firstRun, press, settled, step, where } from './lib/learner.mjs';
+import { begin, english, newDeck } from './lib/library.mjs';
+import { closeSheet, notebook, sheet } from './lib/notebook.mjs';
 import { history, restore } from './lib/seed.mjs';
 
 const kit = use();
@@ -108,4 +111,89 @@ test('마이크를 막아도 따라 말하기를 이어 간다', LIMIT, async ()
   await press(page, '녹음');
   await page.getByText(/마이크 허용 안 됨/).waitFor();
   await finishDay(page);
+});
+
+const last = (page) => page.evaluate(() => [window.__said.at(-1), window.__rates.at(-1)]);
+
+test('느리게: 소리를 다시 듣는 곳마다 있고 0.75배로 읽는다. 답을 열기 전에 누르면 겨우가 된다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await restore(page, await history({ days: 1 }));
+  await press(page, '오늘 시작');
+  const slow = async () => { await settled(page); await page.getByRole('button', { name: '느리게' }).last().tap(); };
+  const text = (await last(page))[0];
+  assert.deepEqual(await last(page), [text, 1], '화면이 열릴 때는 제 빠르기');
+  await slow();
+  assert.deepEqual(await last(page), [text, 0.75]);
+  await audit(page, '앞면');
+  await press(page, '답 보기');
+  await settled(page);
+  assert.equal(await page.locator('.due-date').first().textContent(), '12.26.', '알았음이 겨우의 날짜');
+  await slow();
+  assert.deepEqual(await last(page), [text, 0.75]);
+  await audit(page, '답');
+  await press(page, '다음');
+  const seen = new Set();
+  for (let i = 0; i < 80; i++) {
+    const at = await where(page);
+    if (at === 'done') break;
+    if (['lines', 'shadow'].includes(at) || (at === 'judge' && !(await page.locator('.spoken').count() === 0))) {
+      await slow();
+      assert.equal((await last(page))[1], 0.75, at);
+      if (!seen.has(at)) await audit(page, at);
+      seen.add(at);
+    }
+    await step(page);
+    await settled(page);
+  }
+  assert.deepEqual([...seen].sort(), ['judge', 'lines', 'shadow']);
+});
+
+test('느리게: 영어의 답과 자세히에도 있고 등급은 그대로다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await begin(page, english());
+  await newDeck(page);
+  await sheet(page).getByRole('switch', { name: '중국어 대화' }).tap();
+  await closeSheet(page);
+  await press(page, '오늘 시작');
+  await settled(page);
+  assert.equal(await page.getByRole('button', { name: '느리게' }).count(), 0, '읽기의 앞면에는 소리가 없다');
+  await press(page, '답 보기');
+  await settled(page);
+  await press(page, '느리게');
+  assert.deepEqual(await last(page), ['We will not give up the garden this year.', 0.75]);
+  await audit(page, '단어 확인의 답');
+  await page.getByRole('button', { name: /^몰랐음/ }).tap();
+  await settled(page);
+  await press(page, '홈으로');
+  await notebook(page);
+  await page.locator('.nb-row > button', { hasText: 'give up' }).tap();
+  await sheet(page).getByRole('button', { name: '느리게' }).first().tap();
+  assert.deepEqual(await last(page), ['We will not give up the garden this year.', 0.75]);
+  await audit(page, '자세히');
+});
+
+test('느리게: 가장 큰 글자에서도 아래 단추가 모두 제 이름을 보인다', LIMIT, async () => {
+  const phone = await kit.phone();
+  await setTextSize(phone, 53);
+  const page = await phone.open();
+  await restore(page, await history({ days: 1 }));
+  await press(page, '오늘 시작');
+  const seen = new Set();
+  for (let i = 0; i < 80 && !(seen.has('lines') && seen.has('shadow')); i++) {
+    await settled(page);
+    const at = await where(page);
+    if (at === 'done') break;
+    if (!seen.has(at)) {
+      seen.add(at);
+      await audit(page, at);
+      const narrow = await page.locator('.frame-foot button').evaluateAll((list) => list.filter((b) => b.getBoundingClientRect().width < 100 && b.textContent.trim()).map((b) => b.textContent));
+      assert.deepEqual(narrow, [], at);
+      const spill = await page.locator('.round b').evaluateAll((list) => list.filter((b) => b.getBoundingClientRect().height > 40).length);
+      assert.equal(spill, 0, at);
+    }
+    await step(page);
+  }
+  assert.ok(seen.has('front') && seen.has('lines') && seen.has('shadow'), [...seen].join());
 });

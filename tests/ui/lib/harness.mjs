@@ -97,12 +97,13 @@ export async function setTextSize(phone, body) {
 export const overflowX = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 /**
- * 기기 음성의 대역. openPhone 뒤, open 앞에 부름. 읽은 글은 page.evaluate(() => window.__said)로 본다.
+ * 기기 음성의 대역. openPhone 뒤, open 앞에 부름. 읽은 글은 page.evaluate(() => window.__said)로, 그 빠르기는 window.__rates로 본다.
  * mode: 'ok' 읽고 종료 신호를 줌, 'none' 그 언어의 음성이 없음, 'silent' 시작도 종료도 알리지 않음.
  */
 export async function setVoice(phone, mode = 'ok', ms = 40) {
   await phone.context.addInitScript(([how, length]) => {
     const said = (window.__said = []);
+    const rates = (window.__rates = []);
     const voices = (how === 'none' ? ['en-US'] : ['zh-TW', 'en-US']).map((lang) => ({ lang, name: `시험 ${lang}`, voiceURI: `test.${lang}`, localService: true, default: false }));
     let timers = [];
     const clear = () => { timers.forEach(clearTimeout); timers = []; };
@@ -114,6 +115,7 @@ export async function setVoice(phone, mode = 'ok', ms = 40) {
         getVoices: () => voices, resume() {}, pause() {}, cancel: clear, addEventListener() {}, removeEventListener() {},
         speak(u) {
           said.push(u.text);
+          rates.push(u.rate);
           if (how === 'silent') return;
           timers.push(setTimeout(() => u.onstart?.({}), 1), setTimeout(() => u.onend?.({}), length));
         },

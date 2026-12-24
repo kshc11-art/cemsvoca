@@ -8,10 +8,10 @@ export const press = (page, name, exact) => button(page, name, exact).tap();
 export async function where(page) {
   const names = {
     first: button(page, '시작'), home: page.locator('.home-date'), done: page.getByRole('heading', { name: '오늘 완료' }).and(page.locator('h1')),
-    front: button(page, '답 보기'), listen: page.locator('.frame-listen'), questions: page.locator('.question'), lines: page.locator('.turn-now'), shadow: page.locator('.hero-line'),
+    read: page.locator('.frame-read'), chunk: page.locator('.frame-chunk'), front: button(page, '답 보기'), listen: page.locator('.frame-listen'), questions: page.locator('.question'), lines: page.locator('.turn-now'), shadow: page.locator('.hero-line'),
     review: page.locator('.pick'), judge: page.locator('.results'),
   };
-  await page.locator(['.home-date', '.receipt', '.frame-foot button', '.empty'].join(',')).first().waitFor();
+  await page.locator(['.home-date', '.receipt', '.frame-foot button', '.frame-read', '.empty'].join(',')).first().waitFor();
   for (const [name, locator] of Object.entries(names)) if (await locator.first().isVisible()) return name;
   return 'other';
 }
@@ -25,7 +25,7 @@ export async function firstRun(page, minutes = 20) {
 
 /**
  * 지금 화면에서 한 번 앞으로 간다. 누른 화면의 이름을 돌려준다.
- * plan.look(page): 줄 보기에서 조각을 누름. plan.miss(page): 복습 답 화면에서 몰랐던 표현을 누름. plan.wrong: 질문을 틀림. plan.judge: 판정 단추의 순서(0부터).
+ * plan.look(page): 줄 보기에서 조각을 누름. plan.miss(page): 복습 답 화면에서 몰랐던 표현을 누름. plan.wrong: 질문을 틀림. plan.judge: 판정 단추의 순서(0부터). plan.read(page): 글을 다 읽기 전에 누름.
  */
 export async function step(page, plan = {}) {
   await settled(page);
@@ -34,7 +34,7 @@ export async function step(page, plan = {}) {
     case 'front': await press(page, '답 보기'); return at;
     case 'review': await plan.miss?.(page); await press(page, '다음'); return at;
     case 'judge': await page.locator('.results-row button').nth(plan.judge ?? -1).tap(); return at;
-    case 'listen': await page.locator('.frame-foot button').filter({ hasNotText: /듣기|멈춤/ }).or(button(page, '이어 따라 말하기')).first().tap(); return at;
+    case 'listen': await page.locator('.frame-foot button').filter({ hasNotText: /듣기|멈춤|느리게/ }).or(button(page, '이어 따라 말하기')).first().tap(); return at;
     case 'questions': {
       const answers = { '손님이 주문한 것은 무엇입니까?': 1, '값은 얼마입니까?': 0, '점원이 손님에게 정해 달라고 한 것은 무엇입니까?': 2 };
       const text = await page.locator('.question').textContent();
@@ -44,7 +44,8 @@ export async function step(page, plan = {}) {
       return at;
     }
     case 'lines': await plan.look?.(page); await page.locator('.foot-pair button').last().tap(); return at;
-    case 'shadow': await page.locator('.foot-pair button').last().tap(); return at;
+    case 'shadow': case 'chunk': await page.locator('.foot-pair button').last().tap(); return at;
+    case 'read': await plan.read?.(page); await press(page, '다 읽음'); return at;
     default: return at;
   }
 }
@@ -62,9 +63,11 @@ export async function finishDay(page, plan = {}) {
     const at = await where(page);
     if (at === 'done') return seen;
     const mark = await page.locator('.frame-body').evaluate((el) => (el.dataset.t = String(Math.random())));
+    const shown = await page.locator('.frame-body').innerHTML();
     seen.push(await step(page, plan));
-    // 화면이 바뀌거나, 같은 화면에서 답이 열릴 때까지 기다린다.
-    await page.waitForFunction(([t, was]) => document.querySelector('.frame-body')?.dataset.t !== t || (was === 'front' && document.querySelector('.spoken[data-open]')), [mark, at]);
+    // 화면이 바뀌거나, 같은 화면에서 답이 열리거나(복습), 다음 부분이 나올 때까지(끊어 읽기) 기다린다.
+    await page.waitForFunction(([t, was, old]) => document.querySelector('.frame-body')?.dataset.t !== t || (was === 'front' && document.querySelector('.spoken[data-open]'))
+      || (was === 'chunk' && document.querySelector('.frame-body').innerHTML !== old), [mark, at, shown]);
   }
   throw new Error(`완료에 이르지 못함: ${seen.slice(-5)}`);
 }

@@ -1,5 +1,7 @@
 // 가져올 단어 파일을 읽어 미리 보기의 수를 센다. 여기서는 아무것도 저장하지 않는다.
-import type { Known, Lang, LibFile, LibraryStore, Recognized, UploadPlan, UploadProblem } from '../engine/index.ts';
+import type { Known, Lang, LibEntry, LibFile, LibraryStore, Pack, Recognized, UploadPlan, UploadProblem } from '../engine/index.ts';
+import type { Glyphs } from '../pwa.ts';
+import type { PackReport } from '../store/index.ts';
 import { planUpload, recognize, sumOf } from '../engine/index.ts';
 import { FileError, type FileErrorCode } from '../store/index.ts';
 
@@ -81,3 +83,45 @@ export const PROBLEM: Record<UploadProblem, string> = {
 /** 행이 빠지는 문제. 나머지는 예문만 쓰지 않는다 */
 export const DROPS = new Set<UploadProblem>(['no-lemma', 'no-meaning', 'duplicate-key', 'too-long', 'error-value']);
 export const SHEET_KIND: Record<Recognized['kind'], string> = { word: '단어', phrase: '표현', pattern: '문형', zh: '중국어 단어', skip: '쓰지 않음' };
+
+// ── 대화 묶음 ──────────────────────────────────
+
+type Reported = PackReport & { source?: string };
+/** 결과가 같은 묶음의 모음. 과의 이름(`교재 1권 3과`)은 권까지만 묶고 과의 범위를 적는다 */
+export type PackGroup = { result: PackReport['result']; name: string; lessons: string | null; list: Reported[] };
+
+/** 넣은 묶음이 많으면 하나씩 늘어놓지 않고 출처별로 모은다. 문제가 있는 것은 모으지 않고 앞에 둔다 */
+export function groupPacks(reports: PackReport[], packs: Pack[]): { bad: PackReport[]; groups: PackGroup[] } {
+  const byId = new Map(packs.map((p) => [p.id, p]));
+  const isBad = (r: PackReport) => r.result === 'failed' || r.result === 'older';
+  const groups = new Map<string, PackGroup & { nums: number[] }>();
+  for (const report of reports.filter((r) => !isBad(r))) {
+    const source = byId.get(report.id ?? '')?.source.name;
+    const [, book = source ?? '대화', nth] = /^(.*?)\s*(\d+)과$/.exec(source ?? '') ?? [];
+    const key = `${report.result}|${book}`;
+    const group = groups.get(key) ?? { result: report.result, name: book, lessons: null, list: [], nums: [] };
+    group.list.push({ ...report, source });
+    if (nth) group.nums.push(Number(nth));
+    groups.set(key, group);
+  }
+  return {
+    bad: reports.filter(isBad),
+    groups: [...groups.values()].map(({ nums, ...g }) => ({ ...g, lessons: !nums.length ? null : Math.min(...nums) === Math.max(...nums) ? `${nums[0]}과` : `${Math.min(...nums)}~${Math.max(...nums)}과` })),
+  };
+}
+
+// ── 글꼴 ──────────────────────────────────────
+
+/** 대화를 그리는 데 쓰는 중국어 글자. 줄은 보통 굵기, 제목과 표현은 굵은 글자 */
+export function glyphsOfPacks(packs: Pack[]): Glyphs {
+  const zh = packs.filter((p) => p.lang === 'zh-TW');
+  return {
+    400: zh.flatMap((p) => [p.title, ...(p.speakers ?? []).map((s) => s.name), ...p.lines.map((l) => l.text), ...(p.variants ?? []).map((v) => v.text), ...(p.tryouts ?? []).map((t) => t.model.text)]).join(''),
+    700: zh.flatMap((p) => [p.title, ...(p.speakers ?? []).map((s) => s.name), ...p.items.map((it) => it.lemma)]).join(''),
+  };
+}
+/** 단어 자료: 덱에 나올 수 있는 행의 예문과, 모든 행의 단어 */
+export function glyphsOfEntries(entries: Pick<LibEntry, 'lang' | 'lemma' | 'ex'>[]): Glyphs {
+  const zh = entries.filter((e) => e.lang === 'zh-TW');
+  return { 400: zh.flatMap((e) => e.ex.map((x) => x.text)).join(''), 700: zh.map((e) => e.lemma).join('') };
+}

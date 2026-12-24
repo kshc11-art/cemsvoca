@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Known, LibFile, Table } from '../../src/engine/index.ts';
-import { matchTags } from '../../src/engine/libkeys.ts';
+import { matchTags, tagsOf } from '../../src/engine/libkeys.ts';
 import { checkLibFile, columnName, planUpload, recognize } from '../../src/engine/upload.ts';
 
 const HEAD21 = ['Word', 'POS', 'Meaning1_EN', 'Meaning1_KO', 'Synonyms', 'Antonyms_EN', 'Antonyms_KO', 'L1', 'L2', 'Formality', 'Currency', 'Medium', 'Style_Tags', 'CEFR', 'Frequency', 'Priority', 'TOEFL_Rel', 'Example1', 'Example2', 'Key_Collocation', 'Common_Error'];
@@ -179,6 +179,9 @@ test('정리본 검사: 바른 파일은 통과하고 틀린 파일은 사유가
     ['모르는 토막', (f) => { f.entries[0].tags.push('level:easy'); }],
     ['토막 빠짐', (f) => { f.entries[0].tags = f.entries[0].tags.filter((t: string) => t !== 'cefr!:A1'); }],
     ['모르는 토막', (f) => { f.entries[0].by = {}; }],
+    ['찾지 못함', (f) => { f.entries[0].ex[0].text = 'She bought three pears at the market.'; }],
+    ['찾지 못함', (f) => { f.entries[0].ex[0].at = [3, 300]; }],
+    ['seg', (f) => { Object.assign(f.entries[0].ex[0], { seg: ['An'], read: ['ān'] }); }],
   ];
   for (const [why, mutate] of broken) {
     const f = file();
@@ -187,6 +190,19 @@ test('정리본 검사: 바른 파일은 통과하고 틀린 파일은 사유가
     assert.ok(!r.ok && r.errors.some((e) => e.includes(why)), `${why}: ${r.ok ? '통과함' : r.errors.join(' / ')}`);
   }
   assert.equal(checkLibFile('글자').ok, false);
+  // 활용된 표현은 찾아지고, 찾지 못하는 것은 자리를 주거나 쓰지 않는 예문으로 둔다
+  const with_ = (ex: object) => { const f = file(); f.entries[0]!.ex = [{ ...f.entries[0]!.ex[0]!, ...ex }]; return checkLibFile(f).ok; };
+  assert.equal(with_({ text: 'She peeled and ate it slowly.', at: [18, 20] }), true);
+  assert.equal(with_({ text: '사과', bad: true }), false, 'use:deck 토막이 남아 있으면 거짓이다');
+  const zh = (seg: string[], read: string[]) => {
+    const ex = [{ text: '你帶雨傘了嗎？', seg, read }];
+    const body = { id: 'zh:雨傘:uw1', rev: 1, lang: 'zh-TW' as const, kind: 'word' as const, lemma: '雨傘', key: '雨傘', read: 'yǔsǎn', ko: '우산', attrs: {}, ex };
+    const r = checkLibFile({ format: 'cems-lib-1', lang: 'zh-TW', name: 'x', madeAt: '2027-01-01', attrs: {}, entries: [{ ...body, tags: tagsOf(body) }] });
+    return r.ok ? 'ok' : r.errors.join();
+  };
+  assert.equal(zh(['你', '帶', '雨傘', '了', '嗎', '？'], ['nǐ', 'dài', 'yǔsǎn', 'le', 'ma', '']), 'ok');
+  assert.match(zh(['你', '帶', '雨傘', '了', '嗎'], ['nǐ', 'dài', 'yǔsǎn', 'le', 'ma']), /seg를 이으면/);
+  assert.match(zh(['你', '帶', '雨傘', '了', '嗎', '？'], ['nǐ', 'dài', '', 'le', 'ma', '']), /한자에는 병음/);
 });
 
 test('시트 종류: 기본형 열의 이름이 토막이 되고, 같은 종류의 정리본 행과 같은 덱 조건에 든다', () => {

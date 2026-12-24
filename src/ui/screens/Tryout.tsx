@@ -8,7 +8,7 @@ import { Icon } from '../icons.tsx';
 import { Frame } from '../parts/Frame.tsx';
 import { findRanges, type Mark } from '../parts/pieces.ts';
 import { Results } from '../parts/Results.tsx';
-import { SoundNote } from '../parts/Turns.tsx';
+import { Slow, SoundNote } from '../parts/Turns.tsx';
 import { Words } from '../parts/Words.tsx';
 import { SceneArt } from '../scenes/Scene.tsx';
 import { sound, soundTrouble, useSound } from '../sound.ts';
@@ -25,7 +25,7 @@ export function Tryout({ step, today, onResult, onLeave }: Props) {
   const key = `tryout:${tryout.id}`;
   const now = useSound(key);
   const trouble = soundTrouble(now, langName(pack.lang));
-  const play = () => sound.play(key, model.text, pack.lang);
+  const spoken = [key, model.text, pack.lang] as const;
   const marks: Mark[] = targets.map(({ item }) => ({ key: item.id, ranges: findRanges(model.text, item.lemma), state: 'key' }));
   const first = (days: (number | null)[]) => {
     const known = days.filter((d) => d !== null);
@@ -44,7 +44,7 @@ export function Tryout({ step, today, onResult, onLeave }: Props) {
             { label: '됐음', when: first(targets.map((t) => t.ifOk)) ?? '기록만', onPress: () => onResult('ok') },
           ]}
         />
-      ) : <Button label="답 보기" size="lg" variant="primary" width="100%" onClick={() => { setOpen(true); play(); }} />}
+      ) : <Button label="답 보기" size="lg" variant="primary" width="100%" onClick={() => { setOpen(true); sound.play(...spoken); }} />}
     >
       <div className="board">
         <div className="board-words">
@@ -67,9 +67,9 @@ export function Tryout({ step, today, onResult, onLeave }: Props) {
       <SpokenAnswer isOpen={isOpen}>
         <div className="card-top">
           <Words sentence={{ lang: pack.lang, text: model.text, seg: model.seg, read: model.read }} marks={marks} />
-          <IconButton label="문장 듣기" icon={<Icon name="sound" />} variant="ghost" size="sm" onClick={play} />
+          <IconButton label="문장 듣기" icon={<Icon name="sound" />} variant="ghost" size="sm" onClick={() => sound.play(...spoken)} />
         </div>
-        <p className="ko ko-soft" data-learn>{model.ko}</p>
+        <div className="card-ko"><p className="ko ko-soft" data-learn>{model.ko}</p><Slow onPlay={() => sound.slow(...spoken)} /></div>
       </SpokenAnswer>
       {trouble && <SoundNote>{trouble}</SoundNote>}
     </Frame>

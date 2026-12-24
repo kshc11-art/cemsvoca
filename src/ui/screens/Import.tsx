@@ -4,9 +4,10 @@ import { Button } from '@astryxdesign/core/Button';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import type { Lang } from '../../engine/index.ts';
 import { StoreError } from '../../store/index.ts';
+import { fetchGlyphs, type Glyphs } from '../../pwa.ts';
 import { useApp } from '../app.ts';
 import { num } from '../format.ts';
-import { DROPS, previewOf, PROBLEM, SHEET_KIND, troubleOf, type Opened, type Preview } from '../imports.ts';
+import { DROPS, glyphsOfEntries, previewOf, PROBLEM, SHEET_KIND, troubleOf, type Opened, type Preview } from '../imports.ts';
 import { Fact, Facts } from '../parts/Facts.tsx';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
 
@@ -78,9 +79,29 @@ export function Import({ file, onClose, onPick, onNewDeck }: Props) {
         <Facts>
           <Fact name="자료실" value={num(phase.preview.total)} />
           <Fact name="표현장" value="만난 후 표시" />
+          <GlyphFact needs={() => glyphsOfEntries(phase.preview.kind === 'lib' ? phase.preview.file.entries : phase.preview.plans.flatMap((p) => p.entries))} />
         </Facts>
       )}
     </Frame>
+  );
+}
+
+/** 새 글자의 글꼴을 미리 받는 줄. 중국어 글자가 없으면 나오지 않는다 */
+export function GlyphFact({ needs }: { needs: () => Glyphs }) {
+  const [glyphs] = useState(needs);
+  const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading');
+  const isOn = glyphs[400] !== '' || glyphs[700] !== '';
+  const load = () => {
+    setState('loading');
+    void fetchGlyphs(glyphs).then((missing) => setState(missing ? 'missing' : 'ready'));
+  };
+  useEffect(() => { if (isOn) load(); }, []);
+  if (!isOn) return null;
+  return (
+    <Fact
+      name="중국어 글꼴"
+      value={<span role="status">{state === 'loading' ? '받는 중' : state === 'ready' ? '저장' : <span className="deck-held">통신 없음<Button label="다시 받기" variant="secondary" size="sm" onClick={load} /></span>}</span>}
+    />
   );
 }
 

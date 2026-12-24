@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { builtinPacks } from '../../src/content/index.ts';
-import type { Card, Changes, CheckStep, Clock, DayEvent, DayState, LogEntry, Pack, Snapshot, Step } from '../../src/engine/index.ts';
-import { cardKey, checkOf, dispatch, startDay, stepOf } from '../../src/engine/index.ts';
+import type { Card, Changes, CheckStep, Clock, DayEvent, DayState, Item, LogEntry, Pack, ReadStep, Snapshot, Step } from '../../src/engine/index.ts';
+import { cardKey, checkOf, dispatch, readOf, startDay, stepOf } from '../../src/engine/index.ts';
 import { DAY_MS } from '../../src/engine/day.ts';
 
 // 시험에서만 쓰는 고정 난수(mulberry32)
@@ -35,9 +35,28 @@ export function at(day: number, secs = 0): Clock {
 
 export type World = { s: Snapshot; log: LogEntry[] };
 
+/**
+ * 저장소가 묶음을 넣을 때 하는 일(src/store/packs.ts의 put): 묶음의 항목을 items에도 넣는다(판이 낮지 않으면 덮는다).
+ * 읽을 때 언어는 뗀다(itemOf). 붙여 넣은 글은 이 길로 오지 않는다(Changes.packs는 묶음만 저장한다)
+ */
+export function storedItems(packs: Pack[], before: Item[] = []): Item[] {
+  const items = new Map(before.map((it) => [it.id, it]));
+  for (const p of packs) {
+    for (const it of p.items) {
+      const old = items.get(it.id);
+      if (!old || it.rev >= old.rev) items.set(it.id, structuredClone(it));
+    }
+  }
+  return [...items.values()];
+}
+
+/**
+ * 저장소에서 읽은 것과 같은 모양의 처음 상태(loadSnapshot). 내장 묶음과 가져온 묶음의 항목은 items에도 있다.
+ * tests/store/store.test.ts가 실제 저장소의 것과 칸마다 같은지 본다
+ */
 export function world(packs: Pack[], minutes: 10 | 20 | 30 = 20): World {
   return {
-    s: { packs, variants: [], items: [], cards: [], progress: [], days: [], flags: [], marks: [], settings: { courses: [ZH], minutes, levels: {} } },
+    s: { packs, variants: [], items: storedItems(packs), cards: [], progress: [], days: [], flags: [], marks: [], decks: [], uploads: [], settings: { courses: [ZH], minutes, levels: {} } },
     log: [],
   };
 }
@@ -46,6 +65,16 @@ export function world(packs: Pack[], minutes: 10 | 20 | 30 = 20): World {
 export function save(w: World, ch: Changes): void {
   const s = w.s;
   const cards = new Map(s.cards.map((c) => [cardKey(c), c]));
+  // 복습한 카드(s가 있음)는 그 기억을 이어받는 카드가 같은 변경에 있을 때만 지울 수 있다. 엔진의 guardRemovals와 따로 쓴 검사다
+  for (const k of ch.removedCards) {
+    const old = cards.get(cardKey(k));
+    if (old?.s === undefined) continue;
+    const to = ch.carried?.find((x) => cardKey(x.from) === cardKey(k))?.to;
+    const heir = to && (ch.cards.find((c) => cardKey(c) === cardKey(to)) ?? cards.get(cardKey(to)));
+    if (!heir || heir.s === undefined || heir.reps < old.reps || ch.cards.some((c) => cardKey(c) === cardKey(k))) throw new Error(`복습한 카드를 잃는 변경: ${cardKey(k)}`);
+  }
+  // 기억이 있는 카드를 기억 없는 카드로 덮는 것도 같은 잃음이다
+  for (const c of ch.cards) if (c.s === undefined && cards.get(cardKey(c))?.s !== undefined) throw new Error(`복습한 카드를 빈 카드로 덮는 변경: ${cardKey(c)}`);
   for (const c of ch.cards) cards.set(cardKey(c), c);
   for (const k of ch.removedCards) cards.delete(cardKey(k));
   s.cards = [...cards.values()];
@@ -66,6 +95,10 @@ export function save(w: World, ch: Changes): void {
   };
   s.items = byId(s.items, ch.items);
   s.variants = byId(s.variants, ch.variants);
+  if (ch.removedItems) s.items = s.items.filter((it) => !ch.removedItems!.includes(it.id));
+  if (ch.removedVariants) s.variants = s.variants.filter((v) => !ch.removedVariants!.includes(v.id));
+  if (ch.packs) s.packs = byId(s.packs, structuredClone(ch.packs));
+  if (ch.removedPacks) s.packs = s.packs.filter((p) => !ch.removedPacks!.includes(p.id));
   if (ch.decks) s.decks = byId(s.decks ?? [], ch.decks);
   if (ch.removedDecks) s.decks = (s.decks ?? []).filter((d) => !ch.removedDecks!.includes(d.id));
   if (ch.settings) s.settings = { ...s.settings, ...ch.settings };
@@ -75,17 +108,22 @@ export function save(w: World, ch: Changes): void {
 }
 
 type Bare = DayEvent extends infer E ? (E extends unknown ? Omit<E, 'at'> : never) : never;
+/** 읽기 단계의 학습자: before는 뜻 선택과 뜻 입력, e는 다 읽음이나 다음 */
+export type Reader = (r: ReadStep, d: DayState) => { before?: Bare[]; e: Bare; secs: number };
+/** 아무것도 누르지 않고 분당 150단어로 읽는다 */
+export const plainReader: Reader = (r) => (r.kind === 'chunk' ? { e: { type: 'next' }, secs: 20 } : { e: { type: 'read', activeMs: r.words * 400 }, secs: r.words * 0.4 });
 export type Move = { e: Bare; secs: number; lookups?: { itemId: string; pos?: number }[] };
 export type Learner = (step: Step, d: DayState) => Move;
 
-export type DayRun = { d: DayState; steps: Step[]; refs: string[]; reviewSecsAtLastScreenStart: number };
+export type DayRun = { d: DayState; steps: Step[]; refs: string[]; reviewSecsAtLastScreenStart: number; reads: ReadStep[] };
 
 /** 하루를 처음부터 완료까지: 화면마다 learner가 정한 사건을 보낸다 */
-export function runDay(w: World, day: number, learner: Learner, o: { roundTrip?: boolean; from?: number; check?: (k: CheckStep, d: DayState) => boolean; checkSecs?: number } = {}): DayRun {
+export function runDay(w: World, day: number, learner: Learner, o: { roundTrip?: boolean; from?: number; check?: (k: CheckStep, d: DayState) => boolean; checkSecs?: number; read?: Reader } = {}): DayRun {
   let t = o.from ?? 0;
   let d = startDay(w.s, at(day, t));
   save(w, d.changes);
   const steps: Step[] = [];
+  const reads: ReadStep[] = [];
   const refs: string[] = [];
   let lastStart = 0;
   for (let guard = 0; guard < 2000; guard++) {
@@ -98,9 +136,25 @@ export function runDay(w: World, day: number, learner: Learner, o: { roundTrip?:
       if (o.roundTrip) d = JSON.parse(JSON.stringify(d));
       continue;
     }
+    // 읽기 단계도 Step에 없다: 읽는 사람이 뜻을 선택하고 다 읽음이나 다음을 보낸다
+    const r = readOf(d);
+    if (r) {
+      reads.push(r);
+      const move = (o.read ?? plainReader)(r, d);
+      for (const e of move.before ?? []) {
+        d = dispatch(d, { ...e, at: d.seq } as DayEvent, at(day, t));
+        save(w, d.changes);
+      }
+      t += move.secs;
+      d = dispatch(d, { ...move.e, at: d.seq } as DayEvent, at(day, t));
+      save(w, d.changes);
+      if (o.roundTrip) d = JSON.parse(JSON.stringify(d));
+      continue;
+    }
     const step = stepOf(d);
     steps.push(step);
-    if (step.kind === 'done') return { d, steps, refs, reviewSecsAtLastScreenStart: lastStart };
+    if (d.struck?.length) throw new Error(`복습한 카드를 지우려다 막힘: ${d.struck}`);
+    if (step.kind === 'done') return { d, steps, refs, reviewSecsAtLastScreenStart: lastStart, reads };
     if (step.kind === 'review') {
       refs.push(step.screen.sentence.ref);
       lastStart = d.record.secs.review;

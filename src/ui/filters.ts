@@ -4,7 +4,7 @@ import { attrName, fullName } from './attrs.ts';
 import { courseName, DIR, examName, KIND_NAME, STATUS } from './format.ts';
 
 export type Sort = 'due' | 'recent';
-export type FilterChip = { key: string; label: string; /** 배우는 글자의 이름표(묶음 제목) */ isLearn?: boolean; without: Filter };
+export type FilterChip = { key: string; label: string; /** 배우는 글자의 이름표(대화와 글의 제목) */ isLearn?: boolean; without: Filter };
 
 type ListKey = 'status' | 'kind' | 'dir' | 'course' | 'packs' | 'level' | 'exam';
 
@@ -43,6 +43,7 @@ export function chipsOf(f: Filter, facets: Facets, uploads: Upload[] = []): Filt
     for (const v of values) out.push({ key: `${name}:${v}`, label: v === 'none' ? `${attrName(name, uploads)} 미지정` : fullName(name, v), without: toggleAttr(f, name, v) });
   }
   if (f.sure) out.push({ key: 'sure', label: '확인된 값만', without: tidy({ ...f, sure: false }) });
+  if (f.lost) out.push({ key: 'lost', label: '놓친 표현', without: tidy({ ...f, lost: false }) });
   if (f.star) out.push({ key: 'star', label: '북마크', without: tidy({ ...f, star: false }) });
   if (f.noted) out.push({ key: 'noted', label: '메모', without: tidy({ ...f, noted: false }) });
   if (f.recent) out.push({ key: 'recent', label: f.recent === 'met' ? '만남 7일' : '틀림 7일', without: tidy({ ...f, recent: undefined }) });

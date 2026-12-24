@@ -1,14 +1,14 @@
-import type { Card, Clock, DayCheck, DayRecord, DayState, Deck, Item, Pack, PackProgress, Snapshot, Stage } from './types.ts';
+import type { Card, Clock, DayCheck, DayRecord, DayState, Deck, Item, Mark, Pack, PackProgress, Snapshot, Stage } from './types.ts';
 import {
   BACK_AFTER_DAYS, HELD_REST_DAYS, EST_SAMPLE, EST_SCALE, FORECAST_DAYS, HOLD_CANDIDATES, HOLD_DAYS, HOLD_REVIEW_SHARE, NEW_CARDS_PER_DAY, SHARE,
 } from './constants.ts';
 import { studyDay } from './day.ts';
 import { nextDay } from './memory.ts';
-import { cardKey, courseOf, must, newProgress } from './util.ts';
+import { aliasId, cardKey, courseOf, fromText, guardRemovals, must, newProgress, notedIn } from './util.ts';
 import { buildIndex, hasSentence, usableSentences } from './sentences.ts';
 import { expired, reviewQueue } from './candidates.ts';
 import { buildReview } from './review.ts';
-import { WORDS, deckReviewSecs, isLib, libTally, mergeAliases, paceOf, promote, quotaOf, twinKey, wordsDeck } from './decks.ts';
+import { WORDS, deckOfDay, deckReviewSecs, isLib, libTally, mergeAliases, paceOf, undoMerges, promote, quotaOf, twinKey, wordDecks } from './decks.ts';
 import { isZh } from './libkeys.ts';
 import { selection } from './notebook.ts';
 import { settle, stagesFor } from './lesson.ts';
@@ -22,10 +22,13 @@ export function todayOf(s: Snapshot, c: Clock): number {
   return Math.max(studyDay(c), ...s.days.map((r) => r.day));
 }
 
-/** 하루에 한 과정: 실제로 학습한 날을 기준으로 번갈아(5.3). 이 판의 과정은 대화뿐이다 */
+/** 하루에 쓸 수 있는 묶음: 보류한 것과 초안은 빼되, 사용자가 붙여 넣은 글은 초안이어도 쓴다(번역이 없을 뿐이다) */
+export const usablePack = (p: Pack): boolean => !p.heldOut && (!p.draft || p.source.type === 'pasted');
+
+/** 하루에 한 과정: 실제로 학습한 날을 기준으로 번갈아(5.3). 대화와 읽기가 함께 켜져 있으면 하루씩이다 */
 export function pickCourse(s: Snapshot): string | null {
-  const have = new Set(s.packs.filter((p) => !p.heldOut && !p.draft).map(courseOf));
-  const list = s.settings.courses.filter((c) => c.endsWith('.dialogue') && have.has(c));
+  const have = new Set(s.packs.filter(usablePack).map(courseOf));
+  const list = s.settings.courses.filter((c) => have.has(c));
   if (!list.length) return null;
   const at = s.settings.lastCourse ? list.indexOf(s.settings.lastCourse) : -1;
   return list[(at + 1) % list.length] ?? null;
@@ -36,9 +39,9 @@ export function pickCourse(s: Snapshot): string | null {
  * 덱의 차례는 마지막으로 시작한 날의 덱 다음이다
  */
 export function textChoice(s: Snapshot): { course: string | null; deck?: Deck } {
-  const have = new Set(s.packs.filter((p) => !p.heldOut && !p.draft).map(courseOf));
+  const have = new Set(s.packs.filter(usablePack).map(courseOf));
   const decks = (s.decks ?? [])
-    .filter((d) => d.on && d.kind === 'packs' && d.course !== undefined && d.course.endsWith('.dialogue') && have.has(d.course))
+    .filter((d) => d.on && d.kind === 'packs' && d.course !== undefined && have.has(d.course))
     .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
   if (!decks.length) return { course: pickCourse(s) };
   const last = s.days.filter((r) => r.started && r.deck !== undefined).sort((a, b) => b.day - a.day)[0]?.deck;
@@ -52,7 +55,7 @@ export function unstarted(s: Snapshot, course: string): Pack[] {
   const prog = new Map(s.progress.map((p) => [p.packId, p]));
   const rank = (p: Pack) => (p.source.type === 'pasted' ? -1 : p.level === level ? 0 : p.level < level ? level - p.level : 100 + p.level - level);
   return s.packs
-    .filter((p) => courseOf(p) === course && !p.heldOut && !p.draft && (prog.get(p.id)?.status ?? 'new') === 'new')
+    .filter((p) => courseOf(p) === course && usablePack(p) && (prog.get(p.id)?.status ?? 'new') === 'new')
     .sort((a, b) => rank(a) - rank(b) || (a.order ?? 0) - (b.order ?? 0) || (a.id < b.id ? -1 : 1));
 }
 
@@ -103,31 +106,57 @@ export function startDay(s: Snapshot, c: Clock): DayState {
   const inDeck = (p: Pack) => !choice.deck?.packIds || choice.deck.packIds.includes(p.id);
   const packById = new Map(s.packs.map((p) => [p.id, p]));
   const prog = new Map(s.progress.map((p) => [p.packId, p]));
-  const coursePacks = s.packs.filter((p) => course !== null && courseOf(p) === course && !p.heldOut && !p.draft && inDeck(p));
+  const coursePacks = s.packs.filter((p) => course !== null && courseOf(p) === course && usablePack(p) && inDeck(p));
+  const readingDay = course?.endsWith('.reading') === true;
   const changes = emptyChanges();
 
   // 덱에서 올라온 항목과 같은 말이 시작한 묶음에 있으면 묶음의 항목으로 합친다(5.17)
-  const merged = mergeAliases(s);
-  let known = s.items;
-  let held = s.cards;
-  if (merged.items.length) {
+  // 스스로를 가리키는 항목(잘못된 기록)은 합쳐지지 않은 것으로 바로잡는다
+  const healed = s.items.filter((it) => it.aliasOf !== undefined && it.aliasOf === it.id).map(({ aliasOf: _, ...it }): Item => it);
+  const base = healed.length ? s.items.map((it) => healed.find((x) => x.id === it.id) ?? it) : s.items;
+  if (healed.length) changes.items = [...healed];
+  // 0.3.0이 뜻을 보지 않고 합친 것 가운데 뜻이 다른 것은 푼다
+  const undone = undoMerges(healed.length ? { ...s, items: base } : s, day);
+  const freed = new Map(undone.items.map((it) => [it.id, it]));
+  const items0 = undone.items.length ? base.map((it) => freed.get(it.id) ?? it) : base;
+  if (undone.items.length) changes.items = [...(changes.items ?? []), ...undone.items];
+  changes.cards.push(...undone.cards);
+  const merged = mergeAliases(items0 !== s.items || undone.cards.length ? { ...s, items: items0, cards: [...s.cards, ...undone.cards] } : s);
+  const byStored = new Map(s.cards.map((x) => [cardKey(x), x]));
+  // 복습한 카드를 잃는 합치기는 통째로 하지 않는다(guardRemovals). 시험은 struck이 생기면 실패한다
+  const struck = guardRemovals((k) => byStored.get(k), merged);
+  let known = items0;
+  let held = undone.cards.length ? [...s.cards, ...undone.cards] : s.cards;
+  if (merged.items.length && !struck.length) {
     const replaced = new Map(merged.items.map((it) => [it.id, it]));
-    known = s.items.map((it) => replaced.get(it.id) ?? it);
+    known = items0.map((it) => replaced.get(it.id) ?? it);
     // 옮겨 온 카드가 묶음 쪽의 기억 없는 후보를 갈음할 수 있다: 그 열쇠의 옛 카드도 뺀다
-    const gone = new Set([...merged.removed, ...merged.cards].map(cardKey));
-    held = [...s.cards.filter((x) => !gone.has(cardKey(x))), ...merged.cards];
-    changes.items = merged.items;
+    const gone = new Set([...merged.removedCards, ...merged.cards].map(cardKey));
+    held = [...held.filter((x) => !gone.has(cardKey(x))), ...merged.cards];
+    changes.items = [...(changes.items ?? []), ...merged.items];
     changes.cards.push(...merged.cards);
-    changes.removedCards.push(...merged.removed);
+    changes.removedCards.push(...merged.removedCards);
+    changes.carried = merged.carried;
     changes.marks.push(...merged.marks);
   }
 
   const libIds = new Set(known.filter((it) => isLib(it)).map((it) => it.id));
   const cards: Card[] = [];
+  let fellOut = 0;
   for (const card of held) {
-    // 자료실에서 올라온 낱말의 후보는 사람이 모른다고 한 것이다. 표시가 없던 때의 것도 지우지 않는다
-    if (expired(card, day, s.days) && !libIds.has(card.itemId)) changes.removedCards.push({ itemId: card.itemId, dir: card.dir });
-    else {
+    // 덱에서 온 자료실 낱말의 후보는 사람이 모른다고 한 것이다. 표시가 없던 때의 것도 지우지 않는다.
+    // 글에서 뜻을 찾아봐 생긴 후보는 자료실의 말이어도 다른 찾아본 말과 같이 14학습일 뒤에 빠진다(되돌릴 수 있다)
+    if (expired(card, day, s.days) && (!libIds.has(card.itemId) || fromText(card))) {
+      changes.removedCards.push({ itemId: card.itemId, dir: card.dir });
+      // 빠진 후보는 표현장에서 찾아 되돌릴 수 있게 적어 둔다(5.9)
+      const at = changes.marks.findIndex((m) => m.itemId === card.itemId);
+      const old: Mark = at >= 0 ? changes.marks[at]! : s.marks.find((m) => m.itemId === card.itemId) ?? { itemId: card.itemId, at: c.ms };
+      const lost = { day, dir: card.dir, ...(card.srcRef ? { ref: card.srcRef } : {}) };
+      const next: Mark = { ...old, lost: [...(old.lost ?? []).filter((x) => x.dir !== card.dir), lost] };
+      if (at >= 0) changes.marks[at] = next;
+      else changes.marks.push(next);
+      fellOut++;
+    } else {
       const now = awake(card, day);
       if (now !== card) changes.cards.push(now);
       cards.push(now);
@@ -144,11 +173,14 @@ export function startDay(s: Snapshot, c: Clock): DayState {
   const courseDays = before.filter((r) => r.course === course);
   let streak = 0;
   while (courseDays[streak]?.hold) streak++;
-  const hold = existing ? existing.hold : course !== null && cand0 >= HOLD_CANDIDATES && streak < HOLD_DAYS;
+  // 읽는 날은 후보가 쌓여도 보류하지 않는다(5.18)
+  const hold = existing ? existing.hold : course !== null && !readingDay && cand0 >= HOLD_CANDIDATES && streak < HOLD_DAYS;
 
   const total = s.settings.minutes * 60;
   // 낱말 덱이 켜진 날의 배분(5.17): 낱말 덱만 70, 글·대화와 함께 60
-  const words = wordsDeck(s);
+  const words = existing ? (existing.words === undefined ? undefined : wordDecks(s).find((x) => x.id === existing.words)) : deckOfDay(s, course);
+  // 켜진 다른 언어의 낱말 덱에서 온 후보는 그 덱의 날에 낸다
+  const otherZh = words?.query ? wordDecks(s).filter((x) => x.id !== words.id).map((x) => isZh(x.query!.lang)) : [];
   const share = words ? (course === null ? WORDS.reviewAlone : WORDS.reviewWithText) : SHARE.review;
   const cap = total * (hold ? Math.max(HOLD_REVIEW_SHARE, share) : share);
   const scale = estScale(before);
@@ -159,7 +191,8 @@ export function startDay(s: Snapshot, c: Clock): DayState {
   for (const p of s.packs) for (const it of p.items) allItems[it.id] ??= it;
   const started = startedPacks(s);
   const index = buildIndex(s.packs, s.variants, started, s.flags, known);
-  const lib = (card: Card) => isLib(allItems[card.itemId]);
+  // 덱의 카드: 자료실의 말 가운데 덱의 낱말 확인이나 '복습에 넣기'로 온 것. 글에서 찾아본 자료실의 말은 다른 찾아본 말과 같은 줄에 선다
+  const lib = (card: Card) => isLib(allItems[card.itemId]) && !fromText(card);
   let check: DayCheck | undefined;
   let queue: Card[] | undefined;
   const filters = (s.decks ?? []).filter((x) => x.on && x.kind === 'filter' && x.filter);
@@ -172,7 +205,7 @@ export function startDay(s: Snapshot, c: Clock): DayState {
       own = (card) => lib(card) && isZh(allItems[card.itemId]!.lang ?? 'en') === isZh(lang);
       // 열쇠, 읽기, 뜻이 같은 행은 한 번만 묻는다(5.17). 이미 만난 낱말의 쌍둥이는 그 낱말로 합쳐 만난 것으로 한다
       const metTwin = new Map<string, string>();
-      for (const it of known) if (isLib(it) && it.lang) metTwin.set(twinKey(it), it.aliasOf ?? it.id);
+      for (const it of known) if (isLib(it) && it.lang) metTwin.set(twinKey(it), aliasId(it) ?? it.id);
       const feed: DayCheck['feed'] = [];
       const twins: NonNullable<DayCheck['twins']> = {};
       const firstOf = new Map<string, string>();
@@ -199,11 +232,12 @@ export function startDay(s: Snapshot, c: Clock): DayState {
       const limit = 2 * Math.max(1, Math.min(quota, Math.floor(paceOf(s.days, words.id, day, reviewSecs))));
       if (!existing?.checkDone) check = {
         deck: { id: words.id, name: words.name, dir: words.dir }, lang, src: (s.uploads ?? []).find((u) => u.id === feed[0]?.upload)?.name ?? words.name,
-        feed, at: 0, quota, pending: t.waiting, limit, budget: total * (course === null ? WORDS.checkAlone : WORDS.checkWithText), secs: 0,
+        feed, at: 0, quota, pending: cards.filter((x) => x.status === 'candidate' && own(x) && hasSentence(x, index)).length, limit, budget: total * (course === null ? WORDS.checkAlone : WORDS.checkWithText), secs: 0,
         ...(Object.keys(twins).length ? { twins } : {}),
       };
     }
-    queue = reviewQueue(cards, allItems, day, { own, ahead: (card) => card.pinned === true || lib(card), quota: Math.max(0, quota - (existing?.deckNew ?? 0)), focus });
+    const wait = (card: Card) => lib(card) && !own(card) && otherZh.includes(isZh(allItems[card.itemId]!.lang ?? 'en'));
+    queue = reviewQueue(cards, allItems, day, { own, ahead: (card) => card.pinned === true || lib(card), quota: Math.max(0, quota - (existing?.deckNew ?? 0)), focus, wait });
   }
   const screens = buildReview({
     cards, items: allItems, index, today: day, cap: Math.max(0, cap - (existing?.secs.review ?? 0)), scale,
@@ -229,7 +263,23 @@ export function startDay(s: Snapshot, c: Clock): DayState {
   };
   const lastOf = (p: Pack) => Math.max(prog.get(p.id)?.endedDay ?? 0, prog.get(p.id)?.heardDay ?? 0);
   let own: Stage[] = [];
-  if (active) {
+  if (readingDay) {
+    // 읽는 날(5.18): 읽던 글, 그리고 다시 읽기. 새 글은 복습 후에 시작한다(tryStartPack)
+    if (active) {
+      use(active);
+      own = stagesFor(active, progress[active.id]!);
+      stages.push(...own);
+    }
+    const before = ended.filter((p) => (prog.get(p.id)!.endedDay ?? 0) < day && prog.get(p.id)!.heardDay !== day);
+    // 직전에 읽은 글과 세 번 전의 글. 읽을 글이 없는 날은 가장 오래전에 읽은 글 하나
+    const again = active || waiting.length ? [before.at(-1), before.at(-3)] : [[...before].sort((a, b) => lastOf(a) - lastOf(b) || (a.id < b.id ? -1 : 1))[0]];
+    for (const p of again) {
+      if (!p) continue;
+      use(p);
+      stages.push({ sec: 'tryout', kind: 'again', pack: p.id });
+    }
+    own = [];
+  } else if (active) {
     const p = use(active);
     // 첫날 하지 못한 역할 말하기는 넘기고 다음 학습일의 단계로 간다
     if (p.step === 'R2' && !p.short) p.step = 'D4';
@@ -296,12 +346,16 @@ export function startDay(s: Snapshot, c: Clock): DayState {
     stages, stageAt: -1, doneStages: [], extra: false, pos: 0,
     nextPack: nextPack?.id ?? null, packLeft: waiting.length, cand0, holdOver: streak >= HOLD_DAYS,
     packs, items, cards: working, noSentence, sole, progress,
-    met: Object.keys(items).filter((id) => metAll.has(id)), looked: [], touched: [], doneLabels: [],
+    met: Object.keys(items).filter((id) => metAll.has(id)), looked: [], touched: [], doneLabels: [], noted: notedIn(s.marks),
     tally: { known: 0, missed: 0, added: 0, ok: 0, other: 0, stuck: 0 },
     others, logBase: c.ms, logN: 0,
     record: structuredClone(record), changes,
   };
   if (check) d.check = check;
+  if (fellOut) d.fellOut = fellOut;
+  if (struck.length) d.struck = struck;
+  const outside = cards.filter((x) => !working[cardKey(x)]).map(cardKey);
+  if (outside.length) d.elsewhere = outside;
   if (words && course !== null) d.textPart = WORDS.textPart;
   settle(d);
   d.changes.day = d.record;

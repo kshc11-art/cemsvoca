@@ -5,7 +5,7 @@ import { langName } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { Frame } from '../parts/Frame.tsx';
 import { Recorder } from '../parts/Recorder.tsx';
-import { BlankTurn, SoundNote, Turns } from '../parts/Turns.tsx';
+import { BlankTurn, Slow, SoundNote, Turns } from '../parts/Turns.tsx';
 import { sound, soundTrouble, useSound } from '../sound.ts';
 import { StepTop } from './StepTop.tsx';
 
@@ -31,7 +31,7 @@ export function Listen({ pack, kind, next, replays = Infinity, onNext, onLeave }
   const left = 1 + replays - now.spent;
   const name = now.playing ? '멈춤' : !isHeard ? '듣기' : now.spent > 0 && left > 0 && left < Infinity ? `다시 듣기 ${left}회` : '다시 듣기';
   const trouble = soundTrouble(now, langName(pack.lang));
-  const play = () => sound.toggle(key, pack.lines.map((l) => l.text), pack.lang, kind === 'shadow' ? { gapMs: SHADOW_GAP_MS } : {});
+  const what = [key, pack.lines.map((l) => l.text), pack.lang, kind === 'shadow' ? { gapMs: SHADOW_GAP_MS } : {}] as const;
   const stateOf = (i: number) => (now.line === i ? 'now' : isOver || i < now.read ? 'heard' : 'wait');
 
   return (
@@ -39,13 +39,16 @@ export function Listen({ pack, kind, next, replays = Infinity, onNext, onLeave }
       step={kind} className="frame-listen" top={<StepTop pack={pack} name={NAME[kind]} onLeave={onLeave} />}
       foot={
         <div className="foot-stack">
-          <Button label={name} icon={<Icon name={now.playing ? 'stop' : isHeard ? 'replay' : 'play'} size={20} />} size="lg" variant={isHeard ? 'ghost' : 'primary'} width="100%" isDisabled={!now.playing && left <= 0} onClick={play} />
+          <div className="foot-pair" data-end>
+            <Button label={name} icon={<Icon name={now.playing ? 'stop' : isHeard ? 'replay' : 'play'} size={20} />} size="lg" variant={isHeard ? 'ghost' : 'primary'} width="100%" isDisabled={!now.playing && left <= 0} onClick={() => sound.toggle(...what)} />
+            <Slow size="lg" isDisabled={left - (now.playing && now.read > 0 ? 1 : 0) <= 0} onPlay={() => sound.slow(...what)} />
+          </div>
           <Button label={next} size="lg" variant={isHeard ? 'primary' : 'ghost'} width="100%" onClick={onNext} />
         </div>
       }
     >
       <Turns label="대화">
-        {pack.lines.map((line, i) => <BlankTurn key={line.id} pack={pack} line={line} state={stateOf(i)} />)}
+        {pack.lines.map((line, i) => <BlankTurn key={line.id} pack={pack} line={line} state={stateOf(i)} rate={now.rate} />)}
       </Turns>
       {trouble && <SoundNote>{trouble}</SoundNote>}
       {kind === 'shadow' && <Recorder maxMs={WHOLE_MS} />}
