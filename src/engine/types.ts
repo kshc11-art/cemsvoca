@@ -212,6 +212,8 @@ export type DayRecord = {
   checked?: number;
   /** 그날의 낱말 확인을 마침(멈출 조건에 닿았거나 덱을 끔). 다시 시작해도 확인을 내지 않는다 */
   checkDone?: boolean;
+  /** 0.9.0: 그날 마친 부분. 하나라도 있으면 학습한 날이다. done은 [오늘 시작]을 끝까지 한 날, 복습한 날은 parts에 'review' */
+  parts?: PartId[];
 };
 
 export type CheckRecord = {
@@ -247,6 +249,11 @@ export type Settings = {
   feed?: FeedState;
   /** 모르는 말의 목록(0.7.0): 손으로 넣었지만 어디에서도 뜻을 찾지 못해 바깥 AI에 물을 말. 항목도 카드도 아니다. off: 글에서 표시만 한 단어를 물을 목록에서 뺀 것(글의 표시는 남는다) */
   asked?: { lang: Lang; word: string; off?: true }[];
+  /** 0.9.0 내 조합: [오늘 시작]이 할 부분(평일, 주말). 없으면 모두. 순서는 언제나 복습, 새 단어, 대화나 글 */
+  mix?: { weekday: PartId[]; weekend: PartId[] };
+  /** 새 단어에서 낼 구분(언어마다. 없으면 모두)과, 연습이 마지막에 쓴 대상·종류·양 */
+  groups?: Partial<Record<Lang, Group[]>>;
+  practice?: { kind: 'recall' | 'flash' | Drill['kind']; select: Select; size: Round; dir?: FlashDir };
   /** 쓰지 않는다: 열쇠는 설정이 아니라 제 줄에 있다. 이 칸이 든 옛 모양이 와도 읽는 쪽이 뗀다 */
   secrets?: Secrets;
 };
@@ -303,4 +310,4 @@ export type * from './fixTypes.ts';
 export type * from './studyTypes.ts';
 import type { FeedState, Secrets } from './feedTypes.ts';
 import type { Fix, LineFix } from './fixTypes.ts';
-import type { DrillLog } from './studyTypes.ts';
+import type { Drill, DrillLog, FlashDir, Group, PartId, Round, Select } from './studyTypes.ts';

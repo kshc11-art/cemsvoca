@@ -2,7 +2,7 @@
 import type { Card, CardKey, DayRecord, Dir, Flag, Give, Item, Lang, LogEntry, Mark, Pack, PackProgress, Secs, Settings, Span, Tryout, Variant } from './types.ts';
 import type { Deck, DeckStatus, LibEntry, Upload } from './libraryTypes.ts';
 import type { Act, Sense } from './readingTypes.ts';
-import type { DayTones, LineFix } from './types.ts';
+import type { DayParts, DayTones, LineFix, PartId } from './types.ts';
 
 // ── 엔진 창구 ────────────────────────────────────────────
 
@@ -111,8 +111,8 @@ export type DayEvent = { at: number } & (
   /** 잘못 연 뜻을 되돌림(대화의 줄 보기와 복습 화면에서 연 것. 읽는 글은 unpick이 함께 한다). 그날, 그 뒤에 다른 판정이 없을 때만 */
   | { type: 'undo'; itemId: string; dir: Dir }
   | { type: 'read'; activeMs: number; upTo?: number }
-  | { type: 'stop' }
-  | { type: 'more' }
+  | { type: 'stop' } | { type: 'more' }
+  | { type: 'leave' } | { type: 'switch'; to: PartId } | { type: 'all' } // 0.9.0: leave 지금 부분을 그 자리에 두고 홈으로. switch 다른 부분으로(다른 것 하기). all 남은 부분을 차례로([오늘 시작])
 );
 
 export type DaySummary = {
@@ -276,8 +276,8 @@ export type DayState = {
   /** 0.4.0의 하루가 남긴 것(오늘 올라온 자료실의 행과 그 예문). 지금은 undo의 items와 variants에 적는다. 그 하루를 이어 하다 거둘 때만 읽는다 */
   raised?: Record<string, string[]>;
   tones?: DayTones; /* 그날 대화의 단어 셋까지의 성조(0.8.0). 완료 화면 앞에 묻는다 */ had?: string[]; // 하루를 시작할 때 있던 묶음과 글의 ID: 밖의 변경에 실려 온 글이 새 글인지는 이것으로 안다(하루가 싣지 않았다는 것으로 알지 않는다)
-  /** 북마크나 메모를 남긴 항목. 뜻을 거두어도 항목은 지우지 않는다 */
-  noted?: string[];
+  /** noted: 북마크나 메모를 남긴 항목(뜻을 거두어도 지우지 않는다). parts: 0.9.0의 부분. 없으면 옛 하루(차례로 모두) */
+  noted?: string[]; parts?: DayParts;
   /** 복습 후 남은 시간 가운데 글·대화의 몫. 없으면 2/3 */
   textPart?: number;
 };
