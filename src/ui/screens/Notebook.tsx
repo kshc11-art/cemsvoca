@@ -7,7 +7,7 @@ import { Spinner } from '@astryxdesign/core/Spinner';
 import { useAnnounce } from '@astryxdesign/core/hooks';
 import type { DictEntry, Filter, LibEntry, Row, WordHit, WordLine } from '../../engine/index.ts';
 import { askLater, findWords, libKey, notebook, parseWords, peekItem, restoreLost, resumeItem, takeWord, unknownWords } from '../../engine/index.ts';
-import { isUnderway, todayIn, useApp, useAppState } from '../app.ts';
+import { isDrill, isUnderway, todayIn, useApp, useAppState } from '../app.ts';
 import { itemLang, langTag, titleTag, whenOf } from '../format.ts';
 import { chipsOf, isPlain, sameFilter, tidy, type Sort } from '../filters.ts';
 import { Icon } from '../icons.tsx';
@@ -123,7 +123,7 @@ export function Notebook() {
 
   const foot = counts.all === 0 ? null
     : isGoing ? <Button label="오늘 학습 이어 하기" size="lg" variant="primary" width="100%" onClick={() => app.openDay()} />
-      : practice ? <Button label={`연습 이어 하기 ${practice.at + 1} / ${practice.limit}`} size="lg" variant="primary" width="100%" onClick={() => app.openPractice()} />
+      : practice ? <Button label={`연습 이어 하기 ${practice.at + 1} / ${isDrill(practice) ? practice.drills.length : practice.limit}`} size="lg" variant="primary" width="100%" onClick={() => app.openPractice()} />
         : isLostView ? <Button label={`모두 되돌리기 ${rows.length}`} size="lg" variant="primary" width="100%" onClick={() => restore(typed ? rows.map((r) => r.item.id) : undefined)} />
         : askable ? <Button label={`연습 ${askable}`} size="lg" variant="primary" width="100%" onClick={() => setSheet('practice')} />
           : null;

@@ -1,12 +1,12 @@
 // 화면이 읽는 상태와 사건. 규칙은 엔진, 저장은 store가 맡고 여기서는 둘을 잇기만 한다.
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import type {
-  Changes, CheckStep, Clock, DayEvent, DayState, Deck, DictStore, Filter, FixRow, LibEntry, LibFile, LogEntry, Lookup, Pack, PracticeEvent, PracticeState, ReadStep, ReviewScreen, Settings, Snapshot, Step,
+  Changes, CheckStep, Clock, DayEvent, DayState, Deck, DictStore, Drill, DrillAnswer, DrillState, Filter, FixRow, LibEntry, LibFile, LogEntry, Lookup, Pack, PracticeEvent, PracticeState, ReadStep, ReviewScreen, Settings, Snapshot, Step,
   UploadPlan, WordLine,
 } from '../engine/index.ts';
 import {
-  addToReview, applyFound, applyToDay, applyToPractice, checkOf, dispatch, findInText, fixItem, fixLine, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, readOf,
-  readSplit, removeText, resumeItem, startDay, startPractice, stepOf, studyDay, unfix, unflag, wordDecks, wordKeys,
+  addToReview, answerDrill, applyFound, applyToDay, applyToPractice, backDrill, checkOf, dispatch, drillOf, findInText, fixItem, fixLine, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, readOf,
+  readSplit, removeText, resumeItem, startDay, startDrill, startPractice, stepOf, studyDay, unfix, unflag, wordDecks, wordKeys,
 } from '../engine/index.ts';
 import { requestPersistence } from '../device/index.ts';
 import type { ImportResult, RestoreResult, StoreErrorCode } from '../store/index.ts';
@@ -37,7 +37,8 @@ export type AppState = {
   /** 최근 7일의 기록 */
   recent: LogEntry[];
   day: DayState | null;
-  practice: PracticeState | null;
+  /** 표현장의 연습: 스스로 판정하는 것(kind 'recall')이나 채점하는 것 */
+  practice: PracticeState | DrillState | null;
   /** 자료 바로 받기 */
   receive: ReceiveState;
   /** 저장소의 것이 통째로 바뀌었는데(다른 창의 저장, 복원) 화면은 아직 옛 자료다. 그동안의 누름은 옛 자료로 계산한 것이라 받지 않는다 */
@@ -121,9 +122,12 @@ export function partnerLines(step: Extract<Step, { kind: 'role' }>) {
 function stopped(day: DayState, c: Clock): DayState | null {
   try { return dispatch(day, { type: 'stop', at: day.seq }, c); } catch { return null; }
 }
+export const isDrill = (p: PracticeState | DrillState): p is DrillState => p.kind !== 'recall';
+/** 채점하는 연습의 소리의 이름. 문제가 바뀌어도 같다: 맞힌 단어와 다음 문제의 소리가 한 재생에 이어진다 */
+export const DRILL_SOUND = 'drill';
 /** 마친 연습. 손상된 연습도 더 할 것이 없다 */
-function isPracticeOver(practice: PracticeState): boolean {
-  try { return practiceStep(practice).kind === 'done'; } catch { return true; }
+function isPracticeOver(practice: PracticeState | DrillState): boolean {
+  try { return isDrill(practice) ? drillOf(practice) === null : practiceStep(practice).kind === 'done'; } catch { return true; }
 }
 
 export function createApp(store: Store) {
@@ -241,7 +245,7 @@ export function createApp(store: Store) {
   }
 
   /** 엔진이 돌려준 변경 하나를 화면과 저장소에 함께 넣는다 */
-  function commit(changes: Changes, running: { day?: DayState | null; practice?: PracticeState | null } = {}): void {
+  function commit(changes: Changes, running: { day?: DayState | null; practice?: PracticeState | DrillState | null } = {}): void {
     if (state.isOutdated) return;
     turn++;
     if (changes !== NO_CHANGES) feedDay = null;
@@ -503,16 +507,29 @@ export function createApp(store: Store) {
       if (leaveOldDay()) return null;
       touchedAt = Date.now();
       const { practice, day } = state;
-      if (!practice) return null;
+      if (!practice || isDrill(practice)) return null;
       const next = practiceDispatch(practice, { ...e, at } as PracticeEvent, clock());
       if (next === practice) return practice;
       const changes = next.changes;
       // 마친 하루에도 넣어 두어야 '더 하기'가 옛 카드와 옛 기록으로 덮지 않는다.
       commit(changes, { practice: next, ...(day && { day: applyToDay(day, changes) }) });
-      if (state.practice !== next) return state.practice;
+      if (state.practice !== next) return null;
       playPractice(next);
       return next;
     },
+    /** 채점하는 연습(0.8.0). 만들 문제가 없으면 false */
+    startDrill(filter: Filter, kind: Drill['kind']): boolean {
+      if (state.isOutdated) return false;
+      const practice = startDrill(state.snapshot, state.recent, filter, kind, clock());
+      if (!practice) return false;
+      commit(practice.changes, { practice });
+      this.openPractice();
+      return true;
+    },
+    /** at: 누른 화면의 seq. 같은 화면을 두 번 눌러도 한 번만 받는다 */
+    answerDrill(at: number, answer: DrillAnswer): void { moveDrill((p) => (p.seq === at ? answerDrill(p, answer, clock()) : p)); },
+    /** 잘못 누름: 다음 답을 하기 전까지 마지막 답을 거둔다 */
+    backDrill(): void { moveDrill((p) => backDrill(p, clock())); },
     closePractice(): void {
       commit(NO_CHANGES, { practice: null });
       show('notebook');
@@ -547,8 +564,22 @@ export function createApp(store: Store) {
     itemLog: async (itemId: string) => (await Promise.all(idsOf(state.snapshot, itemId).map((id) => store.itemLog(id)))).flat(),
   };
 
-  function playPractice(practice: PracticeState): void {
+  function moveDrill(make: (p: DrillState) => DrillState): void {
+    if (leaveOldDay()) return;
+    touchedAt = Date.now();
+    const { practice, day } = state;
+    if (!practice || !isDrill(practice)) return;
+    const next = make(practice);
+    if (next !== practice) commit(next.changes, { practice: next, ...(day && { day: applyToDay(day, next.changes) }) });
+  }
+
+  function playPractice(practice: PracticeState | DrillState): void {
     sound.reset();
+    if (isDrill(practice)) {
+      const drill = drillOf(practice);
+      if (drill?.kind === 'tone' && drill.mode === 'hear') sound.play(DRILL_SOUND, drill.word, 'zh-TW');
+      return;
+    }
     const step = practiceStep(practice);
     const first = step.kind === 'review' ? screenSound(step.screen) : null;
     if (first) sound.play(first.key, first.lines, first.lang);

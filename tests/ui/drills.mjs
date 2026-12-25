@@ -1,0 +1,314 @@
+// 채점하는 연습: 성조, 문장 순서, 빈칸, 대화를 한 날의 끝의 성조. 맞히면 저절로 넘어가고 틀리면 멈춘다. 단어와 문장은 이 시험을 위해 지은 것이다.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { audit, copyFaults } from './lib/audit.mjs';
+import { LIMIT, reopen, use } from './lib/day.mjs';
+import { overflowX, rowsIn, setTextSize } from './lib/harness.mjs';
+import { finishDay, firstRun, press, settled } from './lib/learner.mjs';
+import { begin, chinese, english } from './lib/library.mjs';
+import { notebook, sheet, sheetGone } from './lib/notebook.mjs';
+import { ARTICLE, addText, onlyReading, readTo, tapWord } from './lib/reading.mjs';
+import { history, restore } from './lib/seed.mjs';
+
+const kit = use();
+const practice = async (page) => (await rowsIn(page, 'running')).find((r) => r.name === 'practice')?.state ?? null;
+const drillAt = async (page) => { await page.waitForTimeout(40); const p = await practice(page); return p.drills[p.at]; };
+const count = (page) => page.locator('.topbar .count').textContent();
+const at = (page, n, of) => page.locator('.topbar .count', { hasText: new RegExp(`^${n} / ${of}$`) }).waitFor();
+const TONES = ['1성', '2성', '3성', '4성', '경성'];
+const tap = async (page, tones) => { for (const t of tones) await page.locator('.tone-keys').getByRole('button', { name: TONES[t - 1], exact: true }).tap(); };
+const wrongOf = (tones) => tones.map((t) => (t % 4) + 1);
+const kind = (page, name) => sheet(page).getByRole('radio', { name: new RegExp(`^${name}`) });
+const said = (page) => page.evaluate(() => window.__said);
+
+/** 표현장의 연습에서 종류를 정해 시작 */
+async function start(page, name) {
+  await page.getByRole('button', { name: /^연습 / }).tap();
+  await kind(page, name).tap();
+  await sheet(page).getByRole('button', { name: '시작' }).tap();
+  await sheetGone(page);
+  await settled(page);
+}
+/** 며칠을 한 사람의 표현장 */
+async function learned(phone) {
+  const page = await phone.open();
+  await restore(page, await history({ days: 3 }));
+  await settled(page);
+  await notebook(page);
+  return page;
+}
+
+test('성조: 보고 누른다. 맞히면 소리를 내고 저절로 다음 문제로, 틀리면 맞는 성조를 보이며 멈춘다. 잘못 누른 답은 거둔다', { timeout: 90_000 }, async () => {
+  const phone = await kit.phone();
+  let page = await learned(phone);
+  await start(page, '성조');
+  const { drills } = await practice(page);
+  const total = drills.length;
+  const i = drills.findIndex((d, k) => d.mode === 'see' && drills[k + 1]?.mode === 'see');
+  assert.ok(i >= 0, drills.map((d) => d.mode).join());
+  for (let k = 0; k < i; k++) { await at(page, k + 1, total); await settled(page); await tap(page, drills[k].tones); }
+  await at(page, i + 1, total);
+  await settled(page);
+  // 답은 하기 전에 화면 어디에도 없다
+  await page.locator('.tone-word', { hasText: drills[i].word }).waitFor();
+  assert.ok(!(await page.locator('.frame').innerText()).includes(drills[i].read));
+  await tap(page, drills[i].tones);
+  await at(page, i + 2, total);
+  assert.ok((await said(page)).includes(drills[i].word), '맞힌 단어의 소리');
+  // 틀리면 멈추고, 그 자리에서 맞는 읽기와 소리가 나온다
+  const drill = drills[i + 1];
+  const own = async () => (await rowsIn(page, 'cards')).filter((c) => c.itemId === drill.itemId && c.dir === 'produce');
+  const before = await own();
+  await settled(page);
+  await tap(page, wrongOf(drill.tones));
+  await page.locator('.tone-said b', { hasText: drill.read }).waitFor();
+  assert.equal((await said(page)).at(-1), drill.word);
+  await page.waitForTimeout(1500);
+  assert.equal(await count(page), `${i + 2} / ${total}`, '틀린 화면은 저절로 넘어가지 않는다');
+  await settled(page);
+  await press(page, '잘못 누름');
+  await page.waitForTimeout(100);
+  assert.equal((await practice(page)).results.length, i + 1, '거둔 답은 세지 않는다');
+  assert.deepEqual(await own(), before, '말하기에 적은 것도 거둔다');
+  await settled(page);
+  await tap(page, drill.tones);
+  await at(page, i + 3, total);
+  // 저절로 넘어간 뒤에도 다음 답을 하기 전까지 거둘 수 있다
+  await settled(page);
+  await press(page, '앞 문제 다시');
+  await at(page, i + 2, total);
+  await settled(page);
+  assert.equal(await page.getByRole('button', { name: '앞 문제 다시' }).count(), 0, '하나까지만');
+  // 하던 자리에서 이어 한다
+  page = await reopen(phone, page);
+  await settled(page);
+  await notebook(page);
+  await press(page, `연습 이어 하기 ${i + 2} / ${total}`);
+  for (let k = i + 1; k < total; k++) { await at(page, k + 1, total); await settled(page); await tap(page, drills[k].tones); }
+  await page.getByRole('heading', { name: '연습 완료' }).waitFor();
+  assert.match(await page.locator('.receipt').innerText(), new RegExp(`맞힌 성조\\s+${total} / ${total}`));
+  await press(page, '닫기');
+  await page.getByRole('button', { name: /^연습 \d+$/ }).waitFor();
+});
+
+test('듣는 성조: 글자와 병음을 보이지 않고, 다음 문제의 소리는 답을 누른 그 재생에 이어진다', LIMIT, async () => {
+  const phone = await kit.phone({ voiceMs: 200 });
+  const page = await phone.open();
+  await begin(page, chinese());
+  await notebook(page);
+  for (const word of ['雨傘', '蛋糕', '散步']) {
+    await page.getByRole('searchbox').fill(word);
+    await press(page, `${word} 넣기`);
+  }
+  await page.getByRole('searchbox').fill('');
+  await start(page, '성조');
+  const { drills } = await practice(page);
+  assert.deepEqual(drills.map((d) => d.mode), ['hear', 'hear', 'hear']);
+  await page.waitForFunction((w) => window.__said.at(-1) === w, drills[0].word);
+  const text = await page.locator('.frame').innerText();
+  for (const hidden of [drills[0].word, ...drills[0].syllables, drills[0].ko]) assert.ok(!text.includes(hidden), hidden);
+  const labels = await page.locator('.frame [aria-label]').evaluateAll((list) => list.map((x) => x.getAttribute('aria-label')));
+  for (const hidden of [drills[0].word, ...drills[0].syllables]) assert.ok(!labels.some((x) => x.includes(hidden)), `이름표: ${hidden}`);
+  const calls = await page.evaluate(() => window.__calls.length);
+  await tap(page, drills[0].tones);
+  await page.locator('.tone-word', { hasText: drills[0].word }).waitFor();
+  await at(page, 2, 3);
+  assert.deepEqual((await said(page)).slice(-2), [drills[0].word, drills[1].word]);
+  const later = (await page.evaluate((n) => window.__calls.slice(n), calls)).filter(([what]) => what === 'speak');
+  assert.equal(later[0][1], 'click', '소리는 누른 순간에 시작한다');
+  // 틀리면 들은 단어의 글자와 읽기가 나온다. 듣고 틀린 것은 카드에 적지 않는다
+  await settled(page);
+  const cards = await rowsIn(page, 'cards');
+  await tap(page, wrongOf(drills[1].tones));
+  await page.locator('.tone-said b', { hasText: drills[1].read }).waitFor();
+  assert.deepEqual(await rowsIn(page, 'cards'), cards);
+  await settled(page);
+  await press(page, '다음');
+  await page.waitForFunction((w) => window.__said.at(-1) === w, drills[2].word);
+});
+
+test('문장 순서: 조각을 놓고 맞춰 본다. 순서가 달라도 틀렸다고 하지 않고 두 문장을 나란히 보인다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await learned(phone);
+  await start(page, '문장 순서');
+  const drill = await drillAt(page);
+  const piece = (text) => page.locator('.order-bank .order-piece:not([disabled])').filter({ hasText: text }).first();
+  const check = page.getByRole('button', { name: '맞춰 보기' });
+  assert.equal(await check.getAttribute('aria-disabled'), 'true');
+  const other = [...drill.right.slice(1), drill.right[0]];
+  for (const x of other) await piece(x).tap();
+  await check.tap();
+  await page.getByText('순서가 다름 · 둘 다 맞을 수 있음').waitFor();
+  const texts = (await page.locator('.order-both p[lang]').allTextContents()).map((t) => t.replace(/\s/g, ''));
+  assert.deepEqual(texts, [other.join(''), drill.right.join('')].map((t) => t.replace(/\s/g, '')));
+  assert.doesNotMatch(await page.locator('.frame').innerText(), /틀림/);
+  await settled(page);
+  await press(page, '다시 놓기');
+  await settled(page);
+  assert.equal(await page.locator('.order-tray .order-piece').count(), drill.pieces.length, '놓던 것에서 고친다');
+  for (let i = 0; i < drill.pieces.length; i++) await page.locator('.order-tray .order-piece').first().tap();
+  for (const x of drill.right) await piece(x).tap();
+  await check.tap();
+  await page.getByText('원래 문장과 같음').waitFor();
+  await page.locator('.topbar .count', { hasText: /^2 / }).waitFor();
+});
+
+test('빈칸과 영어의 긴 문장: 읽은 글의 표현을 쳐 넣고, 덩어리를 차례로 놓는다. 글이 없을 때는 무엇을 하면 생기는지 알린다', { timeout: 90_000 }, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await begin(page, english());
+  await notebook(page);
+  await page.getByRole('searchbox').fill('ladder');
+  await press(page, 'ladder 넣기');
+  await page.getByRole('searchbox').fill('');
+  await page.getByRole('button', { name: /^연습 / }).tap();
+  assert.ok(await kind(page, '빈칸').isDisabled());
+  await sheet(page).getByText('글에서 표현을 찾아보면').waitFor();
+  await sheet(page).getByRole('button', { name: '닫기' }).tap();
+  await sheetGone(page);
+  await press(page, '홈으로');
+  await settled(page);
+  await addText(page, ARTICLE);
+  await onlyReading(page);
+  await press(page, '오늘 시작');
+  await settled(page);
+  await tapWord(page, 'gave');
+  await page.locator('.slip').getByRole('button', { name: /포기하다/ }).tap();
+  await readTo(page, 'done');
+  await press(page, '닫기');
+  await settled(page);
+  await notebook(page);
+  await start(page, '빈칸');
+  const box = page.getByLabel('답', { exact: true });
+  assert.doesNotMatch(await page.locator('.frame').innerText(), /gave up/);
+  await page.getByText('포기하다 · 단어 2개').waitFor();
+  await box.fill('gave in');
+  await press(page, '확인');
+  await page.locator('.cloze b', { hasText: 'gave up' }).waitFor();
+  await page.locator('.cloze-mine del', { hasText: 'gave in' }).waitFor();
+  await settled(page);
+  await press(page, '다시 쓰기');
+  await settled(page);
+  assert.equal(await box.inputValue(), 'gave in');
+  await press(page, '모름');
+  await page.locator('.cloze b', { hasText: 'gave up' }).waitFor();
+  assert.equal(await page.locator('.cloze-mine').count(), 0);
+  await settled(page);
+  await press(page, '다시 쓰기');
+  await settled(page);
+  await box.fill('Give up');
+  await box.press('Enter');
+  await page.getByRole('heading', { name: '연습 완료' }).waitFor();
+  assert.match(await page.locator('.receipt').innerText(), /맞힌 빈칸\s+1 \/ 1/);
+  await press(page, '닫기');
+  await settled(page);
+  await start(page, '문장 순서');
+  const drill = await drillAt(page);
+  assert.equal(drill.lang, 'en');
+  await page.getByRole('heading', { name: '긴 문장의 순서' }).waitFor();
+  for (const x of drill.right) await page.locator('.order-bank .order-piece', { hasText: x }).first().tap();
+  await press(page, '맞춰 보기');
+  await page.getByText('원래 문장과 같음').waitFor();
+});
+
+test('대화를 한 날의 끝: 성조가 몇 개인지 알리고, 건너뛰기가 답하기만큼 쉽다. 하면 완료 화면이 저절로 나온다', LIMIT, async () => {
+  for (const isSkipped of [false, true]) {
+    const phone = await kit.phone();
+    const page = await phone.open();
+    await firstRun(page);
+    await press(page, '오늘 시작');
+    await finishDay(page, { tones: 'stop' });
+    await page.getByText(/^오늘 대화의 성조 \d개$/).waitFor();
+    const { tones, record } = (await rowsIn(page, 'running')).find((r) => r.name === 'day').state;
+    assert.ok(record.done, '누르지 않아도 하루는 마친 것이다');
+    assert.ok(tones.drills.length <= 3);
+    if (isSkipped) await press(page, '건너뛰기');
+    else for (const [i, d] of tones.drills.entries()) { await at(page, i + 1, tones.drills.length); await settled(page); await tap(page, d.tones); }
+    await page.locator('h1', { hasText: '오늘 완료' }).waitFor();
+    const drills = (await rowsIn(page, 'log')).filter((e) => e.src === 'drill');
+    assert.equal(drills.length, isSkipped ? 0 : tones.drills.length);
+  }
+});
+
+const twice = (phone) => phone.context.addInitScript(() => addEventListener('DOMContentLoaded', () => { document.documentElement.style.fontSize = '200%'; }));
+/** 네 음절이고 소리 나는 성조가 적힌 것과 다른 단어를 넣는다 */
+const four = (list) => list.map((e) => (e.lemma === '散步' ? { ...e, id: 'zh:一模一樣:w1', key: '一模一樣', lemma: '一模一樣', read: 'yīmúyīyàng', ko: '아주 똑같다', ex: [{ text: '這兩把傘一模一樣。', ko: '이 두 우산은 아주 똑같다.' }] } : e));
+for (const [name, options, prepare] of [
+  ['밝은 화면', {}], ['어두운 화면', { colorScheme: 'dark' }], ['너비 320', { viewport: { width: 320, height: 568 }, screen: { width: 320, height: 568 } }], ['글자 200%', {}, twice], ['손쉬운 사용의 가장 큰 글자', {}, (phone) => setTextSize(phone, 53)],
+]) {
+  test(`${name}: 채점하는 연습의 모든 화면`, { timeout: 90_000 }, async () => {
+    const phone = await kit.phone({ ...options, voiceMs: 1500 });
+    await prepare?.(phone);
+    const page = await phone.open();
+    const seen = [];
+    const check = async (where) => {
+      seen.push(...await audit(page, where));
+      assert.equal(await overflowX(page), 0, where);
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}-${where}.png` });
+    };
+    await begin(page, chinese(four));
+    await notebook(page);
+    for (const word of ['一模一樣', '雨傘']) { await page.getByRole('searchbox').fill(word); await press(page, `${word} 넣기`); }
+    await page.getByRole('searchbox').fill('');
+    await page.getByRole('button', { name: /^연습 / }).tap();
+    await kind(page, '성조').tap();
+    await check('연습의 종류');
+    await sheet(page).getByRole('button', { name: '시작' }).tap();
+    await sheetGone(page);
+    await settled(page);
+    const { drills } = await practice(page);
+    const four4 = drills.findIndex((d) => d.syllables.length === 4);
+    assert.equal(drills.length, 2);
+    if (four4 === 1) { await tap(page, drills[0].tones); await at(page, 2, 2); await settled(page); }
+    await check('듣는 성조');
+    await tap(page, [2, 2]);
+    await check('누르는 중');
+    await tap(page, [1, 1]);
+    await settled(page);
+    await check('틀린 성조');
+    await press(page, '잘못 누름');
+    await settled(page);
+    await tap(page, drills[four4].tones);
+    await page.locator('.tone-said').getByText(drills[four4].read).waitFor();
+    await check('맞힌 성조');
+    if (four4 === 0) { await at(page, 2, 2); await settled(page); await tap(page, drills[1].tones); }
+    await page.getByRole('heading', { name: '연습 완료' }).waitFor();
+    await check('성조의 완료');
+    assert.deepEqual(seen.flatMap(copyFaults), []);
+  });
+
+  test(`${name}: 순서와 하루의 끝의 화면`, { timeout: 90_000 }, async () => {
+    const phone = await kit.phone(options);
+    await prepare?.(phone);
+    const page = await phone.open();
+    const seen = [];
+    const check = async (where) => {
+      seen.push(...await audit(page, where));
+      assert.equal(await overflowX(page), 0, where);
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}-${where}.png` });
+    };
+    await firstRun(page);
+    await press(page, '오늘 시작');
+    await finishDay(page, { tones: 'stop' });
+    await settled(page);
+    await check('하루의 끝');
+    await press(page, '건너뛰기');
+    await settled(page);
+    await press(page, '닫기');
+    await settled(page);
+    await notebook(page);
+    await start(page, '문장 순서');
+    await check('순서 놓기 전');
+    const { pieces, right } = await drillAt(page);
+    const bank = page.locator('.order-bank .order-piece:not([disabled])');
+    await bank.first().tap();
+    await check('순서 놓는 중');
+    await page.locator('.order-tray .order-piece').first().tap();
+    for (const x of [...right.slice(1), right[0]]) await bank.filter({ hasText: x }).first().tap();
+    assert.equal(await page.locator('.order-tray .order-piece').count(), pieces.length);
+    await press(page, '맞춰 보기');
+    await settled(page);
+    await check('순서가 다름');
+    assert.deepEqual(seen.flatMap(copyFaults), []);
+  });
+}

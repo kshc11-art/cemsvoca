@@ -9,9 +9,9 @@ export async function where(page) {
   const names = {
     first: button(page, '시작'), home: page.locator('.home-date'), done: page.getByRole('heading', { name: '오늘 완료' }).and(page.locator('h1')),
     read: page.locator('.frame-read'), chunk: page.locator('.frame-chunk'), front: button(page, '답 보기'), listen: page.locator('.frame-listen'), questions: page.locator('.question'), lines: page.locator('.turn-now'), shadow: page.locator('.hero-line'),
-    review: page.locator('.pick'), judge: page.locator('.results'),
+    tones: page.locator('.tone-keys'), review: page.locator('.pick'), judge: page.locator('.results'),
   };
-  await page.locator(['.home-date', '.receipt', '.frame-foot button', '.frame-read', '.empty'].join(',')).first().waitFor();
+  await page.locator(['.home-date', '.receipt', '.tone-keys', '.frame-foot button', '.frame-read', '.empty'].join(',')).first().waitFor();
   for (const [name, locator] of Object.entries(names)) if (await locator.first().isVisible()) return name;
   return 'other';
 }
@@ -45,6 +45,8 @@ export async function step(page, plan = {}) {
     }
     case 'lines': await plan.look?.(page); await page.locator('.foot-pair button').last().tap(); return at;
     case 'shadow': case 'chunk': await page.locator('.foot-pair button').last().tap(); return at;
+    // 대화를 한 날의 끝의 성조: 건너뛴다
+    case 'tones': await press(page, '건너뛰기'); return at;
     case 'read': await plan.read?.(page); await press(page, '다 읽음'); return at;
     default: return at;
   }
@@ -56,12 +58,12 @@ export async function lookAll(page) {
   for (let i = 0; i < await words.count(); i++) await words.nth(i).tap();
 }
 
-/** 하루를 완료 화면까지. 지나온 화면의 이름들을 돌려준다 */
+/** 하루를 완료 화면까지. 지나온 화면의 이름들을 돌려준다. plan.tones 'stop': 끝의 성조에서 멈춘다 */
 export async function finishDay(page, plan = {}) {
   const seen = [];
   for (let i = 0; i < 200; i++) {
     const at = await where(page);
-    if (at === 'done') return seen;
+    if (at === 'done' || (at === 'tones' && plan.tones === 'stop')) return seen;
     const mark = await page.locator('.frame-body').evaluate((el) => (el.dataset.t = String(Math.random())));
     const shown = await page.locator('.frame-body').innerHTML();
     seen.push(await step(page, plan));

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import type { Card, Changes, DayEvent, DrillAnswer, DrillState, Item, LogEntry, Pack, PracticeState, Settings } from '../../src/engine/index.ts';
+import type { Card, Changes, DayEvent, DrillAnswer, DrillState, Item, LogEntry, Pack, Settings } from '../../src/engine/index.ts';
 import { answerDrill, applyToDay, askLater, dispatch, drillOf, findInText, lookup, markItem, parseWords, planText, promote, removeText, startDay, startDrill } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import type { Store } from '../../src/store/store.ts';
@@ -228,8 +228,8 @@ test('모르는 단어의 목록과 채점하는 연습의 기록: 다른 설정
 });
 
 /** 채점하는 연습(0.8.0)도 연습의 자리 하나를 쓴다. 저장 층은 종류를 가리지 않는다 */
-const running = (p: DrillState | null) => ({ practice: p as unknown as PracticeState | null });
-const drillIn = async (app: Store) => (await app.loadSnapshot()).practice as unknown as DrillState | null;
+const running = (practice: DrillState | null) => ({ practice });
+const drillIn = async (app: Store) => (await app.loadSnapshot()).practice as DrillState | null;
 const wrong = (p: DrillState): DrillAnswer => { const d = drillOf(p)!; return d.kind === 'tone' ? { kind: 'tone', tones: d.tones.map((t) => (t % 4) + 1) } : d.kind === 'order' ? { kind: 'order', order: d.pieces.map((_, i) => i) } : { kind: 'cloze', text: '' }; };
 
 test('하던 채점하는 연습은 연습과 같다: 답마다 저장되고, 앱을 닫거나 백업을 지나도 이어지며, 먼저 저장한 창이 이긴다', async () => {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import test, { mock } from 'node:test';
 import { addToReview, cardKey, checkLibFile, dispatch, holdItem, markItem, practiceDispatch, practiceStep, promote, readOf, startDay, startPractice, stepOf } from '../../src/engine/index.ts';
-import type { Changes, DayEvent, DayState, Filter, Item, LibEntry, LibFile, LogEntry, Pack, PracticeEvent } from '../../src/engine/index.ts';
+import type { Changes, DayEvent, DayState, Filter, Item, LibEntry, LibFile, LogEntry, Pack, PracticeEvent, PracticeState } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import { DB_VERSION, type StoreErrorCode } from '../../src/store/db.ts';
 import { applyChanges } from '../../src/ui/changes.ts';
@@ -122,7 +122,7 @@ test('사건마다 앱을 닫았다 다시 열어도, 닫지 않고 한 것과 �
       practice = practiceDispatch(practice, { ...e, at: practice.seq } as PracticeEvent, clock);
       save(w, practice.changes);
       app = openApp(idb);
-      const kept = (await app.loadSnapshot()).practice!;
+      const kept = (await app.loadSnapshot()).practice as PracticeState;
       const next = practiceDispatch(kept, { ...e, at: kept.seq } as PracticeEvent, clock);
       await app.saveChanges(next.changes, { practice: next });
       events += 1;

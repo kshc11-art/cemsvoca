@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { builtinPacks } from '../../src/content/index.ts';
-import { parseWords, planText, adopt, checkOf, dayOfYmd, deckStatus, fixEntry, fixRows, homeSummary, type Item, type LibEntry, type Pack, type Variant, lineSentence, makeDeck, markItem, practiceStep, type PracticeState, removeDeck, setDeck, stepOf, wordsDeck, type Clock, type LibFile, type LogEntry, type Snapshot, type Upload } from '../../src/engine/index.ts';
-import { createApp, isUnderway, todayIn, type View } from '../../src/ui/app.ts';
+import { drillOf, parseWords, planText, adopt, checkOf, dayOfYmd, deckStatus, fixEntry, fixRows, homeSummary, type Item, type LibEntry, type Pack, type Variant, lineSentence, makeDeck, markItem, practiceStep, type PracticeState, removeDeck, setDeck, stepOf, wordsDeck, type Clock, type LibFile, type LogEntry, type Snapshot, type Upload } from '../../src/engine/index.ts';
+import { createApp, isDrill, isUnderway, todayIn, type View } from '../../src/ui/app.ts';
 import { applyChanges, NO_CHANGES } from '../../src/ui/changes.ts';
 import { groupsOf as attrGroups, partsOf, registerParts } from '../../src/ui/attrs.ts';
 import { presetsOf, queryLabel, queryText, sortsOf } from '../../src/ui/decks.ts';
@@ -382,6 +382,44 @@ test('볼 것이 없어진 화면은 비지 않고 홈으로 간다: 하루 없�
   assert.equal(app.get().view, 'day');
 });
 
+test('채점하는 연습은 하던 자리를 잃지 않는다: 홈에 다녀와도, 앱을 다시 열어도. 답은 한 번만 받고 하나까지 거둔다. 다 하면 홈에서 닫힌다', async () => {
+  const time = clockAt('2026-12-24T09:00:00+09:00');
+  try {
+    const { app, store, same } = openMidway();
+    await app.load();
+    app.saveSettings({ courses: ['zh-TW.dialogue'], minutes: 20, levels: {} });
+    // 중국어 단어 셋을 손으로 넣는다. 읽기가 있어 성조를 물을 수 있다
+    const words: [string, string, string][] = [['雨傘', 'yǔsǎn', '우산'], ['蛋糕', 'dàngāo', '케이크'], ['散步', 'sànbù', '산책하다']];
+    app.outside(() => ({ ...NO_CHANGES, items: words.map(([lemma, read, ko]) => ({ id: `zh:${lemma}:m1`, rev: 1, kind: 'word', lemma, read, ko, by: 'user', lang: 'zh-TW', met: 20000 }) as Item) }));
+    assert.ok(app.startDrill({}, 'tone'));
+    const now = () => { const { practice } = app.get(); assert.ok(practice && isDrill(practice)); return practice; };
+    assert.equal(app.get().view, 'practice');
+    assert.equal(now().drills.length, 3);
+    app.answerDrill(0, { kind: 'tone', tones: [1, 1] });
+    app.answerDrill(0, { kind: 'tone', tones: [1, 1] });
+    assert.deepEqual([now().at, now().results.map((r) => r.ok)], [1, [false]], '같은 화면을 두 번 눌러도 한 번');
+    app.backDrill();
+    app.backDrill();
+    assert.deepEqual([now().at, now().results.length], [0, 0]);
+    app.answerDrill(now().seq, { kind: 'tone', tones: [3, 3] });
+    assert.equal(now().at, 1);
+    app.show('home');
+    assert.equal(now().at, 1, '홈에 다녀와도 남는다');
+    app.openPractice();
+    assert.equal(app.get().view, 'practice');
+    await store.recentLog(1, app.get().now);
+    await app.load();
+    assert.equal(now().at, 1, '앱을 다시 열어도 남는다');
+    assert.equal(app.movePractice(now().seq, { type: 'stop' }), null, '지금의 연습의 손짓은 채점하는 연습에 닿지 않는다');
+    for (let i = 0; i < 2; i++) app.answerDrill(now().seq, { kind: 'tone', tones: [1, 1] });
+    assert.equal(drillOf(now()), null);
+    app.show('home');
+    assert.equal(app.get().practice, null, '다 한 연습은 닫힌다');
+    const log = await same();
+    assert.deepEqual(log.map((e) => [e.src, e.itemId.split(':')[1]]), [['drill', '雨傘'], ['undo', '雨傘'], ['drill', '雨傘'], ['drill', '蛋糕'], ['drill', '散步']]);
+  } finally { time.back(); }
+});
+
 test('손상된 하루와 연습은 [오늘은 여기까지]나 다음 날에 하던 자리만 버리고, 답한 기록은 남는다', async () => {
   const time = clockAt('2026-12-24T09:00:00+09:00');
   try {
@@ -442,8 +480,9 @@ test('하루나 연습을 하는 동안 자료가 들어와도 보던 화면이 
     app.show('home');
     app.show('notebook');
     assert.ok(app.startPractice({}));
-    for (let i = 0; i < 40 && practiceStep(app.get().practice!).kind !== 'done'; i++) app.movePractice(app.get().practice!.seq, { type: 'review', missed: [], replayed: false });
-    assert.equal(practiceStep(app.get().practice!).kind, 'done');
+    const recall = () => app.get().practice as PracticeState;
+    for (let i = 0; i < 40 && practiceStep(recall()).kind !== 'done'; i++) app.movePractice(app.get().practice!.seq, { type: 'review', missed: [], replayed: false });
+    assert.equal(practiceStep(recall()).kind, 'done');
     await app.importLib(file(manyEntries(24)), 1, 'c');
     assert.deepEqual([app.get().view, app.get().practice === null], ['practice', false], '연습 완료의 화면');
     app.closePractice();
