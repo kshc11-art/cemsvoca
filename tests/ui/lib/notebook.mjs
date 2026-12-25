@@ -14,6 +14,18 @@ export const sheet = (page) => page.getByRole('dialog');
 export const sheetGone = (page) => page.waitForFunction(() => !document.querySelector('dialog[open]'));
 export const closeSheet = async (page) => { await sheet(page).getByRole('button', { name: '닫기' }).tap(); await sheetGone(page); };
 
+/** 연습을 정하는 화면에서 종류를 정한다 */
+export const kindOf = (page, name) => page.getByRole('radio', { name: new RegExp(`^${name}`) });
+/** 표현장의 [연습]에서 종류를 정해 시작 */
+export async function startRound(page, kind = '뜻 떠올리기') {
+  await page.getByRole('button', { name: /^연습 \d/ }).tap();
+  await settled(page);
+  await kindOf(page, kind).tap();
+  await page.getByRole('button', { name: /^시작/ }).tap();
+  await page.locator('.topbar .count').waitFor();
+  await settled(page);
+}
+
 /** 연습을 끝까지. miss: 답 화면마다 부름 */
 export async function practise(page, miss) {
   for (let i = 0; i < 40; i++) {

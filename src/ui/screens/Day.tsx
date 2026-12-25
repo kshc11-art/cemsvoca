@@ -6,6 +6,7 @@ import { toneOf } from '../../engine/index.ts';
 import { type DayMove, READING, screenOf, useApp, useAppState } from '../app.ts';
 import { isAiSentence } from '../attrs.ts';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
+import { OtherButton } from '../sheets/OtherSheet.tsx';
 import { Check } from './Check.tsx';
 import { Done } from './Done.tsx';
 import { DayTones } from './Drills.tsx';
@@ -68,7 +69,7 @@ export function Day() {
     case 'chunk':
       return <Chunk key={`${day.day}:${day.stageAt}:${step.line}`} day={day} step={step} send={send} onLeave={onLeave} />;
     case 'listen':
-      return <Listen key={key} pack={step.pack} kind={step.again ? 'again' : 'first'} replays={step.replays} next={step.again ? '이어 따라 말하기' : step.pack.questions?.length ? '질문' : '줄 보기'} onNext={next} onLeave={onLeave} />;
+      return <Listen key={key} pack={step.pack} kind={step.again ? 'again' : 'first'} replays={step.replays} next={step.again ? '이어 따라 말하기' : step.pack.questions?.length ? '질문' : '줄 보기'} other={<OtherButton day={day} />} onNext={next} onLeave={onLeave} />;
     case 'questions':
       return <Questions key={key} pack={step.pack} onDone={(picked) => send({ type: 'answers', picked })} onLeave={onLeave} />;
     case 'lines':

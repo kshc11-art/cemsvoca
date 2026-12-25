@@ -14,7 +14,7 @@ import { reopen, use, wake } from './lib/day.mjs';
 import { APP, ROOT, rowsIn, setTime, soon, waitForOffline } from './lib/harness.mjs';
 import { finishDay, press, settled, step, where } from './lib/learner.mjs';
 import { toGithub } from './lib/library.mjs';
-import { notebook, sheet } from './lib/notebook.mjs';
+import { notebook, sheet, startRound } from './lib/notebook.mjs';
 
 const LIMIT = { timeout: 90_000 };
 const VERSION = '0.3.0';
@@ -87,10 +87,7 @@ test('0.7.0의 기록을 이어 하며 하루의 끝의 성조와 채점하는 �
   await settled(page);
   // 채점하는 연습: 하나는 맞히고 하나는 틀린 채로 멈춘다
   await notebook(page);
-  await page.getByRole('button', { name: /^연습 / }).tap();
-  await sheet(page).getByRole('radio', { name: /^성조/ }).tap();
-  await sheet(page).getByRole('button', { name: '시작' }).tap();
-  await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+  await startRound(page, '성조');
   const { drills } = await stateOf('practice');
   assert.ok(drills.length > 2);
   await tap(drills[0].tones);

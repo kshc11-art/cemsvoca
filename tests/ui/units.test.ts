@@ -379,7 +379,7 @@ function clockAt(iso: string): { go: (iso: string) => void; back: () => void } {
 }
 
 test('볼 것이 없어진 화면은 비지 않고 홈으로 간다: 하루 없는 하루 화면, 연습 없는 연습 화면', async () => {
-  const views: Record<View, true> = { home: true, day: true, notebook: true, words: true, ask: true, practice: true, settings: true, texts: true, key: true };
+  const views: Record<View, true> = { home: true, day: true, notebook: true, words: true, ask: true, pick: true, new: true, practice: true, settings: true, texts: true, key: true };
   const { app, store, midway } = openMidway();
   await app.load();
   app.saveSettings({ courses: ['zh-TW.dialogue'], minutes: 20, levels: {} });
@@ -413,7 +413,7 @@ test('채점하는 연습은 하던 자리를 잃지 않는다: 홈에 다녀와
     // 중국어 단어 셋을 손으로 넣는다. 읽기가 있어 성조를 물을 수 있다
     const words: [string, string, string][] = [['雨傘', 'yǔsǎn', '우산'], ['蛋糕', 'dàngāo', '케이크'], ['散步', 'sànbù', '산책하다']];
     app.outside(() => ({ ...NO_CHANGES, items: words.map(([lemma, read, ko]) => ({ id: `zh:${lemma}:m1`, rev: 1, kind: 'word', lemma, read, ko, by: 'user', lang: 'zh-TW', met: 20000 }) as Item) }));
-    assert.ok(app.startDrill({}, 'tone'));
+    assert.ok(await app.startRound({ kind: 'tone', size: 10, select: { lang: 'zh-TW' } }));
     const now = () => { const { practice } = app.get(); assert.ok(practice && isDrill(practice)); return practice; };
     assert.equal(app.get().view, 'practice');
     assert.equal(now().drills.length, 3);
@@ -501,7 +501,7 @@ test('하루나 연습을 하는 동안 자료가 들어와도 보던 화면이 
     time.go('2026-12-27T09:00:00+09:00');
     app.show('home');
     app.show('notebook');
-    assert.ok(app.startPractice({}));
+    assert.ok(await app.startRound({ kind: 'recall', size: 10, select: { lang: 'zh-TW' } }));
     const recall = () => app.get().practice as PracticeState;
     for (let i = 0; i < 40 && practiceStep(recall()).kind !== 'done'; i++) app.movePractice(app.get().practice!.seq, { type: 'review', missed: [], replayed: false });
     assert.equal(practiceStep(recall()).kind, 'done');

@@ -7,7 +7,7 @@ import { Spinner } from '@astryxdesign/core/Spinner';
 import { useAnnounce } from '@astryxdesign/core/hooks';
 import type { DictEntry, Filter, LibEntry, Row, WordHit, WordLine } from '../../engine/index.ts';
 import { askLater, findWords, finished, libKey, notebook, parseWords, peekItem, restoreLost, resumeItem, takeWord, unknownWords } from '../../engine/index.ts';
-import { isDrill, isUnderway, todayIn, useApp, useAppState } from '../app.ts';
+import { isUnderway, roundOf, todayIn, useApp, useAppState } from '../app.ts';
 import { itemLang, langTag, num, titleTag, whenOf } from '../format.ts';
 import { chipsOf, isPlain, sameFilter, tidy, type Sort } from '../filters.ts';
 import { Icon } from '../icons.tsx';
@@ -110,6 +110,8 @@ export function Notebook() {
     if (row.status === 'held' || (filter.status?.includes('held') && row.cards.some((c) => c.status === 'held'))) return { label: '다시 복습', onPress: () => resume(row) };
     return row.lost ? { label: '되돌리기', onPress: () => restore([row.item.id]) } : null;
   };
+  /** 조건에 두 언어가 섞여 있으면 많은 쪽부터 */
+  const mostLang = rows.filter((r) => langs.get(r.item.id) === 'en').length * 2 > rows.length ? 'en' : 'zh-TW';
   const isLostView = filter.lost === true && rows.length > 0;
 
   const isEmpty = counts.all === 0 && !typed;
@@ -128,7 +130,7 @@ export function Notebook() {
     : isGoing ? <Button label="오늘 학습 이어 하기" size="lg" variant="primary" width="100%" onClick={() => app.openDay()} />
       : practice ? <Button label={`연습 이어 하기 ${practice.at + 1} / ${roundOf(practice)}`} size="lg" variant="primary" width="100%" onClick={() => app.openPractice()} />
         : isLostView ? <Button label={`모두 되돌리기 ${rows.length}`} size="lg" variant="primary" width="100%" onClick={() => restore(typed ? rows.map((r) => r.item.id) : undefined)} />
-        : askable ? <Button label={`연습 ${askable}`} size="lg" variant="primary" width="100%" onClick={() => app.openPick(full)} />
+        : askable ? <Button label={`연습 ${askable}`} size="lg" variant="primary" width="100%" onClick={() => app.openPick({ filter: full, lang: mostLang })} />
           : null;
 
   return (

@@ -13,6 +13,7 @@ import { Frame, Title, TopBar } from '../parts/Frame.tsx';
 import { nextNote } from '../parts/Gloss.tsx';
 import { PlayIcon, Slow, SoundNote } from '../parts/Turns.tsx';
 import { lastRead, type LineMark, type Look, markedPieces, savedPlace, savePlace } from '../reading.ts';
+import { OtherButton } from '../sheets/OtherSheet.tsx';
 import { sound, soundTrouble, useSound } from '../sound.ts';
 import { StepTop } from './StepTop.tsx';
 
@@ -400,6 +401,7 @@ export function Read({ day, step, send, onLeave }: ReadProps) {
       <div className="read" ref={page}>
         <Title className="read-title"><span lang={titleTag(pack.title)} data-learn>{pack.title}</span></Title>
         <p className="read-meta">{[again && '다시 읽기', `${num(words)}단어`, lastWpm && `지난번 분당 ${lastWpm}단어`].filter(Boolean).join(' · ')}</p>
+        <OtherButton day={day} />
         <Passage day={day} pack={pack} rows={paras} send={send} onLook={setLooking} />
         <Button label="다 읽음" size="lg" variant="primary" width="100%" onClick={(e) => { if (!isSecondTap(e)) finish(); }} />
       </div>

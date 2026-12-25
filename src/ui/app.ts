@@ -1,7 +1,7 @@
 // 화면이 읽는 상태와 사건. 규칙은 엔진, 저장은 store가 맡고 여기서는 둘을 잇기만 한다.
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import type {
-  Changes, CheckStep, Clock, DayEvent, DayState, Deck, DictStore, Drill, DrillAnswer, DrillState, Filter, FixRow, FlashDir, FlashState, Group, PartId, Select, LibEntry, LibFile, LogEntry, Lookup, Pack, PracticeEvent, PracticeState, ReadStep, ReviewScreen, Settings, Snapshot, Step,
+  Changes, CheckStep, Clock, DayEvent, DayState, Deck, DictStore, DrillAnswer, DrillState, Filter, FixRow, FlashDir, FlashState, Group, Lang, PartId, Select, LibEntry, LibFile, LogEntry, Lookup, Pack, PracticeEvent, PracticeState, ReadStep, ReviewScreen, Settings, Snapshot, Step,
   UploadPlan, WordLine,
 } from '../engine/index.ts';
 import {
@@ -390,6 +390,10 @@ export function createApp(store: Store) {
       playOpening(day);
       return true;
     },
+    /** 지금 부분을 그 자리에 두고 다른 부분으로 */
+    switchTo(to: PartId): void { const { day } = state; if (day) this.move(day.seq, { type: 'switch', to }); },
+    /** 지금 부분을 그 자리에 두고 홈으로 */
+    leaveDay(): void { const { day } = state; if (day) this.move(day.seq, { type: 'leave' }); show('home'); },
     /** 홈에서 '오늘은 여기까지': 멈추고 영수증을 보인다 */
     endDay(at: number): void {
       if (state.isOutdated || isYesterdaysTap()) return;
@@ -524,13 +528,12 @@ export function createApp(store: Store) {
     },
 
     // ── 연습 ──
-    /** 무엇을 연습할지 정하는 화면. filter: 표현장에서 보던 조건 그대로. 뒤로 가면 온 곳이다 */
-    openPick(filter?: Filter): void {
+    /** 무엇을 연습할지 정하는 화면. from: 표현장에서 보던 조건과 그 언어. 뒤로 가거나 연습을 닫으면 온 곳이다 */
+    openPick(from?: { filter: Filter; lang: Lang }): void {
       pickedFrom = state.view === 'notebook' ? 'notebook' : 'home';
-      if (filter) {
+      if (from) {
         const last = state.snapshot.settings.practice;
-        const lang = last?.select.lang ?? 'en';
-        commit({ ...NO_CHANGES, settings: { practice: { kind: 'flash', size: 20, ...last, select: { lang, filter } } } });
+        commit({ ...NO_CHANGES, settings: { practice: { kind: 'flash', size: 20, ...last, select: from } } });
       }
       show('pick');
     },
@@ -551,11 +554,11 @@ export function createApp(store: Store) {
     },
     /** 안 배운 단어 가운데 플래시카드로 낼 수 있는 수 */
     async countFresh(select: Select): Promise<number> {
-      const want = flashWant(state.snapshot, select, 30);
-      return want ? store.library.countFresh(want, state.snapshot) : 0;
+      return store.library.flashCount(state.snapshot, flashWant(state.snapshot, select, 30));
     },
     openPractice(): void {
       if (!state.practice) return;
+      if (state.view === 'notebook' || state.view === 'home') pickedFrom = state.view;
       set({ view: 'practice', now: clock() });
       touchedAt = state.now.ms;
       allowReload(false);
@@ -565,7 +568,8 @@ export function createApp(store: Store) {
       if (leaveOldDay()) return null;
       touchedAt = Date.now();
       const { practice, day } = state;
-        if (!practice || practice.kind !== 'recall') return null;(practice, { ...e, at } as PracticeEvent, clock());
+      if (practice?.kind !== 'recall') return null;
+      const next = practiceDispatch(practice, { ...e, at } as PracticeEvent, clock());
       if (next === practice) return practice;
       const changes = next.changes;
       // 마친 하루에도 넣어 두어야 '더 하기'가 옛 카드와 옛 기록으로 덮지 않는다.
@@ -593,7 +597,7 @@ export function createApp(store: Store) {
     },
     closePractice(): void {
       commit(NO_CHANGES, { practice: null });
-      show('pick');
+      show(pickedFrom);
     },
 
     // ── 자료 ──
@@ -627,8 +631,7 @@ export function createApp(store: Store) {
 
   /** 만나지 않은 단어의 행: 고른 구분에서 덱의 순서대로, 예문이 있는 것만. 읽기만 하고 저장소에 올리지 않는다 */
   async function freshRows(select: Select, size: PracticeChoice['size']): Promise<LibEntry[]> {
-    const want = flashWant(state.snapshot, select, size);
-    return want ? store.library.freshRows(want, state.snapshot) : [];
+    return store.library.flashRows(state.snapshot, flashWant(state.snapshot, select, size));
   }
   function moveFlash(make: (p: FlashState) => FlashState): void {
     if (leaveOldDay()) return;

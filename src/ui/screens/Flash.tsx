@@ -49,7 +49,7 @@ function Side({ p, card }: { p: FlashState; card: Card }) {
   return (
     <Frame
       step={`flash:${p.seq}:${isOpen}`} isOpen={isOpen} className="frame-flash"
-      top={<TopBar leave={{ label: '연습 닫기', onPress: () => { sound.stop(); app.show('pick'); } }} end={<span className="count num">{p.at + 1} / {p.flash.length}</span>}><Progress index={p.at} total={p.flash.length} label="플래시카드" /></TopBar>}
+      top={<TopBar leave={{ label: '연습 닫기', onPress: () => { sound.stop(); app.leavePick(); } }} end={<span className="count num">{p.at + 1} / {p.flash.length}</span>}><Progress index={p.at} total={p.flash.length} label="플래시카드" /></TopBar>}
       foot={
         <div className="foot-stack">
           {!isOpen && (

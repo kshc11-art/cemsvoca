@@ -1,5 +1,5 @@
 // 화면에 쓰는 날짜와 이름.
-import type { Group, Quick, Clock, Dir, Item, Lang, Row, Status } from '../engine/index.ts';
+import type { Group, PartId, Quick, Clock, Dir, Item, Lang, Row, Status } from '../engine/index.ts';
 import { dateOf, dayOfYmd, ymd } from '../engine/index.ts';
 
 /** 12.24. */
@@ -39,6 +39,14 @@ export const langName = (lang: string): string => LANG[lang] ?? lang;
 export function courseName(course: string): string {
   const at = course.lastIndexOf('.');
   return `${langName(course.slice(0, at))} ${KIND[course.slice(at + 1)] ?? ''}`.trim();
+}
+
+/** 하루의 부분의 이름 */
+export function partName(id: PartId): string {
+  if (id === 'review') return '복습';
+  const lang = id.slice(id.indexOf(':') + 1);
+  if (id.startsWith('words:')) return `새 단어 ${langName(lang)}`;
+  return lang.endsWith('.reading') ? `${langName(lang.slice(0, lang.lastIndexOf('.')))} 글` : courseName(lang);
 }
 
 export const DIR: Record<Dir, string> = { listen: '듣기', read: '읽기', produce: '말하기' };

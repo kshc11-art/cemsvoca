@@ -327,7 +327,7 @@ export function Drills({ onMore }: { /** 같은 종류로 한 번 더. 만들 �
     <RoundOf
       key={logBase} drills={drills} at={at} canBack={lastLog !== undefined && at > 0} over={over}
       answer={(a) => app.answerDrill(practice.seq, a)} back={() => app.backDrill()}
-      leave={{ label: '연습 닫기', onPress: () => app.show('pick') }}
+      leave={{ label: '연습 닫기', onPress: app.leavePick }}
     />
   );
 }

@@ -43,9 +43,10 @@ async function laterScreens(page) {
   await audit(page, '빈 결과');
   await press(page, '필터 지우기');
   await page.getByRole('button', { name: /^연습 / }).tap();
-  await sheet(page).getByRole('button', { name: '시작' }).waitFor();
-  await audit(page, '연습 시트');
-  await sheet(page).getByRole('button', { name: '시작' }).tap();
+  await settled(page);
+  await audit(page, '연습');
+  await page.getByRole('radio', { name: /^뜻 떠올리기/ }).tap();
+  await page.getByRole('button', { name: /^시작/ }).tap();
   const seen = new Set();
   for (let i = 0; i < 6; i++) {
     await settled(page);
