@@ -998,10 +998,11 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): Record<s
       if (!ch || !id) continue;
       save(w, ch);
       p = applyToPractice(p, ch);
-      if (roll < 0.15) { heldNow.add(id); touchedByDrill.add(id); } else if (roll >= 0.3 && roll < 0.4) { heldNow.delete(id); touchedByDrill.add(id); }
+      // 카드가 없는 단어의 '빼기'는 아무 일도 없다(뺄 카드가 없다)
+      if (roll < 0.15) { if (ch.cards.length) heldNow.add(id); touchedByDrill.add(id); } else if (roll >= 0.3 && roll < 0.4) { heldNow.delete(id); touchedByDrill.add(id); }
     }
     // 연습 도중에 뺀 단어는 연습이 끝난 뒤에도 빠져 있다
-    for (const id of heldNow) assert.ok(w.s.cards.filter((c) => c.itemId === id).every((c) => c.status === 'suspended'), `${i + 1}일째: 연습이 보류를 되돌림 ${id}`);
+    for (const id of heldNow) assert.ok(w.s.cards.filter((c) => c.itemId === id).every((c) => c.status === 'suspended'), `${i + 1}일째: 연습이 보류를 되돌림 ${id} ${JSON.stringify(w.s.cards.filter((c) => c.itemId === id).map((c) => [c.dir, c.status, c.heldBy, c.evidenceAt, c.srcRef]))} ${kind}`);
   };
   // 자리마다 지금 선택되어 있는 뜻: 같은 자리에 다른 뜻을 선택하면 바뀌고, 거두면 없어진다
   const placed: { pack: string; line: number; r: [number, number][]; id: string }[] = [];
