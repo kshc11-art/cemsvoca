@@ -1,5 +1,5 @@
 // 단어 넣기의 화면이 쓰는 셈: 물을 것이 없는 줄은 저절로 선택하고, 적던 글은 앱이 닫혀도 남긴다. 찾고 넣는 규칙은 엔진이 정한다.
-import type { WordChoice, WordHit } from '../engine/index.ts';
+import type { Card, WordChoice, WordHit } from '../engine/index.ts';
 
 const meanings = (ko: string) => ko.split(/[,;/]/).map((x) => x.replace(/\s+/g, '')).filter(Boolean);
 const isSame = (a: string, b: string) => { const have = new Set(meanings(a)); return meanings(b).some((x) => have.has(x)); };
@@ -46,7 +46,9 @@ export function formsOf({ line, choices }: WordHit): { found: string | null; gro
   choices.forEach((c, i) => { const k = lemmaOf(c, line.word).toLowerCase(); by.set(k, [...(by.get(k) ?? []), i]); });
   const forms = [...by.keys()];
   const found = forms.length === 1 && forms[0] !== own ? forms[0]! : null;
-  return { found, groups: [...by].sort(([a], [b]) => Number(b === own) - Number(a === own)).map(([lemma, at]) => ({ lemma: lemma === own || lemma === found ? null : lemma, at })) };
+  // 사전이 적은 꼴보다 다른 꼴의 뜻을 더 많이 알면 그 꼴의 변화형이다(ran 1, run 8). 적어 온 뜻, 내 것, 자료실의 행이 있는 꼴은 늘 위
+  const rank = (k: string) => { const at = by.get(k)!; return k === own && at.some((i) => choices[i]!.from !== 'dict') ? Infinity : at.length + (k === own ? .5 : 0); };
+  return { found, groups: [...by].sort(([a], [b]) => (a === own || b === own ? rank(b) - rank(a) : 0)).map(([lemma, at]) => ({ lemma: lemma === own || lemma === found ? null : lemma, at })) };
 }
 
 /** 단어마다 넣기로 한 뜻들의 이름. 빈 목록은 넣지 않기로 한 것이고, 없으면 저절로 선택된 것이다 */
@@ -69,6 +71,15 @@ export function togglePick(hit: WordHit, picks: Picks, i: number): Picks {
 }
 /** 넣을 뜻의 수: 한 단어의 뜻 둘은 둘로 센다 */
 export const countPicks = (hits: WordHit[], picks: Picks): number => hits.reduce((n, h) => n + picksOf(h, picks).length, 0);
+
+/** 방금 넣은 카드 가운데 다음 날부터 물을 것(ready)과 문장이 없어 기다리는 것(bare) */
+export function addedIn(before: Card[], after: Card[]): Added {
+  const had = new Set(before.map((c) => c.itemId));
+  const fresh = after.filter((c) => !had.has(c.itemId));
+  const bare = fresh.filter((c) => c.srcRef === undefined).length;
+  return { ready: fresh.length - bare, bare };
+}
+export type Added = { ready: number; bare: number };
 
 // ── 적던 글: 이 기기에만, 다 넣을 때까지 ──
 
