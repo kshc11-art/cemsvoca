@@ -24,6 +24,7 @@ export const store = {
 };
 
 export { StoreError } from './db.ts';
+export { changedSince } from './store.ts';
 export type { StoreErrorCode } from './db.ts';
 export type { Loaded, RestoreResult, Running } from './store.ts';
 export type { ImportResult, PackReport } from './packs.ts';

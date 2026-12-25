@@ -1,10 +1,10 @@
 // 저장의 창구(설계서 6.4, 6.6, 6.7). 규칙은 엔진이 정하고 여기서는 받은 값을 그대로 넣고 꺼낸다.
 // 저장소의 문제는 StoreError로 던지고, 파일의 문제(틀린 묶음, 틀린 백업)는 값으로 돌려준다.
-import { cardKey, guardRemovals, studyDay, ymd } from '../engine/index.ts';
-import type { Card, Changes, Clock, DayState, LogEntry, Pack, PracticeState, Settings, Snapshot, Upload } from '../engine/index.ts';
+import { applyToDay, applyToPractice, cardKey, fixCsv, fixRows, guardRemovals, studyDay, tidy, ymd } from '../engine/index.ts';
+import type { Card, Changes, Clock, DayState, FixRow, LogEntry, Pack, PracticeState, Settings, Snapshot, Upload } from '../engine/index.ts';
 import type { FeedState, Secrets } from '../engine/feedTypes.ts';
 import { ALL, ask, LONG_WORK_MS, StoreError, transact, type StoreName } from './db.ts';
-import { itemOf, packsIn, putChecked, putNewer, type ImportResult, type ItemRow } from './packs.ts';
+import { itemsIn, PACK_STORES, packsIn, putChecked, putNewer, type ImportResult, type ItemRow } from './packs.ts';
 import { pack, unpack, type BackupError, type Rows } from './backup.ts';
 import { createLibrary } from './library.ts';
 import { textOf } from './libfile.ts';
@@ -80,6 +80,36 @@ async function putChanges(tx: IDBTransaction, changes: Changes): Promise<void> {
   }
 }
 
+/** putChanges와 진행 중인 상태를 쓰는 데 여는 저장소 */
+const SAVED: StoreName[] = ['packs', 'items', 'variants', 'cards', 'progress', 'days', 'log', 'flags', 'marks', 'decks', 'settings', 'running'];
+
+/** 진행 중인 상태와 저장 번호. 준 것만 바꾸며 null은 지운다 */
+function putRunning(tx: IDBTransaction, running: Partial<Running>, rev: number): void {
+  const store = tx.objectStore('running');
+  for (const [name, state] of Object.entries(running)) {
+    if (state) store.put({ name, state });
+    else store.delete(name);
+  }
+  store.put({ name: REV, n: rev });
+}
+
+/**
+ * 저장소에서 바뀐 것을 앞에 읽은 것과 견줘 변경으로 만든다. 자료나 대화를 넣은 뒤 다시 읽었을 때, 화면이 들고 있던 하루와 연습에
+ * applyToDay와 applyToPractice로 접는 데 쓴다: 접지 않으면 하루가 들고 있던 옛 사본이 다음 저장에 새 값(옮겨 간 처음 문장 등)을 덮는다
+ */
+export function changedSince(before: Snapshot, after: Snapshot): Changes {
+  const diff = <T>(old: T[], now: T[], keyOf: (x: T) => string) => {
+    const [had, have] = [new Map(old.map((x) => [keyOf(x), JSON.stringify(x)])), new Set(now.map(keyOf))];
+    return { put: now.filter((x) => had.get(keyOf(x)) !== JSON.stringify(x)), gone: old.filter((x) => !have.has(keyOf(x))) };
+  };
+  const [cards, items, variants, packs] = [diff(before.cards, after.cards, cardKey), diff(before.items, after.items, (x) => x.id), diff(before.variants, after.variants, (x) => x.id), diff(before.packs, after.packs, (x) => x.id)];
+  return {
+    ...NOTHING, cards: cards.put, removedCards: cards.gone.map(({ itemId, dir }) => ({ itemId, dir })), items: items.put, removedItems: items.gone.map((x) => x.id),
+    variants: variants.put, removedVariants: variants.gone.map((x) => x.id), packs: packs.put, removedPacks: packs.gone.map((x) => x.id),
+    marks: diff(before.marks, after.marks, (x) => x.itemId).put, flags: diff(before.flags, after.flags, (x) => x.sentenceRef).put,
+  };
+}
+
 export type Store = ReturnType<typeof createStore>;
 
 /** 창 하나의 저장소. 앱은 index.ts의 store를 쓰고, 시험은 여러 창을 만든다. */
@@ -103,7 +133,7 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     const snapshot: Snapshot = {
       packs: await read(tx, 'packs'),
       variants: await read(tx, 'variants'),
-      items: (await read<ItemRow>(tx, 'items')).map(itemOf),
+      items: await itemsIn(tx),
       cards: await read(tx, 'cards'),
       progress: await read(tx, 'progress'),
       days: await read(tx, 'days'),
@@ -121,16 +151,11 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     const given = Object.fromEntries(Object.entries(running).filter(([, state]) => state !== undefined));
     const batch = { changes: [...(unsaved?.changes ?? []), changes], running: { ...unsaved?.running, ...given } };
     try {
-      seen = await run('readwrite', ['packs', 'items', 'variants', 'cards', 'progress', 'days', 'log', 'flags', 'marks', 'decks', 'settings', 'running'], async (tx) => {
+      seen = await run('readwrite', SAVED, async (tx) => {
         const rev = await readRev(tx);
         if (rev !== seen) throw new StoreError('stale');
         for (const each of batch.changes) await putChanges(tx, each);
-        const store = tx.objectStore('running');
-        for (const [name, state] of Object.entries(batch.running)) {
-          if (state) store.put({ name, state });
-          else store.delete(name);
-        }
-        store.put({ name: REV, n: rev + 1 });
+        putRunning(tx, batch.running, rev + 1);
         return rev + 1;
       });
       unsaved = null;
@@ -140,6 +165,26 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
       throw error;
     }
   });
+  /**
+   * 앱을 열 때의 손질(엔진의 tidy): 0.5.0까지의 글이 들던 항목의 사본을 옮기고, 고침을 모르는 옛 앱이 다녀가 어긋난 값을 고침대로 맞춘다.
+   * 진행 중인 하루와 연습에도 접는다. 앱을 열 때마다 보며 할 일이 없으면 쓰지 않는다. 저장하지 못해도 앱은 연다: 다음에 열 때 다시 하고, 엔진은 하루를 시작할 때 스스로도 한다
+   */
+  async function tidied(all: Awaited<ReturnType<typeof readAll>>): Promise<typeof all> {
+    const changes = tidy(all.snapshot);
+    if (![changes.packs, changes.items, changes.variants].some((list) => list?.length)) return all;
+    const running = { ...(all.day && { day: applyToDay(all.day, changes) }), ...(all.practice && { practice: applyToPractice(all.practice, changes) }) };
+    try {
+      await run('readwrite', SAVED, async (tx) => {
+        const rev = await readRev(tx);
+        if (rev !== all.rev) return; // 그 사이 다른 창이 저장했다. 그 창도 열 때 옮긴다
+        await putChanges(tx, changes);
+        putRunning(tx, running, rev + 1);
+      });
+      return await readAll();
+    } catch {
+      return all;
+    }
+  }
   const flush = async () => { if (unsaved) await save(NOTHING, {}); };
 
   const logBy = (index: 'day' | 'itemId', range: () => IDBKeyRange) =>
@@ -161,9 +206,26 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     return { name: `cems-backup-${day}.json`, text: await pack(rows, app, now) };
   }
 
+  const library = createLibrary({ run, inOrder });
+
+  /** 고친 것과 제외한 문장의 목록. 만난 적 없는 말의 기본형은 Snapshot에 없어 자료실에서 채운다. 화면의 목록과 내보내는 표가 함께 쓴다 */
+  async function fixes(): Promise<FixRow[]> {
+    await flush().catch(() => {});
+    const rows = fixRows((await readAll()).snapshot);
+    const found = new Map((await library.entries([...new Set(rows.filter((r) => !r.lemma).map((r) => r.id))])).map((e) => [e.id, e.lemma]));
+    return rows.map((r) => (r.lemma || !found.has(r.id) ? r : { ...r, lemma: found.get(r.id)! }));
+  }
+
   return {
     /** 자료실. 행은 Snapshot에 싣지 않는다 */
-    library: createLibrary({ run, inOrder }),
+    library,
+    fixes,
+
+    /** 고친 것을 엑셀 원본에 넣을 표(CSV). 비공개 저장소의 엑셀에는 tools/library.ts가 넣는다. 앞의 글자 하나(BOM)는 엑셀이 한글을 읽게 한다 */
+    async exportFixes(now = new Date()): Promise<{ name: string; text: string }> {
+      const tz = -now.getTimezoneOffset();
+      return { name: `cems-fixes-${ymd(studyDay({ ms: now.getTime(), tz }))}.csv`, text: `\ufeff${fixCsv(await fixes(), tz)}` };
+    },
 
     /** 열쇠. 설정, 백업, 하루의 어디에도 들어가지 않는다 */
     secrets: {
@@ -190,17 +252,17 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
       })),
     },
 
-    /** 앱을 열 때와, 저장이 'stale'로 거절되었을 때. 내장 묶음이 없거나 옛 판이면 먼저 넣는다. */
+    /** 앱을 열 때와, 저장이 'stale'로 거절되었을 때, 복원한 뒤. 내장 묶음이 없거나 옛 판이면 먼저 넣고, 앱을 열 때의 손질을 한다(tidied). */
     async loadSnapshot(): Promise<Loaded> {
       await flush().catch((error: StoreError) => { if (error.code !== 'stale') throw error; });
       return inOrder(async () => {
         let all = await readAll();
         const revs = new Map(all.snapshot.packs.map((p) => [p.id, p.rev]));
         if (builtins.some((p) => p.rev > (revs.get(p.id) ?? 0))) {
-          await run('readwrite', ['packs', 'items'], (tx) => putNewer(tx, builtins));
+          await run('readwrite', PACK_STORES, (tx) => putNewer(tx, builtins));
           all = await readAll();
         }
-        const { rev, ...loaded } = all;
+        const { rev, ...loaded } = await tidied(all);
         seen = rev;
         return loaded;
       });
@@ -239,7 +301,7 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     async importPacks(text: string): Promise<ImportResult> {
       const packs = packsIn(text);
       if (typeof packs === 'string') return { ok: false, error: packs };
-      return inOrder(() => run('readwrite', ['packs', 'items'], (tx) => putChecked(tx, packs), LONG_WORK_MS));
+      return inOrder(() => run('readwrite', PACK_STORES, (tx) => putChecked(tx, packs), LONG_WORK_MS));
     },
 
     /** 백업 파일의 이름과 내용. 저장한 뒤 saveSettings({ lastBackupAt })를 부른다. */
