@@ -371,6 +371,38 @@ test('members와 facets는 행을 하나씩 엔진의 matchTags로 가린 것과
   assert.equal((await app.library.members({ ...deck, query: undefined })).ids.length, 0);
 });
 
+test('덱의 낱말마다의 급수: 덱의 조건에 쓴 것, 없으면 중국어는 TOCFL(없는 덱은 HSK), 영어는 CEFR. 필터가 쓰는 모양이고 순서는 ids와 같다', async () => {
+  const app = openApp(newDevice());
+  await put(app, file(manyEntries(60)));
+  const zh = (lemma: string, attrs: Record<string, string>, kind: 'word' | 'expr' = 'word') => entry(lemma, { lang: 'zh-TW', attrs, kind, by: { tocfl: 'source', hsk: 'source' }, ex: [{ text: `這是${lemma}。` }] });
+  await put(app, file([zh('杯子', { tocfl: 'L1', hsk: '2' }), zh('書', { hsk: '1' }), zh('雨傘', { tocfl: 'L2|L3' }), zh('梯子', {}), zh('加油', { hsk: '3' }, 'expr')], { lang: 'zh-TW' }), 2);
+  const levels = async (query: DeckQuery, sort?: string[]) => {
+    const m = await app.library.members({ ...deck, query, sort });
+    assert.equal(m.levels.length, m.ids.length);
+    return m.keys.map((key, i) => `${key} ${m.levels[i]}`);
+  };
+  assert.deepEqual(await levels({ lang: 'zh-TW' }, ['file']), ['杯子 tocfl:L1', '書 ', '雨傘 tocfl:L2', '梯子 ', '加油 ']);
+  assert.deepEqual(await levels({ lang: 'zh-TW', attrs: { hsk: ['1', '2', '3'] } }, ['file']), ['杯子 hsk:2', '書 hsk:1', '加油 hsk:3']);
+  assert.deepEqual(await levels({ lang: 'zh-TW', attrs: { tocfl: ['L1'], hsk: ['2'] } }, ['file']), ['杯子 tocfl:L1']);
+  assert.deepEqual(await levels({ lang: 'zh-TW', kind: ['expr'] }), ['加油 hsk:3']);
+  assert.deepEqual(await levels({ lang: 'zh-TW', attrs: { tocfl: [] }, kind: ['expr'] }), ['加油 hsk:3'], '켠 값이 없는 조건은 조건이 아니다');
+  const { rows } = await shelf(app);
+  const m = await app.library.members({ ...deck, query: { lang: 'en' } });
+  assert.deepEqual(m.levels, m.ids.map((id) => { const { cefr } = rows.find((r) => r.id === id)!.attrs; return cefr ? `cefr:${cefr}` : ''; }));
+  assert.ok(new Set(m.levels).size === 7);
+});
+
+test('열쇠가 천 개를 넘어도 단어를 찾는다: 여러 단어 표현만 한꺼번에 읽는다', async () => {
+  const app = openApp(newDevice());
+  const list = manyEntries(700);
+  await put(app, file([...list, entry('give up', { kind: 'expr' }), entry('badoki', { sense: 2 })]));
+  const keys = [...list.flatMap((e) => [e.key, `${e.key}s`]), 'give up'];
+  assert.ok(keys.length > 1000);
+  const found = await app.library.lookup('en', keys);
+  assert.equal(new Set(found.map((e) => e.id)).size, found.length);
+  assert.deepEqual(new Set(found.map((e) => e.key)), new Set([...list.map((e) => e.key), 'give up']));
+});
+
 test('덱의 순서: 우선순위, 빈도, 급수, 가나다. 급수순은 값의 순서. 파일 순은 올린 순서', async () => {
   const app = openApp(newDevice());
   const e = (lemma: string, priority: string | undefined, z: number | undefined, cefr?: string) =>

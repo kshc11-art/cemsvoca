@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { lemmaKeys, lookup, lookupKeys, planText } from '../../src/engine/index.ts';
-import type { Snapshot } from '../../src/engine/index.ts';
-import { BANDS, createDict, PHRASES, spellings, type Shard } from '../../src/store/dict.ts';
+import type { LibEntry, Snapshot } from '../../src/engine/index.ts';
+import { BANDS, createDict, lookupWords, PHRASES, spellings, type Shard } from '../../src/store/dict.ts';
 
 const DIR = new URL('../../src/public/dict/', import.meta.url);
 const SMALL: Record<string, Shard> = {
@@ -18,7 +18,7 @@ function small(library: Record<string, string> = {}) {
     load: async (name) => { loads.push(name); return SMALL[name] ?? {}; },
     inLibrary: async (keys) => keys.filter((k) => library[k]).map((key) => ({ key, ko: library[key]! })),
   });
-  return { loads, dict: store.dict, find: (word: string) => store.dict(lemmaKeys('en', word)) };
+  return { loads, dict: store.dict, all: store.dictAll, find: (word: string) => store.dict(lemmaKeys('en', word)) };
 }
 
 test('사전: 활용형의 열쇠로 찾고, 품사와 흔한 정도가 붙는다. 여러 단어 표현은 한 조각에 있다', async () => {
@@ -58,6 +58,41 @@ test('자료실에 있는 말은 바탕말로 어림하지 않고, 바탕말이 
   const { find } = small({ happiness: '행복', scalable: '확장 가능한' });
   assert.deepEqual(await find('happiness'), []);
   assert.deepEqual(await find('scalability'), [{ key: 'scalability', ko: [], base: 'scalable' }, { key: 'scalable', ko: ['확장 가능한'] }]);
+});
+
+test('여러 말을 한 번에: 말마다 따로 찾은 것과 같고, 찾지 못한 말만 바탕말로 어림하며, 조각은 한 번씩만 읽는다', async () => {
+  const words = ['running', 'implementations', 'organisational', 'colour', 'happiness', 'unkind', 'rewind', 'rearranged', 'winner', 'kinds', 'winds', 'scalability', 'badoki'];
+  const library = { scalable: '확장 가능한', badoki: '물레방아' };
+  const one = small(library);
+  const want = new Map((await Promise.all(words.map(one.find))).flat().map((e) => [e.key, e]));
+  // 스스로도 목록에 있는 말은 사전의 차례 그대로다. 바탕말로 닿은 것은 파생형에 맞는 품사가 앞이다(unkind → kind, rewind → wind)
+  for (const word of ['kind', 'wind']) want.set(word, (await one.dict([word]))[0]!);
+  const { all, loads } = small(library);
+  const got = await all([...words.map((w) => lemmaKeys('en', w)), ['give up', 'gave up'], []]);
+  const byKey = (list: Iterable<{ key: string }>) => [...list].sort((a, b) => (a.key < b.key ? -1 : 1));
+  assert.deepEqual(byKey(got), byKey([...want.values(), (await one.dict(['give up']))[0]!]));
+  assert.deepEqual(loads, [...new Set(loads)], '조각마다 한 번');
+  assert.ok(loads.length > 6);
+  // 다 쓴 조각은 셋만 남긴다
+  const before = loads.length;
+  for (const w of ['arrange', 'color', 'happy', 'implement', 'kind', 'organization', 'run', 'wind']) await all([[w]]);
+  assert.ok(loads.length - before >= 5);
+});
+
+test('단어 넣기의 찾기: 낱말 파일과 사전을 함께. 중국어는 사전을 보지 않고, 사전을 읽지 못하면 그렇다고 알린다', async () => {
+  const { all, loads } = small();
+  const asked: [string, string[]][] = [];
+  const row = (key: string) => ({ id: `x:${key}`, key }) as LibEntry;
+  const library = { lookup: async (lang: string, keys: string[]) => { asked.push([lang, keys]); return keys.filter((k) => k === 'kind' || k === '杯子').map(row); } };
+  const groups = [{ lang: 'en' as const, keys: ['kinds', 'kind'] }, { lang: 'zh-TW' as const, keys: ['杯子'] }, { lang: 'en' as const, keys: ['run'] }];
+  const found = await lookupWords(groups, library, all);
+  assert.deepEqual(asked, [['en', ['kinds', 'kind', 'run']], ['zh-TW', ['杯子']]], '언어마다 한 번');
+  assert.deepEqual([found.lib.map((e) => e.key), found.dict.map((e) => e.key), found.noDict], [['kind', '杯子'], ['kind', 'run'], undefined]);
+  loads.length = 0;
+  assert.deepEqual([(await lookupWords([groups[1]!], library, all)).dict, loads], [[], []]);
+  const off = await lookupWords(groups, library, async () => { throw new Error('offline'); });
+  assert.deepEqual([off.lib.length, off.dict, off.noDict], [2, [], true]);
+  assert.deepEqual(await lookupWords([], library, all), { lib: [], dict: [] });
 });
 
 const NONE = { packs: [], items: [], variants: [], cards: [], progress: [], days: [], flags: [], marks: [], settings: { courses: [], minutes: 20, levels: {} } } as Snapshot;
