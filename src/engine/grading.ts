@@ -133,7 +133,7 @@ export function evidence(d: Board & Pick<DayState, 'tally'>, c: Clock, itemId: s
   graded(d, c, before, 1, src);
 }
 
-type Undoing = Board & Pick<DayState, 'tally' | 'looked'> & Pick<Partial<DayState>, 'undo' | 'acts' | 'noted'>;
+type Undoing = Board & Pick<DayState, 'tally' | 'looked'> & Pick<Partial<DayState>, 'undo' | 'acts' | 'noted' | 'kept'>;
 
 /**
  * 뜻을 열거나 선택해 카드를 바꾸는 일(evidence)을 하고, 그날 되돌릴 수 있게 전의 모습을 적어 둔다.
@@ -174,9 +174,11 @@ function undoEvidence(d: Undoing, c: Clock, key: string): boolean {
     d.tally.added = Math.max(0, d.tally.added - 1);
     // 북마크나 메모를 남긴 말은 항목을 남긴다
     if (!d.noted?.includes(cur.itemId)) {
-      if (u.items?.length) (d.changes.removedItems ??= []).push(...u.items);
+      // 오늘 넣은 다른 글이 가리키는 항목(kept)은 지우지 않는다
+      const items = (u.items ?? []).filter((id) => !d.kept?.includes(id));
+      if (items.length) (d.changes.removedItems ??= []).push(...items);
       if (u.variants?.length) (d.changes.removedVariants ??= []).push(...u.variants);
-      for (const id of u.items ?? []) delete d.items[id];
+      for (const id of items) delete d.items[id];
     }
     return true;
   }

@@ -1,5 +1,5 @@
 // 자료실에서 올라오기, 덱의 수와 하루 몫, 덱 만들기(설계서 5.17, 자료실과 덱 계획 1.8, 1.9)
-import type { AttrValue, Card, CardKey, Changes, Clock, Deck, DeckQuery, DeckStatus, DayRecord, Item, Lang, LibEntry, Mark, Snapshot, Variant } from './types.ts';
+import type { AttrValue, Card, CardKey, Changes, Clock, Deck, DeckQuery, DeckStatus, DayRecord, Item, Lang, LibEntry, Mark, Snapshot, Variant, Fixed } from './types.ts';
 import { NEW_CARDS_PER_DAY } from './constants.ts';
 import { cardsOn, emptyChanges, startedPacks, textChoice, todayOf } from './plan.ts';
 import { findForm, isZh, libKey, tonelessRead } from './libkeys.ts';
@@ -278,6 +278,9 @@ export function adopt(s: Snapshot, e: LibEntry, c: Clock): Changes {
  * 두 뜻이 겹치는가: 쌍반점·쉼표·빗금으로 나눈 조각(괄호 안과 ~는 뺀다) 가운데 하나가 같거나, 두 글자 이상인 조각을 다른 쪽이 품는다.
  * 합칠지 정하는 데만 쓴다. 다르게 적힌 같은 뜻을 놓치면 카드가 둘이 되고, 다른 뜻을 같다고 하면 한 뜻을 다시 묻지 않게 된다: 놓치는 쪽이 덜 해롭다
  */
+/** 자료가 말하는 뜻: 사용자가 고쳤으면 고치기 전의 값 */
+const sourceKo = (s: Snapshot, it: Item): string => s.marks.find((m) => m.itemId === it.id)?.fix?.ko?.old ?? it.ko;
+
 export function sameMeaning(a: string, b: string): boolean {
   const pieces = (x: string) => x.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').split(/[;,/·|]/).map((p) => p.replace(/[~…\s.]/g, '')).filter(Boolean);
   const [pa, pb] = [pieces(a), pieces(b)];
@@ -299,7 +302,8 @@ export function undoMerges(s: Snapshot, day: number): { items: Item[]; cards: Ca
   const rootOf = new Map<string, string>();
   for (const it of [...merged].sort((a, b) => (a.id < b.id ? -1 : 1))) {
     const target = packItem.get(aliasId(it)!);
-    if (!target || sameMeaning(it.ko, target.ko)) continue;
+    // 사용자가 고친 뜻으로 견주지 않는다: 고침은 두 단어가 다르다는 근거가 아니다
+    if (!target || sameMeaning(sourceKo(s, it), sourceKo(s, target))) continue;
     const root = rootOf.get(twinKey(it));
     if (root) {
       out.items.push({ ...it, aliasOf: root });
@@ -350,7 +354,7 @@ export function mergeAliases(s: Snapshot): { items: Item[]; cards: Card[]; remov
     if (target.id === lib.id) continue;
     if (isZh(lib.lang!) && tonelessRead(lib.read) !== tonelessRead(target.read)) continue;
     // 뜻이 다른 말은 합치지 않는다(자료실의 要 '원하다'와 대화의 要 '~해야 한다'): 합치면 한 뜻을 다시 묻지 않게 된다
-    if (!sameMeaning(lib.ko, target.ko)) continue;
+    if (!sameMeaning(sourceKo(s, lib), sourceKo(s, target))) continue;
     out.items.push({ ...lib, aliasOf: target.id });
     // 이 항목으로 합쳐져 있던 쌍둥이도 묶음의 항목을 가리키게 한다
     for (const twin of s.items) if (twin.id !== lib.id && twin.aliasOf === lib.id) out.items.push({ ...twin, aliasOf: target.id });
@@ -381,6 +385,10 @@ export function mergeAliases(s: Snapshot): { items: Item[]; cards: Card[]; remov
       if (from.star || to?.star) mark.star = true;
       if (note) mark.note = [...note].slice(0, 200).join('');
       if (from.attrs || to?.attrs) mark.attrs = { ...from.attrs, ...to?.attrs };
+      // 덱의 단어를 고친 것은 대화의 단어로 따라간다(합쳐진 뒤에는 대화의 단어가 보인다). 대화의 단어에 이미 고침이 있으면 그것을 둔다
+      const carry = (f: Fixed | undefined, cur: string): Fixed | undefined => (f && f.v !== cur ? { v: f.v, old: cur, at: f.at } : undefined);
+      const fix = { ...(to?.fix?.ko ?? carry(from.fix?.ko, target.ko) ? { ko: to?.fix?.ko ?? carry(from.fix?.ko, target.ko)! } : {}), ...(to?.fix?.read ?? carry(from.fix?.read, target.read ?? '') ? { read: to?.fix?.read ?? carry(from.fix?.read, target.read ?? '')! } : {}) };
+      if (Object.keys(fix).length) mark.fix = fix;
       out.marks.push(mark);
     }
   }

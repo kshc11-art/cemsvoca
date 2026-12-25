@@ -28,6 +28,6 @@ export { actsOf } from './grading.ts';
 export { fixEntry, refix, fixPack, refixPack, fixItem, fixLine, unfix, readJoin, readSplit, tidy } from './fixes.ts';
 export { fixRows, fixCsv } from './notebook.ts';
 export { sentenceId, packItems } from './util.ts';
-export { WORDS_IN, parseWords, wordKeys, findWords, takeWord, takeWords, addSentence, removeSentence, toSpeak, levelTable } from './words.ts';
+export { WORDS_IN, parseWords, skippedWords, wordKeys, findWords, takeWord, takeWords, addSentence, removeSentence, toSpeak, levelTable } from './words.ts';
 export { askLater, unknownWords, askFor, readAnswer, takeAnswers, syllables, mainlandReads } from './answers.ts';
 export { DRILL, drillCount, startDrill, drillOf, answerDrill, backDrill, markDrill, toneOf, tonesOf, finished } from './drills.ts';

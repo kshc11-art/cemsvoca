@@ -304,7 +304,11 @@ export function resumeItem(s: Snapshot, itemId: string, c: Clock): Changes {
 
 /** 문장 제외를 되돌림: 그 문장이 유일하던 카드는 저장된 상태 그대로 돌아온다 */
 export function unflag(s: Snapshot, sentenceRef: string): Changes {
-  return changesOf({ flags: s.flags.filter((f) => f.sentenceRef === sentenceRef && !f.resolved).map((f) => ({ ...f, resolved: true })) });
+  const own = s.flags.filter((f) => f.sentenceRef === sentenceRef && !f.resolved).map((f) => ({ ...f, resolved: true }));
+  // 지운 글에서 남긴 문장이 그 줄의 제외를 따르고 있을 때: 그 문장의 표시를 풀린 것으로 적는다(줄의 표시는 그대로 둔다)
+  const k = sentenceId(sentenceRef);
+  const line = k.kind === 'kept' && !s.flags.some((f) => f.sentenceRef === sentenceRef) ? s.flags.find((f) => f.sentenceRef === k.line && !f.resolved) : undefined;
+  return changesOf({ flags: line ? [{ sentenceRef, at: line.at, kind: line.kind, resolved: true }] : own });
 }
 
 /** 표현장에서 뜻을 봄: 오늘 기한인 카드에만 남긴다. 그날의 '알았음'은 2로 계산된다 */

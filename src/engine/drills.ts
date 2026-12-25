@@ -1,7 +1,7 @@
 // 채점하는 연습(0.8.0, DESIGN 7장): 성조, 배열, 빈칸. 맞힌 것은 어떤 카드도 움직이지 않고(원칙 5), 틀린 성조만 그 단어의 말하기 쪽에 적는다.
 // 빈칸은 알아보기(읽기 카드)와 다른 기술이고 배열은 맞는 순서가 여럿일 수 있어 틀려도 기록만 한다
 import type { Card, Changes, Clock, DayEvent, DayState, DayTones, Drill, DrillAnswer, DrillResult, DrillState, Filter, Item, Lang, LogEntry, Pack, Snapshot, Variant } from './types.ts';
-import { APP, PARAMS, STEP_MAX_SECS } from './constants.ts';
+import { APP, PARAMS, REVIEW_STEP_MAX_SECS, STEP_MAX_SECS } from './constants.ts';
 import { ymd } from './day.ts';
 import { naturalDir } from './decks.ts';
 import { act, unact } from './grading.ts';
@@ -108,7 +108,9 @@ function toneDrill(item: Item, mode: 'hear' | 'see'): Drill | null {
 /** 지금 필터의 결과로 만들 수 있는 문제 전부 */
 function make(s: Snapshot, recent: LogEntry[], f: Filter, kind: Drill['kind'], c: Clock): Drill[] {
   const today = todayOf(s, c);
-  const rows = selection(s, recent, f, today).rows.filter((r) => !r.item.name);
+  // 사용자가 복습에서 뺀 단어(쉬는 카드가 있다)와 대만에서 쓰지 않는 말로 적은 단어는 어느 연습에도 내지 않는다: 틀린 답이 그 단어를 복습으로 되돌려 놓는다
+  const out0 = new Set([...s.cards.filter((k) => k.status === 'suspended').map((k) => k.itemId), ...s.marks.filter((m) => m.attrs?.tw?.by === 'user').map((m) => m.itemId)]);
+  const rows = selection(s, recent, f, today).rows.filter((r) => !r.item.name && !out0.has(r.item.id));
   const started = startedPacks(s);
   const prog = new Map(s.progress.map((p) => [p.packId, p]));
   // 글은 읽은 줄만 쓴다: 읽는 중인 글의 뒤쪽 줄을 미리 보이지 않는다
@@ -123,7 +125,8 @@ function make(s: Snapshot, recent: LogEntry[], f: Filter, kind: Drill['kind'], c
     for (const r of rows) {
       const lang = langOf(r.item, packOf.get(r.item.id));
       const d = lang && isZh(lang) && r.item.kind !== 'pattern' ? toneDrill(r.item, listens.has(r.item.id) ? 'hear' : 'see') : null;
-      if (d) out.push(d);
+      // 같은 글자의 단어(뜻이 둘인 항목)는 한 판에 한 번만
+      if (d && !out.some((x) => x.kind === 'tone' && d.kind === 'tone' && x.word === d.word)) out.push(d);
     }
   }
   if (kind === 'order') {
@@ -208,7 +211,7 @@ export function startDrill(s: Snapshot, recent: LogEntry[], f: Filter, kind: Dri
       if (first && !cards[keyOf(id, 'produce')] && !s.cards.some((k) => k.itemId === id && k.dir === 'produce')) speak[id] = first.ref;
     }
   }
-  return { v: 1, kind, day, seq: 0, lastMs: c.ms, logBase: c.ms, logN: 0, drills, at: 0, results: [], cards, items, speak, record: rec ?? blankRecord(day), changes: emptyChanges(), looked: [], tally: { known: 0, missed: 0, added: 0, ok: 0, other: 0, stuck: 0 } };
+  return { v: 1, kind, day, seq: 0, lastMs: c.ms, logBase: c.ms, logN: 0, drills, at: 0, results: [], cards, items, speak, record: rec ?? blankRecord(day), changes: emptyChanges(), secs: 0, looked: [], tally: { known: 0, missed: 0, added: 0, ok: 0, other: 0, stuck: 0 } };
 }
 
 export const drillOf = (p: DrillState): Drill | null => p.drills[p.at] ?? null;
@@ -237,6 +240,8 @@ export function answerDrill(p0: DrillState, a: DrillAnswer, c: Clock): DrillStat
   if (d.kind === 'tone' && d.mode === 'see' && !res.ok && (p.cards[keyOf(d.itemId, 'produce')] || p.speak[d.itemId])) act(p, c, d.itemId, 'produce', p.speak[d.itemId], { ref: `drill:${p.logBase}:${p.at}` });
   p.at++;
   p.seq++;
+  // 쓴 시간은 하루와 같이 센다: 답 하나에 복습 화면의 한도까지만(닫았다가 몇 시간 뒤에 이어 해도 그 사이를 세지 않는다)
+  p.secs = (p.secs ?? 0) + Math.min(REVIEW_STEP_MAX_SECS, Math.max(0, (c.ms - p.lastMs) / 1000));
   p.lastMs = c.ms;
   return p;
 }
@@ -261,11 +266,12 @@ export function backDrill(p0: DrillState, c: Clock): DrillState {
 /** 하루가 끝날 때(settle) 한 번 정한다: 오늘 한 중국어 대화의 단어 가운데 오늘 뜻을 연 것부터 셋까지 */
 export function setTones(d: DayState): void {
   if (d.tones) return;
-  const pack = d.touched.map((id) => d.packs[id]).find((p) => p && p.kind === 'dialogue' && isZh(p.lang));
-  if (!pack) return;
-  const words = pack.items.filter((it) => it.kind === 'word' && !it.name).sort((a, b) => Number(d.looked.includes(b.id)) - Number(d.looked.includes(a.id)));
-  const drills = words.flatMap((it) => { const x = toneDrill(it, 'see'); return x ? [x] : []; }).slice(0, DRILL.dayTones);
-  if (drills.length) d.tones = { pack: pack.id, drills, at: 0, results: [] } satisfies DayTones;
+  // 오늘 한 중국어 대화 모두에서 고른다: 오늘 뜻을 연 단어가 먼저, 그다음은 대화에 적힌 차례. 같은 글자의 단어(뜻이 둘인 要)는 한 번만 묻는다
+  const packs = d.touched.flatMap((id) => { const p = d.packs[id]; return p && p.kind === 'dialogue' && isZh(p.lang) ? [p] : []; });
+  const words = packs.flatMap((p) => p.items.filter((it) => it.kind === 'word' && !it.name)).sort((a, b) => Number(d.looked.includes(b.id)) - Number(d.looked.includes(a.id)));
+  const seen = new Set<string>();
+  const drills = words.flatMap((it) => { const x = seen.has(it.lemma) ? null : toneDrill(it, 'see'); if (x) seen.add(it.lemma); return x ? [x] : []; }).slice(0, DRILL.dayTones);
+  if (drills.length) d.tones = { pack: packs[0]!.id, drills, at: 0, results: [] } satisfies DayTones;
 }
 
 /** 지금 누를 성조. 완료 화면 앞에 묻는다. 누르지 않아도 하루는 마친 것이다 */
@@ -297,7 +303,8 @@ export function toneEvent(d: DayState, e: Extract<DayEvent, { type: 'tones' }>, 
   d.record.secs.tryout += Math.min(STEP_MAX_SECS, stayMs / 1000);
   t.lastLog = drillLog(d, c, drill, d.items[drill.itemId], res, undefined);
   if (!res.ok && !d.elsewhere?.includes(key(drill))) {
-    const pack = d.packs[t.pack];
+    // 그 단어가 든 대화(오늘 한 대화가 둘일 수 있다)에서 말해 볼 줄을 찾는다
+    const pack = Object.values(d.packs).find((p) => p.lines.some((l) => l.spans.some((sp) => sp.item === drill.itemId && sp.cue)));
     const line = pack?.lines.find((l) => l.spans.some((sp) => sp.item === drill.itemId && sp.cue));
     if (d.cards[key(drill)] || line) act(d, c, drill.itemId, 'produce', line && pack ? lineRef(pack.id, line.id) : undefined, { ref: `tone:${t.pack}:${t.at}` });
   }

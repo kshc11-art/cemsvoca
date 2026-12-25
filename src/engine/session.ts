@@ -180,6 +180,12 @@ function lookup(d: DayState, c: Clock, sentence: Sentence, e: Ev<'lookup'>, dir:
       const had = (id: string) => d.kept?.includes(id) === true;
       made = { items: had(g.item.id) || g.item.met !== undefined ? [] : [g.item.id], variants: had(ref) ? [] : [ref] };
     }
+    // 저장된 항목이 아닐 수 있다(옛 버전에서 시작한 하루가 든 글의 사본: 밑줄만 그어져 있던 낱말 파일의 표현): 새 카드를 만들 때는 항목도 함께 쓴다.
+    // 항목 없는 카드는 묻지도 못하고 표현장에도 없다. 되돌리면 이 열기로 생긴 것(만난 적 없는 항목)은 함께 없앤다
+    if (!orphan && g.item.by && !d.cards[keyOf(g.item.id, dir)] && !d.elsewhere?.includes(keyOf(g.item.id, dir))) {
+      (d.changes.items ??= []).push({ ...g.item, lang: g.item.lang ?? sentence.lang });
+      if (g.item.met === undefined) made = { items: [g.item.id], variants: [] };
+    }
     act(d, c, g.item.id, dir, ref, { ref: sentence.ref }, { made });
   }
   return true;

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, Deck, DictEntry, LibEntry, WordsEngine } from '../../src/engine/index.ts';
 import {
-  addSentence, applyToDay, askFor, askLater, mainlandReads, dispatch, findWords, fixLine, fixRows, levelTable, notebook, parseWords, planText, promote, readAnswer, readOf, removeSentence, sentenceId, startDay,
+  addSentence, applyToDay, askFor, askLater, drillCount, fixItem, lookup, mainlandReads, skippedWords, dispatch, findWords, fixLine, fixRows, levelTable, notebook, parseWords, planText, promote, readAnswer, readOf, removeSentence, sentenceId, startDay,
   stepOf, syllables, tagsOf, takeAnswers, takeWord, takeWords, toSpeak, unknownWords, wordKeys,
 } from '../../src/engine/index.ts';
 import { emptyChanges } from '../../src/engine/plan.ts';
@@ -351,4 +351,213 @@ test('대륙의 읽기로 돌아온 답은 받되 표시한다: 낱말 파일이
   assert.deepEqual(got.map((a) => [a.word, a.read, a.twCheck, a.dropped]), [['垃圾', 'lājī', '垃圾', []], ['期待', 'qídài', undefined, []], ['說明', 'shuōmíng', undefined, []], ['捷運', 'jiéyùn', undefined, []]]);
   // 표가 없으면 전과 같다
   assert.equal(readAnswer('垃圾 | lājī | 쓰레기 | |', asked).answers[0]!.twCheck, undefined);
+});
+
+test('이미 있던 글이 변경에 실려 와도 오늘의 새 글이 되지 않는다(단어 넣기, 앱을 열 때의 손질). 다 읽은 글의 진행은 그대로다', () => {
+  for (const when of ['복습 중', '다시 읽기 앞', '하루를 마친 뒤'] as const) {
+    const w = reading();
+    const id = w.s.packs[0]!.id;
+    // 덱에서 배운 단어 하나가 오늘 기한이다(복습이 있다)
+    const up = promote(en('quay', '부두'), '', DAY - 9);
+    w.s.items.push(up.item);
+    w.s.variants.push(...up.variants);
+    w.s.cards.push({ itemId: up.item.id, dir: 'read', status: 'active', pinned: true, evidenceAt: [DAY - 9], srcRef: up.variants[0]!.id, s: 3, d: 5, dueDay: DAY, lastDay: DAY - 3, reps: 2, lapses: 0, shown: {} });
+    runDay(w, DAY - 1, ace);
+    const before = structuredClone(w.s.progress.find((p) => p.packId === id)!);
+    assert.equal(before.status, 'done');
+    let d = startDay(w.s, at(DAY));
+    save(w, d.changes);
+    const send = (e: object) => { d = dispatch(d, { ...e, at: d.seq } as never, at(DAY, d.seq * 9 + 9)); save(w, d.changes); };
+    if (when !== '복습 중') while (d.phase === 'review') send(ace(stepOf(d), d).e);
+    if (when === '하루를 마친 뒤') for (let guard = 0; guard < 50 && !(readOf(d) === null && stepOf(d).kind === 'done'); guard++) { const r = readOf(d); send(r ? (r.kind === 'chunk' ? { type: 'next' } : { type: 'read', activeMs: 60_000 }) : ace(stepOf(d), d).e); }
+    const mine = structuredClone(w.s.progress.find((p) => p.packId === id)!);
+    const state = () => [d.phase, d.record.done, d.nextPack, d.unread, d.packLeft, Object.keys(d.packs).sort()];
+    const was = state();
+    // 그 글의 줄에 단어를 건 변경(단어 넣기)과, 글을 그대로 실은 변경(앱을 열 때의 손질)
+    const hits = findWords(parseWords('harbour'), w.s, [], DICT);
+    for (const ch of [takeWord(w.s, hits[0]!, hits[0]!.choices.findIndex((x) => x.from === 'dict'), at(DAY, 500)), { ...emptyChanges(), packs: [structuredClone(w.s.packs[0]!)] }]) {
+      assert.ok(ch.packs?.some((p) => p.id === id), when);
+      save(w, ch);
+      d = applyToDay(d, ch);
+    }
+    assert.deepEqual(state(), was, when);
+    // 하루를 끝까지 가도 그 글의 진행은 다시 읽은 것만 달라진다
+    for (let guard = 0; guard < 60 && !(readOf(d) === null && d.phase === 'done'); guard++) { const r = readOf(d); send(r ? (r.kind === 'chunk' ? { type: 'next' } : { type: 'read', activeMs: 60_000 }) : ace(stepOf(d), d).e); }
+    const after = w.s.progress.find((p) => p.packId === id)!;
+    assert.deepEqual([after.status, after.startedDay, after.endedDay, after.lookups, after.wpm.slice(0, before.wpm.length)], [before.status, before.startedDay, before.endedDay, mine.lookups, before.wpm], when);
+  }
+  // 정말 새 글은 전처럼 오늘의 글이 된다. 옛 버전에서 시작한 하루(가진 글의 목록이 없다)는 새 글을 다음 학습일로 둔다
+  const w = reading();
+  runDay(w, DAY - 1, ace);
+  let d = startDay(w.s, at(DAY));
+  const fresh = planText(STORY.replace('harbour', 'market'), '', w.s, at(DAY, 1)).packs;
+  const reads = (x: typeof d) => x.stages.filter((st) => st.kind === 'READ').map((st) => st.pack);
+  assert.deepEqual(reads(applyToDay(d, { ...emptyChanges(), packs: fresh })), [fresh[0]!.id]);
+  const { had: _h, ...old } = d;
+  d = applyToDay(old, { ...emptyChanges(), packs: fresh });
+  assert.deepEqual([reads(d), d.unread ?? [], d.packLeft], [[], [], old.packLeft]);
+});
+
+test('손으로 넣은 중국어 단어의 읽기: 줄에 적은 병음을 받고, 문장을 기다리던 단어는 답의 읽기를 받는다(있던 읽기는 사용자의 것이다). 읽기가 없는 단어에 읽기를 넣을 수 있다', () => {
+  const w = world([]);
+  const lines = parseWords('危險 wéixiǎn 위험하다\n公車 gōngchē\n包裹: 소포\n垃圾 lese 쓰레기');
+  assert.deepEqual(lines.map((x) => [x.word, x.read, x.ko]), [['危險', 'wéixiǎn', '위험하다'], ['公車', 'gōngchē', undefined], ['包裹', undefined, '소포'], ['垃圾', undefined, '쓰레기']]);
+  save(w, takeWords(w.s, findWords(lines, w.s, [], []).filter((h) => h.choices.length).map((hit) => ({ hit, choice: 0 })), at(DAY)));
+  assert.deepEqual(w.s.items.map((it) => [it.lemma, it.read, it.ko]), [['危險', 'wéixiǎn', '위험하다'], ['包裹', undefined, '소포'], ['垃圾', undefined, '쓰레기']]);
+  // 답: 읽기가 없던 단어는 받고, 있던 단어의 읽기는 그대로다
+  const asked = unknownWords(w.s);
+  const sheet = readAnswer('包裹 | bāoguǒ | 소포 | 我收到包裹了。 | 소포를 받았다.\n危險 | wēixiǎn | 위험하다 | 這裡很危險。 | 여기는 위험하다.', asked);
+  save(w, takeAnswers(w.s, sheet.answers, at(DAY, 5)));
+  assert.deepEqual(w.s.items.map((it) => [it.lemma, it.read]), [['危險', 'wéixiǎn'], ['包裹', 'bāoguǒ'], ['垃圾', undefined]]);
+  // 읽기가 없는 단어에 읽기를 넣는다(고치기의 길). 그 뒤로 성조를 물을 수 있다
+  const item = w.s.items.find((it) => it.lemma === '垃圾')!;
+  save(w, fixItem(w.s, item.id, { read: 'lèsè' }, at(DAY, 9)));
+  assert.equal(w.s.items.find((it) => it.id === item.id)!.read, 'lèsè');
+  assert.equal(drillCount(w.s, [], {}, 'tone', at(DAY, 10)), 3);
+});
+
+// ── 0.8.0의 검토에서 나온 것 ──────────────────────────────
+
+test('손으로 넣은 단어가 걸린 글의 자리에서 다른 뜻을 선택하거나 선택을 거두어도 그 단어와 카드는 남는다: 자리만 빠지고 처음 문장이 옮겨 간다', () => {
+  const w = reading();
+  const id = w.s.packs[0]!.id;
+  save(w, takeWord(w.s, findWords(parseWords('harbour: 포구'), w.s, [], DICT)[0]!, 0, at(DAY)));
+  const item = w.s.items.find((it) => it.ko === '포구')!;
+  assert.deepEqual(w.s.cards.map((c) => [c.itemId, c.pinned, c.srcRef]), [[item.id, true, `${id}/L1`]]);
+  let d = startDay(w.s, at(DAY + 1));
+  save(w, d.changes);
+  const send = (e: object) => { const next = dispatch(d, { ...e, at: d.seq } as never, at(DAY + 1, d.seq * 7 + 7)); const moved = next !== d; if (moved) save(w, next.changes); d = next; return moved; };
+  while (d.phase === 'review') send({ type: 'flag' });
+  const r = readOf(d)!;
+  const a = r.pack.lines[0]!.text.indexOf('harbour');
+  // 그 자리에서 사전의 다른 뜻을 선택
+  assert.ok(send({ type: 'pick', line: 0, rank: 0, sense: { from: 'dict', lemma: 'harbour', ko: '항구', kind: 'word', r: [[a, a + 7]], newId: 'en:harbour:d1' } }));
+  const card = () => w.s.cards.find((c) => c.itemId === item.id);
+  assert.deepEqual([w.s.items.some((it) => it.id === item.id), card()?.pinned, card()?.srcRef, w.s.packs[0]!.lines[0]!.spans.map((sp) => sp.item)], [true, true, `${id}/L2`, ['en:harbour:d1']]);
+  // 남은 자리에서 선택을 거둠: 자리만 빠진다
+  const b = r.pack.lines[1]!.text.indexOf('harbour');
+  assert.ok(send({ type: 'unpick', line: 1, word: [b, b + 7] }));
+  assert.deepEqual([w.s.items.some((it) => it.id === item.id), card()?.status, card()?.pinned, card()?.srcRef, w.s.packs[0]!.lines[1]!.spans], [true, 'candidate', true, undefined, []]);
+  assert.deepEqual(d.struck ?? [], []);
+});
+
+test('거둘 때 지우는 항목은 오늘 그 선택으로 생긴 것뿐이다: 전에 놓친 표현을 다시 선택했다 거두어도 표현장에 남는다', () => {
+  const w = reading();
+  w.s.items.push({ id: 'en:quay:d1', rev: 1, kind: 'word', lemma: 'quay', ko: '부두', by: 'dict', lang: 'en', met: DAY - 30 });
+  w.s.marks.push({ itemId: 'en:quay:d1', at: 1, lost: [{ day: DAY - 10, dir: 'read' }] });
+  let d = startDay(w.s, at(DAY));
+  save(w, d.changes);
+  const send = (e: object) => { const next = dispatch(d, { ...e, at: d.seq } as never, at(DAY, d.seq * 7 + 7)); const moved = next !== d; if (moved) save(w, next.changes); d = next; return moved; };
+  const r = readOf(d)!;
+  const a = r.pack.lines[0]!.text.indexOf('quay');
+  const mine = lookup(d.packs[r.pack.id]!, 0, a, w.s, [], DICT).senses.find((x) => x.itemId === 'en:quay:d1')!;
+  assert.ok(send({ type: 'pick', line: 0, rank: 0, sense: mine }));
+  assert.equal(w.s.cards.length, 1);
+  assert.ok(send({ type: 'unpick', line: 0, word: [a, a + 4] }));
+  assert.deepEqual([w.s.cards, w.s.items.map((it) => it.id), w.s.marks[0]!.lost!.length], [[], ['en:quay:d1'], 1]);
+  // 오늘 이 선택으로 생긴 항목은 거두면 없어진다
+  const h = r.pack.lines[0]!.text.indexOf('harbour');
+  send({ type: 'pick', line: 0, rank: 0, sense: { from: 'dict', lemma: 'harbour', ko: '항구', kind: 'word', r: [[h, h + 7]], newId: 'en:harbour:d1' } });
+  send({ type: 'unpick', line: 0, word: [h, h + 7] });
+  assert.deepEqual(w.s.items.map((it) => it.id), ['en:quay:d1']);
+});
+
+test('옛 버전에서 시작한 하루: 복습 문장 속의 누르지 않은 밑줄 표현의 뜻을 열면 카드와 함께 항목도 저장된다', () => {
+  const w = reading();
+  const id = w.s.packs[0]!.id;
+  const text = w.s.packs[0]!.lines[0]!.text;
+  // 그 줄에 밑줄만 그어진 낱말 파일의 표현(항목이 아니다)과, 그 줄로 묻는 다른 단어의 카드
+  const expr = en('long grey', '길고 잿빛인');
+  w.s.packs[0]!.lines[0]!.spans.push({ item: expr.id, r: [[text.indexOf('long grey'), text.indexOf('long grey') + 9]] });
+  w.s.items.push({ id: 'en:quay:d1', rev: 1, kind: 'word', lemma: 'quay', ko: '부두', by: 'dict', lang: 'en', met: DAY - 9 });
+  w.s.packs[0]!.lines[0]!.spans.push({ item: 'en:quay:d1', r: [[text.indexOf('quay'), text.indexOf('quay') + 4]] });
+  w.s.cards.push({ itemId: 'en:quay:d1', dir: 'read', status: 'active', evidenceAt: [DAY - 9], srcRef: `${id}/L1`, s: 3, d: 5, dueDay: DAY, lastDay: DAY - 3, reps: 2, lapses: 0, shown: {} });
+  let d = startDay(w.s, at(DAY));
+  save(w, d.changes);
+  // 0.5.1의 하루는 글이 들고 있던 사본을 하루에 싣고 있었다
+  d = { ...d, items: { ...d.items, [expr.id]: promote(expr, '').item } };
+  const step = stepOf(d);
+  assert.ok(step.kind === 'review' && step.screen.sentence.ref === `${id}/L1`);
+  d = dispatch(d, { type: 'lookup', itemId: expr.id, pos: text.indexOf('long grey'), line: 0, at: d.seq }, at(DAY, 5));
+  save(w, d.changes);
+  assert.deepEqual([w.s.cards.some((c) => c.itemId === expr.id), w.s.items.some((it) => it.id === expr.id && it.by === 'library' && it.lang === 'en'), notebook(w.s, [], {}, 'recent', at(DAY)).rows.some((x) => x.item.id === expr.id)], [true, true, true]);
+});
+
+test('공책과 표에서 온 줄: 병음이 칸이나 괄호에 있어도 단어와 뜻이 깨끗하다. 깨끗하지 않은 줄은 표시한다(화면이 미리 고르지 않는다)', () => {
+  const got = (text: string) => parseWords(text).map((x) => [x.word, x.read, x.ko, x.doubt]);
+  assert.deepEqual(got('危險\twéixiǎn\t위험하다\n捷運(jiéyùn) 지하철\n公車 [gōngchē] 버스\n① 垃圾 쓰레기\n※ 包裹: 소포\n– 「火車」 기차。\n危險 ㄨㄟˊ ㄒㄧㄢˇ 위험하다\n위험 (형용사)'), [
+    ['危險', 'wéixiǎn', '위험하다', undefined], ['捷運', 'jiéyùn', '지하철', undefined], ['公車', 'gōngchē', '버스', undefined], ['垃圾', undefined, '쓰레기', undefined], ['包裹', undefined, '소포', undefined], ['火車', undefined, '기차', undefined],
+  ]);
+  assert.deepEqual(got('ladder\t사다리\nlook after (phrasal) 돌보다\nharbour: 항구 (명사)'), [['ladder', undefined, '사다리', undefined], ['look after', undefined, '돌보다', undefined], ['harbour', undefined, '항구 (명사)', undefined]]);
+  // 가르지 못한 것: 단어나 뜻에 병음이나 괄호가 남았다
+  assert.deepEqual(got('垃圾 abc 쓰레기\n公車{gōngchē}: 버스').map((x) => x[3]), [true, true]);
+});
+
+test('뜻이 생긴 단어는 물을 목록에서 빠진다(어느 길로 생겼든). 적어 온 뜻은 이미 만난 단어에도 맨 위의 선택으로 남는다', () => {
+  const w = reading();
+  save(w, askLater(w.s, parseWords('harbour\nzebrafish\nquay'), true));
+  // 목록으로: 적어 온 뜻. 검색으로: 사전의 뜻. 글에서: 다른 길로 생긴 항목
+  const hits = findWords(parseWords('zebrafish: 제브라피시\nharbour'), w.s, [], DICT);
+  save(w, takeWords(w.s, [{ hit: hits[0]!, choice: 0 }, { hit: hits[1]!, choice: 0 }], at(DAY)));
+  assert.deepEqual(w.s.settings.asked, [{ lang: 'en', word: 'quay' }]);
+  w.s.items.push({ id: 'en:quay:d1', rev: 1, kind: 'word', lemma: 'quay', ko: '부두', by: 'dict', lang: 'en', met: DAY });
+  assert.deepEqual(unknownWords(w.s).filter((x) => !x.itemId), []);
+  // 이미 만난 단어(카드가 있다)에 다른 뜻을 적어 옴: 그 뜻이 맨 위이고, 넣으면 항목과 카드가 따로 생긴다
+  const again = findWords(parseWords('harbour: 은신처'), w.s, [], DICT)[0]!;
+  assert.deepEqual(again.choices.map((x) => x.from).slice(0, 2), ['typed', 'mine']);
+  save(w, takeWord(w.s, again, 0, at(DAY, 9)));
+  assert.deepEqual(w.s.items.filter((it) => it.lemma === 'harbour').map((it) => it.ko).sort(), ['은신처', '항구']);
+  assert.equal(w.s.cards.filter((c) => w.s.items.find((it) => it.id === c.itemId)?.lemma === 'harbour').length, 2);
+});
+
+test('읽지 못한 줄을 돌려준다(화면이 이름을 댈 수 있게): 200줄 뒤, 너무 긴 줄, 글자가 없는 줄, 같은 단어의 둘째 줄. 뜻이 앞에 온 줄(위험: 危險)은 읽는다', () => {
+  assert.deepEqual(parseWords('위험: 危險\n지하철\t捷運').map((x) => [x.lang, x.word, x.ko]), [['zh-TW', '危險', '위험'], ['zh-TW', '捷運', '지하철']]);
+  const text = ['harbour: 항구', 'harbour: 피난처', '24/7', '…', `${'long '.repeat(20)}word`, ...Array.from({ length: 200 }, (_, i) => `mot${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`)].join('\n');
+  assert.equal(parseWords(text).length, 200);
+  const skipped = skippedWords(text);
+  assert.deepEqual(skipped.slice(0, 4), [{ raw: 'harbour: 피난처', why: '같은 단어가 위에 있음' }, { raw: '24/7', why: '글자 없음' }, { raw: '…', why: '글자 없음' }, { raw: `${'long '.repeat(20)}word`, why: '너무 긺' }]);
+  assert.deepEqual([skipped.length, skipped[4]!.why, skippedWords('harbour\nquay')], [5, '200줄을 넘음', []]);
+});
+
+test('사전의 뜻을 고친 뒤 선택을 거두고 다시 선택해도 고친 뜻이다. 손으로 넣은 단어를 고치면 그대로 바뀌고 고친 것으로 적지 않는다(원본이 없다)', () => {
+  const w = reading();
+  let d = startDay(w.s, at(DAY));
+  save(w, d.changes);
+  const send = (e: object) => { const next = dispatch(d, { ...e, at: d.seq } as never, at(DAY, d.seq * 7 + 7)); if (next !== d) save(w, next.changes); d = next; };
+  const r = readOf(d)!;
+  const a = r.pack.lines[0]!.text.indexOf('harbour');
+  const look = () => lookup(d.packs[r.pack.id]!, 0, a, w.s, [], DICT).senses.find((x) => x.newId === 'en:harbour:d1' || x.itemId === 'en:harbour:d1')!;
+  send({ type: 'pick', line: 0, rank: 0, sense: look() });
+  const fix = fixItem(w.s, 'en:harbour:d1', { ko: '항구, 포구' }, at(DAY, 50));
+  save(w, fix);
+  d = applyToDay(d, fix);
+  send({ type: 'unpick', line: 0, word: [a, a + 7] });
+  assert.deepEqual([w.s.items, look().ko], [[], '항구, 포구']);
+  send({ type: 'pick', line: 0, rank: 0, sense: look() });
+  assert.equal(w.s.items[0]!.ko, '항구, 포구');
+  assert.equal(findWords(parseWords('zebra'), { ...w.s, items: [] }, [], [{ key: 'zebra', ko: ['얼룩말'] }])[0]!.choices.length, 1);
+  // 손으로 넣은 단어
+  save(w, takeWord(w.s, findWords(parseWords('quay: 선창'), w.s, [], [])[0]!, 0, at(DAY, 60)));
+  const own = w.s.items.find((it) => it.by === 'user')!;
+  const ch = fixItem(w.s, own.id, { ko: '부두, 선창' }, at(DAY, 61));
+  save(w, ch);
+  assert.deepEqual([w.s.items.find((it) => it.id === own.id)!.ko, ch.marks, fixRows(w.s).filter((x) => x.id === own.id)], ['부두, 선창', [], []]);
+});
+
+test('답 읽기의 작은 것들: 뜻이 글자 그대로 같은 쪽이 먼저다. 숫자 성조의 ü(lve4 → lüè)', () => {
+  const a = { lang: 'en' as const, word: 'smoke', ko: '연기', itemId: 'A' };
+  const b = { lang: 'en' as const, word: 'smoke', ko: '훈제하다; 연기로 보존하다', itemId: 'B' };
+  assert.deepEqual(readAnswer('smoke | | 연기 | Smoke rose. | 번역\nsmoke | | 훈제하다; 연기로 보존하다 | They smoke fish. | 번역', [a, b]).answers.map((x) => x.itemId), ['A', 'B']);
+  assert.deepEqual(readAnswer('侵略 | qin1lve4 | 침략 | |\n女 | nv3 | 여자 | |', [{ lang: 'zh-TW', word: '侵略' }, { lang: 'zh-TW', word: '女' }]).answers.map((x) => x.read), ['qīnlüè', 'nǚ']);
+});
+
+test('말하기로 넘어갈 때의 문장은 쓸 수 있는 첫 예문이다(첫 예문을 제외했어도 둘째가 있으면 넘어간다)', () => {
+  const w = world([]);
+  const e = zh('甲子', 'jiǎzǐ', '뜻');
+  const up = promote({ ...e, ex: [e.ex[0]!, { ...e.ex[0]!, text: '那個甲子很好。', seg: ['那個', '甲子', '很', '好', '。'] }] }, '', DAY - 30);
+  w.s.items.push(up.item);
+  w.s.variants.push(...up.variants);
+  w.s.cards.push({ itemId: e.id, dir: 'listen', status: 'active', pinned: true, evidenceAt: [DAY - 30], srcRef: `v:${e.id}:1`, s: 20, d: 5, dueDay: DAY + 9, lastDay: DAY - 3, lastGrade: 3, reps: 3, lapses: 0, shown: {} });
+  w.s.flags.push({ sentenceRef: `v:${e.id}:1`, at: 1, kind: 'odd', resolved: false });
+  assert.deepEqual(toSpeak(w.s, DAY, 2).map((c) => c.srcRef), [`v:${e.id}:2`]);
 });

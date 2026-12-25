@@ -1010,9 +1010,13 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): Record<s
   for (let i = 0; i < days; i++) {
     const day = DAY + i;
     // 글은 이틀에 한 편. 넷째 날마다는 하루를 연 뒤에 넣는다(앱에서 오늘 넣은 글)
-    const late = i % 4 === 2;
+    // 20~29일째에는 글을 넣지 않는다: 읽는 날에 다시 읽기만 남는다(있던 글이 변경에 실려 와도 새 글이 되지 않는지 본다)
+    const dry = i >= 20 && i < 30;
+    const late = i % 4 === 2 && !dry;
     if (i % 6 === 5) newFile(i);
-    if (i % 2 === 0 && !late) paste(w, textOf(i / 2), rowsNow(lib), i);
+    if (i % 2 === 0 && !late && !dry) paste(w, textOf(i / 2), rowsNow(lib), i);
+    // ⑦ 다 읽은 글의 진행은 다시 읽은 것(속도가 하나 더해짐) 말고는 바뀌지 않는다
+    const doneTexts = new Map(w.s.progress.filter((pr) => pr.status === 'done' && w.s.packs.some((pk) => pk.id === pr.packId && pk.source.type === 'pasted')).map((pr) => [pr.packId, structuredClone(pr)]));
     const hadMemory = new Set(w.s.cards.filter((c) => c.s !== undefined && c.dir === 'read').map((c) => c.itemId));
     const placedBefore = new Set(placed);
     w.s.feed = { [deck.id]: rowsNow(words).filter((e) => !w.s.items.some((it) => it.id === e.id)).slice(0, 60), [zhDeck.id]: rowsNow(zhWords).filter((e) => !w.s.items.some((it) => it.id === e.id)) };
@@ -1046,7 +1050,9 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): Record<s
       return ace(step, undefined as never);
     }, {
       afterStart: () => {
-        if (!(i % 2 === 0 && late)) return undefined;
+        // 이미 있던, 다 읽은 글이 밖의 변경에 실려 온다(단어 넣기, 앱을 열 때의 손질): 새 글이 되지 않는다
+        const old = w.s.packs.filter((pk) => pk.source.type === 'pasted' && doneTexts.has(pk.id));
+        if (!(i % 2 === 0 && late)) return old.length && (dry || next() < 0.5) ? { ...emptyChanges(), packs: [structuredClone(old[Math.floor(next() * old.length)]!)] } : undefined;
         const plain = planText(textOf(i / 2), '', w.s, at(DAY - 1, i)).packs[0]!;
         return { ...emptyChanges(), packs: [applyFound(plain, findInText(plain, w.s, rowsNow(lib)))] };
       },
@@ -1083,6 +1089,11 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): Record<s
         return { before: before as never, e: { type: 'read', activeMs: r.words * 450 }, secs: r.words * 0.5 };
       },
     });
+    for (const [id, was] of doneTexts) {
+      const now = w.s.progress.find((pr) => pr.packId === id);
+      if (!now) continue;
+      assert.deepEqual([now.status, now.startedDay, now.endedDay, now.wpm.slice(0, was.wpm.length)], [was.status, was.startedDay, was.endedDay, was.wpm], `${i + 1}일째: 다 읽은 글의 진행이 바뀜 ${id}`);
+    }
     correct(i, day);
     drill(i, day);
     // ⑤ 글은 항목을 들지 않는다 ⑥ 고친 값이 저장된 항목과 예문에 보인다

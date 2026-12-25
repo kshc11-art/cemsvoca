@@ -27,6 +27,7 @@ export function variantSentence(v: Variant, lang: Lang): Sentence {
  */
 export function buildIndex(packs: Pack[], variants: Variant[], started: Set<string>, flags: Flag[], items: Item[] = []): SentenceIndex {
   const flagged = new Set(flags.filter((f) => !f.resolved).map((f) => f.sentenceRef));
+  const judged = new Set(flags.map((f) => f.sentenceRef));
   const idx: SentenceIndex = { byItem: {}, byRef: {} };
   const langOfItem: Record<string, Lang> = {};
   // 자료실에서 올라온 항목은 묶음에 없다: 언어는 항목에 있고, 묶음의 항목으로 합쳐진 것은 그 항목의 문장이 된다
@@ -39,7 +40,8 @@ export function buildIndex(packs: Pack[], variants: Variant[], started: Set<stri
   const add = (s0: Sentence) => {
     // 제외는 이 한 곳이 본다. 지운 글에서 남긴 문장은 그 줄의 제외도 따른다(글을 지울 때 표시를 옮겨 적지 않는다)
     const k = sentenceId(s0.ref);
-    if (flagged.has(s0.ref) || (k.kind === 'kept' && flagged.has(k.line)) || idx.byRef[s0.ref]) return;
+    // 남긴 문장에 제 표시가 있으면 그것이 정한다(되돌렸으면 쓴다). 없을 때만 그 줄의 표시를 따른다
+    if (flagged.has(s0.ref) || (k.kind === 'kept' && !judged.has(s0.ref) && flagged.has(k.line)) || idx.byRef[s0.ref]) return;
     const f = owned.get(s0.ref);
     const s: Sentence = f ? { ...s0, own: { ...(f.fix ? { fix: f.fix } : {}), ...(f.of !== undefined ? { of: f.of } : {}) } } : s0;
     idx.byRef[s.ref] = s;

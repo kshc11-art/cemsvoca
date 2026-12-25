@@ -127,7 +127,7 @@ export function refix(id: string, e: LibEntry | undefined, own: Own, stored: Var
     else lost.push(v);
   }
   // 지운 글에서 남긴 문장은 그 줄의 제외도 따른다(buildIndex와 같다)
-  const off = (ref: string, list: Iterable<Flag>) => { const k = sentenceId(ref); return [...list].some((f) => !f.resolved && (f.sentenceRef === ref || (k.kind === 'kept' && f.sentenceRef === k.line))); };
+  const off = (ref: string, list: Iterable<Flag>) => { const k = sentenceId(ref); const all = [...list]; const own = all.find((f) => f.sentenceRef === ref); return own ? !own.resolved : k.kind === 'kept' && all.some((f) => !f.resolved && f.sentenceRef === k.line); };
   const usable = next.some((v) => !off(v.id, final.values())) || stored.some((v) => !isMine(v.id) && !off(v.id, own.flags));
   const needed = new Set(cards.map((c) => c.srcRef));
   const taken = new Set([...stored.map((v) => v.id), ...ids, ...flags.map((f) => f.sentenceRef)]);
@@ -231,9 +231,16 @@ export function fixItem(s: Snapshot, itemId: string, patch: FixPatch, c: Clock, 
   // 두 묶음이 같은 항목을 정의하면 판이 높은 쪽이 그 항목이다(packItems). 고친 값은 정의하는 묶음 모두에 쓴다
   const item: Pick<Item, 'ko' | 'read'> | undefined = own ?? (packs.length ? packItems(packs).get(itemId) : undefined) ?? (entry?.id === itemId ? entry : undefined);
   if (!item) return ch;
+  // 손으로 넣은 단어(직접 넣은 뜻)에는 원본이 없다: 그대로 바꾸고 고침은 적지 않는다(내보내는 표에 나가지 않는다)
+  if (own?.by === 'user') {
+    const next = { ...own, ...(patch.ko?.trim() ? { ko: patch.ko.trim() } : {}), ...(patch.read?.trim() ? { read: patch.read.trim() } : {}) };
+    if (!same(next, own)) ch.items = [next];
+    if (patch.tw === undefined) return ch;
+  }
+  const direct = own?.by === 'user';
   const old = markOf(s, itemId, c.ms);
-  const ko = put(old.fix?.ko, item.ko, patch.ko?.trim() || undefined, c.ms);
-  const read = put(old.fix?.read, item.read ?? '', patch.read?.trim() || undefined, c.ms);
+  const ko = put(old.fix?.ko, item.ko, direct ? undefined : patch.ko?.trim() || undefined, c.ms);
+  const read = put(old.fix?.read, item.read ?? '', direct ? undefined : patch.read?.trim() || undefined, c.ms);
   let mark = withFix(old, bare<Fix>({ ko: ko.fix, read: read.fix }));
   if (patch.tw !== undefined) {
     const { tw: _t, ...attrs } = mark.attrs ?? {};
@@ -249,7 +256,7 @@ export function fixItem(s: Snapshot, itemId: string, patch: FixPatch, c: Clock, 
     if (read.value !== '' || it.read !== undefined) next.read = read.value;
     return next;
   };
-  if (own && (ko.value !== own.ko || read.value !== (own.read ?? ''))) ch.items = [apply(own)];
+  if (own && !direct && (ko.value !== own.ko || read.value !== (own.read ?? ''))) ch.items = [apply(own)];
   if (packs.length) ch.packs = packs.filter((p) => p.items.some((it) => it.id === itemId && (ko.value !== it.ko || read.value !== (it.read ?? '')))).map((p) => ({ ...p, items: p.items.map((it) => (it.id === itemId ? apply(it) : it)) }));
   if (ch.packs && !ch.packs.length) delete ch.packs;
   return ch;

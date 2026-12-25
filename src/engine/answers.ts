@@ -33,10 +33,11 @@ function marks(s: Snapshot): { lang: Lang; word: string; p: PackProgress; line: 
 
 export function unknownWords(s: Snapshot): WordLine[] {
   const asked = s.settings.asked ?? [];
-  const out: WordLine[] = asked.filter((x) => !x.off).map((x) => ({ lang: x.lang, word: x.word }));
-  const seen = new Set(asked.map(keyOf));
-  // 글에서 뜻 없이 표시만 한 단어. 그 열쇠의 항목이 생겼으면(답을 넣었거나 다른 길로 뜻이 생김) 더 묻지 않는다
+  // 그 열쇠의 항목이 생겼으면(목록, 검색, 글, 답: 어느 길로든 뜻이 생김) 더 묻지 않는다. 적어 둔 줄은 다음에 목록을 쓸 때 지워진다
   const have = new Set(s.items.filter((it) => it.by && it.lang).map((it) => keyOf({ lang: it.lang!, word: it.lemma })));
+  const out: WordLine[] = asked.filter((x) => !x.off && !have.has(keyOf(x))).map((x) => ({ lang: x.lang, word: x.word }));
+  const seen = new Set(asked.map(keyOf));
+  // 글에서 뜻 없이 표시만 한 단어
   for (const m of marks(s)) {
     if (seen.has(keyOf(m)) || have.has(keyOf(m))) continue;
     seen.add(keyOf(m));
@@ -89,7 +90,8 @@ export function numberTones(read: string): string {
     const low = syl.toLowerCase();
     const at = low.includes('a') ? low.indexOf('a') : low.includes('e') ? low.indexOf('e') : low.includes('ou') ? low.indexOf('o') : Math.max(...[...'iouüv'].map((v) => low.lastIndexOf(v)));
     return at < 0 ? syl : syl.slice(0, at) + MARKS[low[at]!]![t - 1]! + syl.slice(at + 1);
-  });
+    // 부호가 다른 모음에 붙었거나 경성이면 남은 v를 ü로 적는다(lve4 → lüè)
+  }).replace(/([ln])v/gi, (_m, c: string) => `${c}ü`);
 }
 const toned = (read: string): boolean => /[\u0300\u0301\u0304\u030c]/.test(read.normalize('NFD'));
 
@@ -156,7 +158,9 @@ export function readAnswer(text: string, asked: WordLine[], mainland?: MainlandR
     const open = asked.filter((x) => same(x) && !done.has(x));
     if (!open.length) { sheet.extra.push({ raw, why: asked.some(same) ? '같은 단어의 답이 더 있음' : '묻지 않은 단어' }); continue; }
     // 같은 단어를 여러 뜻으로 물었으면 뜻으로 가른다. 맞는 뜻이 없으면 뜻 없이 물은 줄, 그것도 아니면 그 단어로 물은 것이 하나뿐일 때만 받는다
-    const byMeaning = ko ? open.filter((x) => x.ko && sameMeaning(x.ko, ko)) : [];
+    // 글자 그대로 같은 뜻이 먼저다(한 뜻이 다른 뜻을 품을 때: 연기 / 훈제하다; 연기로 보존하다)
+    const exact = ko ? open.filter((x) => x.ko?.replace(/\s+/g, '') === ko.replace(/\s+/g, '')) : [];
+    const byMeaning = exact.length === 1 ? exact : ko ? open.filter((x) => x.ko && sameMeaning(x.ko, ko)) : [];
     const bare = open.filter((x) => !x.ko);
     const line = byMeaning.length === 1 ? byMeaning[0] : !byMeaning.length && bare.length === 1 && ko ? bare[0] : asked.filter(same).length === 1 ? open[0] : undefined;
     if (!line) { sheet.extra.push({ raw, why: '어느 뜻인지 모름' }); continue; }
@@ -201,6 +205,11 @@ export function takeAnswers(s: Snapshot, answers: Answer[], c: Clock): Changes {
     if (!item) {
       // 받은 답으로 만든 항목: 직접 넣은 뜻이고 출처를 적는다(원칙 10)
       item = { id: `${a.lang}:${libKey(a.lang, a.word)}:m${(c.ms + i).toString(36)}`, rev: 1, kind: /\s/.test(a.word) ? 'expr' : 'word', lemma: a.word, ko: a.ko, by: 'user', lang: a.lang, met: day, attrs: { from: { v: 'answer', by: 'source', src: '받은 답' } }, ...(a.read ? { read: a.read } : {}) };
+      ch.items = [item];
+    }
+    // 문장을 기다리던 단어에 읽기가 없으면 답의 읽기를 받는다(손으로 넣은 중국어 단어는 이 길로 병음을 얻는다). 있던 읽기는 사용자의 것이다
+    if (!fresh && a.read && !item.read && item.by && isZh(a.lang)) {
+      item = { ...item, read: a.read };
       ch.items = [item];
     }
     if (a.ex) ch = merge(ch, addSentence(after(now, ch), item.id, a.ex, c, 'ai'));

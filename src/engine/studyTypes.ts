@@ -6,9 +6,11 @@ import type { Card, Changes, Clock, DayRecord, DayState, Deck, DictEntry, Filter
 
 /**
  * 붙여 넣은 한 줄: `단어`, `단어: 뜻`, `단어<탭>뜻`. 언어는 글자로 정한다(한자가 있으면 중국어). raw는 적은 그대로의 줄.
+ * doubt: 가르고도 단어나 뜻에 병음이나 괄호가 남은 줄. 화면은 이 줄을 미리 고르지 않는다.
+ * read: 중국어 단어 뒤에 적어 온 병음(성조 부호가 있고 음절 수가 글자 수와 같을 때만). 그 단어가 직접 넣은 뜻이 될 때 읽기가 된다.
  * 바깥 AI에 물을 단어의 목록에서는 두 가지다: 뜻을 모르는 단어(ko 없음), 뜻은 아는데 물을 문장이 없는 단어(ko와 itemId가 있다)
  */
-export type WordLine = { lang: Lang; word: string; ko?: string; itemId?: string; raw?: string };
+export type WordLine = { lang: Lang; word: string; ko?: string; itemId?: string; raw?: string; read?: string; doubt?: true };
 
 /** 한 줄에서 선택할 수 있는 것. 위에서부터 보인다: 적어 온 뜻, 내 것, 낱말 파일, 사전 */
 export type WordChoice =
@@ -156,6 +158,8 @@ export type DrillState = {
   cards: Record<string, Card>; items: Record<string, Item>; speak: Record<string, string>; record: DayRecord; changes: Changes;
   /** 마지막 답을 거둘 때 쓰는 것(그날의 선택과 되돌릴 모습, 하루의 것과 같다)과 그 답의 기록 */
   looked: string[]; acts?: DayState['acts']; undo?: DayState['undo']; tally: DayState['tally']; lastLog?: string;
+  /** 이 판에 쓴 시간(초): 답 하나에 60초까지만 센다. 영수증은 이것을 쓴다(시작과 마지막 답의 시각의 차가 아니다) */
+  secs: number;
 };
 
 /** 대화를 한 날의 끝에 그 대화의 단어 셋까지 성조를 누른다(중국어). 하루 안에 있어 하루와 함께 저장된다 */
