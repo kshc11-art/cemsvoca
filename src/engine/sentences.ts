@@ -1,5 +1,5 @@
 import type { Card, Flag, Item, Lang, Line, Pack, Sentence, Variant } from './types.ts';
-import { lineRef } from './util.ts';
+import { lineRef, ownItems, sentenceId } from './util.ts';
 
 export type SentenceIndex = { byItem: Record<string, Sentence[]>; byRef: Record<string, Sentence> };
 
@@ -7,10 +7,17 @@ export function lineSentence(pack: Pack, line: Line): Sentence {
   return { ref: lineRef(pack.id, line.id), lang: pack.lang, text: line.text, seg: line.seg, read: line.read, ko: line.ko, spans: line.spans, variant: false };
 }
 
+/** 한국어를 보고 말해 볼 수 있는 예문: 중국어, 자료실의 예문이나 더한 문장, 번역이 있고 6조각(나눔이 없으면 12글자) 이하 */
+export function speakable(v: Variant, lang: Lang): boolean {
+  if (lang === 'en' || !v.ko || !['example', 'own'].includes(sentenceId(v.id).kind)) return false;
+  return v.seg ? v.seg.filter((x) => /[\u3400-\u9fffA-Za-z0-9]/.test(x)).length <= 6 : [...v.text].length <= 12;
+}
+
 export function variantSentence(v: Variant, lang: Lang): Sentence {
   return {
     ref: v.id, lang, text: v.text, seg: v.seg, read: v.read, ko: v.ko,
-    spans: [{ item: v.item, r: v.r, cue: v.cueKo }, ...(v.more ?? [])], give: v.give, variant: true,
+    // 번역이 있는 짧은 중국어 예문은 그 번역이 말하기의 상황 문구다(저장하지 않고 여기서 만든다, 0.7.0)
+    spans: [{ item: v.item, r: v.r, cue: v.cueKo ?? (speakable(v, lang) ? v.ko : undefined) }, ...(v.more ?? [])], give: v.give, variant: true,
   };
 }
 
@@ -20,6 +27,7 @@ export function variantSentence(v: Variant, lang: Lang): Sentence {
  */
 export function buildIndex(packs: Pack[], variants: Variant[], started: Set<string>, flags: Flag[], items: Item[] = []): SentenceIndex {
   const flagged = new Set(flags.filter((f) => !f.resolved).map((f) => f.sentenceRef));
+  const judged = new Set(flags.map((f) => f.sentenceRef));
   const idx: SentenceIndex = { byItem: {}, byRef: {} };
   const langOfItem: Record<string, Lang> = {};
   // 자료실에서 올라온 항목은 묶음에 없다: 언어는 항목에 있고, 묶음의 항목으로 합쳐진 것은 그 항목의 문장이 된다
@@ -28,17 +36,23 @@ export function buildIndex(packs: Pack[], variants: Variant[], started: Set<stri
     if (it.lang) langOfItem[it.id] = it.lang;
     if (it.aliasOf && it.aliasOf !== it.id) alias[it.id] = it.aliasOf;
   }
-  const add = (s: Sentence) => {
-    if (flagged.has(s.ref) || idx.byRef[s.ref]) return;
+  const owned = new Map(flags.filter((f) => f.fix || f.of !== undefined).map((f) => [f.sentenceRef, f]));
+  const add = (s0: Sentence) => {
+    // 제외는 이 한 곳이 본다. 지운 글에서 남긴 문장은 그 줄의 제외도 따른다(글을 지울 때 표시를 옮겨 적지 않는다)
+    const k = sentenceId(s0.ref);
+    // 남긴 문장에 제 표시가 있으면 그것이 정한다(되돌렸으면 쓴다). 없을 때만 그 줄의 표시를 따른다
+    if (flagged.has(s0.ref) || (k.kind === 'kept' && !judged.has(s0.ref) && flagged.has(k.line)) || idx.byRef[s0.ref]) return;
+    const f = owned.get(s0.ref);
+    const s: Sentence = f ? { ...s0, own: { ...(f.fix ? { fix: f.fix } : {}), ...(f.of !== undefined ? { of: f.of } : {}) } } : s0;
     idx.byRef[s.ref] = s;
     for (const id of new Set(s.spans.map((sp) => sp.item))) (idx.byItem[id] ??= []).push(s);
   };
   const all: Variant[] = [];
   for (const p of packs) {
-    for (const it of p.items) langOfItem[it.id] ??= p.lang;
+    for (const it of ownItems(p)) langOfItem[it.id] ??= p.lang;
     if (!started.has(p.id) || p.heldOut) continue;
     // 교체 문장도 시작한 묶음의 것만 쓴다(5.3): 뒤의 과의 문장은 모르는 말이 가득하다
-    all.push(...(p.variants ?? []));
+    if (p.source.type !== 'pasted') all.push(...(p.variants ?? []));
     for (const line of p.lines) add(lineSentence(p, line));
   }
   for (const v of [...all, ...variants]) {

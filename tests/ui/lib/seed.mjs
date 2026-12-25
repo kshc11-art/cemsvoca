@@ -40,8 +40,10 @@ export async function history({ days = 5, until = '2026-12-24', minutes = 20, mi
 export async function backupOf(w) {
   const app = openApp(newDevice(), { builtins: w.s.packs, app: version });
   await app.loadSnapshot();
+  /** 자료실에서 올라왔거나 직접 넣은 단어. 대화의 것은 묶음 안에 있다 */
+  const own = w.s.items.filter((it) => it.by);
   const none = { cards: [], removedCards: [], progress: [], day: null, log: [], flags: [], marks: [], settings: null };
-  await app.saveChanges({ ...none, cards: w.s.cards, progress: w.s.progress, marks: w.s.marks, flags: w.s.flags, log: w.log, settings: w.s.settings });
+  await app.saveChanges({ ...none, cards: w.s.cards, progress: w.s.progress, marks: w.s.marks, flags: w.s.flags, log: w.log, settings: w.s.settings, items: own, variants: w.s.variants.filter((v) => own.some((it) => it.id === v.item)) });
   for (const day of w.s.days) await app.saveChanges({ ...none, day });
   return (await app.exportBackup()).text;
 }

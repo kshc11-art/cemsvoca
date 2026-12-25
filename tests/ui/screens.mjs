@@ -38,7 +38,7 @@ async function laterScreens(page) {
   await sheet(page).locator('.item-word').waitFor();
   await audit(page, '자세히');
   await closeSheet(page);
-  await page.getByRole('searchbox').fill('zzz');
+  await page.getByRole('searchbox').fill('qvostik');
   await page.getByRole('heading', { name: '해당 표현 없음' }).waitFor();
   await audit(page, '빈 결과');
   await press(page, '필터 지우기');

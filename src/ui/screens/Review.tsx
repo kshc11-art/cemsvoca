@@ -6,7 +6,7 @@ import { IconButton } from '@astryxdesign/core/IconButton';
 import { useAnnounce } from '@astryxdesign/core/hooks';
 import type { Card, Item, ReviewScreen, ReviewTarget, Sentence } from '../../engine/index.ts';
 import { statusOf } from '../../engine/index.ts';
-import { dayText, farText, langName } from '../format.ts';
+import { dayText, farText, langName, langTag } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { DueRow, type DueNote } from '../parts/Due.tsx';
 import { Frame, Progress, Title, TopBar } from '../parts/Frame.tsx';
@@ -18,6 +18,7 @@ import { Wave } from '../parts/Wave.tsx';
 import { AiMark } from '../parts/Attrs.tsx';
 import { Words } from '../parts/Words.tsx';
 import { sound, soundTrouble, useSound, type SoundState } from '../sound.ts';
+import { FixButton } from '../sheets/FixSheet.tsx';
 
 export type Timing = { revealMs: number; plays: number };
 export type Produced = 'missed' | 'partly' | 'known' | 'other';
@@ -134,7 +135,10 @@ function Recognise({ screen, today, mode, items, cards, isAi, onRecognise, onLoo
           }}
         />
         <div className="answer-ko">
-          <p className="ko"><span data-learn>{sentence.ko}</span>{isAi && <AiMark />}</p>
+          <div className="ko-row">
+            <p className="ko"><span data-learn>{sentence.ko}</span>{isAi && <AiMark />}</p>
+            <FixButton target={{ ref: sentence.ref, itemIds: [...(opened ? [opened.itemId] : []), ...targets.map((t) => t.item.id)] }} />
+          </div>
           {opened && <Gloss opened={opened} lang={sentence.lang} note={cards && ((item) => nextNote(item, dir === 'read' ? 'read' : 'listen', cards, today))} undo={onUndo && { dir, run: onUndo }} />}
         </div>
       </div>
@@ -185,6 +189,9 @@ export function Front({ step, top, sentence, marks, dir, heard, onPlay, onSlow, 
   );
 }
 
+/** 단어의 힌트: 첫 글자. 한 글자이면 읽기의 첫 글자 */
+const firstOf = ({ lemma, read = '' }: Item): string => { const all = [...lemma]; return all.length > 1 ? `${all[0]}${'＿'.repeat(all.length - 1)}` : `${read[0] ?? ''}…`; };
+
 function Produce({ screen, today, mode, isAi, onProduce, onFlag, onMore, top, isOpen, open }: SideProps) {
   const { sentence, targets, cue, hinted } = screen;
   const key = `review:${screen.id}`;
@@ -212,6 +219,9 @@ function Produce({ screen, today, mode, isAi, onProduce, onFlag, onMore, top, is
     return note.tone !== 'quiet' && note.day ? dayText(dayOf(target, grade) ?? today, today) : note.label;
   };
   const otherwise = mode === 'day' || (target && statusOf(target.card, today) === 'due') ? '내일' : target?.card.status === 'active' ? '기한 그대로' : '기록만';
+  /** 자료실의 단어: 상황 문구가 없어 예문의 번역을 보고 말한다. 판정하는 것은 그 단어이므로 어느 단어인지 앞면에서 알린다 */
+  const isWord = target?.item.by === 'library';
+  const isFirst = isWord && target.card.reps === 0;
   const marks: Mark[] = target ? sentence.spans.filter((sp) => sp.item === target.item.id).map((sp) => ({ key: target.item.id, ranges: sp.r, state: 'key' })) : [];
   return (
     <Frame
@@ -224,18 +234,25 @@ function Produce({ screen, today, mode, isAi, onProduce, onFlag, onMore, top, is
           />
         ) : <Button label="다음" size="lg" variant="primary" width="100%" onClick={give('known')} />}
     >
+      {isFirst && <p className="note first-say"><b>처음 말하기</b> 듣기로 익힌 단어</p>}
       <Title className="cue"><span data-learn>{cue}</span></Title>
-      {hinted && target && <p className="hint"><span className="hint-tag">힌트</span> <span data-learn>{target.item.ko}</span></p>}
-      <SpokenAnswer isOpen={isOpen}>
+      {(hinted || isWord) && target && (
+        <p className="hint">
+          <span className="hint-tag">{isWord ? '단어' : '힌트'}</span> <span data-learn>{target.item.ko}</span>
+          {isWord && hinted && <> <span className="hint-tag">힌트</span> <span lang={langTag(sentence.lang)} data-learn>{firstOf(target.item)}</span></>}
+        </p>
+      )}
+      <SpokenAnswer isOpen={isOpen} prompt={isWord ? `${langName(sentence.lang)}로 소리 내어 말하기` : undefined}>
         <div className="card-top">
           <Words sentence={sentence} marks={marks} hasRead={sentence.read !== undefined} />
           <IconButton label="문장 듣기" icon={<Icon name="sound" />} variant="ghost" size="sm" onClick={play} />
         </div>
-        <div className="card-ko"><p className="ko ko-soft"><span data-learn>{sentence.ko}</span>{isAi && <AiMark />}</p><Slow onPlay={playSlow} /></div>
+        <div className="card-ko"><p className="ko ko-soft">{cue !== sentence.ko && <span data-learn>{sentence.ko}</span>}{isAi && <AiMark />}</p><Slow onPlay={playSlow} /></div>
       </SpokenAnswer>
       {isOpen && (
         <div className="card-acts">
           {target && <Button label="표현 자세히" variant="ghost" size="sm" onClick={() => onMore(target.item.id)} />}
+          <FixButton target={{ ref: sentence.ref, itemIds: targets.map((t) => t.item.id) }} />
           <FlagButton onFlag={onFlag} />
           {trouble && <p className="note" role="status">{trouble}</p>}
         </div>
@@ -259,7 +276,7 @@ function FlagButton({ onFlag }: { onFlag: () => void }) {
 }
 
 /** 말하기의 답. 답의 자리를 처음부터 비워 두어 열 때 화면이 움직이지 않는다 */
-export function SpokenAnswer({ isOpen, children }: { isOpen: boolean; children: React.ReactNode }) {
+export function SpokenAnswer({ isOpen, prompt = '소리 내어 말하기', children }: { isOpen: boolean; prompt?: string; children: React.ReactNode }) {
   const card = useRef<HTMLDivElement>(null);
   const answer = useRef<HTMLDivElement>(null);
   // 누른 단추가 사라지므로 초점을 답으로 옮긴다. 큰 글자에서는 답이 화면 아래에 있을 수 있어 보이는 곳까지 올린다.
@@ -272,7 +289,7 @@ export function SpokenAnswer({ isOpen, children }: { isOpen: boolean; children: 
   return (
     <div className="spoken" data-open={isOpen || undefined} ref={card}>
       <div className="spoken-answer" ref={answer} tabIndex={-1} inert={!isOpen} aria-hidden={!isOpen}>{children}</div>
-      {!isOpen && <p className="spoken-wait"><Icon name="mic" size={24} />소리 내어 말하기</p>}
+      {!isOpen && <p className="spoken-wait"><Icon name="mic" size={24} />{prompt}</p>}
     </div>
   );
 }

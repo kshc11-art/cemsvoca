@@ -80,7 +80,7 @@ async function newScreens(page) {
   await notebook(page);
   await check('표현장');
   await page.getByRole('searchbox').fill('a');
-  await page.locator('.nb-lib').waitFor();
+  await page.locator('.nb-lib').first().waitFor();
   await check('자료실 결과');
   await page.getByRole('searchbox').fill('harbour');
   await page.getByRole('heading', { name: '자료실 2' }).waitFor();

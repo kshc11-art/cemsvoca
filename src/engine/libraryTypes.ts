@@ -167,12 +167,14 @@ export type LibraryStore = {
   /** 언어가 둘인 파일은 계획이 둘이다. 함께 저장되거나 전혀 저장되지 않는다 */
   save(...plans: UploadPlan[]): Promise<void>;
   saveLibFile(file: LibFile, bytes: number, sha256: string, at: number): Promise<{ added: number; changed: number; same: number }>;
-  /** 기본형 열쇠(여러 후보)로 찾기. 열쇠가 1,000개를 넘으면(글 한 편의 phraseKeysOf) 여러 단어 표현만 찾는다 */
+  /** 기본형 열쇠(여러 후보)로 찾기. 열쇠의 수에 한도가 없다(글 한 편의 phraseKeysOf, 단어 넣기의 200줄) */
   lookup(lang: Lang, keys: string[]): Promise<LibEntry[]>;
   search(lang: Lang | null, q: string, limit: number): Promise<LibEntry[]>;
-  /** 덱의 조건에 맞는 행의 id와 열쇠(순서대로), 쓸 예문이 없어 빠진 수 */
-  members(deck: Deck): Promise<{ ids: string[]; keys: string[]; noExample: number }>;
+  /** 덱의 조건에 맞는 행의 id, 열쇠, 급수(순서대로. 급수는 Filter.exam의 모양 'tocfl:L1', 없으면 ''), 쓸 예문이 없어 빠진 수 */
+  members(deck: Deck): Promise<{ ids: string[]; keys: string[]; levels: string[]; noExample: number }>;
   entries(ids: string[]): Promise<LibEntry[]>;
+  /** 물은 단어 가운데 중국어의 글자가 하나라도 든 행 모두(mainlandReads에 넘긴다: 읽기마다의 수를 세므로 일부만 주면 안 된다). 읽기는 고친 것 */
+  readingsOf(asked: { lang: Lang; word: string }[]): Promise<{ lemma: string; read?: string; extra?: Record<string, string> }[]>;
   /** 값이 있는 속성과 값별 수 */
   facets(q: DeckQuery): Promise<Record<string, Record<string, { all: number; sure: number }>>>;
   uploads(): Promise<Upload[]>;

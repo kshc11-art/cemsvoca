@@ -1,13 +1,16 @@
 // 단어 자료의 엑셀에서 앱에 넣는 파일(cems-lib-1)을 만든다. 표에 틀린 곳이 있으면 어디인지 알리고 아무것도 쓰지 않는다.
 // 엑셀은 비공개 저장소에만 있다. 파일과 시트와 열의 이름, 필터의 값은 그 저장소의 library/설정.json에 있고 이 코드에는 없다.
-// 실행(Node 22.18 이상): node tools/library.ts <비공개 저장소의 폴더>
-import { existsSync, readFileSync } from 'node:fs';
+// 실행(Node 22.18 이상): node tools/library.ts <비공개 저장소의 폴더> [앱의 '고친 것 내보내기'로 받은 표.csv]
+// 표를 주면 먼저 엑셀의 칸을 고친 후 만든다. 엑셀과 앱의 파일은 검사를 모두 통과한 때에만 함께 쓴다.
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { gunzipSync, gzipSync, inflateRawSync } from 'node:zlib';
 import type { Lang } from '../src/engine/index.ts';
-import { checkLibFile, findForm, libId, libKey, tagsOf } from '../src/engine/index.ts';
+import { checkLibFile, findForm, libId, libKey, readJoin, readSplit, tagsOf } from '../src/engine/index.ts';
+import { findInflected } from '../src/engine/forms.ts';
 import { readTable } from '../src/store/table.ts';
 import { offer, offeredPath, wrongOffer } from './feed.ts';
+import { editWorkbook, type CellEdit } from './xlsx.ts';
 
 const root = process.argv[2] ?? '';
 const here = (name: string) => path.join(root, 'library', name);
@@ -43,6 +46,12 @@ if (wrong.length) {
 /** 근거 열의 말 → 앱의 출처 */
 const BY: Record<string, string> = { 목록: 'source', 추정: 'guess', 직접: 'user' };
 
+/** 언어마다 뜻과 읽기의 열, 예문과 거기에 딸린 열. ''이면 그 언어에 없는 것 */
+const COLUMNS: Record<Lang, { ko: string; read: string; examples: { text: string; ko: string; ai: string; form: string; read: string; readBy: string; readCheck: string }[] }> = {
+  en: { ko: 'Meaning', read: '', examples: [1, 2, 3].map((i) => ({ text: `Example${i}`, ko: `Example${i}_KO`, ai: `Example${i}_AI`, form: `Example${i}_Form`, read: '', readBy: '', readCheck: '' })) },
+  'zh-TW': { ko: 'Meaning_KO', read: 'Pinyin', examples: ['Example', 'Example2'].map((n) => ({ text: `${n}_CHT`, ko: `${n}_KO`, ai: `${n}_AI`, form: '', read: `${n}_Read`, readBy: `${n}_Read_By`, readCheck: `${n}_Read_Check` })) },
+};
+
 type Row = { sheet: string; no: number; cells: Record<string, string> };
 type Entry = Record<string, any>;
 const problems: string[] = [];
@@ -50,9 +59,11 @@ const notes: string[] = [];
 const bad = (row: Row, text: string) => problems.push(`${row.sheet} ${row.no}행: ${text}`);
 
 // ── 표 ────────────────────────────────────────────────
+type Table = { name: string; rows: string[][] };
 /** 첫 줄의 열 이름은 괄호 앞까지만 읽는다: 'ID (바꾸지 않음)' → 'ID' */
-function rowsOf(table: { name: string; rows: string[][] }): Row[] {
-  const names = (table.rows[0] ?? []).map((cell) => cell.split('(')[0]!.trim());
+const namesOf = (table: Table): string[] => (table.rows[0] ?? []).map((cell) => cell.split('(')[0]!.trim());
+function rowsOf(table: Table): Row[] {
+  const names = namesOf(table);
   return table.rows.slice(1).map((line, i) => ({ sheet: table.name, no: i + 2, cells: Object.fromEntries(line.map((cell, j) => [names[j] ?? '', cell]).filter(([name, cell]) => name && cell !== '')) }))
     .filter((row) => Object.keys(row.cells).length > 0);
 }
@@ -61,11 +72,13 @@ function rowsOf(table: { name: string; rows: string[][] }): Row[] {
  * '甲乙/jiǎyǐ 丙/bǐng ，' → 단어와 병음. 한자가 아닌 것은 빗금 없이 적고, 큰 수의 병음은 자리마다 _로 띄운다(一百五十/yìbǎi_wǔshí).
  * 예문을 고친 후 병음을 고치지 않았으면 이으면 예문이 되지 않는다. 그 예문은 병음 없이 넣는다
  */
+const pairsOf = (cell: string): { seg: string[]; read: string[] } => {
+  const words = cell.trim().split(/\s+/).map((word) => word.split('/') as [string, string?]);
+  return { seg: words.map(([word]) => word), read: readSplit(words.map(([, reading]) => reading ?? '').join(' ')) };
+};
 function readingOf(row: Row, sentence: string, cell: string | undefined): { seg?: string[]; read?: string[] } {
   if (!cell) return {};
-  const words = cell.trim().split(/\s+/).map((word) => word.split('/') as [string, string?]);
-  const seg = words.map(([word]) => word);
-  const read = words.map(([, reading]) => (reading ?? '').replaceAll('_', ' '));
+  const { seg, read } = pairsOf(cell);
   if (seg.join('') === sentence && seg.every((word, i) => /\p{Script=Han}/u.test(word) === (read[i] !== ''))) return { seg, read };
   notes.push(`${row.sheet} ${row.no}행: 단어/병음이 예문과 다름. 병음 없이 넣음 '${sentence}'`);
   return {};
@@ -90,7 +103,8 @@ function entryOf(row: Row, lang: Lang): Entry {
   const c = row.cells;
   const { word, tag } = SHEETS[row.sheet]!;
   const lemma = c[word] ?? '';
-  const ko = c[zh ? 'Meaning_KO' : 'Meaning'] ?? '';
+  const columns = COLUMNS[lang];
+  const ko = c[columns.ko] ?? '';
   if (!lemma) bad(row, `${word} 비어 있음`);
   if (!ko) bad(row, `${lemma}: 뜻 비어 있음`);
   for (const [name, value] of Object.entries(c)) if (!name.startsWith('Old_') && value !== value.trim()) notes.push(`${row.sheet} ${row.no}행 ${name}: 앞뒤에 빈칸이 있음(그대로 넣음)`);
@@ -117,14 +131,14 @@ function entryOf(row: Row, lang: Lang): Entry {
   }
 
   const ex: Entry[] = [];
-  for (const [text, translation, ai, form] of zh ? ['Example', 'Example2'].map((name) => [`${name}_CHT`, `${name}_KO`, `${name}_AI`, '']) : [1, 2, 3].map((i) => [`Example${i}`, `Example${i}_KO`, `Example${i}_AI`, `Example${i}_Form`])) {
-    const sentence = c[text!];
+  for (const { text, ko: translation, ai, form, read } of columns.examples) {
+    const sentence = c[text];
     if (!sentence) continue;
     const shape = form ? c[form] : undefined;
     const at = shape ? sentence.indexOf(shape) : -1;
     if (shape && at < 0) bad(row, `${lemma}: ${form}의 '${shape}'이 예문에 없음`);
     if (!shape && !findForm(lang, lemma, sentence)) bad(row, `${lemma}: ${text}에서 단어를 찾지 못함. ${form ? `${form}에 예문 속 형태 필요` : '단어가 그대로 든 예문 필요'}`);
-    ex.push({ text: sentence, ...(c[translation!] && { ko: c[translation!] }), ...(c[ai!] && { ai: true }), ...(at >= 0 && { at: [at, at + shape!.length] }), ...(zh && readingOf(row, sentence, c[text!.replace('_CHT', '_Read')])) });
+    ex.push({ text: sentence, ...(c[translation] && { ko: c[translation] }), ...(c[ai] && { ai: true }), ...(at >= 0 && { at: [at, at + shape!.length] }), ...(read && readingOf(row, sentence, c[read])) });
   }
 
   const key = libKey(lang, lemma);
@@ -137,20 +151,198 @@ function entryOf(row: Row, lang: Lang): Entry {
   for (const name of also) if (!SHEETS[name]) bad(row, `${lemma}: Also_In의 '${name}'은 없는 시트`);
   const tags = [...[tag, ...also.map((name) => SHEETS[name]?.tag)].sort().map((t) => `sheet:${t}`), ...(c.Taiwan_Other ? ['tw:other'] : [])];
   const body = {
-    id, rev: 1, lang, kind, lemma, key, ...(zh && { read: c.Pinyin }), ko, pos: c.POS, ...(zh && { note: c.비고 }), attrs, by: Object.keys(by).length ? by : undefined, extra: Object.keys(extra).length ? extra : undefined,
+    id, rev: 1, lang, kind, lemma, key, ...(columns.read && { read: c[columns.read] }), ko, pos: c.POS, ...(zh && { note: c.비고 }), attrs, by: Object.keys(by).length ? by : undefined, extra: Object.keys(extra).length ? extra : undefined,
     ex, sense: sense > 1 ? sense : undefined, check: c.Check ? true : undefined, z,
   };
   return Object.fromEntries(Object.entries({ ...body, tags: tagsOf(body as unknown as Parameters<typeof tagsOf>[0], {}, tags) }).filter(([, v]) => v !== undefined));
 }
 
+// ── 앱에서 고친 것 → 엑셀의 칸 ──────────────────────────
+type FixLine = Record<'id' | 'field' | 'ref' | 'old' | 'now' | 'date' | 'of', string>;
+const fixes: FixLine[] = [];
+if (process.argv[3]) {
+  const [table] = await readTable(new Uint8Array(readFileSync(process.argv[3])), 'fixes.csv').catch((): Table[] => []);
+  const names = table ? namesOf(table) : [];
+  if (!table || !['id', 'field', 'ref', 'old', 'now', 'date'].every((name) => names.includes(name))) {
+    console.error(`${process.argv[3]}: 고친 것의 표가 아님. 앱의 설정에서 '고친 것 내보내기'로 받은 파일 필요`);
+    process.exit(1);
+  }
+  for (const cells of table.rows.slice(1)) if (cells.length) fixes.push(Object.fromEntries(['id', 'field', 'ref', 'old', 'now', 'date', 'of'].map((name) => [name, cells[names.indexOf(name)] ?? ''])) as FixLine);
+}
+const isExcel = ({ id }: FixLine) => /^(en|zh):.+:u[wpg]\d+$/.test(id);
+const done = { put: 0, already: 0, refused: [] as string[] };
+const norm = (text: string) => text.normalize('NFC').replace(/\r\n?/g, '\n');
+
+/** 엑셀의 한 줄을 고치는 동안. first는 고치기 전의 값, get은 지금의 값 */
+function rowEditor(sheet: string, row: number, names: string[], cells: string[]) {
+  const now = new Map<string, string>();
+  const first = (name: string) => cells[names.indexOf(name)] ?? '';
+  const has = (name: string) => name !== '' && names.includes(name);
+  const get = (name: string) => now.get(name) ?? first(name);
+  const set = (name: string, value: string) => { if (has(name)) now.set(name, value); };
+  /** 예문에 딸린 열이 없는 시트(둘째 예문의 번역 등)에는 맨 뒤에 더한다. names는 시트의 모든 줄이 함께 쓴다 */
+  const need = (name: string) => { if (name && !has(name)) names.push(name); };
+  return {
+    sheet, first, has, get, set, need,
+    /** 무엇을 고쳤는지 Changed에 적는다. 전의 값은 비어 있는 Old_ 열에, 없으면 여기에 함께 둔다 */
+    note(date: string, what: string, old?: string, places: string[] = []) {
+      const free = old ? places.find((name) => has(name) && !get(name)) : undefined;
+      if (free) set(free, old!);
+      const text = `직접 고침 ${date}: ${what}${free || old === undefined ? '' : old ? `('${old}' 에서)` : ' 더함'}`;
+      set('Changed', [get('Changed'), text].filter(Boolean).join('; '));
+    },
+    edits: (): CellEdit[] => [...now].filter(([name, value]) => value !== first(name)).map(([name, value]) => ({ sheet, row, column: names.indexOf(name), value })),
+  };
+}
+type RowEditor = ReturnType<typeof rowEditor>;
+
+/** 표의 한 줄을 엑셀의 줄에 넣는다. 넣었으면 null, 이미 있으면 'already', 넣지 못하면 까닭 */
+function putFix(row: RowEditor, line: FixLine, lang: Lang, lines: FixLine[]): string | null {
+  const columns = COLUMNS[lang];
+  const [old, now] = [norm(line.old), norm(line.now)];
+  const differs = (cur: string) => `엑셀은 '${cur}', 앱이 본 것은 '${old}'`;
+  const change = (column: string, what: string, places = [`Old_${column}`]): string | null => {
+    if (!row.has(column)) return `엑셀에 ${column} 열이 없음`;
+    const cur = norm(row.get(column));
+    if (cur === now) return 'already';
+    if (cur !== old) return differs(cur);
+    row.set(column, now);
+    row.note(line.date, what, cur, places);
+    return null;
+  };
+  if (line.field === 'ko') {
+    const isChecked = row.get('Check') !== '';
+    const why = change(columns.ko, isChecked ? '뜻(확인 표시 뺌)' : '뜻', ['Old_Meaning_KO', 'Old_Meaning1_KO']);
+    if (why === null) row.set('Check', '');
+    return why;
+  }
+  if (line.field === 'read') return change(columns.read, '병음');
+  if (line.field === 'tw') {
+    if (!row.has('Taiwan_Other')) return '엑셀에 Taiwan_Other 열이 없음';
+    if (row.get('Taiwan_Other')) return 'already';
+    row.set('Taiwan_Other', 'Y');
+    row.note(line.date, '대만에서 쓰지 않음');
+    return null;
+  }
+
+  // 예문은 글로 찾는다. 이 표가 그 글을 고쳤으면(두 번째로 넣을 때) 고친 글로도 찾는다. 글이 적히지 않은 표이면 자리로 찾는다
+  const texts = line.of ? [line.of, ...lines.filter((x) => x.field === 'ex.text' && x.id === line.id && x.of === line.of).map((x) => x.now)].map(norm) : [];
+  const listed = columns.examples.filter((c) => row.first(c.text));
+  const c = line.of ? listed.find((x) => texts.includes(norm(row.first(x.text)))) : listed[Number(/:(\d+)$/.exec(line.ref)?.[1] ?? 0) - 1];
+  if (!c) return line.field === 'ex.removed' ? 'already' : `그 예문이 엑셀에 없음 '${line.of || line.ref}'`;
+  const what = `예문 ${columns.examples.indexOf(c) + 1}`;
+  if (line.field === 'ex.ko') { row.need(c.ko); return change(c.ko, `${what} 번역`); }
+  if (line.field === 'ex.text') {
+    const lemma = row.get(SHEETS[row.sheet]!.word);
+    const form = row.get(c.form);
+    const inflected = findForm(lang, lemma, now) ? null : findInflected(lang, lemma, now)?.[0];
+    if (inflected === undefined && !(form && now.includes(form))) return `'${now}'에서 단어를 찾지 못함`;
+    const why = change(c.text, what);
+    if (why === null && !(form && now.includes(form))) {
+      if (inflected) row.need(c.form);
+      row.set(c.form, inflected ? now.slice(...inflected) : '');
+    }
+    return why;
+  }
+  if (line.field === 'ex.read') {
+    const cell = row.get(c.read);
+    if (!cell) return `엑셀에 ${what} 병음이 없음`;
+    const { seg, read } = pairsOf(cell);
+    const next = readSplit(line.now);
+    if (readJoin(read) === line.now) return 'already';
+    if (readJoin(read) !== line.old || next.length !== seg.length) return differs(readJoin(read));
+    const pair = (list: string[]) => seg.map((word, i) => (list[i] ? `${word}/${readJoin([list[i]!])}` : word));
+    row.set(c.read, pair(next).join(' '));
+    row.set(c.readBy, '직접');
+    row.set(c.readCheck, '');
+    row.note(line.date, `${what} 병음`, pair(read).filter((_, i) => read[i] !== next[i]).join(' '));
+    return null;
+  }
+  if (line.field === 'ex.removed') {
+    const cur = [row.get(c.text), row.get(c.ko)].filter(Boolean).join('\n');
+    for (const name of Object.values(c)) row.set(name, '');
+    row.note(line.date, `${what} 뺌`, cur, [`Old_${c.text}`]);
+    return null;
+  }
+  return `모르는 칸 ${line.field}`;
+}
+
+/** 이 엑셀에 들어갈 고침들. 어긋난 것은 넣지 않고 까닭을 모은다 */
+function fixesInto(tables: Table[], lang: Lang): CellEdit[] {
+  const lines = fixes.filter((line) => isExcel(line) && line.id.startsWith('zh:') === (lang === 'zh-TW'));
+  if (!lines.length) return [];
+  const rows = new Map<string, RowEditor>();
+  const heads = tables.filter((t) => SHEETS[t.name]).map((table) => ({ table, names: namesOf(table), count: namesOf(table).length }));
+  for (const { table, names } of heads) {
+    table.rows.forEach((cells, i) => { const id = cells[names.indexOf('ID')]?.trim(); if (i > 0 && id) rows.set(id, rowEditor(table.name, i + 1, names, cells)); });
+  }
+  const removed = new Set(tables.filter((t) => t.name === REMOVED).flatMap(rowsOf).map((row) => row.cells.Removed_ID?.trim()));
+  const label: Record<string, string> = { ko: '뜻', read: '병음', tw: '대만에서 쓰지 않음' };
+  for (const line of lines) {
+    const row = rows.get(line.id);
+    const why = row ? putFix(row, line, lang, lines) : removed.has(line.id) ? `지운 말('${REMOVED}' 시트에 있음)` : '엑셀에 없는 ID';
+    if (why === null) done.put += 1;
+    else if (why === 'already') done.already += 1;
+    else done.refused.push(`${line.id} ${label[line.field] ?? `예문 ${/:(\d+)$/.exec(line.ref)?.[1] ?? ''}`.trim()}: ${why}`);
+  }
+  const added = heads.flatMap(({ table, names, count }) => names.slice(count).map((name, i): CellEdit => ({ sheet: table.name, row: 1, column: count + i, value: name })));
+  return [...added, ...[...rows.values()].flatMap((row) => row.edits())];
+}
+
+/** 엑셀에 줄이 없는 것: 교재 대화(판단.txt에 넣을 줄로), 앱에 든 대화, 사전에서 선택하거나 직접 넣은 뜻 */
+function sayFixes(): void {
+  console.log(`엑셀에 넣음 ${done.put}, 이미 있음 ${done.already}, 넣지 않음 ${done.refused.length}${done.refused.map((text) => `\n- ${text}`).join('')}`);
+  const others = fixes.filter((line) => !isExcel(line));
+  const isBuiltin = ({ id }: FixLine) => /:o\d+$/.test(id) || id.startsWith('zh.d.orig-');
+  const textbook = others.filter((line) => !isBuiltin(line) && (/:t\d+$/.test(line.id) || line.id.startsWith('zh.d.')));
+  const list = (title: string, lines: string[]) => { if (lines.length) console.log(`${title} ${lines.length}\n${lines.map((text) => `- ${text}`).join('\n')}`); };
+  list('textbook/판단.txt에 넣을 것', forTextbook(textbook));
+  list('앱에 든 대화 (이 저장소의 src/content에서 고칠 것)', others.filter(isBuiltin).map((line) => `${line.ref || line.id} ${line.field}: '${line.old}' → '${line.now}'`));
+  const rest = others.length - textbook.length - others.filter(isBuiltin).length;
+  if (rest) console.log(`사전에서 선택하거나 직접 넣은 뜻 ${rest}: 앱에만 있어 넣을 원본이 없음`);
+}
+
+/** 교재에서 온 말과 줄의 고침을 판단.txt의 줄로. 도구가 정한 단어이면 그 줄이 아직 없으므로 등록부의 값으로 온전한 한 줄을 만든다 */
+function forTextbook(lines: FixLine[]): string[] {
+  const at = (name: string) => path.join(root, 'textbook', name);
+  const items: Record<string, Record<string, string>> = existsSync(at('등록부.json')) ? JSON.parse(readFileSync(at('등록부.json'), 'utf8')).items : {};
+  const judged = existsSync(at('판단.txt')) ? readFileSync(at('판단.txt'), 'utf8') : '';
+  const words = [...new Set(lines.filter((line) => /:t\d+$/.test(line.id)).map((line) => line.id))].map((id) => {
+    const mine = lines.filter((line) => line.id === id);
+    const item: Record<string, string> = { ...items[id] };
+    for (const line of mine) if (line.field === 'ko' || line.field === 'read') item[line.field] = line.now;
+    const bare = id.replace(/^zh:/, '');
+    if (mine.some((line) => line.field === 'tw')) return `${bare}: 대만에서 쓰지 않는 말이라고 표시함. 교재의 말이므로 확인 필요`;
+    if (item.kind === 'pattern' || !item.kind) return `[문형] 또는 [단어]의 ${bare}: ${mine.map((line) => `${line.field === 'ko' ? '뜻' : '병음'} '${line.old}' → '${line.now}'`).join(', ')}`;
+    return `[단어] ${[bare, item.read, item.ko, item.pos ?? '', ...(item.kind === 'expr' || item.note ? [item.kind === 'expr' ? '표현' : '단어'] : []), ...(item.note ? [item.note] : [])].join(' | ')}`;
+  });
+  const spoken = lines.filter((line) => !/:t\d+$/.test(line.id)).flatMap((line) => {
+    const [, code, volume, lesson, talk, no] = /^zh\.d\.([a-z]+)(\d)-(\d\d)(\d)\d\/L(\d+)$/.exec(line.ref) ?? [];
+    const name = `${code?.toUpperCase()}${volume}-L${lesson}-D${talk}`;
+    const section = new RegExp(`^\\[(${name.replace(/D(\d)$/, 'D0?$1')})\\]`, 'm').exec(judged)?.[1] ?? name;
+    if (line.field === 'ex.ko') return [`[${section}] 고침 | ${no} | 번역 | ${line.old} | ${line.now}`];
+    if (line.field !== 'ex.read') return [`${line.ref} ${line.field === 'ex.removed' ? '제외한 줄' : line.field}: '${line.old}'`];
+    const [was, now] = [readSplit(line.old), readSplit(line.now)];
+    return was.flatMap((x, i) => (x === now[i] ? [] : [`[${section}] 고침 | ${no} | 병음 | ${x} | ${now[i]}`]));
+  });
+  return [...words, ...spoken];
+}
+
 // ── 파일 하나 ─────────────────────────────────────────
 async function build({ file: book, lang, name, out: outName, title }: Config['books'][number]) {
   const out = offeredPath(root, outName);
-  const bytes = readFileSync(here(book));
-  const tables: { name: string; rows: string[][] }[] = await readTable(new Uint8Array(bytes), book).catch((error: { code?: string; details?: string[] }) => {
+  const read = (from: Buffer): Promise<Table[]> => readTable(new Uint8Array(from), book).catch((error: { code?: string; details?: string[] }) => {
     problems.push(`${book}: 읽지 못함(${error.code ?? error}) ${error.details?.join(', ') ?? ''}`); // too-many-columns: 60열 초과, too-many-rows: 20,000줄 초과
     return [];
   });
+  let bytes: Buffer = readFileSync(here(book));
+  let tables = await read(bytes);
+  const edits = fixesInto(tables, lang);
+  if (edits.length) {
+    // 고친 파일을 앱과 같은 길로 다시 읽어 만든다: 칸이 잘못 들어갔으면 여기에서 드러난다
+    bytes = editWorkbook(bytes, edits, new Date().toLocaleDateString('sv'));
+    tables = await read(bytes);
+  }
   const rows = tables.filter((t) => SHEETS[t.name]).flatMap(rowsOf);
   const removed = tables.filter((t) => t.name === REMOVED).flatMap(rowsOf);
 
@@ -186,16 +378,18 @@ async function build({ file: book, lang, name, out: outName, title }: Config['bo
     const checked = checkLibFile(JSON.parse(JSON.stringify(file)));
     if (!checked.ok) problems.push(...checked.errors.map((e: string) => `${book}: ${e}`));
   }
-  return { file, name: outName, title, before };
+  return { file, name: outName, title, before, edited: edits.length ? { book: here(book), bytes } : null };
 }
 
 const made: Awaited<ReturnType<typeof build>>[] = [];
 for (const book of books) made.push(await build(book));
+if (fixes.length) sayFixes();
 for (const note of notes.slice(0, 20)) console.log(note);
 if (problems.length) {
   console.error(`\n고칠 곳 ${problems.length}개. 파일을 만들지 않음\n${problems.slice(0, 100).join('\n')}`);
   process.exit(1);
 }
+for (const { edited } of made) if (edited) writeFileSync(edited.book, edited.bytes);
 for (const { file, name, title, before } of made) {
   const now = new Map(file.entries.map((e) => [e.id as string, JSON.stringify(e)]));
   const added = [...now.keys()].filter((id) => !before.has(id));

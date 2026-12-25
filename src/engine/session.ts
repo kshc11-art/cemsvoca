@@ -9,6 +9,7 @@ import { readEvent } from './readday.ts';
 import { emptyChanges } from './plan.ts';
 import { checkEvent } from './deckday.ts';
 import { isLib } from './decks.ts';
+import { toneEvent } from './drills.ts';
 
 type Ev<T extends DayEvent['type']> = Extract<DayEvent, { type: T }>;
 
@@ -51,6 +52,7 @@ function advance(d: DayState): true {
 }
 
 function apply(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
+  if (e.type === 'tones') return toneEvent(d, e, c, stayMs);
   if (e.type === 'more') return more(d);
   if (d.phase === 'done') return false;
   if (e.type === 'stop') {
@@ -61,8 +63,23 @@ function apply(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
   }
   if (d.phase === 'check') return checkEvent(d, e, c) && advance(d);
   // 잘못 연 뜻 되돌리기: 화면은 그대로이고 카드와 기록만 바뀐다
-  if (e.type === 'undo') return unact(d, c, keyOf(e.itemId, e.dir), (a) => a.r === undefined, true) !== null && (d.seq++, true);
+  if (e.type === 'undo') return undo(d, e, c);
   return d.phase === 'review' ? review(d, e, c, stayMs) : lesson(d, e, c);
+}
+
+/** 잘못 연 뜻을 되돌린다(5.4). 대화의 줄에서 연 것이면 그 묶음의 '뜻을 연 수'도 되돌린다(다시 열면 다시 센다) */
+function undo(d: DayState, e: Ev<'undo'>, c: Clock): boolean {
+  const tapped = d.looked.includes(tapKey(e.itemId));
+  const res = unact(d, c, keyOf(e.itemId, e.dir), (a) => a.r === undefined, true);
+  if (!res) return false;
+  const p = res.left || !tapped || d.items[e.itemId]?.name ? undefined : Object.values(d.progress).find((x) => d.packs[x.packId]?.source.type !== 'pasted' && res.removed.some((a) => a.ref.startsWith(`${x.packId}/`)));
+  if (p && p.lookups > 0) {
+    p.lookups--;
+    if (d.met.includes(e.itemId) && p.relookups > 0) p.relookups--;
+    d.changes.progress.push(p);
+  }
+  d.seq++;
+  return true;
 }
 
 function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
@@ -121,7 +138,7 @@ function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
     }
     case 'flag':
       // 신고한 문장의 복습은 기억 상태에 반영하지 않는다(7.4)
-      d.changes.flags.push({ sentenceRef: screen.sentence.ref, at: c.ms, kind: 'odd', resolved: false });
+      d.changes.flags.push({ ...screen.sentence.own, sentenceRef: screen.sentence.ref, at: c.ms, kind: 'odd', resolved: false });
       for (const [key, ref] of Object.entries(d.sole ?? {})) if (ref === screen.sentence.ref && !d.noSentence.includes(key)) d.noSentence.push(key);
       return close(false);
     case 'suspend': {
@@ -162,6 +179,12 @@ function lookup(d: DayState, c: Clock, sentence: Sentence, e: Ev<'lookup'>, dir:
       // 이 열기로 저장소에 새로 생긴 것만 적는다: 글을 지울 때 남긴 것(kept)과 전부터 올라와 있던 자료실의 말(met)은 되돌려도 남는다
       const had = (id: string) => d.kept?.includes(id) === true;
       made = { items: had(g.item.id) || g.item.met !== undefined ? [] : [g.item.id], variants: had(ref) ? [] : [ref] };
+    }
+    // 저장된 항목이 아닐 수 있다(옛 버전에서 시작한 하루가 든 글의 사본: 밑줄만 그어져 있던 낱말 파일의 표현): 새 카드를 만들 때는 항목도 함께 쓴다.
+    // 항목 없는 카드는 묻지도 못하고 표현장에도 없다. 되돌리면 이 열기로 생긴 것(만난 적 없는 항목)은 함께 없앤다
+    if (!orphan && g.item.by && !d.cards[keyOf(g.item.id, dir)] && !d.elsewhere?.includes(keyOf(g.item.id, dir))) {
+      (d.changes.items ??= []).push({ ...g.item, lang: g.item.lang ?? sentence.lang });
+      if (g.item.met === undefined) made = { items: [g.item.id], variants: [] };
     }
     act(d, c, g.item.id, dir, ref, { ref: sentence.ref }, { made });
   }

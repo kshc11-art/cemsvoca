@@ -1,7 +1,6 @@
 // 설계서 6.2, 6.3의 형. 날짜는 모두 학습일 번호(day.ts)이며 YYYYMMDD는 ymd()로 얻는다.
 
 import type { Filter } from './dayTypes.ts';
-import type { Fix } from './readingTypes.ts';
 import type { AttrValue } from './libraryTypes.ts';
 
 export type Lang = 'zh-TW' | 'en';
@@ -147,7 +146,7 @@ export type Card = CardKey & {
 };
 
 /** 북마크, 메모(200자), 묶음의 항목에 붙인 속성(묶음을 다시 가져와도 남는다) */
-export type Mark = { itemId: string; star?: boolean; note?: string; attrs?: Record<string, AttrValue>; at: number; /** 고친 뜻, 읽기, 예문(0.5.0) */ fix?: Fix; /** 뜻을 찾아봤지만 14학습일 동안 카드가 되지 못해 빠진 후보(5.9) */ lost?: { day: number; dir: Dir; ref?: string }[] };
+export type Mark = { itemId: string; star?: boolean; note?: string; attrs?: Record<string, AttrValue>; at: number; /** 고친 뜻과 읽기(0.6.0). 문장의 고침은 Flag.fix */ fix?: Fix; /** 뜻을 찾아봤지만 14학습일 동안 카드가 되지 못해 빠진 후보(5.9) */ lost?: { day: number; dir: Dir; ref?: string }[] };
 
 /** D1~D5는 5.7의 단계, R2·R1은 역할 말하기(둘째·첫째 화자), NOW는 새 상황 */
 export type PackStep = 'D1' | 'D2' | 'D3' | 'R2' | 'D4' | 'D5' | 'R1' | 'NOW' | 'END' | 'READ' | 'CHUNK';
@@ -226,7 +225,13 @@ export type CheckRecord = {
   questions?: number;
 };
 
-export type Flag = { sentenceRef: string; at: number; kind: string; resolved: boolean };
+/**
+ * 문장 하나에 대해 사용자가 말한 것: 제외(resolved가 거짓이면 제외 중), 고친 글·번역·읽기(fix, 0.6.0).
+ * of: 자료실의 예문이면 자료가 말하는 그 문장(0.6.0). 예문의 ID는 자리여서 새 자료에서 옮겨 가므로 이것으로 다시 찾는다.
+ * 고칠 때는 엔진이 적고, 제외할 때와 옛 줄은 저장 층이 자료실의 행에서 채운다(of가 없는 자료실 예문의 줄).
+ * Changes.flags의 줄은 언제나 그 문장의 줄 전체다(제외할 때도 고침과 of를 실어 쓴다): 저장은 열쇠로 덮어쓴다
+ */
+export type Flag = { sentenceRef: string; at: number; kind: string; resolved: boolean; fix?: LineFix; of?: string };
 
 export type Settings = {
   name?: string;
@@ -240,6 +245,8 @@ export type Settings = {
   ai?: { provider?: string; model?: string; key?: string };
   /** 자료 바로 받기(0.5.0)에서 받은 것과 마지막 목록. 형은 feedTypes.ts */
   feed?: FeedState;
+  /** 모르는 말의 목록(0.7.0): 손으로 넣었지만 어디에서도 뜻을 찾지 못해 바깥 AI에 물을 말. 항목도 카드도 아니다. off: 글에서 표시만 한 단어를 물을 목록에서 뺀 것(글의 표시는 남는다) */
+  asked?: { lang: Lang; word: string; off?: true }[];
   /** 쓰지 않는다: 열쇠는 설정이 아니라 제 줄에 있다. 이 칸이 든 옛 모양이 와도 읽는 쪽이 뗀다 */
   secrets?: Secrets;
 };
@@ -255,7 +262,9 @@ export type LogEntry = {
   dir: Dir;
   kind: Item['kind'];
   /** undo: 잘못 선택한 뜻의 판정을 그날 되돌림(0.5.0). 그 줄은 undoes가 가리키는 줄을 없던 것으로 한다. 0.4.0까지의 앱은 이 줄을 건너뛰고 되돌린 판정을 곡선과 '최근에 틀린 것'에 그대로 보인다(카드는 맞다) */
-  src: 'review' | 'lookup' | 'tryout' | 'other' | 'practice' | 'undo';
+  src: 'review' | 'lookup' | 'tryout' | 'other' | 'practice' | 'undo' | 'drill';
+  /** 채점하는 연습의 기록(0.8.0). 이 줄에는 grade가 없다 */
+  drill?: DrillLog;
   /** 이 줄이 되돌린 기록의 id */
   undoes?: string;
   /** 연습 판정 때 기한이 된 카드였는지 */
@@ -290,4 +299,8 @@ export type * from './dayTypes.ts';
 export type * from './libraryTypes.ts';
 export type * from './readingTypes.ts';
 export type * from './feedTypes.ts';
+export type * from './fixTypes.ts';
+export type * from './studyTypes.ts';
 import type { FeedState, Secrets } from './feedTypes.ts';
+import type { Fix, LineFix } from './fixTypes.ts';
+import type { DrillLog } from './studyTypes.ts';

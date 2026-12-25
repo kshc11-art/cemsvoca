@@ -1,5 +1,5 @@
 // 화면에 쓰는 날짜와 이름.
-import type { Clock, Dir, Item, Lang, Status } from '../engine/index.ts';
+import type { Clock, Dir, Item, Lang, Row, Status } from '../engine/index.ts';
 import { dateOf, dayOfYmd, ymd } from '../engine/index.ts';
 
 /** 12.24. */
@@ -23,6 +23,9 @@ export function dayText(day: number, today: number): string {
   return day <= today ? '오늘' : day === today + 1 ? '내일' : farText(day, today);
 }
 
+/** 표현장의 줄 끝: 오늘 기한이면 '오늘', 날짜가 있으면 날짜, 없으면 상태의 이름 */
+export const whenOf = ({ status, nextDay }: Pick<Row, 'status' | 'nextDay'>, today: number): string => (status === 'due' ? '오늘' : nextDay === undefined ? STATUS[status] : nextDay <= today ? '오늘' : farText(nextDay, today));
+
 const WEEK = ['목', '금', '토', '일', '월', '화', '수'];
 /** 학습일 0은 1970.1.1. 목요일이다 */
 export const weekdayText = (day: number): string => `${WEEK[((day % 7) + 7) % 7]}요일`;
@@ -39,7 +42,7 @@ export function courseName(course: string): string {
 }
 
 export const DIR: Record<Dir, string> = { listen: '듣기', read: '읽기', produce: '말하기' };
-export const STATUS: Record<Status, string> = { due: '오늘 기한', waiting: '대기', weak: '약함', learning: '익히는 중', stable: '안정', held: '보류', empty: '쓸 문장 없음', none: '복습 밖' };
+export const STATUS: Record<Status, string> = { due: '오늘 기한', waiting: '대기', weak: '약함', learning: '익히는 중', stable: '익힘', held: '보류', empty: '쓸 문장 없음', none: '복습 밖' };
 export const KIND_NAME: Record<Item['kind'], string> = { word: '단어', expr: '굳은 표현', pattern: '문형' };
 
 const POS: Record<string, string> = {

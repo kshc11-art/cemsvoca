@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { builtinPacks } from '../../src/content/index.ts';
-import { adopt, checkOf, dayOfYmd, deckStatus, homeSummary, lineSentence, makeDeck, markItem, practiceStep, type PracticeState, removeDeck, setDeck, stepOf, wordsDeck, type Clock, type LibFile, type LogEntry, type Snapshot, type Upload } from '../../src/engine/index.ts';
-import { createApp, isUnderway, todayIn, type View } from '../../src/ui/app.ts';
+import { askLater, unflag, drillOf, parseWords, unknownWords, planText, adopt, checkOf, dayOfYmd, deckStatus, fixEntry, fixRows, homeSummary, type Item, type LibEntry, type Pack, type Variant, lineSentence, makeDeck, markItem, practiceStep, type PracticeState, removeDeck, setDeck, stepOf, wordsDeck, type Clock, type LibFile, type LogEntry, type Snapshot, type Upload } from '../../src/engine/index.ts';
+import { createApp, isDrill, isUnderway, todayIn, type View } from '../../src/ui/app.ts';
 import { applyChanges, NO_CHANGES } from '../../src/ui/changes.ts';
 import { groupsOf as attrGroups, partsOf, registerParts } from '../../src/ui/attrs.ts';
 import { presetsOf, queryLabel, queryText, sortsOf } from '../../src/ui/decks.ts';
@@ -15,6 +15,10 @@ import { lastRead, markedPieces, openingOf, readMinutes } from '../../src/ui/rea
 import type { FeedFile, FeedState } from '../../src/engine/feedTypes.ts';
 import { StoreError, type Received } from '../../src/store/index.ts';
 import { checkStep, checkText, iosVersion, type SoundAsk, type SoundTry } from '../../src/ui/sound.ts';
+import { fixChanges, hasFix, isOut, placesOf, sentenceAt, withItemRead, withPiece, withWord, wordOf, type Draft } from '../../src/ui/fix.ts';
+import { addedIn, backForAnswer, clearChoice, countPicks, formsOf, groupOf, groupsIn, keepWordDraft, leaveForAnswer, picksOf, takeEntry, textOf, togglePick, wordDraft } from '../../src/ui/words.ts';
+import type { Card, WordChoice, WordHit } from '../../src/engine/index.ts';
+import { plainOf, retyped, syllables, withTone, type Tone } from '../../src/lang/pinyin.ts';
 import { createReceiver, keyProblem, NOT_RECEIVED, type ReceiveState, rowsOf, tokenUrl } from '../../src/ui/receive.ts';
 import { ace, runDay, save, world, type World } from '../engine/helpers.ts';
 import { everything, failAt, newDevice, openApp, plain, sorted } from '../store/device.ts';
@@ -310,6 +314,28 @@ test('자료를 다시 읽는 동안의 답과 표시는 화면과 기록에 그
   assert.equal((await same()).length, (await store.logSince(0)).length);
 });
 
+test('표현장의 변경은 받지 않으면 null이고, 받은 것은 정말 저장된 뒤에 true다. 다른 창이 먼저 저장했으면 false다', async () => {
+  const { app, idb, store, midway, isDone } = openMidway();
+  await app.load();
+  app.saveSettings({ courses: [], minutes: 20, levels: {} });
+  const ask = (word: string) => app.outside((s) => askLater(s, [{ lang: 'en', word }], true));
+  const words = () => unknownWords(app.get().snapshot).map((l) => l.word);
+  assert.equal(await ask('one'), true);
+  const other = createApp(openApp(idb));
+  await other.load();
+  assert.equal(await other.outside((s) => askLater(s, [{ lang: 'en', word: 'two' }], true)), true);
+  let busy: unknown;
+  midway(() => { busy = ask('four'); });
+  assert.equal(await ask('three'), false, '다른 창이 먼저 저장함');
+  await new Promise((done) => { setTimeout(done, 60); });
+  assert.ok(isDone());
+  assert.equal(busy, null, '다시 읽는 동안');
+  assert.deepEqual(words(), ['one', 'two']);
+  assert.equal(await app.changeDecks(WORD_DECK), true);
+  assert.equal(await ask('five'), true);
+  void store;
+});
+
 test('다른 창이 먼저 저장해 다시 읽는 동안과, 백업을 복원하는 동안의 누름은 옛 자료로 계산한 것이라 받지 않는다', async () => {
   const { app, store, idb, midway, isDone, same } = openMidway();
   await app.load();
@@ -353,7 +379,7 @@ function clockAt(iso: string): { go: (iso: string) => void; back: () => void } {
 }
 
 test('볼 것이 없어진 화면은 비지 않고 홈으로 간다: 하루 없는 하루 화면, 연습 없는 연습 화면', async () => {
-  const views: Record<View, true> = { home: true, day: true, notebook: true, practice: true, settings: true, texts: true, key: true };
+  const views: Record<View, true> = { home: true, day: true, notebook: true, words: true, ask: true, practice: true, settings: true, texts: true, key: true };
   const { app, store, midway } = openMidway();
   await app.load();
   app.saveSettings({ courses: ['zh-TW.dialogue'], minutes: 20, levels: {} });
@@ -376,6 +402,44 @@ test('볼 것이 없어진 화면은 비지 않고 홈으로 간다: 하루 없�
   assert.deepEqual([app.get().view, app.get().day, app.get().isOutdated], ['home', null, false]);
   app.openDay();
   assert.equal(app.get().view, 'day');
+});
+
+test('채점하는 연습은 하던 자리를 잃지 않는다: 홈에 다녀와도, 앱을 다시 열어도. 답은 한 번만 받고 하나까지 거둔다. 다 하면 홈에서 닫힌다', async () => {
+  const time = clockAt('2026-12-24T09:00:00+09:00');
+  try {
+    const { app, store, same } = openMidway();
+    await app.load();
+    app.saveSettings({ courses: ['zh-TW.dialogue'], minutes: 20, levels: {} });
+    // 중국어 단어 셋을 손으로 넣는다. 읽기가 있어 성조를 물을 수 있다
+    const words: [string, string, string][] = [['雨傘', 'yǔsǎn', '우산'], ['蛋糕', 'dàngāo', '케이크'], ['散步', 'sànbù', '산책하다']];
+    app.outside(() => ({ ...NO_CHANGES, items: words.map(([lemma, read, ko]) => ({ id: `zh:${lemma}:m1`, rev: 1, kind: 'word', lemma, read, ko, by: 'user', lang: 'zh-TW', met: 20000 }) as Item) }));
+    assert.ok(app.startDrill({}, 'tone'));
+    const now = () => { const { practice } = app.get(); assert.ok(practice && isDrill(practice)); return practice; };
+    assert.equal(app.get().view, 'practice');
+    assert.equal(now().drills.length, 3);
+    app.answerDrill(0, { kind: 'tone', tones: [1, 1] });
+    app.answerDrill(0, { kind: 'tone', tones: [1, 1] });
+    assert.deepEqual([now().at, now().results.map((r) => r.ok)], [1, [false]], '같은 화면을 두 번 눌러도 한 번');
+    app.backDrill();
+    app.backDrill();
+    assert.deepEqual([now().at, now().results.length], [0, 0]);
+    app.answerDrill(now().seq, { kind: 'tone', tones: [3, 3] });
+    assert.equal(now().at, 1);
+    app.show('home');
+    assert.equal(now().at, 1, '홈에 다녀와도 남는다');
+    app.openPractice();
+    assert.equal(app.get().view, 'practice');
+    await store.recentLog(1, app.get().now);
+    await app.load();
+    assert.equal(now().at, 1, '앱을 다시 열어도 남는다');
+    assert.equal(app.movePractice(now().seq, { type: 'stop' }), null, '지금의 연습의 손짓은 채점하는 연습에 닿지 않는다');
+    for (let i = 0; i < 2; i++) app.answerDrill(now().seq, { kind: 'tone', tones: [1, 1] });
+    assert.equal(drillOf(now()), null);
+    app.show('home');
+    assert.equal(app.get().practice, null, '다 한 연습은 닫힌다');
+    const log = await same();
+    assert.deepEqual(log.map((e) => [e.src, e.itemId.split(':')[1]]), [['drill', '雨傘'], ['undo', '雨傘'], ['drill', '雨傘'], ['drill', '蛋糕'], ['drill', '散步']]);
+  } finally { time.back(); }
 });
 
 test('손상된 하루와 연습은 [오늘은 여기까지]나 다음 날에 하던 자리만 버리고, 답한 기록은 남는다', async () => {
@@ -438,8 +502,9 @@ test('하루나 연습을 하는 동안 자료가 들어와도 보던 화면이 
     app.show('home');
     app.show('notebook');
     assert.ok(app.startPractice({}));
-    for (let i = 0; i < 40 && practiceStep(app.get().practice!).kind !== 'done'; i++) app.movePractice(app.get().practice!.seq, { type: 'review', missed: [], replayed: false });
-    assert.equal(practiceStep(app.get().practice!).kind, 'done');
+    const recall = () => app.get().practice as PracticeState;
+    for (let i = 0; i < 40 && practiceStep(recall()).kind !== 'done'; i++) app.movePractice(app.get().practice!.seq, { type: 'review', missed: [], replayed: false });
+    assert.equal(practiceStep(recall()).kind, 'done');
     await app.importLib(file(manyEntries(24)), 1, 'c');
     assert.deepEqual([app.get().view, app.get().practice === null], ['practice', false], '연습 완료의 화면');
     app.closePractice();
@@ -601,6 +666,27 @@ test('자료를 넣은 뒤에 다시 읽지 못해도 바뀐 것이 없다고 �
   assert.deepEqual([other.get().receive.done, other.get().snapshot.uploads], [{}, []]);
 });
 
+test('단어 확인이 열려 있는 동안 원본이 고친 값을 따라오면 고침이 걷히고, 뒤에 북마크를 해도 앞의 뜻으로 돌아가지 않는다', async () => {
+  const { app, same } = openMidway();
+  await app.load();
+  app.saveSettings({ courses: ['zh-TW.dialogue'], minutes: 20, levels: {} });
+  const rows = manyEntries(20);
+  await app.importLib(file(rows), 1, 'a');
+  await app.changeDecks(WORD_DECK);
+  app.openDay();
+  const at = () => checkOf(app.get().day!)!;
+  const { entry: row, sentence } = at();
+  assert.equal(await app.fix({ ref: sentence.ref, entry: row, ko: '고친 번역', items: { [row.id]: { ko: '고친 뜻' } } }), true);
+  const shown = () => [at().entry.id, at().item.ko, at().sentence.ko];
+  assert.deepEqual(shown(), [row.id, '고친 뜻', '고친 번역'], '보고 있는 단어가 그 자리에서 바뀐다');
+  // 원본도 같은 값이 되어 돌아온다
+  await app.importLib(file(rows.map((e) => (e.id === row.id ? { ...e, ko: '고친 뜻', ex: e.ex.map((x, i) => (i ? x : { ...x, ko: '고친 번역' })) } : e)), { madeAt: '2027-02-01' }), 1, 'b');
+  assert.deepEqual([shown(), app.get().snapshot.marks, app.get().snapshot.flags], [[row.id, '고친 뜻', '고친 번역'], [], []]);
+  app.outside((s, c) => markItem(s, row.id, { star: true }, c));
+  assert.deepEqual(shown(), [row.id, '고친 뜻', '고친 번역']);
+  await same();
+});
+
 test('덱을 바꾸는 동안 들어온 다른 변경 위에 다시 계산한다', async () => {
   const { app, midway, isDone, same } = openMidway();
   await app.load();
@@ -608,7 +694,7 @@ test('덱을 바꾸는 동안 들어온 다른 변경 위에 다시 계산한다
   await app.importLib(file(manyEntries(40)), 1, 'a');
   await app.changeDecks(WORD_DECK);
   const id = app.get().snapshot.decks![0]!.id;
-  let renamed: Promise<void> | undefined;
+  let renamed: Promise<boolean> | undefined;
   midway(() => { renamed = app.changeDecks((s, c) => setDeck(s, id, { name: '새 이름' }, c)); });
   await app.changeDecks((s, c) => setDeck(s, id, { targetDay: 21_900 }, c));
   await renamed;
@@ -742,3 +828,298 @@ test('소리 확인의 글: 방식, 음성, 온 신호, iOS 버전뿐이다', ()
   assert.equal(iosVersion('Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148', true), '26 이상');
   assert.equal(iosVersion('Mozilla/5.0 (X11; Linux x86_64)', true), null);
 });
+
+// ── 병음: 음절로 나누고, 성조만 바꾸고, 글자를 고친다 ──────────────
+
+const tones = (read: string, text = '') => syllables(read, text)?.map((x) => `${x.plain}${x.tone}`).join(' ') ?? null;
+
+test('병음을 음절로 나눈다: 글자 수와 성조 부호, 아포스트로피, 붙은 兒, 대문자와 빈칸', () => {
+  assert.equal(tones('wéixiǎn', '危險'), 'wei2 xian3');
+  assert.equal(tones('zhuāngshàngqù', '裝上去'), 'zhuang1 shang4 qu4');
+  assert.equal(tones('xī’ān', '西安'), 'xi1 an1');
+  assert.equal(tones("nǚ'ér", '女兒'), 'nü3 er2');
+  assert.equal(tones('xiān', '先'), 'xian1');
+  assert.deepEqual([tones("fāng'àn", '方案'), tones('jīngē', '金哥'), tones('língǎn', '靈感')], ['fang1 an4', 'jin1 ge1', 'lin2 gan3']);
+  assert.deepEqual([tones('piao', '皮襖'), tones('piao', '票')], ['pi5 ao5', 'piao5'], '글자 수와 맞는 나누기');
+  assert.equal(tones('nǎr', '哪兒'), 'nar3', '兒이 붙은 말은 한 음절');
+  assert.equal(tones('yìbǎi wǔshí', '一百五十'), 'yi4 bai3 wu3 shi2');
+  assert.equal(tones('Zhōngguó', '中國'), 'zhong1 guo2');
+  assert.equal(tones('xiānsheng', '先生'), 'xian1 sheng5');
+  assert.equal(tones('dào … yào duōjiǔ', '到…要多久'), 'dao4 yao4 duo1 jiu3');
+  assert.equal(tones('lǜsè', '綠色'), 'lü4 se4');
+  assert.equal(tones('xuányái', '懸崖'), 'xuan2 yai2', '대만의 옛 독음');
+  assert.equal(tones('', ''), null);
+  assert.equal(tones('wexq', '危'), null, '병음이 아닌 글자');
+  assert.equal(tones('shéi/shuí', '誰'), 'shei2 shui2');
+});
+
+test('성조만 바꾼다: 다른 글자, 대문자, 빈칸은 그대로다', () => {
+  const at = (read: string, text: string, i: number, tone: Tone) => withTone(read, syllables(read, text)!, i, tone);
+  assert.equal(at('wēixiǎn', '危險', 0, 2), 'wéixiǎn');
+  assert.equal(at('wéixiǎn', '危險', 1, 5), 'wéixian');
+  assert.equal(at('xiānsheng', '先生', 1, 1), 'xiānshēng');
+  assert.equal(at('Zhōngguó', '中國', 0, 4), 'Zhòngguó');
+  assert.equal(at('yìbǎi wǔshí', '一百五十', 0, 1), 'yībǎi wǔshí');
+  // 부호의 자리: a, e가 먼저, ou는 o, 나머지는 마지막 모음
+  assert.deepEqual([1, 2, 3, 4, 5].map((t) => at('liu', '六', 0, t as Tone)), ['liū', 'liú', 'liǔ', 'liù', 'liu']);
+  assert.deepEqual([at('gui', '貴', 0, 4), at('dou', '都', 0, 1), at('lüe', '略', 0, 4), at('xue', '學', 0, 2), at('nar', '哪兒', 0, 3)], ['guì', 'dōu', 'lüè', 'xué', 'nǎr']);
+  assert.equal(at('Ān', '安', 0, 4), 'Àn');
+});
+
+test('글자를 고치면 성조는 음절의 차례대로 남는다. 숫자로도 성조를 적을 수 있고 v는 ü다', () => {
+  assert.equal(plainOf('lājī'), 'laji');
+  assert.equal(plainOf('lǜsè'), 'lüse');
+  assert.equal(retyped('lese', 'lājī', '垃圾'), 'lēsē', '성조는 단추로 이어서 고친다');
+  assert.equal(retyped('le4se4', 'lājī', '垃圾'), 'lèsè');
+  assert.equal(retyped('shuifu', 'shuōfú', '說服'), 'shuīfú');
+  assert.equal(retyped('lvse', 'lùsè', '綠色'), 'lǜsè');
+  assert.equal(retyped('  Taibei ', 'táiběi', '台北'), 'Táiběi');
+  assert.equal(retyped('hàn', 'hé', '和'), 'hàn', '부호를 직접 적은 것은 그대로');
+  assert.equal(retyped('hao3jiu3', 'hǎo', '好久'), 'hǎojiǔ');
+  for (const wrong of ['', 'lesq', '垃圾', 'le se 9x', 'he6']) assert.equal(retyped(wrong, 'lājī', '垃圾'), null, wrong);
+});
+
+// ── 고치기: 한 화면에서 고친 것을 한 번의 변경으로 ──────────────────
+
+const fixClock: Clock = { ms: Date.parse('2026-12-25T09:00:00+09:00'), tz: 540 };
+/** 대화 하나(危險이 세 줄에), 자료실에서 올라온 危險과 그 예문 둘, 영어의 예문 하나 */
+function fixWorld(): Snapshot {
+  const lines: [string, string[], string[]][] = [['l1', ['後院', '很', '危險', '。'], ['hòuyuàn', 'hěn', 'wéixiǎn', '']], ['l2', ['不', '危險', '。'], ['bù', 'wéixiǎn', '']], ['l3', ['那個', '人', '很', '危險', '嗎', '？'], ['nàge', 'rén', 'hěn', 'wēixiǎn', 'ma', '']]];
+  const pack = {
+    ...builtinPacks[0]!, id: 'zh.d.t1', rev: 1, items: [{ id: 'zh:很:o1', rev: 1, kind: 'word', lemma: '很', read: 'hěn', ko: '매우' }], questions: [], tryouts: [],
+    lines: lines.map(([id, seg, read]) => { const text = seg.join(''); const at = text.indexOf('很'); return { id, text, seg, read, ko: `${id} 번역`, spans: at < 0 ? [] : [{ item: 'zh:很:o1', r: [[at, at + 1]] }] }; }),
+  } as unknown as Pack;
+  const danger = { id: 'zh:危險:uw1', rev: 1, kind: 'word', lemma: '危險', read: 'wéixiǎn', ko: '위험하다', by: 'library', lang: 'zh-TW' } as Item;
+  const give = { id: 'en:give up:up1', rev: 1, kind: 'expr', lemma: 'give up', ko: '포기하다', by: 'library', lang: 'en' } as Item;
+  const example = (n: number, seg: string[], read: string[]): Variant => ({ id: `v:zh:危險:uw1:${n}`, item: danger.id, text: seg.join(''), seg, read, ko: `예문 ${n}`, r: [[seg.join('').indexOf('危險'), seg.join('').indexOf('危險') + 2]] });
+  return {
+    packs: [pack], items: [danger, give], cards: [], progress: [], days: [], flags: [], marks: [], decks: [], uploads: [], settings: { courses: ['zh-TW.dialogue'], minutes: 20, levels: {} },
+    variants: [example(1, ['路', '上', '很', '危險', '。'], ['lù', 'shàng', 'hěn', 'wéixiǎn', '']), example(2, ['太', '危險', '了', '。'], ['tài', 'wéixiǎn', 'le', '']), { id: 'v:en:give up:up1:1', item: give.id, text: 'We will not give up now.', ko: '우리는 포기하지 않는다.', r: [[12, 19]] }],
+  } as unknown as Snapshot;
+}
+const fixedTo = (s: Snapshot, d: Draft) => { const made = fixChanges(s, d, fixClock); assert.ok(made, '고칠 수 있다'); return applyChanges(s, made); };
+const lineAt = (s: Snapshot, ref: string) => sentenceAt(s, ref)!;
+
+test('문장의 한 단어를 고치면 같은 읽기의 표현이 따라오고, 같은 말의 다른 문장도 함께 고칠 수 있다', () => {
+  const s = fixWorld();
+  assert.equal(sentenceAt(s, 'v:zh:없는:uw1:1'), null);
+  assert.deepEqual([lineAt(s, 'zh.d.t1/l1').isLine, lineAt(s, 'v:zh:危險:uw1:1').isLine], [true, false]);
+  const ref = 'v:zh:危險:uw1:1';
+  let d = withPiece(s, { ref, items: {} }, 3, 'wēixiǎn');
+  assert.deepEqual([d.read, d.items], [['lù', 'shàng', 'hěn', 'wēixiǎn', ''], { 'zh:危險:uw1': { read: 'wēixiǎn' } }]);
+  assert.deepEqual(placesOf(s, d).map((p) => [p.text, p.refs.length, p.isOn]), [['危險', 3, true]], '예문 하나와 대화의 두 줄. 이미 wēixiǎn인 줄은 아니다');
+  const all = fixedTo(s, d);
+  assert.deepEqual([lineAt(all, ref).read![3], lineAt(all, 'v:zh:危險:uw1:2').read![1], lineAt(all, 'zh.d.t1/l1').read![2], lineAt(all, 'zh.d.t1/l2').read![1]], Array(4).fill('wēixiǎn'));
+  assert.equal(all.items[0]!.read, 'wēixiǎn');
+  assert.equal(fixRows(all).length, 5, '문장 넷과 표현 하나. 하나씩 버릴 수 있다');
+  // 이 문장만
+  d = { ...d, also: { 危險: false } };
+  const one = fixedTo(s, d);
+  assert.deepEqual([lineAt(one, ref).read![3], lineAt(one, 'v:zh:危險:uw1:2').read![1], one.items[0]!.read], ['wēixiǎn', 'wéixiǎn', 'wēixiǎn']);
+  // 한 글자는 문장마다 읽기가 달라 처음에는 이 문장만이다
+  const hen = withPiece(s, { ref, items: {} }, 2, 'hén');
+  assert.deepEqual(placesOf(s, hen).map((p) => [p.text, p.refs.length, p.isOn]), [['很', 2, false]]);
+  // 같은 글자의 표현은 뜻마다 읽기가 달라(還, 得, 長) 켜야 바뀌고, 이 문장에 걸린 것만이다
+  assert.deepEqual([hen.items, wordOf(s, hen, 2)], [{}, null], '이 문장에 걸린 표현이 아니면 묻지도 않는다');
+  const line = withPiece(s, { ref: 'zh.d.t1/l1', items: {} }, 1, 'hén');
+  assert.deepEqual([line.items, wordOf(s, line, 1)], [{}, { ids: ['zh:很:o1'], isOn: false }]);
+  const both = withWord(s, line, 1, true);
+  assert.deepEqual([both.items, wordOf(s, both, 1)], [{ 'zh:很:o1': { read: 'hén' } }, { ids: ['zh:很:o1'], isOn: true }]);
+  assert.deepEqual(withPiece(s, both, 1, 'hēn').items, { 'zh:很:o1': { read: 'hēn' } }, '켠 후에는 함께 따라간다');
+  assert.deepEqual([withWord(s, both, 1, false).items, withPiece(s, both, 1, 'hěn').items], [{}, {}]);
+  assert.equal(wordOf(s, d, 3), null, '두 글자부터는 묻지 않는다');
+  assert.equal(lineAt(fixedTo(s, hen), 'zh.d.t1/l1').read![1], 'hěn');
+  // 처음 값으로 되돌리면 고친 것이 없다
+  assert.equal(fixChanges(s, withPiece(s, withPiece(s, { ref, items: {} }, 3, 'wēixiǎn'), 3, 'wéixiǎn'), fixClock), NO_CHANGES);
+});
+
+test('아직 만나지 않은 단어: 예문을 고쳐도 만난 것이 되지 않고, 고친 값은 그 행에 입혀진다', () => {
+  const s = fixWorld();
+  const row = { ...entry('lantern', { ko: '등', ex: [{ text: 'A lantern hung over the door.', ko: '문 위에 등이 걸려 있었다.' }] }), upload: 'u' } as unknown as LibEntry;
+  const ref = `v:${row.id}:1`;
+  assert.equal(sentenceAt(s, ref), null);
+  const next = fixedTo(s, { ref, entry: row, text: 'Two lanterns hung over the door.', ko: '문 위에 등이 둘 걸려 있었다.', items: { [row.id]: { ko: '등불' } } });
+  assert.deepEqual([next.items.length, next.variants.length], [s.items.length, s.variants.length]);
+  const shown = fixEntry(row, { mark: next.marks.find((m) => m.itemId === row.id), flags: next.flags });
+  assert.deepEqual([shown.ko, shown.ex[0]!.text, shown.ex[0]!.ko], ['등불', 'Two lanterns hung over the door.', '문 위에 등이 둘 걸려 있었다.']);
+  assert.equal(fixChanges(s, { ref, entry: row, text: 'Nothing hung there.', items: {} }, fixClock), null);
+});
+
+test('표현의 읽기를 고치면 보고 있는 문장의 그 단어도 따라온다', () => {
+  const s = fixWorld();
+  const d = withItemRead(s, { ref: 'zh.d.t1/l1', items: {} }, 'zh:危險:uw1', 'wēixiǎn');
+  assert.deepEqual([d.read, d.items], [['hòuyuàn', 'hěn', 'wēixiǎn', ''], { 'zh:危險:uw1': { read: 'wēixiǎn' } }]);
+  const next = fixedTo(s, { ...withItemRead(s, { items: {} }, 'zh:危險:uw1', 'wēixiǎn'), also: { 危險: false } });
+  assert.deepEqual([next.items[0]!.read, lineAt(next, 'zh.d.t1/l1').read![2]], ['wēixiǎn', 'wéixiǎn'], '문장 없이 자세히에서 고칠 때');
+});
+
+test('뜻, 번역, 글, 대만에서 쓰지 않는 말을 한 번에. 그 말이 없는 글은 받지 않는다', () => {
+  const s = fixWorld();
+  const ref = 'v:en:give up:up1:1';
+  const next = fixedTo(s, { ref, text: 'They gave up at last.', ko: '그들은 마침내 포기했다.', items: { 'en:give up:up1': { ko: '그만두다' }, 'zh:危險:uw1': { tw: true } } });
+  assert.deepEqual([lineAt(next, ref).text, lineAt(next, ref).ko, next.variants[2]!.r, next.items[1]!.ko], ['They gave up at last.', '그들은 마침내 포기했다.', [[5, 12]], '그만두다']);
+  assert.equal(next.marks.find((m) => m.itemId === 'zh:危險:uw1')?.attrs?.tw?.v, 'other');
+  assert.equal(fixChanges(s, { ref, text: 'They went home.', ko: '집에 갔다.', items: {} }, fixClock), null, '하나도 저장하지 않는다');
+  // 켰다가 다시 끈 것은 고친 것이 아니다. 이미 적어 둔 것을 끄는 것은 고친 것이다
+  const off: Draft = { items: { 'zh:危險:uw1': { tw: false } } };
+  assert.deepEqual([hasFix(s, off), fixChanges(s, off, fixClock), hasFix(next, off), hasFix(next, { items: { 'zh:危險:uw1': { tw: true } } })], [false, NO_CHANGES, true, false]);
+  assert.equal(fixChanges(s, { ref, text: ' We will not give up now. ', ko: '우리는 포기하지 않는다.', items: { 'en:give up:up1': { ko: '포기하다' } } }, fixClock), NO_CHANGES);
+});
+
+// ── 단어 넣기: 무엇이 저절로 선택되고, 무엇을 물어야 하는지 ──────────────
+
+const hitOf = (word: string, choices: WordChoice[], ko?: string): WordHit => ({ line: { lang: /\p{Script=Han}/u.test(word) ? 'zh-TW' : 'en', word, ...(ko && { ko }) }, choices, places: [] });
+const inLib = (id: string, ko: string, usable = true): WordChoice => ({ from: 'library', entry: { id, ko, lemma: id } as LibEntry, usable });
+const inDict = (ko: string, lemma = 'x'): WordChoice => ({ from: 'dict', newId: `en:x:${ko}`, lemma, ko });
+const inMine = (card: boolean, ko = '내 뜻'): WordChoice => ({ from: 'mine', item: { id: 'en:mine:uw1', lemma: 'mine', ko } as Item, card });
+
+test('물을 것이 없는 줄은 저절로 선택된다: 쓸 예문이 있는 뜻 하나, 사전의 뜻 하나, 적어 온 뜻', () => {
+  const of = (...choices: WordChoice[]) => { const h = hitOf('x', choices); return [groupOf(h), clearChoice(h)]; };
+  assert.deepEqual(of(inLib('a', '사다리')), ['ready', 0]);
+  assert.deepEqual(of(inLib('a', '항구', false), inLib('b', '마음에 품다'), inDict('항만')), ['ready', 1], '쓸 예문이 있는 것이 하나뿐');
+  assert.deepEqual(of(inLib('a', '할 줄 알다'), inLib('b', '회의')), ['choose', null]);
+  assert.deepEqual(of(inLib('a', '뜻', false)), ['ready', 0], '예문이 없어도 하나뿐이면 그것이다');
+  assert.deepEqual(of(inDict('독감')), ['ready', 0]);
+  assert.deepEqual(of(inDict('보조'), inDict('속도')), ['choose', null]);
+  assert.deepEqual(of(inMine(true), inDict('다른 뜻')), ['have', null]);
+  assert.deepEqual(of(inMine(false), inLib('a', '사다리')), ['ready', 0], '만났지만 복습에 없는 내 것');
+  assert.deepEqual(of(), ['unknown', null]);
+  // 적어 온 뜻: 낱말 파일에 같은 뜻이 있으면 예문이 있는 그 행, 없으면 적어 온 것
+  const typed: WordChoice = { from: 'typed', ko: '위험하다, 위태롭다' };
+  assert.deepEqual([clearChoice(hitOf('危險', [typed, inLib('a', '위험하다')], typed.ko)), clearChoice(hitOf('危險', [typed, inLib('a', '위험성')], typed.ko)), clearChoice(hitOf('危險', [typed], typed.ko))], [1, 0, 0]);
+  const met = (ko: string, card: boolean): WordChoice => ({ from: 'mine', item: { id: `en:x:${ko}`, rev: 1, kind: 'word', lemma: 'x', ko }, card });
+  const typedAs = (ko: string, ...rest: WordChoice[]) => { const h = hitOf('x', [{ from: 'typed', ko }, ...rest], ko); return [groupOf(h), picksOf(h, {})]; };
+  // 적어 온 뜻이 이기고, 같은 뜻이 이미 있을 때만 있는 것을 쓴다
+  assert.deepEqual(typedAs('용수철', met('봄', true)), ['ready', [0]], '다른 뜻으로 복습 중이어도 넣을 수 있다');
+  assert.deepEqual(typedAs('용수철', met('봄', false)), ['ready', [0]]);
+  assert.deepEqual(typedAs('용수철', met('봄', false), met('용수철, 스프링', false)), ['ready', [2]]);
+  assert.deepEqual([typedAs('용수철', met('봄', false), met('용수철, 스프링', true)), typedAs('위험한', met('위험하다', true))], [['have', []], ['have', []]], '같은 뜻으로 복습 중');
+  assert.deepEqual([typedAs('위험한', inLib('a', '위험하다')), typedAs('위험성', inLib('a', '위험하다'))], [['ready', [1]], ['ready', [0]]]);
+  // 이미 복습 중인 뜻은 켤 수 없다
+  const spring = hitOf('x', [{ from: 'typed', ko: '용수철' }, met('봄', true)], '용수철');
+  assert.deepEqual([picksOf(spring, togglePick(spring, {}, 1)), countPicks([spring], togglePick(spring, {}, 1))], [[0], 1]);
+});
+
+test('할 일의 차례로 묶는다. 한 단어의 뜻을 둘 넣을 수 있고, 선택은 자료가 바뀌어도 그 뜻을 가리킨다', () => {
+  const hits = [hitOf('ladder', [inLib('ladder', '사다리')]), hitOf('pace', [inDict('보조'), inDict('속도'), inDict('행보')]), hitOf('mine', [inMine(true)]), hitOf('zzz', []), hitOf('會', [inLib('hui1', '할 줄 알다'), inLib('hui2', '회의')])];
+  const g = groupsIn(hits);
+  assert.deepEqual([g.choose, g.ready, g.have, g.unknown].map((l) => l.map((h) => h.line.word)), [['pace', '會'], ['ladder'], ['mine'], ['zzz']]);
+  assert.deepEqual(hits.map((h) => picksOf(h, {})), [[0], [], [], [], []], '처음에는 저절로 선택된 것만');
+  let picks = togglePick(hits[1]!, {}, 1);
+  picks = togglePick(hits[1]!, picks, 0);
+  assert.deepEqual(picksOf(hits[1]!, picks), [0, 1]);
+  picks = togglePick(hits[0]!, picks, 0);
+  assert.deepEqual([picksOf(hits[0]!, picks), countPicks(hits, picks)], [[], 2], '저절로 선택된 것도 끌 수 있다');
+  assert.deepEqual(picksOf(hitOf('pace', [inDict('행보'), inDict('속도'), inDict('보조')]), picks), [1, 2]);
+  assert.deepEqual(picksOf(hitOf('ladder', [inLib('other', '사다리꼴')]), { ladder: ['library:ladder'] }), [], '없어진 뜻은 다른 뜻으로 바뀌지 않는다');
+});
+
+test('뜻은 찾은 꼴마다 엔진이 준 차례로 묶인다. 다른 꼴로만 찾았으면 그 꼴을 단어 곁에 쓴다', () => {
+  const of = (word: string, ...choices: WordChoice[]) => { const f = formsOf(hitOf(word, choices)); return [f.found, f.groups.map((g) => [g.lemma, g.at])]; };
+  assert.deepEqual(of('ran', inDict('달리다', 'run'), inDict('뛰다', 'run'), inDict('란', 'ran')), [null, [['run', [0, 1]], [null, [2]]]]);
+  assert.deepEqual(of('paces', inDict('보조', 'pace'), inDict('속도', 'pace')), ['pace', [[null, [0, 1]]]]);
+  assert.deepEqual(of('Ladder', inLib('ladder', '사다리')), [null, [[null, [0]]]], '대문자만 다른 것은 같은 꼴이다');
+  assert.deepEqual(of('ran', { from: 'typed', ko: '뛰었다' }, inDict('달리다', 'run'), inDict('뛰다', 'run')), [null, [[null, [0]], ['run', [1, 2]]]]);
+  assert.deepEqual(of('會', inLib('會', '할 줄 알다'), inLib('會', '회의')), [null, [[null, [0, 1]]]]);
+  assert.deepEqual(of('zzz'), [null, []]);
+});
+
+test('넣은 것 가운데 문장이 있어 복습에 나올 것과 기다리는 것을 나누어 센다', () => {
+  const card = (itemId: string, srcRef?: string) => ({ itemId, dir: 'read', status: 'candidate', ...(srcRef && { srcRef }) }) as Card;
+  const held = (cards: Card[], ...items: [id: string, read?: string][]) => ({ cards, items: items.map(([id, read]) => ({ id, ...(read && { read }) }) as Item) });
+  assert.deepEqual(addedIn(held([card('old')]), held([card('old'), card('a', 'v:a:1'), card('b'), card('c', 'v:c:1')])), { ready: 2, bare: 1, woken: 0, read: 0 });
+  assert.deepEqual(addedIn(held([card('old'), card('b'), card('d')]), held([card('old'), card('b', 'own:b:1'), card('d'), card('e', 'v:e:1')])), { ready: 1, bare: 0, woken: 1, read: 0 }, '기다리던 단어에 문장이 생김');
+  assert.deepEqual(addedIn(held([card('b'), card('d')], ['b'], ['d']), held([card('b', 'own:b:1'), card('d')], ['b', 'bì'], ['d', 'dé'])), { ready: 0, bare: 0, woken: 1, read: 1 }, '문장과 읽기를 함께 받은 단어는 한 번만 센다');
+});
+
+test('남은 줄은 적은 그대로 돌아온다. 한 줄에 여럿 적힌 것은 하나만 남아도 다른 것을 다시 부르지 않는다', () => {
+  const lines = parseWords('1. pace\n捷運, 公車、火車\nharbour: 항구');
+  assert.deepEqual(lines.map((l) => l.word), ['pace', '捷運', '公車', '火車', 'harbour']);
+  assert.equal(textOf([lines[0]!, lines[2]!, lines[4]!], lines), '1. pace\n公車\nharbour: 항구');
+});
+
+test('자료실의 행을 검색에서 넣기: 예문이 있으면 그 예문, 없으면 내 글의 줄, 그것도 없으면 문장을 기다린다', () => {
+  const c = { ms: Date.parse('2026-12-24T09:00:00+09:00'), tz: 540 };
+  const s: Snapshot = { ...fixWorld(), items: [], variants: [], cards: [], marks: [], flags: [] };
+  s.packs = planText('Nobody had mended the trellis behind the school since the storm. By spring the trellis was covered in leaves again and the children climbed it every day.', '', s, c).packs;
+  s.progress = [{ packId: s.packs[0]!.id, status: 'active', phaseDone: 0 } as unknown as Snapshot['progress'][number]];
+  const row = (lemma: string, ex: LibEntry['ex']) => ({ id: `en:${lemma}:uw1`, rev: 1, lang: 'en', kind: 'word', lemma, key: lemma, ko: '뜻', attrs: {}, ex, tags: [], upload: 'u', n: 0 }) as LibEntry;
+  const first = (e: LibEntry) => takeEntry(s, e, c).cards.map((k) => [k.status, k.srcRef]);
+  assert.deepEqual(first(row('kettle', [{ text: 'The kettle is on.' }])), [['candidate', 'v:en:kettle:uw1:1']]);
+  assert.deepEqual(first(row('trellis', [])), [['candidate', `${s.packs[0]!.id}/L1`]]);
+  assert.deepEqual(first(row('gravel', [])), [['candidate', undefined]]);
+});
+
+test('가르고도 병음이나 괄호가 남은 줄은 저절로 켜지 않는다. 뜻이 없어도 모르는 단어로 넘기지 않는다', () => {
+  const doubt = (h: WordHit): WordHit => ({ ...h, line: { ...h.line, doubt: true } });
+  assert.deepEqual([groupOf(doubt(hitOf('危險(x1)', [{ from: 'typed', ko: '위험' }], '위험'))), groupOf(doubt(hitOf('危險(x1)', [])))], ['choose', 'choose']);
+  const h = doubt(hitOf('危險(x1)', [{ from: 'typed', ko: '위험' }], '위험'));
+  assert.deepEqual([picksOf(h, {}), picksOf(h, togglePick(h, {}, 0))], [[], [0]]);
+});
+
+test('제외한 문장인지는 엔진이 정한다: 지운 글에서 남긴 문장은 그 줄의 제외를 따르다가, 되돌리면 제 표시를 따른다', () => {
+  const s: Snapshot = { ...fixWorld(), flags: [{ sentenceRef: 'en.r.t9/l1', at: 1, kind: 'mark', resolved: false }] };
+  const kept = 'v:en.r.t9/l1:en:give up:up1';
+  assert.deepEqual([isOut(s, kept), isOut(s, 'v:en:give up:up1:1')], [true, false]);
+  assert.equal(isOut(applyChanges(s, unflag(s, kept)), kept), false);
+});
+
+test('저장이 밀려 있는 동안 고친 단어도 덱의 다음 단어에 고친 값으로 온다', async () => {
+  const { app } = openMidway();
+  await app.load();
+  app.saveSettings({ courses: [], minutes: 20, levels: {} });
+  await app.importLib(file(manyEntries(40)), 1, 'a');
+  await app.changeDecks(WORD_DECK);
+  const next = () => Object.values(app.get().snapshot.feed!)[0]!;
+  const row = next()[0]!;
+  for (const minutes of [10, 30, 20] as const) app.saveSettings({ minutes });
+  await app.fix({ entry: row, items: { [row.id]: { ko: '고친 뜻' } } });
+  await new Promise((done) => { setTimeout(done, 80); });
+  assert.equal(next().find((e) => e.id === row.id)?.ko, '고친 뜻');
+});
+
+test('같은 뜻에 닿는 두 줄(ran, run)은 하나로 센다', () => {
+  const run = inDict('달리다', 'run');
+  const hits = [hitOf('ran', [run]), hitOf('run', [run]), hitOf('pace', [inDict('보조', 'pace')])];
+  assert.equal(countPicks(hits, {}), 2);
+});
+
+test('더한 문장의 글은 두 언어 모두 고칠 수 있다. 그 말이 없는 글은 저장하지 않는다', () => {
+  const cases = [
+    { it: { id: 'en:qvostik:m1', lang: 'en', lemma: 'qvostik' }, was: 'The kite has a long qvostik.', next: 'My kite lost its qvostik.', none: 'My kite is lost.' },
+    { it: { id: 'zh-TW:量販店:m1', lang: 'zh-TW', lemma: '量販店' }, was: '那家量販店十點半關門。', next: '那家量販店九點關門。', none: '那家店九點關門。' },
+  ] as const;
+  for (const { it, was, next, none } of cases) {
+    const ref = `own:${it.id}:1`;
+    const s: Snapshot = { ...fixWorld(), items: [{ ...it, rev: 1, kind: 'word' as const, ko: '뜻', by: 'user' as const }], variants: [{ id: ref, item: it.id, text: was, ko: '', r: [[was.indexOf(it.lemma), was.indexOf(it.lemma) + it.lemma.length]] as [number, number][] }] };
+    assert.equal(sentenceAt(s, ref)!.lang, it.lang);
+    assert.equal(fixedTo(s, { ref, text: next, items: {} }).variants[0]!.text, next);
+    assert.equal(fixChanges(s, { ref, text: none, items: {} }, fixClock), null);
+  }
+});
+
+test('적던 글과 답은 앱이 닫혀도 남고, 다 넣으면 없어진다. 저장이 막힌 기기에서도 멈추지 않는다', () => {
+  const notes = new Map<string, string>();
+  const real = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const put = (value: unknown) => Object.defineProperty(globalThis, 'localStorage', { value, configurable: true, writable: true });
+  try {
+    put({ getItem: (k: string) => notes.get(k) ?? null, setItem: (k: string, v: string) => { notes.set(k, v); }, removeItem: (k: string) => { notes.delete(k); } });
+    assert.deepEqual(wordDraft(), { step: 'write', text: '', picks: {}, answer: '', off: [] });
+    keepWordDraft({ step: 'found', text: '危險\npace', picks: { pace: ['dict:속도'] }, answer: '', off: [] });
+    assert.deepEqual([wordDraft().step, wordDraft().text, wordDraft().picks], ['found', '危險\npace', { pace: ['dict:속도'] }]);
+    keepWordDraft(null);
+    assert.equal(notes.size, 0);
+    notes.set('cems.words', '{');
+    assert.equal(wordDraft().text, '');
+    // 바깥 AI에 다녀오는 한 시간
+    leaveForAnswer(true, 1000);
+    assert.deepEqual([backForAnswer(1000 + 3_500_000), backForAnswer(1000 + 3_700_000)], [true, false]);
+    leaveForAnswer(false);
+    assert.equal(backForAnswer(2000), false);
+    put(undefined);
+    keepWordDraft({ step: 'write', text: 'a', picks: {}, answer: '', off: [] });
+    leaveForAnswer(true);
+    assert.deepEqual([wordDraft().text, backForAnswer()], ['', false]);
+  } finally { if (real) Object.defineProperty(globalThis, 'localStorage', real); else delete (globalThis as { localStorage?: unknown }).localStorage; }
+});
+

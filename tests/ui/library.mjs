@@ -49,11 +49,11 @@ test('자료를 가져오면 표현장은 그대로이고 검색에 자료실 �
   await search(page, 'harb');
   await page.getByRole('heading', { name: '자료실 2' }).waitFor();
   assert.deepEqual(await libRows(page).locator('.nb-ko').allTextContents(), ['항구', '마음에 품다']);
-  await libRows(page).first().getByRole('button').tap();
+  await libRows(page).first().locator('> button').first().tap();
   const detail = sheet(page);
   await detail.locator('.item-word').waitFor();
   await detail.getByRole('heading', { name: '다른 뜻' }).waitFor();
-  assert.equal(await detail.locator('.item-others').textContent(), '마음에 품다');
+  assert.equal(await detail.locator('.item-others li > span').textContent(), '마음에 품다');
   assert.equal(await fact(detail, '비슷한 말').textContent(), 'port, dock');
   assert.equal(await fact(detail, '흔한 오류').textContent(), '*harber (X) = harbour');
   assert.equal(await detail.locator('.ai-mark').count(), 1, 'AI가 쓴 예문에만 표시');
@@ -66,18 +66,23 @@ test('자료를 가져오면 표현장은 그대로이고 검색에 자료실 �
   await detail.getByRole('button', { name: '복습에 넣기' }).tap();
   await detail.getByText('내일부터 복습').waitFor();
   await closeSheet(page);
-  // 이제 만난 표현이므로 위의 목록에 있고 자료실 결과에는 없다.
+  // 검색하는 동안 그 줄은 제자리에 남아 언제부터인지 알린다. 다시 찾으면 만난 표현으로 위의 목록에 있고 자료실 결과에는 없다.
+  await libRows(page).first().getByText('내일부터').waitFor();
+  await search(page, 'harbou');
+  await search(page, 'harbour');
   await page.locator('.nb-row', { hasText: 'harbour' }).filter({ hasText: '대기' }).waitFor();
-  assert.equal(await page.locator('.nb-lib').count(), 0);
+  assert.equal(await libRows(page).count(), 0);
   const card = (await rowsIn(page, 'cards')).find((c) => c.itemId === 'en:harbour:uw1');
   assert.deepEqual([card.status, card.dir], ['candidate', 'read']);
 
-  // 쓸 예문이 없는 단어는 찾아볼 수만 있다.
+  // 쓸 예문이 없는 단어도 넣을 수 있다. 문장이 생길 때까지 기다린다.
   await search(page, 'trellis');
   await libRows(page).first().getByText('예문 없음').waitFor();
-  await libRows(page).first().getByRole('button').tap();
-  await detail.getByText('예문 없어 복습 제외').waitFor();
-  assert.equal(await detail.getByRole('button', { name: '복습에 넣기' }).count(), 0);
+  await libRows(page).first().locator('> button').first().tap();
+  await detail.getByRole('button', { name: '복습에 넣기' }).tap();
+  await detail.getByRole('heading', { name: '쓸 문장 없음' }).waitFor();
+  await detail.getByRole('button', { name: '문장 더하기' }).waitFor();
+  assert.equal(await detail.getByText('내일부터').count(), 0, '문장이 없으면 내일 나오지 않는다');
 });
 
 test('첫 뜻이 없는 단어도 검색과 자세히에 나온다', LIMIT, async () => {
@@ -89,7 +94,7 @@ test('첫 뜻이 없는 단어도 검색과 자세히에 나온다', LIMIT, asyn
   await press(page, '홈으로');
   await notebook(page);
   await search(page, '亂');
-  await libRows(page).first().getByRole('button').tap();
+  await libRows(page).first().locator('> button').first().tap();
   await sheet(page).getByText('함부로', { exact: true }).waitFor();
   assert.equal(await sheet(page).getByRole('heading', { name: '다른 뜻' }).count(), 0);
   await sheet(page).getByRole('button', { name: '복습에 넣기' }).tap();
@@ -97,7 +102,7 @@ test('첫 뜻이 없는 단어도 검색과 자세히에 나온다', LIMIT, asyn
   await closeSheet(page);
   // 병음을 성조 없이 쳐도 찾고, 대만에서 달리 말하는 단어에는 그 말이 붙는다.
   await search(page, 'ditie');
-  await libRows(page).first().getByRole('button').tap();
+  await libRows(page).first().locator('> button').first().tap();
   await sheet(page).getByText('대만: 捷運').waitFor();
 });
 
@@ -132,7 +137,7 @@ test('엑셀: 시트와 문제의 수, 이미 있는 줄, 저장 후 다시 넣�
   await press(page, '홈으로');
   await notebook(page);
   await search(page, 'pebble');
-  await libRows(page).first().getByRole('button').tap();
+  await libRows(page).first().locator('> button').first().tap();
   assert.equal(await sheet(page).locator('.attr', { hasText: 'CEFR' }).textContent(), 'CEFR B2? 추정');
 });
 
@@ -173,7 +178,7 @@ test('자료실 삭제: 만난 표현과 복습은 남는다. 누른 백업에 �
   await press(page, '홈으로');
   await notebook(page);
   await search(page, 'lantern');
-  await libRows(page).first().getByRole('button').tap();
+  await libRows(page).first().locator('> button').first().tap();
   await sheet(page).getByText('뜻 확인 필요').waitFor();
   await sheet(page).getByRole('button', { name: '복습에 넣기' }).tap();
   await closeSheet(page);

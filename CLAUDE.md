@@ -30,7 +30,7 @@
 - `app/`: 빌드 결과. GitHub Pages가 `main`의 파일을 그대로 내보내므로 함께 커밋한다
 - `check/`: 아이폰의 소리, 녹음, 저장을 확인하는 화면
 - `index.html`, `cj.html`, `Downloads.zip`: 옛 CEMS. 참고용이며 고치지 않는다
-- `tools/`: 자료를 만드는 도구(먼저 `npm ci --ignore-scripts`). `node tools/library.ts <비공개 저장소 폴더>`(단어 자료), `node tools/textbook.ts <같은 폴더>`(교재 대화). 앱이 받는 `for-app/`과 목록까지 만든다
+- `tools/`: 자료를 만드는 도구(먼저 `npm ci --ignore-scripts`). `node tools/library.ts <비공개 저장소 폴더>`(단어 자료), `node tools/textbook.ts <같은 폴더>`(교재 대화). 앱이 받는 `for-app/`과 목록까지 만든다. `node tools/library.ts <같은 폴더> <고친 것.csv>`는 앱에서 고친 것을 엑셀 원본에 넣는다
 - 비공개 저장소 `kshc11-art/cemszh`: 자료만 둔다(2026.12.24. 사용자의 결정)
   - `for-app/`: 앱이 바로 받는 파일과 목록 `index.json`. 여기에 올리면 앱에 '새 자료'로 나온다. 앱은 기본 가지(`main`)를 읽는다
   - `library/`: 단어 자료의 원본(영어·중국어 엑셀)과 도구의 입력 `설정.json`. 고치는 방법은 그 안의 `README.md`
@@ -52,9 +52,9 @@ npm ci --ignore-scripts
 npm run typecheck
 npm test              # 규칙과 저장, 약 15초
 npm run build         # app/ 과 src/theme/built/ 를 함께 커밋
-npm run test:ui       # 실제로 누르는 시험, 약 6분. 파일을 나누어 함께 돌리면 빠르다
+npm run test:ui       # 실제로 누르는 시험, 약 14분(GitHub). 파일을 나누어 함께 돌리면 빠르다
 ```
 
-내보내기: 시험 → 만들지 않은 사람의 검토(실제 자료로 며칠 돌리기, 무작위 60일 실행) → `main` 위에 합쳐 다시 빌드 → PR → GitHub 검사 '확인' 통과 → 합치기(커밋을 합치지 않는 방식) → Pages 배포 확인 → ROADMAP의 '지금 상태' 고치기.
+내보내기: 시험 → `main` 위에 합쳐 다시 빌드 → PR → GitHub 검사 '확인' 통과 → 합치기(커밋을 합치지 않는 방식) → Pages 배포 확인 → ROADMAP의 '지금 상태' 고치기. 만들지 않은 사람의 세밀한 검토(실제 자료로 며칠 돌리기, 무작위 60일 실행)는 최종 버전(1.0.0)에서만 한다(2026.12.25. 사용자의 결정).
 
 시험은 모두 Chromium이다. 아이폰 Safari에서만 알 수 있는 것은 사용자에게 묻고 결과를 DESIGN 11장에 적는다.

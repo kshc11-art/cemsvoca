@@ -1,9 +1,10 @@
 // 자료실(자료실과 덱 계획 3장의 LibraryStore). 행은 library에, 올린 파일은 uploads에 있고 엔진에 넘기는 Snapshot에는 행을 싣지 않는다.
 // 덱의 조건은 tags 색인으로 찾는다. 한 번 읽은 것은 이 창이 들고 있다가 자료실이 바뀌면 버린다.
-import { promote, sumOf } from '../engine/index.ts';
-import type { Deck, DeckQuery, Flag, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Upload, UploadPlan, Variant } from '../engine/index.ts';
+import { promote, refix, sumOf } from '../engine/index.ts';
+import type { Card, Deck, DeckQuery, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Upload, UploadPlan, Variant } from '../engine/index.ts';
 import { ask, LONG_WORK_MS, type StoreName } from './db.ts';
 import { readLibFile } from './libfile.ts';
+import { dropEmpty, exampleOf, FIXED, fixesIn, ownsIn, putOwn, withFixes } from './owns.ts';
 import { readTable } from './table.ts';
 
 /** 정리본은 속성의 화면 이름과 값의 순서를 함께 둔다 */
@@ -21,10 +22,12 @@ const NOT_FACETS = new Set(['lang', 'use', 'tw']);
 const SEARCH_KEEP = 200;
 /** 누른 자리 하나의 열쇠는 많아야 3백 개다 */
 const MANY_KEYS = 1000;
+/** 한 언어의 행을 모두 훑을 때 한 번에 읽는 수. 한 열쇠의 행(뜻마다 하나)보다 훨씬 많아야 한다 */
+const BATCH = 1000;
 
 /** 순서를 정하는 데 필요한 것만 */
 type Light = Pick<LibEntry, 'key' | 'attrs' | 'z' | 'n' | 'upload'>;
-type Folded = { id: string; lang: Lang; names: string[]; rest: string; rank: number };
+type Folded = { id: string; lang: Lang; lemma: string; read: string; ko: string; rest: string; rank: number };
 type Cache = { stamp: string; pool: Map<string, string>; tags: Map<string, Set<string>>; light: Map<string, Light>; names: string[] | null; search: Folded[] | null };
 
 /** 성조, 띄어쓰기, 대소문자 없이 찾는다. ü는 u로도 v로도 찾는다(표현장의 검색과 같은 규칙) */
@@ -43,7 +46,7 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     return { held: cache, uploads };
   }
   const reading = <T>(work: (tx: IDBTransaction, held: Cache, uploads: LibUpload[]) => Promise<T>) =>
-    run('readonly', ['library', 'uploads'], async (tx) => {
+    run('readonly', [...FIXED, 'uploads'], async (tx) => {
       const { held, uploads } = await fresh(tx);
       return work(tx, held, uploads);
     }, LONG_WORK_MS);
@@ -115,54 +118,68 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
   const rowsOf = (tx: IDBTransaction, lang: Lang) => ask<LibEntry[]>(tx.objectStore('library').index('tags').getAll(IDBKeyRange.only(`lang:${lang}`)));
 
   /**
-   * 이미 올라온 항목의 뜻과 예문도 자료의 행을 따라간다. 카드와 기록은 그대로다. 행이 바뀌었는지가 아니라 항목이 행과 다른지를 본다:
+   * 자료실의 행이 바뀐 뒤에 하는 일. 저장된 항목과 문장은 언제나 '자료 + 고침'이다(DESIGN 9.7): 고침, 문장, 제외, 카드의 처음 문장이 있을 자리는
+   * 엔진의 refix가 정하고 여기서는 돌려받은 것을 쓴다. 행이 바뀌었는지가 아니라 항목이 그것과 다른지를 본다:
    * 자료를 지웠다 받거나, 빠졌던 행이 돌아오거나, 도중에 어긋난 것도 다시 받으면 맞는다.
-   * 바꾸는 문장은 그 행의 예문(`v:<행>:<번호>`)뿐이다. 지운 글에서 남긴 문장(`v:<글>/<줄>:<항목>`)은 카드의 하나뿐인 문장일 수 있고 되살릴 수 없다.
-   * '문장 제외'는 글에 붙은 것이다: 고치거나 뺀 예문은 풀고, 그대로인 예문은 자리(ID)가 바뀌어도 제외된 채 둔다.
+   * before: 바뀌기 전의 행. gone: 자료실에서 없어진 행
    */
-  async function follow(tx: IDBTransaction, rows: LibEntry[], src: string): Promise<void> {
-    const [items, variants, flags] = [tx.objectStore('items'), tx.objectStore('variants'), tx.objectStore('flags')];
+  async function follow(tx: IDBTransaction, { rows, before, gone, src }: { rows: LibEntry[]; before: Map<string, LibEntry>; gone: string[]; src: string }): Promise<void> {
+    const [items, variants, cards] = [tx.objectStore('items'), tx.objectStore('variants'), tx.objectStore('cards')];
     // 한 번에 읽는다. 만난 말마다 물으면 1,500개에 0.6초가 걸리고 그동안 답을 저장하지 못한다
     const met = new Map((await ask<Item[]>(items.getAll())).filter((it) => it.by === 'library').map((it) => [it.id, it]));
-    const sentences = new Map<string, Variant[]>();
-    for (const v of await ask<Variant[]>(variants.getAll())) if (met.has(v.item)) sentences.set(v.item, [...(sentences.get(v.item) ?? []), v]);
-    for (const entry of rows) {
-      const old = met.get(entry.id);
-      if (!old) continue;
-      const next = promote(entry, src, old.met);
-      const item = { ...next.item, ...(old.aliasOf && { aliasOf: old.aliasOf }) };
+    const mine = (await ask<Variant[]>(variants.getAll())).filter((v) => met.has(v.item));
+    const sentences = grouped(mine, (v) => v.item);
+    // 대화의 항목으로 합쳐진 말의 카드도 이 행의 예문을 처음 문장으로 가리킨다
+    const learning = grouped((await ask<Card[]>(cards.getAll())), (c) => exampleOf(c.srcRef) ?? c.itemId);
+    await dropEmpty(tx);
+    const owns = await ownsIn(tx, undefined, mine);
+    const settle = (id: string, now: LibEntry | undefined) => {
+      const [old, own, stored] = [met.get(id), owns.get(id) ?? { flags: [] }, sentences.get(id) ?? []];
+      if (!old && !owns.has(id)) return;
+      // of가 없는 옛 제외 표시: 자리로만 적혀 있다. 그 자리의 글은 바뀌기 전의 행에 있다
+      const text = (ref: string) => before.get(id)?.ex[Number(ref.slice(ref.lastIndexOf(':') + 1)) - 1]?.text ?? stored.find((v) => v.id === ref)?.text;
+      const flags = own.flags.map((f) => { const of = f.of ?? (exampleOf(f.sentenceRef) && text(f.sentenceRef)); return of === undefined || of === f.of ? f : { ...f, of }; });
+      const next = refix(id, now, { ...own, flags }, stored, learning.get(id) ?? []);
+      putOwn(tx, next);
+      if (!old || !next.entry) return;
+      const item = { ...promote(next.entry, src, old.met).item, ...(old.aliasOf && { aliasOf: old.aliasOf }) };
       if (!same(item, old)) items.put(item);
-      const all = sentences.get(entry.id) ?? [];
-      const own = all.filter(({ id }) => id.startsWith(`v:${entry.id}:`));
-      // 새 판에 예문이 없고 남긴 문장도 없으면 앞의 예문을 둔다: 문장이 없는 카드는 다시 나오지 않는다(행이 통째로 빠졌을 때와 같다)
-      if (same(own, next.variants) || (!next.variants.length && own.length === all.length)) continue;
-      const left = new Map<string, Flag>();
-      for (const { id, text } of own) {
-        const flag = await ask<Flag | undefined>(flags.get(id));
-        if (flag && !flag.resolved) left.set(text, flag);
-        variants.delete(id);
-      }
-      for (const flag of left.values()) flags.put({ ...flag, resolved: true });
-      for (const variant of next.variants) {
-        variants.put(variant);
-        const flag = left.get(variant.text);
-        if (flag) flags.put({ ...flag, sentenceRef: variant.id });
-      }
-    }
+      for (const v of next.remove) variants.delete(v);
+      for (const v of next.put) if (!stored.some((x) => same(x, v))) variants.put(v);
+      for (const card of next.cards) cards.put(card);
+    };
+    for (const id of gone) settle(id, undefined);
+    for (const entry of rows) settle(entry.id, entry);
   }
 
   /** 한 트랜잭션에서 자료실을 바꾼다. 도중에 실패하거나 닫히면 앞의 자료실이 그대로 남는다. */
   const writing = <T>(work: (tx: IDBTransaction) => Promise<T>) => inOrder(async () => {
-    const result = await run('readwrite', ['library', 'uploads', 'items', 'variants', 'flags'], work, LONG_WORK_MS);
+    const result = await run('readwrite', ['library', 'uploads', 'items', 'variants', 'cards', 'marks', 'flags'], work, LONG_WORK_MS);
     cache = null;
     return result;
   });
 
-  const entries = (ids: string[]) => run('readonly', ['library'], async (tx) => {
+  const entries = (ids: string[]) => run('readonly', FIXED, async (tx) => {
     const store = tx.objectStore('library');
     const rows = await Promise.all(ids.map((id) => ask<LibEntry | undefined>(store.get(id))));
-    return rows.filter((row) => row !== undefined);
+    return withFixes(tx, rows.filter((row) => row !== undefined));
   });
+
+  /**
+   * 한 언어의 행을 열쇠의 순서로 모두 훑는다. 한꺼번에 들지 않고 나누어 읽는다. 하나씩 넘기는 cursor보다 훨씬 빠르다.
+   * 다음 묶음은 앞 묶음의 마지막 열쇠부터 다시 읽는다: 열쇠가 같은 행(뜻이 여럿인 말)이 묶음 사이에서 갈라질 수 있다
+   */
+  async function eachRow(tx: IDBTransaction, lang: Lang, see: (row: LibEntry) => void): Promise<void> {
+    const index = tx.objectStore('library').index('lang+key');
+    let [from, last] = ['', new Set<string>()];
+    for (;;) {
+      const rows = await ask<LibEntry[]>(index.getAll(IDBKeyRange.bound([lang, from], [lang, []]), BATCH));
+      for (const row of rows) if (!last.has(row.id)) see(row);
+      if (rows.length < BATCH) return;
+      from = rows.at(-1)!.key;
+      last = new Set(rows.filter((row) => row.key === from).map((row) => row.id));
+    }
+  }
 
   return {
     readTable,
@@ -178,8 +195,9 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
         // 미리 보기를 만든 뒤에 다른 창이 정리본을 넣었어도 정리본이 이긴다.
         const own = entries.filter((entry) => !rows.get(entry.id)?.clean);
         for (const entry of own) store.put(entry);
-        await follow(tx, own, upload.name);
-        for (const id of removed) if (rows.get(id)?.upload === upload.id && !rows.get(id)?.clean) store.delete(id);
+        const gone = removed.filter((id) => rows.get(id)?.upload === upload.id && !rows.get(id)?.clean);
+        for (const id of gone) store.delete(id);
+        await follow(tx, { rows: own, before: rows, gone, src: upload.name });
         tx.objectStore('uploads').put(upload);
       }
     }),
@@ -187,22 +205,23 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     saveLibFile: (file, bytes, sha256, at) => writing(async (tx) => {
       const store = tx.objectStore('library');
       const upload = `lib:${file.lang}:${file.name}`;
-      const rows = new Map((await rowsOf(tx, file.lang)).map((e) => [e.id, e]));
+      const before = new Map((await rowsOf(tx, file.lang)).map((e) => [e.id, e]));
       const counts = { added: 0, changed: 0, same: 0 };
       const now: LibEntry[] = [];
       file.entries.forEach((entry, n) => {
-        const old = rows.get(entry.id);
+        const old = before.get(entry.id);
         const sum = sumOf(entry);
         const isSame = old?.clean === true && old.sum === sum;
         counts[!old ? 'added' : isSame ? 'same' : 'changed'] += 1;
         const row: LibEntry = { ...entry, rev: !old ? entry.rev : isSame ? old.rev : Math.max(old.rev + 1, entry.rev), sum, upload, n, clean: true };
         if (!isSame || old.n !== n || old.upload !== upload) store.put(row);
         now.push(row);
-        rows.delete(entry.id);
       });
-      await follow(tx, now, file.name);
       // 같은 이름의 정리본에 이제 없는 행. 이미 올라온 항목은 items에 남는다.
-      for (const [id, row] of rows) if (row.upload === upload) store.delete(id);
+      const here = new Set(now.map((e) => e.id));
+      const gone = [...before.values()].filter((e) => e.upload === upload && !here.has(e.id)).map((e) => e.id);
+      for (const id of gone) store.delete(id);
+      await follow(tx, { rows: now, before, gone, src: file.name });
       const cols = Object.fromEntries(Object.entries(file.attrs).map(([name, a]) => [name, { to: `attr:${name}`, by: a.src ? 'source' as const : 'guess' as const, ...(a.src && { src: a.src }) }]));
       tx.objectStore('uploads').put({
         id: upload, name: file.name, bytes, sha256, at, lang: file.lang, attrs: file.attrs, sheets: [{ name: file.name, kind: 'clean', rows: file.entries.length, cols }],
@@ -210,32 +229,36 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
       return counts;
     }),
 
-    lookup: (lang, keys) => run('readonly', ['library'], async (tx) => {
+    lookup: (lang, keys) => run('readonly', FIXED, async (tx) => {
       const store = tx.objectStore('library');
-      // 글 한 편에서 나올 수 있는 표현의 열쇠는 5천 개쯤이다. 그때는 여러 단어 표현을 한 번에 읽어 고른다(표현은 2천 행 남짓)
-      if (keys.length > MANY_KEYS) {
-        const want = new Set(keys);
-        const rows = await ask<LibEntry[]>(store.index('tags').getAll(IDBKeyRange.only('kind:expr')));
-        return rows.filter((row) => row.lang === lang && want.has(row.key)).sort((a, b) => a.n - b.n);
-      }
       const index = store.index('lang+key');
-      const found = await Promise.all([...new Set(keys)].map((key) => ask<LibEntry[]>(index.getAll(IDBKeyRange.only([lang, key])))));
-      return found.flatMap((rows) => rows.sort((a, b) => (a.sense ?? 1) - (b.sense ?? 1) || a.n - b.n));
+      // 글 한 편에서 나올 수 있는 표현의 열쇠는 5천 개쯤이다. 그때는 여러 단어 표현을 한 번에 읽어 고른다(표현은 2천 행 남짓)
+      const phrases = new Set(keys.filter((key) => key.includes(' ')));
+      const isMany = phrases.size > MANY_KEYS;
+      const [exprs, found] = await Promise.all([
+        isMany ? ask<LibEntry[]>(store.index('tags').getAll(IDBKeyRange.only('kind:expr'))) : [],
+        Promise.all([...new Set(keys)].filter((key) => !isMany || !phrases.has(key)).map((key) => ask<LibEntry[]>(index.getAll(IDBKeyRange.only([lang, key]))))),
+      ]);
+      return withFixes(tx, [
+        ...exprs.filter((row) => row.lang === lang && phrases.has(row.key)).sort((a, b) => a.n - b.n),
+        ...found.flatMap((rows) => rows.sort((a, b) => (a.sense ?? 1) - (b.sense ?? 1) || a.n - b.n)),
+      ]);
     }),
 
     async search(lang, q, limit) {
       const want = fold(q);
       if (!want) return [];
       const ids = await reading(async (tx, held) => {
-        held.search ??= (await ask<LibEntry[]>(tx.objectStore('library').getAll())).map((e) => ({
-          id: e.id, lang: e.lang, names: [fold(e.lemma), fold(e.read ?? '')], rest: [e.ko, e.extra?.koAlt ?? '', e.extra?.simp ?? ''].map(fold).join('\n'),
-          rank: (e.sense ?? 1) > 1 ? -1 : e.z ?? 0,
-        }));
+        held.search ??= (await ask<LibEntry[]>(tx.objectStore('library').getAll())).map(foldedOf);
+        // 고친 말은 고친 뜻과 읽기로 찾는다. 고침은 자료실과 따로 바뀌므로 찾을 때마다 본다
+        const fixed = await fixesIn(tx);
         const hits: { id: string; near: number; rank: number; size: number }[] = [];
         for (const e of held.search) {
           if (lang !== null && e.lang !== lang) continue;
-          const near = e.names.includes(want) ? 0 : e.names.some((n) => n.startsWith(want)) ? 1 : e.names.some((n) => n.includes(want)) ? 2 : e.rest.includes(want) ? 3 : -1;
-          if (near >= 0) hits.push({ id: e.id, near, rank: e.rank, size: e.names[0]!.length });
+          const fix = fixed.get(e.id);
+          const names = [e.lemma, fix?.read ? fold(fix.read.v) : e.read];
+          const near = names.includes(want) ? 0 : names.some((n) => n.startsWith(want)) ? 1 : names.some((n) => n.includes(want)) ? 2 : (fix?.ko ? fold(fix.ko.v) : e.ko).includes(want) || e.rest.includes(want) ? 3 : -1;
+          if (near >= 0) hits.push({ id: e.id, near, rank: e.rank, size: e.lemma.length });
         }
         // 같은 것, 앞부분이 같은 것, 가운데에 든 것, 뜻에 든 것. 그 안에서는 자주 쓰는 것과 짧은 것
         return hits.sort((a, b) => a.near - b.near || b.rank - a.rank || a.size - b.size || compareText(a.id, b.id)).slice(0, Math.min(limit, SEARCH_KEEP)).map((h) => h.id);
@@ -244,16 +267,33 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     },
 
     members: (deck) => reading(async (tx, held, uploads) => {
-      if (!deck.query) return { ids: [], keys: [], noExample: 0 };
+      if (!deck.query) return { ids: [], keys: [], levels: [], noExample: 0 };
       const all = await matching(tx, held, deck.query);
       const usable = await having(tx, held, USABLE);
       const ids = all.filter((id) => usable.has(id));
       const light = await lightOf(tx, held, ids);
       ids.sort(sorter(deck, light, uploads));
-      return { ids, keys: ids.map((id) => light.get(id)!.key), noExample: all.length - ids.length };
+      const rows = ids.map((id) => light.get(id)!);
+      const name = levelOf(deck.query, rows);
+      return { ids, keys: rows.map((e) => e.key), levels: rows.map((e) => (e.attrs[name] ? `${name}:${e.attrs[name].split('|')[0]}` : '')), noExample: all.length - ids.length };
     }),
 
     entries,
+
+    readingsOf: async (asked) => {
+      const chars = new Set(asked.flatMap(({ lang, word }) => (lang === 'en' ? [] : word.match(/\p{Script=Han}/gu) ?? [])));
+      if (!chars.size) return [];
+      return run('readonly', FIXED, async (tx) => {
+        const fixed = await fixesIn(tx);
+        const out: { lemma: string; read?: string; extra?: Record<string, string> }[] = [];
+        await eachRow(tx, 'zh-TW', ({ id, lemma, read, extra }) => {
+          if (![...lemma].some((ch) => chars.has(ch))) return;
+          const mine = fixed.get(id)?.read?.v ?? read;
+          out.push({ lemma, ...(mine !== undefined && { read: mine }), ...(extra?.readCN && { extra: { readCN: extra.readCN } }) });
+        });
+        return out;
+      }, LONG_WORK_MS);
+    },
 
     facets: (q) => reading(async (tx, held) => {
       held.names ??= await tagNames(tx);
@@ -277,14 +317,37 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
 
     removeUpload: (id) => writing(async (tx) => {
       const store = tx.objectStore('library');
-      for (const key of await ask(store.index('upload').getAllKeys(IDBKeyRange.only(id)))) store.delete(key);
+      const rows = await ask<LibEntry[]>(store.index('upload').getAll(IDBKeyRange.only(id)));
+      for (const e of rows) store.delete(e.id);
       tx.objectStore('uploads').delete(id);
+      await follow(tx, { rows: [], before: new Map(rows.map((e) => [e.id, e])), gone: rows.map((e) => e.id), src: '' });
     }),
   };
 }
 
 /** 저장한 것과 같은지. 칸의 차례만 다르면 다르다고 보고 한 번 더 쓴다 */
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+function grouped<T>(list: T[], keyOf: (x: T) => string): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const x of list) {
+    const group = out.get(keyOf(x));
+    if (group) group.push(x);
+    else out.set(keyOf(x), [x]);
+  }
+  return out;
+}
+
+/** 덱의 낱말을 어느 급수로 세는가: 덱의 조건에 쓴 것, 없으면 그 언어의 첫 급수. 중국어는 TOCFL이 하나도 없는 덱이면 HSK */
+function levelOf(q: DeckQuery, rows: Light[]): string {
+  const names = q.lang === 'en' ? ['cefr'] : ['tocfl', 'hsk'];
+  return names.find((name) => q.attrs?.[name]?.length) ?? names.find((name) => rows.some((e) => e.attrs[name])) ?? names[0]!;
+}
+
+/** 찾기에 쓰는 모양 */
+const foldedOf = (e: LibEntry): Folded => ({
+  id: e.id, lang: e.lang, lemma: fold(e.lemma), read: fold(e.read ?? ''), ko: fold(e.ko), rest: [e.extra?.koAlt ?? '', e.extra?.simp ?? ''].map(fold).join('\n'), rank: (e.sense ?? 1) > 1 ? -1 : e.z ?? 0,
+});
 
 const compareText = (a: string, b: string) => (a === b ? 0 : a < b ? -1 : 1);
 

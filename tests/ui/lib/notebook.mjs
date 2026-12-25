@@ -25,3 +25,21 @@ export async function practise(page, miss) {
   }
   throw new Error('연습 완료에 이르지 못함');
 }
+
+/** 맨 위에 열린 시트(시트 위에 시트가 열릴 수 있다) */
+export const topSheet = (page) => page.locator('dialog[open]').last();
+/** [고치기]를 눌러 그 시트를 연다 */
+export async function openFix(page, root = page) {
+  await settled(page);
+  await root.getByRole('button', { name: '고치기', exact: true }).first().tap();
+  await topSheet(page).getByRole('heading', { name: '고치기' }).waitFor();
+  return topSheet(page);
+}
+/** 닫힌 시트의 내용까지 치워진 때 */
+export const fixGone = (page) => page.waitForFunction(() => !document.querySelector('.fix-part'));
+export async function saveFix(page) {
+  const n = await page.locator('dialog[open]').count();
+  await topSheet(page).getByRole('button', { name: '저장' }).tap();
+  await page.waitForFunction((was) => document.querySelectorAll('dialog[open]').length < was, n);
+  await fixGone(page);
+}

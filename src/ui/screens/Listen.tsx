@@ -19,12 +19,12 @@ type Props = {
   pack: Pack; kind: 'first' | 'again' | 'shadow'; next: string;
   /** 다시 들을 수 있는 횟수(5.7). 없으면 몇 번이든 */
   replays?: number;
-  onNext: () => void; onLeave: () => void;
+  leave?: string; onNext: () => void; onLeave: () => void;
 };
 
 const NAME = { first: '처음 듣기', again: '다시 듣기', shadow: '이어 따라 말하기' };
 
-export function Listen({ pack, kind, next, replays = Infinity, onNext, onLeave }: Props) {
+export function Listen({ pack, kind, next, replays = Infinity, leave, onNext, onLeave }: Props) {
   const key = `whole:${pack.id}:${kind}`;
   const now = useSound(key);
   const [isChecking, setChecking] = useState(false);
@@ -40,7 +40,7 @@ export function Listen({ pack, kind, next, replays = Infinity, onNext, onLeave }
   if (isChecking) return <SoundCheck onClose={() => setChecking(false)} />;
   return (
     <Frame
-      step={kind} className="frame-listen" top={<StepTop pack={pack} name={NAME[kind]} onLeave={onLeave} />}
+      step={kind} className="frame-listen" top={<StepTop pack={pack} name={NAME[kind]} leave={leave} onLeave={onLeave} />}
       foot={
         <div className="foot-stack">
           <div className="foot-pair" data-end>

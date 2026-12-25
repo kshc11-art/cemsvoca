@@ -1,6 +1,7 @@
 // 읽기 화면의 셈: 줄을 표시가 같은 조각으로 나누기, 붙여 넣은 글의 제목, 멈출 문단, 읽던 자리.
 import type { Pack, PackProgress, Range, Snapshot } from '../engine/index.ts';
 import { countWords } from '../engine/index.ts';
+import { recall, remember } from './memory.ts';
 
 /** met: 다른 글에서 이미 찾아본 말. found: 넣을 때 찾은 표현. picked: 이 글에서 뜻을 선택해 복습에 들어간 곳. unknown: 뜻 없이 표시만 한 곳 */
 export type Look = 'met' | 'found' | 'picked' | 'unknown';
@@ -56,16 +57,7 @@ export type Place = { id: string; /** 읽은 시간 */ ms: number; /** 글의 �
 
 /** 앱을 닫았다 열어도 읽던 곳과 읽은 시간부터 잇는다. 기록이 아니라 편의이므로 백업에 넣지 않고, 저장이 안 되는 기기에서는 처음부터 읽는다 */
 export function savedPlace(id: string): Place | null {
-  try {
-    const place = JSON.parse(localStorage.getItem(PLACE) ?? 'null') as Place | null;
-    return place?.id === id && Number.isFinite(place.ms) && Number.isFinite(place.at) ? place : null;
-  } catch {
-    return null;
-  }
+  const place = recall<Place>(PLACE);
+  return place?.id === id && Number.isFinite(place.ms) && Number.isFinite(place.at) ? place : null;
 }
-export function savePlace(place: Place | null): void {
-  try {
-    if (place) localStorage.setItem(PLACE, JSON.stringify(place));
-    else localStorage.removeItem(PLACE);
-  } catch { /* 저장이 막힌 기기 */ }
-}
+export const savePlace = (place: Place | null): void => remember(PLACE, place);

@@ -10,6 +10,7 @@ import { sampleText } from '../../content/index.ts';
 import { pickFile } from '../../device/index.ts';
 import { clock, todayIn, useApp, useAppState } from '../app.ts';
 import { dateText, num, titleTag } from '../format.ts';
+import { keepSheet, sheetDraft } from '../memory.ts';
 import { Fact, Facts } from '../parts/Facts.tsx';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
 import { openingOf, readMinutes, type Text, textsOf } from '../reading.ts';
@@ -30,7 +31,7 @@ export function Texts() {
         foot={
           <div className="foot-stack">
             <Button label="글 넣기" size="lg" variant="primary" width="100%" onClick={() => setAdding(true)} />
-            {!texts.length && <Button label="견본으로 해 보기" size="lg" variant="ghost" width="100%" clickAction={() => app.addTexts(planText(sampleText.text, sampleText.title, snapshot, clock()).packs)} />}
+            {!texts.length && <Button label="견본으로 해 보기" size="lg" variant="ghost" width="100%" clickAction={async () => { await app.addTexts(planText(sampleText.text, sampleText.title, snapshot, clock()).packs); }} />}
           </div>
         }
       >
@@ -92,8 +93,9 @@ const PROBLEM: Record<NonNullable<TextPlan['problem']>, string> = {
 function AddText({ onClose }: { onClose: () => void }) {
   const app = useApp();
   const { snapshot } = useAppState();
-  const [text, setText] = useState('');
-  const [typed, setTyped] = useState<string | null>(null);
+  const [left] = useState(() => sheetDraft<{ text: string; typed: string | null }>('text'));
+  const [text, setText] = useState(left?.text ?? '');
+  const [typed, setTyped] = useState<string | null>(left?.typed ?? null);
   const [trouble, setTrouble] = useState<string | null>(null);
   const [isBusy, setBusy] = useState(false);
   const read = useDeferredValue(text);
@@ -115,7 +117,10 @@ function AddText({ onClose }: { onClose: () => void }) {
   const add = async () => {
     setBusy(true);
     const { packs } = planText(body, title.trim() || auto, snapshot, clock());
-    await app.addTexts(packs);
+    // 저장하지 못했으면 붙여 넣은 글이 남아 있다가 다시 열 때 나온다
+    keepSheet('text', { text, typed });
+    if (!await app.addTexts(packs)) { setBusy(false); return setTrouble('저장 안 됨 · 다시 누르기'); }
+    keepSheet('text', null);
     onClose();
   };
   const parts = plan.packs.length;

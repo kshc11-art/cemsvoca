@@ -17,7 +17,7 @@ function put<T>(list: T[], rows: T[], key: (row: T) => string | number): T[] {
 
 export function applyChanges(s: Snapshot, ch: Changes): Snapshot {
   const byKey = new Map(s.cards.map((card) => [cardKey(card), card]));
-  const safe = { cards: ch.cards, removedCards: ch.removedCards, carried: ch.carried };
+  const safe = { cards: ch.cards, removedCards: ch.removedCards, carried: ch.carried, erased: ch.erased, removedItems: ch.removedItems };
   guardRemovals((key) => byKey.get(key), safe);
   const gone = new Set(safe.removedCards.map(cardKey));
   return {
@@ -32,6 +32,16 @@ export function applyChanges(s: Snapshot, ch: Changes): Snapshot {
     variants: put(s.variants, ch.variants ?? [], (v) => v.id).filter((v) => !ch.removedVariants?.includes(v.id)),
     decks: put(s.decks ?? [], ch.decks ?? [], (d) => d.id).filter((d) => !ch.removedDecks?.includes(d.id)),
     settings: { ...s.settings, ...ch.settings },
+  };
+}
+
+/** 이어서 만든 변경들을 하나로. 같은 열쇠는 나중 것이 남는다 */
+export function mergeChanges(parts: Changes[]): Changes {
+  function last<T>(pick: (ch: Changes) => T[] | undefined, key: (row: T) => string | number): T[] { return put([], parts.flatMap((ch) => pick(ch) ?? []), key); }
+  const [items, variants, packs] = [last((ch) => ch.items, (x) => x.id), last((ch) => ch.variants, (x) => x.id), last((ch) => ch.packs, (x) => x.id)];
+  return {
+    ...NO_CHANGES, cards: last((ch) => ch.cards, cardKey), flags: last((ch) => ch.flags, (f) => f.sentenceRef), marks: last((ch) => ch.marks, (m) => m.itemId),
+    ...(items.length && { items }), ...(variants.length && { variants }), ...(packs.length && { packs }),
   };
 }
 

@@ -1,20 +1,26 @@
-// 표현장: 만난 표현의 목록과 검색, 필터, 연습.
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+// 표현장: 만난 표현의 목록과 검색, 필터, 연습. 검색한 단어 하나는 여기서 넣고, 여럿은 [단어 넣기]에서 넣는다.
+import { type ClipboardEvent, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { useAnnounce } from '@astryxdesign/core/hooks';
-import type { Filter, LibEntry, Row } from '../../engine/index.ts';
-import { libKey, notebook, peekItem, restoreLost, resumeItem } from '../../engine/index.ts';
-import { isUnderway, todayIn, useApp, useAppState } from '../app.ts';
-import { farText, itemLang, langTag, STATUS, titleTag } from '../format.ts';
+import type { DictEntry, Filter, LibEntry, Row, WordHit, WordLine } from '../../engine/index.ts';
+import { askLater, findWords, finished, libKey, notebook, parseWords, peekItem, restoreLost, resumeItem, takeWord, unknownWords } from '../../engine/index.ts';
+import { isDrill, isUnderway, todayIn, useApp, useAppState } from '../app.ts';
+import { itemLang, langTag, num, titleTag, whenOf } from '../format.ts';
 import { chipsOf, isPlain, sameFilter, tidy, type Sort } from '../filters.ts';
 import { Icon } from '../icons.tsx';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
+import { Leader } from '../parts/Leader.tsx';
+import { Put } from '../parts/Put.tsx';
 import { FilterSheet } from '../sheets/FilterSheet.tsx';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
 import { PracticeSheet } from '../sheets/PracticeSheet.tsx';
+import { WordSheet } from '../sheets/WordSheet.tsx';
+import { addedWhen, keepWordDraft, takeEntry, wordDraft } from '../words.ts';
+import { Waiting } from './AddWords.tsx';
+import { Again } from './Again.tsx';
 
 const HELD: Filter = { status: ['held'] };
 const LOST: Filter = { lost: true };
@@ -35,10 +41,39 @@ export function Notebook() {
   const announce = useAnnounce({ hasReplace: true });
 
   const full: Filter = useMemo(() => tidy({ ...filter, q: typed }), [filter, typed]);
-  const { rows, counts, facets } = useMemo(() => notebook(snapshot, recent, full, sort, now), [snapshot, recent, full, sort, now]);
+  const { rows: all, counts, facets } = useMemo(() => notebook(snapshot, recent, full, sort, now), [snapshot, recent, full, sort, now]);
   const missed = useMemo(() => notebook(snapshot, recent, { recent: 'missed' }, 'due', now).rows.length, [snapshot, recent, now]);
   const found = useLibrary(uploads.length > 0 ? typed : '');
+  const line = useMemo(() => wordIn(typed), [typed]);
+  const hit = useWord(line);
+  const [writing, setWriting] = useState<WordLine | null>(null);
+  const waiting = useMemo(() => unknownWords(snapshot), [snapshot]);
+  const past = useMemo(() => finished(snapshot).length, [snapshot]);
+  const [isAgain, setAgain] = useState(false);
   const langs = useMemo(() => new Map(snapshot.packs.flatMap((p) => p.items.map((it) => [it.id, p.lang] as const))), [snapshot.packs]);
+  /** 찾은 자리에서 방금 넣은 것은 그 줄에 그대로 두고 위의 목록에는 올리지 않는다: 누른 줄이 손가락 아래에서 움직이지 않게 */
+  const senses = useMemo(() => hit?.choices.flatMap((c, choice) => (c.from === 'dict' ? [{ id: c.newId, ko: c.ko, lemma: c.lemma, choice }] : [])) ?? [], [hit]);
+  const rows = useMemo(() => {
+    const here = new Set([...(found.list ?? []).map((e) => e.id), ...senses.map((x) => x.id)]);
+    return here.size ? all.filter((r) => !here.has(r.item.id)) : all;
+  }, [all, found.list, senses]);
+  /** 방금 넣은 줄의 끝 */
+  const addedAs = (id: string) => addedWhen(snapshot, id);
+  const put = (hit: WordHit, choice: number) => { if (app.outside((s, c) => takeWord(s, hit, choice, c))) announce(`${hit.line.word} 넣음`); };
+  const putEntry = (entry: LibEntry) => { if (app.outside((s, c) => takeEntry(s, entry, c))) announce(`${entry.lemma} 넣음`); };
+  // 빈 표현장에 첫 단어를 넣어도 검색하는 동안에는 필터의 줄이 끼어들지 않는다
+  const [hasRows, setHasRows] = useState(counts.all > 0);
+  if (!typed && hasRows !== counts.all > 0) setHasRows(counts.all > 0);
+  const isAsked = line !== null && unknownWords(snapshot).some((x) => !x.itemId && x.word === line.word);
+  // 여러 줄을 검색 칸에 붙여 넣으면 줄이 사라지므로 단어 넣기로 넘긴다
+  const onPaste = (e: ClipboardEvent) => {
+    const text = e.clipboardData.getData('text');
+    if (parseWords(text).length < 2) return;
+    e.preventDefault();
+    const draft = wordDraft();
+    keepWordDraft({ ...draft, step: 'write', text: [draft.text.trim(), text.trim()].filter(Boolean).join('\n') });
+    app.show('words');
+  };
   const save = (next: Filter, nextSort: Sort = sort) => app.saveSettings({ notebook: { filter: tidy({ ...next, q: undefined }), sort: nextSort } });
   const chipRow = useRef<HTMLDivElement>(null);
   useEffect(() => { void chipRow.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, []);
@@ -55,7 +90,7 @@ export function Notebook() {
     ...(counts.lost > 0 || sameFilter(filter, LOST) ? [{ label: '놓친 표현', n: counts.lost, filter: LOST }] : []),
     { label: '북마크', n: counts.star, filter: { star: true }, isStar: true },
   ];
-  const chips = quick.some((c) => sameFilter(c.filter, filter)) ? [] : chipsOf(filter, facets, uploads);
+  const chips = quick.some((c) => sameFilter(c.filter, filter)) ? [] : chipsOf(filter, facets, uploads, snapshot.decks);
   const isGoing = isUnderway({ day, snapshot, now });
   const clear = () => {
     setQ('');
@@ -65,13 +100,11 @@ export function Notebook() {
   // 보류한 표현과 쓸 문장이 없는 표현은 연습에서 묻지 않는다.
   const askable = rows.filter((row) => row.status !== 'held' && row.status !== 'empty').length;
   const resume = (row: Row) => {
-    app.outside((s, c) => resumeItem(s, row.item.id, c));
-    announce(`${row.item.lemma} 내일 다시`);
+    if (app.outside((s, c) => resumeItem(s, row.item.id, c))) announce(`${row.item.lemma} 내일 다시`);
   };
   /** ids가 없으면 모두. 되돌린 것은 복습에 올 때까지 다시 빠지지 않는다 */
   const restore = (ids?: string[]) => {
-    app.outside((s, c) => restoreLost(s, c, ids));
-    announce(ids ? '내일부터 복습' : `${counts.lost}개 내일부터 복습`);
+    if (app.outside((s, c) => restoreLost(s, c, ids))) announce(ids ? '내일부터 복습' : `${counts.lost}개 내일부터 복습`);
   };
   /** 줄 끝의 단추: 보류한 줄(보류 필터에서는 한 방향이라도 보류한 줄)과 놓친 표현 */
   const actOf = (row: Row): RowAct | null => {
@@ -80,53 +113,76 @@ export function Notebook() {
   };
   const isLostView = filter.lost === true && rows.length > 0;
 
+  const isEmpty = counts.all === 0 && !typed;
+  /** 사전까지 찾은 뒤에만 없다고 한다. 없다고 했다가 뜻이 나오거나 단추가 바뀌면 누르던 손가락 아래가 달라진다 */
+  const isNone = !isEmpty && !(line && !hit) && rows.length === 0 && !found.list?.length && !found.isSlow && !senses.length;
+  const own = line && hit && (
+    <div className="nb-own">
+      <Button label="뜻 적기" variant="secondary" size="md" onClick={() => setWriting(line)} />
+      <Button label={isAsked ? '모르는 단어에 모음' : '나중에 AI에 묻기'} variant="secondary" size="md" isDisabled={isAsked} onClick={() => { if (app.outside((s) => askLater(s, [line], true))) announce('모르는 단어에 모음'); }} />
+    </div>
+  );
+
+  if (isAgain) return <Again onClose={() => setAgain(false)} />;
+
   const foot = counts.all === 0 ? null
     : isGoing ? <Button label="오늘 학습 이어 하기" size="lg" variant="primary" width="100%" onClick={() => app.openDay()} />
-      : practice ? <Button label={`연습 이어 하기 ${practice.at + 1} / ${practice.limit}`} size="lg" variant="primary" width="100%" onClick={() => app.openPractice()} />
+      : practice ? <Button label={`연습 이어 하기 ${practice.at + 1} / ${isDrill(practice) ? practice.drills.length : practice.limit}`} size="lg" variant="primary" width="100%" onClick={() => app.openPractice()} />
         : isLostView ? <Button label={`모두 되돌리기 ${rows.length}`} size="lg" variant="primary" width="100%" onClick={() => restore(typed ? rows.map((r) => r.item.id) : undefined)} />
         : askable ? <Button label={`연습 ${askable}`} size="lg" variant="primary" width="100%" onClick={() => setSheet('practice')} />
           : null;
 
   return (
     <>
-      <Frame step="notebook" className="frame-notebook" top={<TopBar leave={{ label: '홈으로', icon: 'back', onPress: () => app.show('home') }}><Title className="step-title">표현장</Title></TopBar>} foot={foot}>
-        {counts.all === 0 && !uploads.length ? <div className="empty"><h2>만난 표현 없음</h2><p>오늘 학습 후 표시</p></div> : (
-          <>
-            <div className="nb-tools">
-              <TextInput type="search" label="검색" isLabelHidden placeholder="검색" value={q} onChange={setQ} hasClear startIcon="search" size="md" width="100%" enterKeyHint="search" autoCapitalize="off" hasAutoCorrect={false} />
-              {counts.all > 0 && <div className="nb-quick" role="group" aria-label="빠른 필터" ref={chipRow}>
-                <Button label="필터" icon={<Icon name="filter" size={18} />} size="sm" variant="secondary" className="pill" onClick={() => setSheet('filter')} />
-                {quick.map((c) => (
-                  <ToggleButton key={c.label} label={`${c.label} ${c.n}`} size="sm" isPressed={sameFilter(c.filter, filter)} onPressedChange={() => save(c.filter)}>
-                    <span className="quick-in">{c.isStar ? <Icon name="star" size={16} filled /> : c.label}<span className="num">{c.n}</span></span>
-                  </ToggleButton>
-                ))}
-              </div>}
-              {chips.length > 0 && (
-                <div className="nb-chips" role="group" aria-label="켠 필터">
-                  {chips.map((c) => (
-                    <Button key={c.key} label={`${c.label} 지우기`} size="sm" variant="filter-on" endContent={<Icon name="close" size={16} />} onClick={() => save(c.without)} {...(c.isLearn && { 'data-learn': true })}>
-                      <span lang={c.isLearn ? titleTag(c.label) : undefined}>{c.label}</span>
-                    </Button>
-                  ))}
-                </div>
-              )}
+      <Frame step="notebook" className="frame-notebook" top={<TopBar leave={{ label: '홈으로', icon: 'back', onPress: () => app.show('home') }} end={<Button label="단어 넣기" variant="ghost" size="sm" onClick={() => app.show('words')} />}><Title className="step-title">표현장</Title></TopBar>} foot={foot}>
+        <div className="nb-tools">
+          <TextInput type="search" label="검색" isLabelHidden placeholder="검색" value={q} onChange={setQ} hasClear onPaste={onPaste} startIcon="search" size="md" width="100%" enterKeyHint="search" autoCapitalize="off" hasAutoCorrect={false} />
+          {hasRows && <div className="nb-quick" role="group" aria-label="빠른 필터" ref={chipRow}>
+            <Button label="필터" icon={<Icon name="filter" size={18} />} size="sm" variant="secondary" className="pill" onClick={() => setSheet('filter')} />
+            {quick.map((c) => (
+              <ToggleButton key={c.label} label={`${c.label} ${c.n}`} size="sm" isPressed={sameFilter(c.filter, filter)} onPressedChange={() => save(c.filter)}>
+                <span className="quick-in">{c.isStar ? <Icon name="star" size={16} filled /> : c.label}<span className="num">{c.n}</span></span>
+              </ToggleButton>
+            ))}
+          </div>}
+          {chips.length > 0 && (
+            <div className="nb-chips" role="group" aria-label="켠 필터">
+              {chips.map((c) => (
+                <Button key={c.key} label={`${c.label} 지우기`} size="sm" variant="filter-on" endContent={<Icon name="close" size={16} />} onClick={() => save(c.without)} {...(c.isLearn && { 'data-learn': true })}>
+                  <span lang={c.isLearn ? titleTag(c.label) : undefined}>{c.label}</span>
+                </Button>
+              ))}
             </div>
-            {rows.length === 0 && (found.list?.length || found.isSlow) ? null : rows.length ? <Rows rows={rows} langs={langs} today={today} onOpen={(row) => { if (row.hideKo) app.outside((s, c) => peekItem(s, row.item.id, c)); setItem(row.item.id); }} actOf={actOf} />
-              : counts.all === 0 && !typed ? <div className="empty"><h2>만난 표현 없음</h2><p>자료실은 검색으로 표시</p></div>
-              : <div className="empty"><h2>해당 표현 없음</h2><Button label={isPlain(filter) ? '전체 보기' : '필터 지우기'} variant="secondary" size="md" onClick={clear} /></div>}
-            {found.isSlow && <p className="import-wait" role="status"><Spinner size="sm" /> 자료실 찾는 중</p>}
-            {found.list && found.list.length > 0 && (
-              <section className="nb-lib">
-                <h2 className="label">자료실 <span className="num">{found.text}</span></h2>
-                <ul className="nb-list">{found.list.map((e) => <LibRow key={e.id} entry={e} onOpen={setEntry} />)}</ul>
-              </section>
-            )}
-          </>
+          )}
+        </div>
+        {!typed && past > 0 && <Leader label="마친 대화와 글" value={num(past)} onPress={() => setAgain(true)} />}
+        {!typed && <Waiting lines={waiting} onOpen={() => app.show('ask')} />}
+        {isNone ? (
+          <div className="empty">
+            <h2>해당 표현 없음</h2>
+            {own}
+            {!(own && isPlain(filter)) && <Button label={isPlain(filter) ? '전체 보기' : '필터 지우기'} variant="secondary" size="md" onClick={clear} />}
+          </div>
+        ) : isEmpty ? <div className="empty"><h2>만난 표현 없음</h2><p>{uploads.length ? '자료실은 검색으로 표시' : '오늘 학습 후 표시'}</p></div>
+          : rows.length > 0 && <Rows rows={rows} langs={langs} today={today} onOpen={(row) => { if (row.hideKo) app.outside((s, c) => peekItem(s, row.item.id, c)); setItem(row.item.id); }} actOf={actOf} />}
+        {found.isSlow && <p className="import-wait" role="status"><Spinner size="sm" /> 자료실 찾는 중</p>}
+        {found.list && found.list.length > 0 && (
+          <section className="nb-lib">
+            <h2 className="label">자료실 <span className="num">{found.text}</span></h2>
+            <ul className="nb-list">{found.list.map((e) => <LibRow key={e.id} entry={e} added={addedAs(e.id)} onAdd={() => putEntry(e)} onOpen={setEntry} />)}</ul>
+          </section>
         )}
+        {hit && senses.length > 0 && (
+          <section className="nb-lib">
+            <h2 className="label">사전 <span lang="en" data-learn>{senses[0]!.lemma}</span></h2>
+            <ul className="nb-list">{senses.map((x) => <li key={x.id} className="words-row words-lost"><span data-learn>{x.ko}</span><Put name={`${x.lemma} ${x.ko}`} added={addedAs(x.id)} onPress={() => put(hit, x.choice)} /></li>)}</ul>
+          </section>
+        )}
+        {!isNone && own}
       </Frame>
+      <WordSheet line={writing} onClose={() => setWriting(null)} />
       <FilterSheet isOpen={sheet === 'filter'} filter={filter} sort={sort} facets={facets} uploads={uploads} count={(f) => notebook(snapshot, recent, tidy({ ...f, q: typed }), sort, now).rows.length} onDone={(f, s) => { save(f, s); setSheet(null); }} onClose={() => setSheet(null)} />
-      <PracticeSheet isOpen={sheet === 'practice'} filter={full} count={askable} name={chipsOf(full, facets, uploads).map((c) => c.label).concat(typed ? [`검색 ${typed}`] : []).join(' · ') || '전체'} onClose={() => setSheet(null)} />
+      <PracticeSheet isOpen={sheet === 'practice'} filter={full} count={askable} name={chipsOf(full, facets, uploads, snapshot.decks).map((c) => c.label).concat(typed ? [`검색 ${typed}`] : []).join(' · ') || '전체'} onClose={() => setSheet(null)} />
       <ItemSheet itemId={item} entry={entry} onClose={() => { setItem(null); setEntry(null); }} />
     </>
   );
@@ -174,15 +230,13 @@ function Rows({ rows, langs, today, onOpen, actOf }: RowsProps) {
 type RowProps = { row: Row; lang: string; today: number; onOpen: (row: Row) => void; act: RowAct | null; place?: [number, number] };
 
 function NotebookRow({ row, lang, today, onOpen, act, place }: RowProps) {
-  const { item, status, nextDay, star, hideKo } = row;
-  // 오늘 기한이면 '오늘', 날짜가 있으면 날짜, 없으면 상태의 이름
-  const when = status === 'due' ? '오늘' : nextDay === undefined ? STATUS[status] : nextDay <= today ? '오늘' : farText(nextDay, today);
+  const { item, status, star, hideKo } = row;
   return (
     <li className="nb-row" aria-posinset={place?.[0]} aria-setsize={place?.[1]}>
       <button type="button" onClick={() => onOpen(row)}>
         <span className="nb-word" data-learn><span lang={langTag(lang)}>{item.lemma}</span> <span className="nb-read">{item.read}</span></span>
         <i className="dots" aria-hidden="true" />
-        <span className="nb-when" data-status={status}>{when}</span>
+        <span className="nb-when" data-status={status}>{whenOf(row, today)}</span>
         <span className="nb-ko">{hideKo ? <><span className="vh">뜻 가림</span><i className="nb-hidden" style={{ inlineSize: `${Math.min(12, [...item.ko].length)}em` }} aria-hidden="true" /></> : <span data-learn>{item.ko}</span>}</span>
         <span className="nb-mark">{status === 'weak' && '약함'}{star && <><span className="vh">북마크</span><Icon name="star" size={14} filled /></>}</span>
       </button>
@@ -197,10 +251,8 @@ const SLOW_MS = 200;
 /** 자료실에서 찾은 단어. 이미 만난 말은 켠 필터와 관계없이 뺀다. 첫 검색은 자료실을 모두 읽어 0.3초를 넘을 수 있다 */
 function useLibrary(q: string): { list: LibEntry[] | null; text: string; isSlow: boolean } {
   const app = useApp();
-  const { snapshot, now } = useAppState();
-  const isOn = q !== '';
-  const met = useMemo(() => (isOn ? notebook(snapshot, [], {}, 'recent', now).rows : []), [isOn, snapshot, now]);
-  const [found, setFound] = useState<{ q: string; list: LibEntry[] } | null>(null);
+  const { snapshot } = useAppState();
+  const [found, setFound] = useState<LibEntry[] | null>(null);
   const [isSlow, setSlow] = useState(false);
   useEffect(() => {
     if (!q) return setFound(null);
@@ -210,21 +262,42 @@ function useLibrary(q: string): { list: LibEntry[] | null; text: string; isSlow:
       clearTimeout(timer);
       if (!here) return;
       setSlow(false);
-      setFound({ q, list });
+      // 찾은 때의 기록으로 거른다. 그 후 여기서 넣은 단어는 제자리에 남는다
+      const { snapshot: s, now } = app.get();
+      const ids = new Set(s.items.map((it) => it.id));
+      const words = new Set(notebook(s, [], {}, 'recent', now).rows.map((r) => libKey(itemLang(r.item), r.item.lemma)));
+      setFound(list.filter((e) => !ids.has(e.id) && !words.has(e.key)));
     };
     app.library.search(null, q, LIB_SHOWN * 2 + 1).then(done, () => done([]));
     return () => { here = false; clearTimeout(timer); setSlow(false); };
-  }, [app, q, snapshot.uploads]);
-  return useMemo(() => {
-    if (!found) return { list: null, text: '', isSlow };
-    const ids = new Set(snapshot.items.map((it) => it.id));
-    const words = new Set(met.map((r) => libKey(itemLang(r.item), r.item.lemma)));
-    const list = found.list.filter((e) => !ids.has(e.id) && !words.has(e.key));
-    return { list: list.slice(0, LIB_SHOWN), text: list.length > LIB_SHOWN ? `${LIB_SHOWN}+` : String(list.length), isSlow };
-  }, [found, snapshot.items, met, isSlow]);
+  }, [app, q, snapshot.uploads, snapshot.marks]);
+  return useMemo(() => (found ? { list: found.slice(0, LIB_SHOWN), text: found.length > LIB_SHOWN ? `${LIB_SHOWN}+` : String(found.length), isSlow } : { list: null, text: '', isSlow }), [found, isSlow]);
 }
 
-function LibRow({ entry, onOpen }: { entry: LibEntry; onOpen: (entry: LibEntry) => void }) {
+/** 검색에 적은 것이 넣을 수 있는 단어 하나인가. 뜻(한글)으로 찾는 중이거나 로마자 한 글자를 막 쳤으면 아니다 */
+function wordIn(typed: string): WordLine | null {
+  if (!typed || typed.length > 60 || /[가-힣ㄱ-ㅎㅏ-ㅣ]|^[A-Za-z]$/.test(typed)) return null;
+  return parseWords(typed)[0] ?? null;
+}
+
+/** 그 단어를 내 것, 자료실, 사전에서 찾은 것. 찾은 때의 기록으로 맞추고, 여기서 하나를 넣어도 줄이 바뀌지 않는다 */
+function useWord(line: WordLine | null): WordHit | null {
+  const app = useApp();
+  const [found, setFound] = useState<{ line: WordLine; hit: WordHit } | null>(null);
+  useEffect(() => {
+    if (!line) return;
+    let here = true;
+    const put = (lib: LibEntry[], words: DictEntry[]) => {
+      const [hit] = findWords([line], app.get().snapshot, lib, words);
+      if (here && hit) setFound({ line, hit });
+    };
+    app.lookupWords([line]).then((got) => put(got.lib, got.dict), () => put([], []));
+    return () => { here = false; };
+  }, [app, line]);
+  return found && found.line === line ? found.hit : null;
+}
+
+function LibRow({ entry, added, onAdd, onOpen }: { entry: LibEntry; added: string | null; onAdd: () => void; onOpen: (entry: LibEntry) => void }) {
   return (
     <li className="nb-row">
       <button type="button" onClick={() => onOpen(entry)}>
@@ -232,6 +305,7 @@ function LibRow({ entry, onOpen }: { entry: LibEntry; onOpen: (entry: LibEntry) 
         {!entry.ex.length && <><i className="dots" aria-hidden="true" /><span className="nb-when" data-status="none">예문 없음</span></>}
         <span className="nb-ko" data-learn>{entry.ko}</span>
       </button>
+      <Put name={entry.lemma} added={added} onPress={onAdd} />
     </li>
   );
 }

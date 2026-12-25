@@ -2,6 +2,7 @@
 import type { Card, CardKey, DayRecord, Dir, Flag, Give, Item, Lang, LogEntry, Mark, Pack, PackProgress, Secs, Settings, Span, Tryout, Variant } from './types.ts';
 import type { Deck, DeckStatus, LibEntry, Upload } from './libraryTypes.ts';
 import type { Act, Sense } from './readingTypes.ts';
+import type { DayTones, LineFix } from './types.ts';
 
 // ── 엔진 창구 ────────────────────────────────────────────
 
@@ -43,6 +44,8 @@ export type Sentence = {
   spans: Span[];
   give?: Give[];
   variant: boolean;
+  /** 이 문장에 사용자가 적어 둔 고침과 of(Flag). 제외할 때 그 줄을 지우지 않고 함께 쓴다 */
+  own?: Pick<Flag, 'fix' | 'of'>;
 };
 
 export type ReviewTarget = {
@@ -96,7 +99,7 @@ export type DayEvent = { at: number } & (
   | { type: 'next' }
   | { type: 'role'; ok: boolean }
   | { type: 'tryout'; result: 'stuck' | 'other' | 'ok' }
-  | { type: 'check'; known: boolean }
+  | { type: 'check'; known: boolean } | { type: 'tones'; tones: number[]; back?: true }
   /** 읽기(0.4.0). pick: 뜻을 선택함(rank는 보인 순서, 0이 첫 뜻). gloss: 뜻을 직접 넣음, ko가 비면 표시만.
    * read: 다 읽음. activeMs는 화면을 떠난 시간과 뜻 풍선이 열린 시간을 뺀 읽은 시간, upTo는 멈춘 문단(그 문단까지 읽음) */
   | { type: 'pick'; line: number; sense: Sense; rank?: number }
@@ -161,8 +164,8 @@ export type Changes = {
   /** 거둔 뜻(0.4.0): 오늘 읽다가 올라온 자료실의 행을 거두면 그 항목과 예문을 지운다 */
   removedItems?: string[];
   removedVariants?: string[];
-  /** 지운 덱의 id. 그 덱에서 온 항목, 카드, 기록은 그대로다 */
-  removedDecks?: string[];
+  /** 지운 덱의 id(항목, 카드, 기록은 그대로다). erased: 사용자가 이름으로 지운, 직접 만든 단어(removeWord). 복습한 카드도 지워진다(guardRemovals) */
+  removedDecks?: string[]; erased?: string[];
 };
 
 export type PlannedScreen = {
@@ -272,6 +275,7 @@ export type DayState = {
   struck?: string[];
   /** 0.4.0의 하루가 남긴 것(오늘 올라온 자료실의 행과 그 예문). 지금은 undo의 items와 variants에 적는다. 그 하루를 이어 하다 거둘 때만 읽는다 */
   raised?: Record<string, string[]>;
+  tones?: DayTones; /* 그날 대화의 단어 셋까지의 성조(0.8.0). 완료 화면 앞에 묻는다 */ had?: string[]; // 하루를 시작할 때 있던 묶음과 글의 ID: 밖의 변경에 실려 온 글이 새 글인지는 이것으로 안다(하루가 싣지 않았다는 것으로 알지 않는다)
   /** 북마크나 메모를 남긴 항목. 뜻을 거두어도 항목은 지우지 않는다 */
   noted?: string[];
   /** 복습 후 남은 시간 가운데 글·대화의 몫. 없으면 2/3 */
@@ -292,6 +296,8 @@ export type DayCheck = {
   limit?: number;
   /** 열쇠, 읽기, 뜻이 같은 다른 행: 앞의 행을 확인하면 함께 만난 것이 된다 */
   twins?: Record<string, LibEntry[]>;
+  /** 확인할 행에 입혀져 있는 고침(행의 ID나 예문의 ID → 고침). 하루 도중에 고치거나 버리면 applyToDay가 행을 다시 맞춘다 */
+  fixes?: Record<string, LineFix>;
   budget: number;
   secs: number;
 };

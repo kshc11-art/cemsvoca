@@ -9,6 +9,7 @@ import { FirstRun } from './screens/FirstRun.tsx';
 import { Home } from './screens/Home.tsx';
 import { Notebook } from './screens/Notebook.tsx';
 import { Practice } from './screens/Practice.tsx';
+import { AddWords } from './screens/AddWords.tsx';
 import { KeyScreen } from './screens/Receive.tsx';
 import { Settings } from './screens/Settings.tsx';
 import { Texts } from './screens/Texts.tsx';
@@ -76,6 +77,8 @@ function Screens() {
     case 'home': return <Home />;
     case 'day': return <Day />;
     case 'notebook': return <Notebook />;
+    case 'words': return <AddWords key="words" at="write" />;
+    case 'ask': return <AddWords key="ask" at="ask" />;
     case 'practice': return <Practice />;
     case 'settings': return <Settings />;
     case 'key': return <KeyScreen />;

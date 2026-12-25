@@ -6,6 +6,7 @@ import { checkOpen } from './deckday.ts';
 import { isLib } from './decks.ts';
 import { TEXT, chunkLines } from './reading.ts';
 import { countWords } from './forms.ts';
+import { setTones } from './drills.ts';
 
 export const wordsIn = (pack: Pack, fromPara = 1, toPara = Infinity): number =>
   pack.lines.reduce((n, l) => n + ((l.para ?? 1) >= fromPara && (l.para ?? 1) <= toPara ? countWords(l.text) : 0), 0);
@@ -201,6 +202,7 @@ export function settle(d: DayState): void {
     const i = d.stages.findIndex((_, j) => stageValid(d, j) && inBudget(d, j));
     if (i < 0) {
       if (tryStartPack(d)) continue;
+      setTones(d);
       d.phase = 'done';
       d.record.done = true;
       return;

@@ -2,11 +2,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { keepAwake } from '../../device/index.ts';
 import type { Dir } from '../../engine/index.ts';
+import { toneOf } from '../../engine/index.ts';
 import { type DayMove, READING, screenOf, useApp, useAppState } from '../app.ts';
 import { isAiSentence } from '../attrs.ts';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
 import { Check } from './Check.tsx';
 import { Done } from './Done.tsx';
+import { DayTones } from './Drills.tsx';
 import { Lines } from './Lines.tsx';
 import { Listen } from './Listen.tsx';
 import { Questions } from './Questions.tsx';
@@ -16,11 +18,18 @@ import { Role } from './Role.tsx';
 import { Shadow } from './Shadow.tsx';
 import { Tryout } from './Tryout.tsx';
 
+/** 하루의 끝의 성조를 건너뛴 날: [더 하기]로 이어 한 뒤에 다시 묻지 않는다 */
+let skippedDay: number | null = null;
+
 export function Day() {
   const app = useApp();
   const { day, snapshot } = useAppState();
   const [more, setMore] = useState<string | null>(null);
   const kept = useRef<{ seq: number; key: string } | null>(null);
+  const [isSkipped, setSkipped] = useState(() => day !== null && skippedDay === day.day);
+  /** 이 화면에서 성조를 묻기 시작했다 */
+  const isAsked = useRef(false);
+  if (day && toneOf(day)) isAsked.current = true;
   useEffect(() => keepAwake(), []);
   const step = useMemo(() => (day ? screenOf(day) : null), [day]);
   if (!day || !step) return null;
@@ -72,7 +81,10 @@ export function Day() {
       return <Role key={key} step={step} cards={day.cards} onResult={(ok) => send({ type: 'role', ok })} onLeave={onLeave} />;
     case 'tryout':
       return <Tryout key={key} step={step} today={day.day} onResult={(result) => send({ type: 'tryout', result })} onLeave={onLeave} />;
-    case 'done':
-      return <Done key={key} day={day} summary={step.summary} onMore={() => send({ type: 'more' })} onImport={() => app.show(day.course === READING ? 'texts' : 'settings')} onClose={onLeave} />;
+    case 'done': {
+      const over = <Done key={key} day={day} summary={step.summary} onMore={() => send({ type: 'more' })} onImport={() => app.show(day.course === READING ? 'texts' : 'settings')} onClose={onLeave} />;
+      // 완료 화면 앞의 성조. 다 했거나 건너뛰었으면 완료 화면이다. 막 답한 마지막 문제는 DayTones가 보여 주고 넘어간다
+      return day.tones && !isSkipped && (toneOf(day) || isAsked.current) ? <DayTones day={day} onSkip={() => { skippedDay = day.day; setSkipped(true); }} over={over} /> : over;
+    }
   }
 }

@@ -54,7 +54,7 @@ export function NewDeck({ isOpen, lang: first, onBack, onClose }: Props) {
     setSaving(true);
     setFailed(false);
     try {
-      await app.changeDecks((s, c) => makeDeck(s, { name: shownName, kind: 'words', on: true, query, sort: draft.sort, ...(target !== undefined && { targetDay: target }) }, c));
+      if (!await app.changeDecks((s, c) => makeDeck(s, { name: shownName, kind: 'words', on: true, query, sort: draft.sort, ...(target !== undefined && { targetDay: target }) }, c))) throw new Error('stale');
       onBack();
     } catch {
       setFailed(true);

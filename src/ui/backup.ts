@@ -1,4 +1,4 @@
-// 백업 저장. 설정과 완료 화면이 함께 쓴다.
+// 파일로 내보내기: 백업(설정과 완료 화면)과 고친 것의 표.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Snapshot } from '../engine/index.ts';
 import { studyDay } from '../engine/index.ts';
@@ -21,23 +21,21 @@ export function backupOverdue(s: Snapshot): { days: number; isFirst: boolean } |
 /** 화면이 바뀐 직후에는 만들지 않는다. 자료실까지 든 백업은 만드는 데 1초쯤 든다 */
 const REST_MS = 600;
 
-type Backup = { name: string; bytes: Uint8Array };
-type Making = { file: Backup | null; done: Promise<Backup | null> };
+type Making<T> = { file: T | null; done: Promise<T | null> };
 
 /**
- * 저장하고 그 결과를 문구로 돌려준다. 공유 창을 닫으면 null.
- * 공유 창은 누른 순간에만 열리므로 내용을 미리 만들어 둔다. 다 만들기 전에 누르면 기다리고 그동안 isWaiting이 참이다.
+ * 내보낼 파일을 미리 만들어 둔다: 공유 창은 누른 순간에만 열린다. 다 만들기 전에 누르면 기다리고 그동안 isWaiting이 참이다.
+ * snapshot이 바뀌면 다시 만든다. 만들지 못했으면 null
  */
-export function useBackup(): { isWaiting: boolean; save: () => Promise<{ ok: boolean; text: string } | null> } {
-  const app = useApp();
+export function usePrepared<T>(prepare: () => Promise<T>): { isWaiting: boolean; take: () => Promise<T | null> } {
   const { snapshot } = useAppState();
-  const making = useRef<Making | null>(null);
+  const making = useRef<Making<T> | null>(null);
   const [isWaiting, setWaiting] = useState(false);
-  const make = useCallback((): Making => {
+  const make = useCallback((): Making<T> => {
     if (making.current) return making.current;
-    const mine: Making = { file: null, done: app.exportBackup().then((file) => (mine.file = file), () => null) };
+    const mine: Making<T> = { file: null, done: prepare().then((file) => (mine.file = file), () => null) };
     return (making.current = mine);
-  }, [app]);
+  }, [prepare]);
   useEffect(() => {
     making.current = null;
     const timer = setTimeout(make, REST_MS);
@@ -45,11 +43,24 @@ export function useBackup(): { isWaiting: boolean; save: () => Promise<{ ok: boo
   }, [make, snapshot]);
   return {
     isWaiting,
-    save: async () => {
+    take: async () => {
       const mine = make();
       if (!mine.file) setWaiting(true);
       const file = mine.file ?? await mine.done;
       setWaiting(false);
+      return file;
+    },
+  };
+}
+
+/** 백업을 저장하고 그 결과를 문구로 돌려준다. 공유 창을 닫으면 null */
+export function useBackup(): { isWaiting: boolean; save: () => Promise<{ ok: boolean; text: string } | null> } {
+  const app = useApp();
+  const { isWaiting, take } = usePrepared(app.exportBackup);
+  return {
+    isWaiting,
+    save: async () => {
+      const file = await take();
       if (!file) return { ok: false, text: '백업 준비 안 됨' };
       const how = await saveFile(file.name, file.bytes, 'application/gzip');
       if (how === 'cancelled') return null;

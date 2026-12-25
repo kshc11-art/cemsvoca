@@ -6,13 +6,14 @@ import { IconButton } from '@astryxdesign/core/IconButton';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { Switch } from '@astryxdesign/core/Switch';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import type { Changes, Clock, Deck, DeckStatus, Lang, Snapshot } from '../../engine/index.ts';
-import { deckQuery, deckStatus, homeSummary, notebook, removeDeck, resumeItem, setDeck } from '../../engine/index.ts';
+import type { Changes, Clock, Deck, DeckStatus, Lang, LevelRow, Snapshot } from '../../engine/index.ts';
+import { deckQuery, deckStatus, homeSummary, levelTable, notebook, removeDeck, resumeItem, setDeck } from '../../engine/index.ts';
 import { deckTurn, todayIn, useApp, useAppState } from '../app.ts';
+import { attrName, valueName } from '../attrs.ts';
 import { NO_CHANGES } from '../changes.ts';
 import { queryText } from '../decks.ts';
 import type { Members } from '../feed.ts';
-import { courseName, farText, langName, num } from '../format.ts';
+import { courseName, farText, langName, num, STATUS } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { DateField } from '../parts/DateField.tsx';
 import { Fact, Facts } from '../parts/Facts.tsx';
@@ -101,7 +102,7 @@ function Body({ isOpen, onClose, newIn, onImport }: Props) {
                     />
                     <IconButton label={`${deck.name} 수정`} icon={<Icon name="more" size={20} />} variant="ghost" size="sm" onClick={() => setEditing(deck.id)} />
                   </div>
-                  {deck.on && (status ? <Detail deck={deck} status={status} turn={deckTurn({ day, snapshot, now }, deck, ofToday)} today={today} isBusy={busy !== null} onChange={(patch) => { void change(deck.id, patch); }} /> : <Spinner size="sm" />)}
+                  {deck.on && (status ? <Detail deck={deck} status={status} turn={deckTurn({ day, snapshot, now }, deck, ofToday)} today={today} isBusy={busy !== null} onChange={(patch) => { void change(deck.id, patch); }}>{m && <Levels deck={deck} members={m} onClose={onClose} />}</Detail> : <Spinner size="sm" />)}
                 </li>
               );
             })}
@@ -112,9 +113,9 @@ function Body({ isOpen, onClose, newIn, onImport }: Props) {
   );
 }
 
-type DetailProps = { deck: Deck; status: DeckStatus; turn: ReturnType<typeof deckTurn>; today: number; isBusy: boolean; onChange: (patch: Parameters<typeof setDeck>[2]) => void };
+type DetailProps = { deck: Deck; status: DeckStatus; turn: ReturnType<typeof deckTurn>; today: number; isBusy: boolean; onChange: (patch: Parameters<typeof setDeck>[2]) => void; children: ReactNode };
 
-function Detail({ deck, status: st, turn, today, isBusy, onChange }: DetailProps) {
+function Detail({ deck, status: st, turn, today, isBusy, onChange, children }: DetailProps) {
   const app = useApp();
   const { snapshot, recent, now } = useAppState();
   const { minutes, courses } = snapshot.settings;
@@ -141,7 +142,51 @@ function Detail({ deck, status: st, turn, today, isBusy, onChange }: DetailProps
           {courses.length > 0 && <Button label="이 덱만 켜기" variant="secondary" size="sm" isDisabled={isBusy} onClick={() => app.saveSettings({ courses: [] })} />}
         </div>
       )}
+      {children}
     </div>
+  );
+}
+
+/** 막대의 칸, 왼쪽부터 */
+const PARTS = ['stable', 'learning', 'weak', 'waiting'] as const;
+
+/** 급수마다 한 줄: 어디까지 왔는지의 막대와 익힌 수. 누르면 그 급수의 표현장이 열린다. 만난 단어가 없는 급수는 열 것이 없다 */
+function Levels({ deck, members, onClose }: { deck: Deck; members: Members; onClose: () => void }) {
+  const app = useApp();
+  const { snapshot, now } = useAppState();
+  const table = useMemo(() => levelTable(snapshot, deck, members, now), [snapshot, deck, members, now]);
+  const name = table.find((r) => r.level)?.level.split(':')[0];
+  if (!name) return null;
+  // 급수의 순서는 자료가 안다(TOCFL의 準備는 글자의 순서로는 入門의 뒤다). 급수 없는 것이 끝
+  const order = (snapshot.uploads ?? []).flatMap((u) => (u.lang === deck.query?.lang ? u.attrs?.[name]?.values ?? [] : []));
+  const at = ({ level }: LevelRow) => (level ? (order.indexOf(level.slice(name.length + 1)) + 1 || order.length + 1) : Infinity);
+  const rows = [...table].sort((a, b) => at(a) - at(b));
+  const nameOf = ({ level }: LevelRow) => (level ? valueName(name, level.slice(name.length + 1)) : '급수 없음');
+  const open = ({ level }: LevelRow) => {
+    app.saveSettings({ notebook: { sort: snapshot.settings.notebook?.sort ?? 'due', filter: { deck: deck.id, attrs: { [name]: [level ? level.slice(name.length + 1) : 'none'] } } } });
+    onClose();
+    app.show('notebook');
+  };
+  return (
+    <section className="levels">
+      <header><h4>{attrName(name, snapshot.uploads)}</h4><span>익힘 / 전체</span></header>
+      <ul>
+        {rows.map((row) => {
+          const isMet = row.total > row.unseen;
+          const says = [nameOf(row), `전체 ${row.total}`, ...PARTS.filter((k) => row[k] > 0).map((k) => `${STATUS[k]} ${row[k]}`)].join(', ');
+          const inner = (
+            <>
+              <span className="level-name">{nameOf(row)}</span>
+              <span className="level-bar">{PARTS.map((k) => row[k] > 0 && <i key={k} data-part={k} style={{ flexGrow: row[k] }} />)}<i style={{ flexGrow: row.unseen }} /></span>
+              <span className="level-n"><b>{num(row.stable)}</b> / {num(row.total)}</span>
+              {isMet && <Icon name="next" size={16} />}
+            </>
+          );
+          return <li key={row.level}>{isMet ? <button type="button" className="level" aria-label={says} onClick={() => open(row)}>{inner}</button> : <div className="level">{inner}</div>}</li>;
+        })}
+      </ul>
+      <p className="level-key" aria-hidden="true">{PARTS.map((k) => <span key={k}><i data-part={k} />{STATUS[k]}</span>)}</p>
+    </section>
   );
 }
 
@@ -154,8 +199,9 @@ function EditDeck({ isOpen, deck, onBack, onClose }: { isOpen: boolean; deck: De
   const [isBusy, setBusy] = useState(false);
   const change = async (make: (s: Snapshot, c: Clock) => Changes) => {
     setBusy(true);
-    await app.changeDecks(make);
-    onBack();
+    const isSaved = await app.changeDecks(make);
+    setBusy(false);
+    if (isSaved) onBack();
   };
   const next = name.trim();
   return (

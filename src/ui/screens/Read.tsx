@@ -4,7 +4,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { useAnnounce } from '@astryxdesign/core/hooks';
-import type { DayState, Lookup, Pack, Range, ReadStep, Sense } from '../../engine/index.ts';
+import type { DayState, Item, Lookup, Pack, Range, ReadStep, Sense } from '../../engine/index.ts';
 import { canTakeBack, cardKey, wordsOf } from '../../engine/index.ts';
 import { type DayMove, useApp, useAppState } from '../app.ts';
 import { langName, langTag, num, titleTag } from '../format.ts';
@@ -104,19 +104,21 @@ function Passage({ day, pack, rows, send, children, onLook }: PassageProps) {
     const out = new Set(day.elsewhere);
     return out.size ? { ...Object.fromEntries(snapshot.cards.filter((c) => out.has(cardKey(c))).map((c) => [cardKey(c), c])), ...day.cards } : day.cards;
   }, [day.elsewhere, day.cards, snapshot.cards]);
+  const { items } = snapshot;
   const marks = useMemo(() => {
-    const kinds = new Map(pack.items.map((it) => [it.id, it.kind]));
+    // 넣을 때 찾았고 아직 누르지 않은 표현은 글에 걸린 자리뿐이다: 저장된 항목이 없다(글은 항목을 들지 않는다)
+    const kinds = new Map(items.map((it) => [it.id, it.kind]));
     const lookOf = (id: string): Look | null => {
       const card = cards[cardKey({ itemId: id, dir: 'read' })];
       if (day.acts?.some((a) => a.key === cardKey({ itemId: id, dir: 'read' }) && a.ref.startsWith(`${pack.id}/`)) || card?.srcRef?.startsWith(`${pack.id}/`)) return 'picked';
-      return card || lost.has(id) ? 'met' : kinds.get(id) === 'expr' ? 'found' : null;
+      return card || lost.has(id) ? 'met' : (kinds.get(id) ?? 'expr') === 'expr' ? 'found' : null;
     };
     const unknown = day.progress[pack.id]?.unknown ?? [];
     return pack.lines.map((line): LineMark[] => [
       ...line.spans.flatMap((sp): LineMark[] => { const look = lookOf(sp.item); return look ? [{ key: sp.item, r: sp.r, look }] : []; }),
       ...unknown.filter((u) => u.line === line.id).map((u): LineMark => ({ key: `?${u.r[0]}`, r: [u.r], look: 'unknown' })),
     ]);
-  }, [pack, day.acts, cards, day.progress, lost]);
+  }, [pack, day.acts, cards, day.progress, lost, items]);
 
   const open = async (line: number, r: Range) => {
     if (opened && opened.line === line && opened.r.some(([a, b]) => a <= r[0] && r[1] <= b)) return close();
@@ -183,7 +185,7 @@ function Passage({ day, pack, rows, send, children, onLook }: PassageProps) {
       {opened?.look && (
         <Slip
           key={`${opened.line}:${opened.at}`} box={box} line={opened.line} r={opened.r} word={wordRange(pack, opened)} look={opened.look} chosen={chosenAt(day, pack, opened)} isRefused={isRefused}
-          noteOf={(s) => senseNote(s, day, cards)} onPick={pick} onUndo={undo} onWrite={write} onClose={close}
+          noteOf={(s) => senseNote(s, day, cards, items)} onPick={pick} onUndo={undo} onWrite={write} onClose={close}
         />
       )}
     </div>
@@ -208,9 +210,9 @@ function chosenAt(day: DayState, pack: Pack, opened: Opened): Chosen {
 }
 
 /** 이미 복습에 있는 뜻이면 다음에 나오는 때, 사전의 뜻이면 '사전' */
-function senseNote(sense: Sense, day: DayState, cards: DayState['cards']): string | null {
+function senseNote(sense: Sense, day: DayState, cards: DayState['cards'], items: Item[]): string | null {
   const id = sense.itemId ?? sense.entry?.id ?? sense.newId;
-  const item = id ? day.items[id] : undefined;
+  const item = id ? day.items[id] ?? items.find((it) => it.id === id) : undefined;
   const when = item && nextNote(item, 'read', cards, day.day);
   return when || (sense.from === 'dict' || sense.from === 'dict-base' ? '사전' : null);
 }
