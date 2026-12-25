@@ -1,6 +1,7 @@
 // 자료실(자료실과 덱 계획 3장의 LibraryStore). 행은 library에, 올린 파일은 uploads에 있고 엔진에 넘기는 Snapshot에는 행을 싣지 않는다.
 // 덱의 조건은 tags 색인으로 찾는다. 한 번 읽은 것은 이 창이 들고 있다가 자료실이 바뀌면 버린다.
-import { promote, refix, sumOf } from '../engine/index.ts';
+import { nextUnseen, promote, refix, sumOf } from '../engine/index.ts';
+import { coveredKeys } from '../engine/decks.ts';
 import type { Card, Deck, DeckQuery, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Upload, UploadPlan, Variant } from '../engine/index.ts';
 import { ask, LONG_WORK_MS, type StoreName } from './db.ts';
 import { readLibFile } from './libfile.ts';
@@ -165,6 +166,24 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     return withFixes(tx, rows.filter((row) => row !== undefined));
   });
 
+  /** 조건에 맞는 행 가운데 쓸 예문이 있는 것과, 없어 빠진 수 */
+  async function usableOf(tx: IDBTransaction, held: Cache, q: DeckQuery): Promise<{ ids: string[]; noExample: number }> {
+    const all = await matching(tx, held, q);
+    const usable = await having(tx, held, USABLE);
+    const ids = all.filter((id) => usable.has(id));
+    return { ids, noExample: all.length - ids.length };
+  }
+
+  const members: LibraryStore['members'] = (deck) => reading(async (tx, held, uploads) => {
+    if (!deck.query) return { ids: [], keys: [], levels: [], noExample: 0 };
+    const { ids, noExample } = await usableOf(tx, held, deck.query);
+    const light = await lightOf(tx, held, ids);
+    ids.sort(sorter(deck, light, uploads));
+    const rows = ids.map((id) => light.get(id)!);
+    const name = levelOf(deck.query, rows);
+    return { ids, keys: rows.map((e) => e.key), levels: rows.map((e) => (e.attrs[name] ? `${name}:${e.attrs[name].split('|')[0]}` : '')), noExample };
+  });
+
   /**
    * 한 언어의 행을 열쇠의 순서로 모두 훑는다. 한꺼번에 들지 않고 나누어 읽는다. 하나씩 넘기는 cursor보다 훨씬 빠르다.
    * 다음 묶음은 앞 묶음의 마지막 열쇠부터 다시 읽는다: 열쇠가 같은 행(뜻이 여럿인 말)이 묶음 사이에서 갈라질 수 있다
@@ -266,19 +285,25 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
       return entries(ids);
     },
 
-    members: (deck) => reading(async (tx, held, uploads) => {
-      if (!deck.query) return { ids: [], keys: [], levels: [], noExample: 0 };
-      const all = await matching(tx, held, deck.query);
-      const usable = await having(tx, held, USABLE);
-      const ids = all.filter((id) => usable.has(id));
-      const light = await lightOf(tx, held, ids);
-      ids.sort(sorter(deck, light, uploads));
-      const rows = ids.map((id) => light.get(id)!);
-      const name = levelOf(deck.query, rows);
-      return { ids, keys: rows.map((e) => e.key), levels: rows.map((e) => (e.attrs[name] ? `${name}:${e.attrs[name].split('|')[0]}` : '')), noExample: all.length - ids.length };
-    }),
+    members,
 
     entries,
+
+    flashRows: async (s, want) => {
+      if (!want) return [];
+      const deck = s.decks?.find((d) => d.id === want.deck);
+      const asked = { query: want.query, sort: deck ? deck.sort : ['priority'] } as Deck;
+      return entries(nextUnseen(s, asked, await members(asked), want.n));
+    },
+
+    flashCount: (s, want) => (!want ? Promise.resolve(0) : reading(async (tx, held) => {
+      const { ids } = await usableOf(tx, held, want.query);
+      // 규칙(nextUnseen)은 열쇠를 '이미 배우는 말인가'에만 쓴다. 행을 읽어 열쇠를 얻는 대신, 배우는 말의 행을 열쇠로 찾아 그 열쇠만 준다
+      const index = tx.objectStore('library').index('lang+key');
+      const known = new Map((await Promise.all([...coveredKeys(s, want.query.lang)].map(async (key) =>
+        ((await ask(index.getAllKeys(IDBKeyRange.only([want.query.lang, key])))) as string[]).map((id) => [id, key] as const)))).flat());
+      return nextUnseen(s, { query: want.query } as Deck, { ids, keys: ids.map((id) => known.get(id) ?? '') }, Infinity).length;
+    })),
 
     readingsOf: async (asked) => {
       const chars = new Set(asked.flatMap(({ lang, word }) => (lang === 'en' ? [] : word.match(/\p{Script=Han}/gu) ?? [])));

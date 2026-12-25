@@ -187,8 +187,12 @@ test('앱에서 고친 것(CSV)을 엑셀에 넣는다: 고친 칸, 전의 값, 
   assert.match(runIn(dir, 'library', path.join(dir, '고침.csv')).said, /엑셀에 넣음 0, 이미 있음 10, 넣지 않음 3/);
   assert.deepEqual(files(), first);
   // 고친 것 때문에 자료의 검사에 걸리면 엑셀도 그대로다
-  save('나쁨.csv', csv(['en:spoon:uw1', 'spoon', 'ko', 0, '', '숟가락', '<b>숟가락</b>', 4]));
-  assert.equal(runIn(dir, 'library', path.join(dir, '나쁨.csv')).status, 1);
+  save('나쁨.csv', csv(['en:kettle:uw1', 'kettle', 'ex.ko', 2, 'Nobody filled the kettle.', '', '아무도 채우지 않았다.', 4], ['en:spoon:uw1', 'spoon', 'ko', 0, '', '숟가락', '<b>숟가락</b>', 4], ['en:ladder:uw1', 'ladder', 'ex.ko', 2, 'The ladder fell.', '사다리가 넘어졌다.', '<i>사다리</i>가 넘어졌다.', 4]));
+  const refused = runIn(dir, 'library', path.join(dir, '나쁨.csv'));
+  assert.equal(refused.status, 1);
+  assert.match(refused.said, /나쁨\.csv 3행: 'spoon'의 뜻 '<b>숟가락<\/b>': 태그가 든 글자\. '<b>'처럼 <와 >로 둘러싼 것은 넣을 수 없음/);
+  assert.match(refused.said, /나쁨\.csv 4행: 'ladder'의 예문 2 번역 '<i>사다리<\/i>가 넘어졌다\.': 태그가 든 글자/);
+  assert.doesNotMatch(refused.said, /entries\[/);
   assert.deepEqual(files(), first);
   assert.match(runIn(dir, 'library', path.join(dir, 'library/설정.json')).said, /고친 것의 표가 아님/);
   rmSync(dir, { recursive: true });

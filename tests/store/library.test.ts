@@ -430,6 +430,63 @@ test('열쇠가 천 개를 넘어도 단어를 찾는다: 여러 단어 표현�
   assert.deepEqual(new Set(found.map((e) => e.key)), new Set([...list.map((e) => e.key), 'give up']));
 });
 
+test('플래시카드의 새 단어: 구분과 덱의 조건대로, 만나지 않았고 예문이 있는 것만, 덱의 순서로 고침을 입혀 준다. 저장소는 그대로다', async () => {
+  const idb = newDevice();
+  const app = openApp(idb);
+  await app.loadSnapshot();
+  const p = (lemma: string, priority: string, o: Parameters<typeof entry>[1] = {}) => entry(lemma, { attrs: { priority }, by: { priority: 'calc' }, ...o });
+  const phrasal = { sheet: 'phrasalverb', kind: 'expr' as const };
+  await put(app, file([p('ladder', 'P2'), p('kettle', 'P1'), p('basket', 'P1', { ex: [] }), p('candle', 'P1'), p('put off', 'P3', phrasal), p('hand in', 'P1', phrasal), p('look after', 'P2', phrasal), p('pillow', 'P1')]));
+  const rows = async (query: Partial<DeckQuery>, n: number, id: string | null = null) => (await app.library.flashRows((await app.loadSnapshot()).snapshot, { query: { lang: 'en', ...query }, deck: id, n })).map((e) => e.lemma);
+  assert.deepEqual(await rows({ sheet: ['phrasalverb'] }, 10), ['hand in', 'look after', 'put off'], '덱이 없으면 우선순위로');
+  assert.deepEqual(await rows({ sheet: ['word'] }, 2), ['kettle', 'candle']);
+  // 덱이 있으면 그 덱의 순서
+  await app.saveChanges({ ...NOTHING, decks: [{ ...deck, query: { lang: 'en' }, sort: ['file'] }] });
+  assert.deepEqual(await rows({ sheet: ['word'] }, 10, deck.id), ['ladder', 'kettle', 'candle', 'pillow'], '예문이 없는 바구니는 없다');
+  // 만난 단어와, 대만에서 쓰지 않는 말로 적은 것은 빠진다. 고친 뜻으로 온다
+  const one = async (lemma: string) => (await app.library.lookup('en', [lemma]))[0]!;
+  await app.saveChanges(adopt((await app.loadSnapshot()).snapshot, await one('kettle'), at(DAY)));
+  await app.saveChanges(fixItem((await app.loadSnapshot()).snapshot, (await one('candle')).id, { ko: '고친 뜻' }, at(DAY), await one('candle')));
+  await app.saveChanges(fixItem((await app.loadSnapshot()).snapshot, (await one('pillow')).id, { tw: true }, at(DAY), await one('pillow')));
+  const before = await everything(idb);
+  const { snapshot } = await app.loadSnapshot();
+  const got = await app.library.flashRows(snapshot, { query: { lang: 'en', sheet: ['word'] }, deck: null, n: 10 });
+  assert.deepEqual(got.map((e) => [e.lemma, e.ko]), [['candle', '고친 뜻'], ['ladder', 'ladder의 뜻']]);
+  assert.deepEqual([await app.library.flashRows(snapshot, null), await rows({ sheet: ['idiom'] }, 10)], [[], []]);
+  assert.deepEqual(await everything(idb), before);
+});
+
+test('안 배운 단어의 수는 플래시카드의 행과 같은 규칙으로 센다: 구분, 덱의 조건, 만난 것, 사전에서 선택한 뜻, 시작한 대화의 말', async () => {
+  const app = openApp(newDevice());
+  await app.loadSnapshot();
+  await put(app, file(manyEntries(400)));
+  await put(app, file([entry('杯', { lang: 'zh-TW', ex: [{ text: '一杯。' }] }), entry('雨傘', { lang: 'zh-TW', ex: [{ text: '我的雨傘。' }] })], { lang: 'zh-TW' }), 2);
+  const queries: DeckQuery[] = [{ lang: 'en' }, { lang: 'en', sheet: ['idiom'] }, { lang: 'en', sheet: ['word'], attrs: { cefr: ['B2'] } }, { lang: 'en', sheet: ['word', 'idiom'], not: ['tw:other'] }, { lang: 'zh-TW' }, { lang: 'en', sheet: ['none'] }];
+  const same = async () => {
+    const { snapshot: s } = await app.loadSnapshot();
+    const out: number[] = [];
+    for (const query of queries) {
+      const n = await app.library.flashCount(s, { query, deck: null, n: 10 });
+      assert.equal(n, (await app.library.flashRows(s, { query, deck: null, n: 1e6 })).length, JSON.stringify(query));
+      out.push(n);
+    }
+    return out;
+  };
+  const first = await same();
+  assert.ok(first[0]! > 300 && first[1]! > 50 && first[2]! > 10);
+  assert.deepEqual([first[4], first[5]], [2, 0]);
+  const { snapshot } = await app.loadSnapshot();
+  const [a, b, c] = await app.library.flashRows(snapshot, { query: { lang: 'en' }, deck: null, n: 3 });
+  await app.saveChanges(adopt(snapshot, a!, at(DAY)));
+  await app.saveChanges(fixItem(snapshot, b!.id, { tw: true }, at(DAY), b));
+  await app.saveChanges({ ...NOTHING, items: [{ id: `en:${c!.key}:d1`, rev: 1, kind: 'word', lemma: c!.lemma, ko: '사전의 뜻', by: 'dict', lang: 'en' }] });
+  // 시작한 대화에 든 말
+  await app.saveChanges({ ...NOTHING, progress: [{ packId: builtinPacks[0]!.id, status: 'done', step: 'END', days: 5, lookups: 0, relookups: 0, metTokens: 0, tokens: 0, wpm: [], marked: [], tryouts: {}, roles: {} }] });
+  const then = await same();
+  assert.deepEqual([then[0], then[4]], [first[0]! - 3, 1]);
+  assert.equal(await app.library.flashCount(snapshot, null), 0);
+});
+
 test('덱의 순서: 우선순위, 빈도, 급수, 가나다. 급수순은 값의 순서. 파일 순은 올린 순서', async () => {
   const app = openApp(newDevice());
   const e = (lemma: string, priority: string | undefined, z: number | undefined, cefr?: string) =>

@@ -169,6 +169,8 @@ if (process.argv[3]) {
   }
   for (const cells of table.rows.slice(1)) if (cells.length) fixes.push(Object.fromEntries(['id', 'field', 'ref', 'old', 'now', 'date', 'of'].map((name) => [name, cells[names.indexOf(name)] ?? ''])) as FixLine);
 }
+/** 표에서의 줄 번호(첫 줄은 열 이름) */
+const lineNo = (line: FixLine) => fixes.indexOf(line) + 2;
 const isExcel = ({ id }: FixLine) => /^(en|zh):.+:u[wpg]\d+$/.test(id);
 const done = { put: 0, already: 0, refused: [] as string[] };
 const norm = (text: string) => text.normalize('NFC').replace(/\r\n?/g, '\n');
@@ -328,6 +330,19 @@ function forTextbook(lines: FixLine[]): string[] {
   return [...words, ...spoken];
 }
 
+/** 자료의 검사가 낸 말('entries[3].ko: 태그가 든 글자')을, 어느 단어의 어느 칸이고 표의 몇째 줄에서 왔는지로 */
+function whose(error: string, entries: Entry[], book: string): string {
+  const [, i, ex, field = ex ? 'text' : '', why] = /^entries\[(\d+)\](?:\.ex\[(\d+)\])?(?:\.([\w.]+))?: (.*)$/s.exec(error) ?? [];
+  const e = i === undefined ? undefined : entries[Number(i)];
+  if (!e) return `${book}: ${error}`;
+  const names: Record<string, string> = { ko: '뜻', read: '병음', lemma: '단어', 'ex.text': '', 'ex.ko': ' 번역' };
+  const value = ex ? e.ex[Number(ex)]?.[field as 'text' | 'ko'] : e[field as 'ko'];
+  const what = ex ? `예문 ${Number(ex) + 1}${names[`ex.${field}`] ?? ''}` : names[field] ?? field;
+  const line = fixes.find((x) => x.id === e.id && x.field === (ex ? `ex.${field}` : field) && norm(x.now) === norm(value ?? ''));
+  const tag = /<[^>]*>/.exec(value ?? '')?.[0];
+  return `${line ? `${path.basename(process.argv[3]!)} ${lineNo(line)}행` : book}: '${e.lemma}'의 ${[what, value && `'${value}'`].filter(Boolean).join(' ') || e.id}: ${why}${tag ? `. '${tag}'처럼 <와 >로 둘러싼 것은 넣을 수 없음` : ''}`;
+}
+
 // ── 파일 하나 ─────────────────────────────────────────
 async function build({ file: book, lang, name, out: outName, title }: Config['books'][number]) {
   const out = offeredPath(root, outName);
@@ -376,7 +391,7 @@ async function build({ file: book, lang, name, out: outName, title }: Config['bo
   const file = { format: 'cems-lib-1', lang, name, madeAt: savedOn(bytes), attrs, entries };
   if (!problems.length) {
     const checked = checkLibFile(JSON.parse(JSON.stringify(file)));
-    if (!checked.ok) problems.push(...checked.errors.map((e: string) => `${book}: ${e}`));
+    if (!checked.ok) problems.push(...checked.errors.map((e: string) => whose(e, entries, book)));
   }
   return { file, name: outName, title, before, edited: edits.length ? { book: here(book), bytes } : null };
 }
