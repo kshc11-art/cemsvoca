@@ -2,8 +2,7 @@
 import type { Card, CardKey, DayRecord, Dir, Flag, Give, Item, Lang, LogEntry, Mark, Pack, PackProgress, Secs, Settings, Span, Tryout, Variant } from './types.ts';
 import type { Deck, DeckStatus, LibEntry, Upload } from './libraryTypes.ts';
 import type { Act, Sense } from './readingTypes.ts';
-import type { LineFix } from './fixTypes.ts';
-import type { DayTones } from './studyTypes.ts';
+import type { DayTones, LineFix } from './types.ts';
 
 // ── 엔진 창구 ────────────────────────────────────────────
 
