@@ -234,24 +234,23 @@ const wrong = (p: DrillState): DrillAnswer => { const d = drillOf(p)!; return d.
 
 test('하던 채점하는 연습은 연습과 같다: 답마다 저장되고, 앱을 닫거나 백업을 지나도 이어지며, 먼저 저장한 창이 이긴다', async () => {
   const { idb, app } = await used();
-  for (const kind of ['tone', 'order'] as const) {
-    let { snapshot } = await app.loadSnapshot();
-    let p = startDrill(snapshot, [], {}, kind, at(DAY + 1))!;
+  // 시작한 때가 기록의 이름에 들어간다
+  for (const [kind, from] of [['tone', 0], ['order', 100]] as const) {
+    const { snapshot } = await app.loadSnapshot();
+    let p = startDrill(snapshot, [], {}, kind, at(DAY + 1, from))!;
     assert.ok(p.drills.length > 2, kind);
     await app.saveChanges(p.changes, running(p));
-    const before = (await app.logSince(0)).length;
     // 저장하지 못하면 답도 기록도 남지 않고, 다음 저장에 함께 들어간다
-    p = answerDrill(p, wrong(p), at(DAY + 1, 5));
+    p = answerDrill(p, wrong(p), at(DAY + 1, from + 5));
     const was = await everything(idb);
     const full = failAt(2, 'full');
     await assert.rejects(app.saveChanges(p.changes, running(p)), { code: 'full' });
     full();
     assert.deepEqual(await everything(idb), was);
-    p = answerDrill(p, wrong(p), at(DAY + 1, 10));
+    p = answerDrill(p, wrong(p), at(DAY + 1, from + 10));
     await app.saveChanges(p.changes, running(p));
     assert.deepEqual(plain(await drillIn(openApp(idb))), plain(p), '다시 연 앱');
-    assert.equal((await app.logSince(0)).filter((e) => e.src === 'drill').length, (await app.logSince(0)).filter((e) => e.drill).length);
-    assert.ok((await app.logSince(0)).length >= before + 2);
+    assert.deepEqual((await app.logSince(0)).filter((e) => e.src === 'drill' && e.ts >= at(DAY + 1, from).ms).map((e) => [e.drill!.kind, e.drill!.ok, e.grade]), [[kind, false, undefined], [kind, false, undefined]]);
 
     const next = newDevice();
     assert.ok((await openApp(next).restoreBackup((await app.exportBackup()).text)).ok);
@@ -261,9 +260,9 @@ test('하던 채점하는 연습은 연습과 같다: 답마다 저장되고, �
     // 두 창
     const [a, b] = [openApp(idb), openApp(idb)];
     const [mine, theirs] = [(await drillIn(a))!, (await drillIn(b))!];
-    const one = answerDrill(mine, wrong(mine), at(DAY + 1, 20));
+    const one = answerDrill(mine, wrong(mine), at(DAY + 1, from + 20));
     await a.saveChanges(one.changes, running(one));
-    const late = answerDrill(theirs, wrong(theirs), at(DAY + 1, 30));
+    const late = answerDrill(theirs, wrong(theirs), at(DAY + 1, from + 30));
     await assert.rejects(b.saveChanges(late.changes, running(late)), { code: 'stale' });
     assert.deepEqual(plain(await drillIn(b)), plain(one));
     await b.saveChanges(NOTHING, running(null));
