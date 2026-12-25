@@ -9,7 +9,7 @@ import { emptyChanges } from '../../src/engine/plan.ts';
 
 const DAY = 24_000;
 const en = (o: Partial<LibEntry> = {}): LibEntry => { const e: LibEntry = { id: 'en:harbour:uw1', rev: 1, lang: 'en', kind: 'word', lemma: 'harbour', key: 'harbour', ko: '항구', attrs: {}, ex: [{ text: 'They saw the harbour again before winter.' }, { text: 'The harbour was full of small boats.' }], tags: [], upload: 'u', n: 0, ...o }; return { ...e, tags: tagsOf(e) }; };
-const zh = (o: Partial<LibEntry> = {}): LibEntry => { const e: LibEntry = { id: 'zh:垃圾:uw1', rev: 1, lang: 'zh-TW', kind: 'word', lemma: '垃圾', key: '垃圾', read: 'lājī', ko: '쓰레기', attrs: {}, ex: [{ text: '請把垃圾拿出去。', ko: '쓰레기를 내다 놓아 주세요.', seg: ['請', '把', '垃圾', '拿', '出去', '。'], read: ['qǐng', 'bǎ', 'lājī', 'ná', 'chūqù', ''] }], tags: [], upload: 'u', n: 0, ...o }; return { ...e, tags: tagsOf(e) }; };
+const zh = (o: Partial<LibEntry> = {}): LibEntry => { const e: LibEntry = { id: 'zh:垃圾:uw1', rev: 1, lang: 'zh-TW', kind: 'word', lemma: '垃圾', key: '垃圾', read: 'lājī', ko: '쓰레기', attrs: {}, ex: [{ text: '請把垃圾放門口。', ko: '쓰레기를 내다 놓아 주세요.', seg: ['請', '把', '垃圾', '拿', '出去', '。'], read: ['qǐng', 'bǎ', 'lājī', 'ná', 'chūqù', ''] }], tags: [], upload: 'u', n: 0, ...o }; return { ...e, tags: tagsOf(e) }; };
 const fixed = (v: string, old: string) => ({ v, old, at: 1 });
 const mark = (id: string, fix: Mark['fix']): Mark => ({ itemId: id, at: 1, fix });
 const flag = (ref: string, fix: Flag['fix'], resolved = true): Flag => ({ sentenceRef: ref, at: 1, kind: 'fix', resolved, fix });
@@ -23,7 +23,7 @@ test('자료 + 고침: 뜻, 읽기, 예문의 글·번역·읽기를 입힌다. 
   assert.deepEqual(e.ko, '항구', '넘겨받은 행은 그대로');
   // 중국어: 읽기와 예문의 병음, 번역
   const z = zh();
-  const zf = fixEntry(z, own(mark(z.id, { read: fixed('lèsè', 'lājī') }), [flag('v:zh:垃圾:uw1:1', { read: fixed('qǐng bǎ lèsè ná chūqù ', 'qǐng bǎ lājī ná chūqù '), ko: fixed('쓰레기 좀 내다 놓아 주세요.', '쓰레기를 내다 놓아 주세요.') })]));
+  const zf = fixEntry(z, own(mark(z.id, { read: fixed('lèsè', 'lājī') }), [flag('v:zh:垃圾:uw1:1', { read: fixed('qǐng bǎ lèsè fàng ménkǒu ', 'qǐng bǎ lājī fàng ménkǒu '), ko: fixed('쓰레기 좀 내다 놓아 주세요.', '쓰레기를 내다 놓아 주세요.') })]));
   assert.deepEqual([zf.read, zf.ex[0]!.read, zf.ex[0]!.ko], ['lèsè', ['qǐng', 'bǎ', 'lèsè', 'ná', 'chūqù', ''], '쓰레기 좀 내다 놓아 주세요.']);
   // 올라온 항목과 예문도 고친 값이다(한 길: fixEntry 다음 promote)
   const up = promote(zf, '', DAY);
@@ -103,7 +103,7 @@ test('고치기: 올라온 자료실의 항목은 고침을 적고 같은 값을
   // 예문의 병음과 번역
   const ref = up.variants[0]!.id;
   save(w, fixLine(w.s, ref, { read: ['qǐng', 'bǎ', 'lèsè', 'ná', 'chūqù', ''], ko: '쓰레기 좀 내다 놓아 주세요.' }, at(DAY, 7)));
-  assert.deepEqual([w.s.variants[0]!.read![2], w.s.variants[0]!.ko, w.s.flags[0]!.fix!.read!.old, w.s.flags[0]!.resolved], ['lèsè', '쓰레기 좀 내다 놓아 주세요.', 'qǐng bǎ lājī ná chūqù ', true]);
+  assert.deepEqual([w.s.variants[0]!.read![2], w.s.variants[0]!.ko, w.s.flags[0]!.fix!.read!.old, w.s.flags[0]!.resolved], ['lèsè', '쓰레기 좀 내다 놓아 주세요.', 'qǐng bǎ lājī fàng ménkǒu ', true]);
   assert.deepEqual(fixLine(w.s, ref, { read: ['qǐng'] }, at(DAY, 8)).variants, undefined, '조각의 수가 다르면 고치지 않는다');
   // 버리기
   save(w, unfix(w.s, { itemId: up.item.id, field: 'ko' }, at(DAY, 9)));
@@ -171,8 +171,8 @@ test('고친 것의 줄과 내보내는 표: 뜻, 읽기, 대만에서 안 씀, 
   assert.deepEqual(rows.map((r) => [r.id, r.field, r.ref, r.old, r.now, r.of]), [
     ['zh:垃圾:uw1', 'read', undefined, 'lājī', 'lèsè', undefined],
     ['zh:垃圾:uw1', 'tw', undefined, '', 'other', undefined],
-    ['zh:垃圾:uw1', 'ex.ko', 'v:zh:垃圾:uw1:1', '쓰레기를 내다 놓아 주세요.', '고친 "번역", 쉼표', '請把垃圾拿出去。'],
-    ['zh:垃圾:uw1', 'ex.removed', 'v:zh:垃圾:uw1:1', '請把垃圾拿出去。', '', '請把垃圾拿出去。'],
+    ['zh:垃圾:uw1', 'ex.ko', 'v:zh:垃圾:uw1:1', '쓰레기를 내다 놓아 주세요.', '고친 "번역", 쉼표', '請把垃圾放門口。'],
+    ['zh:垃圾:uw1', 'ex.removed', 'v:zh:垃圾:uw1:1', '請把垃圾放門口。', '', '請把垃圾放門口。'],
   ]);
   const csv = fixCsv(rows, 540).split('\n');
   assert.equal(csv[0], 'id,lang,lemma,field,ref,old,now,date,of');
@@ -605,7 +605,7 @@ test('아직 올라오지 않은 행의 예문을 고친다(낱말 확인, 검�
   // 중국어: 예문의 병음
   const z = zh();
   const zr = fixLine(w.s, `v:${z.id}:1`, { read: ['qǐng', 'bǎ', 'lèsè', 'ná', 'chūqù', ''] }, at(DAY), z);
-  assert.deepEqual([zr.flags[0]!.fix!.read!.old, zr.variants, fixLine(w.s, `v:${z.id}:1`, { read: ['qǐng'] }, at(DAY), z)], ['qǐng bǎ lājī ná chūqù ', undefined, emptyChanges()]);
+  assert.deepEqual([zr.flags[0]!.fix!.read!.old, zr.variants, fixLine(w.s, `v:${z.id}:1`, { read: ['qǐng'] }, at(DAY), z)], ['qǐng bǎ lājī fàng ménkǒu ', undefined, emptyChanges()]);
 });
 
 test('낱말 확인 도중에 그 예문과 뜻을 고치면 보이는 화면이 바로 고친 것이 되고, 누른 뒤에 올라오는 항목과 예문도 고친 것이다. 버리면 자료의 값으로 돌아온다', () => {
