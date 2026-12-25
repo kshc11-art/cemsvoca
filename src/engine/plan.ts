@@ -4,7 +4,7 @@ import {
 } from './constants.ts';
 import { studyDay } from './day.ts';
 import { nextDay } from './memory.ts';
-import { aliasId, cardKey, courseOf, fromText, guardRemovals, metIds, must, newProgress, notedIn, ownItems, packItems, sentenceId } from './util.ts';
+import { aliasId, cardKey, courseOf, fromText, guardRemovals, metIds, must, newProgress, notedIn, ownItems, packItems, sentenceId, deckDay } from './util.ts';
 import { fixPack, tidy as tidyAll } from './fixes.ts';
 import { WORDS_IN, toSpeak } from './words.ts';
 import { buildIndex, hasSentence, usableSentences } from './sentences.ts';
@@ -257,7 +257,7 @@ export function planDay(s0: Snapshot, c: Clock, o: PlanOpt = {}): DayState {
       if (check) check.fixes = Object.fromEntries([...s.marks.flatMap((m) => (m.fix && ids.has(m.itemId) ? [[m.itemId, m.fix] as const] : [])), ...s.flags.flatMap((f) => (f.fix && lineOf(f.sentenceRef) ? [[f.sentenceRef, f.fix] as const] : []))]);
     }
     const wait = (card: Card) => lib(card) && !own(card) && otherZh.includes(isZh(allItems[card.itemId]!.lang ?? 'en'));
-    queue = reviewQueue(cards, allItems, day, { own, ahead: (card) => card.pinned === true || lib(card), quota: Math.max(0, quota - (existing?.deckNew ?? 0)), focus, wait });
+    queue = reviewQueue(cards, allItems, day, { own, ahead: (card) => card.pinned === true || lib(card), quota: Math.max(0, quota - ((existing && words && deckDay(existing, words.id)?.deckNew) || 0)), focus, wait });
   }
   const screens = buildReview({
     cards, items: allItems, index, today: day, cap: (o.cap ?? ((x: number) => x))(Math.max(0, cap - (existing?.secs.review ?? 0))), scale,

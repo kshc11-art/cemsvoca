@@ -1,6 +1,6 @@
 // 0.7.0 단어(단어 넣기, 모르는 단어, 말하기로 넘어가기, 보이는 수)와 0.8.0 채점하는 연습·다시 열기의 형. 규칙은 docs/ROADMAP.md 6장.
 // 형만 있다. 함수는 아직 없다
-import type { Card, Changes, Clock, DayRecord, DayState, Deck, DeckQuery, DictEntry, Filter, Item, Lang, LibEntry, LogEntry, Pack, PackStep, Range, Snapshot } from './types.ts';
+import type { Card, Changes, Clock, DayRecord, DayState, Deck, DeckQuery, DictEntry, Filter, Item, Lang, LibEntry, LogEntry, Pack, PackStep, Range, Snapshot, Stage } from './types.ts';
 
 // ── 0.7.0 ① 단어 넣기 ────────────────────────────────────────
 
@@ -251,7 +251,7 @@ export type PartState = 'none' | 'open' | 'begun' | 'done';
 export type Home = { day: number; rows: HomeRow[]; all: { parts: PartId[]; minutes: number }; used: number; limit: number; running: PartId | null; weekend: boolean };
 
 /** 오늘의 하루 안에서 부분이 서 있는 모습. only: 부분 하나만 하려고 연 하루(그 부분이 끝나면 완료 화면이 아니라 홈). 없으면 [오늘 시작] */
-export type DayParts = { order: PartId[]; done: PartId[]; begun: PartId[]; at: PartId | null; only?: true; /** order가 내 조합으로 줄어 있다 */ mix?: true };
+export type DayParts = { order: PartId[]; done: PartId[]; begun: PartId[]; at: PartId | null; only?: true; /** order가 내 조합으로 줄어 있다 */ mix?: true; /** 하다가 다른 부분으로 옮긴 대화나 글의 자리(단계와 그 안의 줄). 같은 날 그 단계로 돌아오면 그 자리에서 잇는다 */ places?: Record<string, { stage: Stage; pos: number }> };
 
 export type PartsEngine = {
   /** 홈의 줄. running은 열려 있는 오늘의 하루(없으면 null). 수는 저장된 것과 열려 있는 하루에서 한곳으로 센다 */

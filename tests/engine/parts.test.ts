@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import type { Card, DayEvent, DayRecord, DayState, HomeRow, LibEntry, PartId } from '../../src/engine/index.ts';
 import { promote, answerFlash, backFlash, fixItem, flashAdd, flashAgain, flashCount, flashMissed, flashOf, flashWant, holdItem, startFlash, applyToDay, applyToPractice, cardKey, dispatch, makeDeck, groupOf, home, othersOf, partOf, practiceDispatch, selectCounts, selectFilter, startDay, startPart, startPractice, stepOf } from '../../src/engine/index.ts';
 import { expired } from '../../src/engine/candidates.ts';
+import { deckDay } from '../../src/engine/util.ts';
 import { planText } from '../../src/engine/reading.ts';
 import { ace, at, beginner, builtin, leftDays, runDay, save, world, ZH } from './helpers.ts';
 
@@ -265,4 +266,95 @@ test('구분은 구동사만 시트의 이름으로, 그 밖은 종류로 가른
   assert.deepEqual(rows.map((e) => groupOf(promote(e, '', DAY).item)), rows.map(groupOf));
   // 오래전에 만난 항목: 행이 없어졌어도, 표시가 없던 때의 것이어도 제 종류로 가른다
   assert.deepEqual([groupOf({ kind: 'word' }), groupOf({ kind: 'expr' }), groupOf({ kind: 'pattern' }), groupOf({ kind: 'word', tags: ['hsk:2'] })], ['word', 'expr', 'expr', 'word']);
+});
+
+test('하던 대화는 다른 부분에 다녀와도 같은 날에는 그 줄에서 잇는다: 다른 것 하기, 홈, [오늘 시작], 앱을 닫았다 열어도', () => {
+  for (const back of ['part', 'all', 'closed'] as const) {
+    const w = both();
+    const text = `text:${ZH}` as const;
+    let d = startPart(w.s, null, text, at(DAY))!;
+    save(w, d.changes);
+    // 한 단계 안에서 둘째 자리를 지나도록 간다
+    for (let t = 10; d.pos < 2; t += 10) {
+      d = dispatch(d, { ...ace(stepOf(d), d).e, at: d.seq } as DayEvent, at(DAY, t));
+      save(w, d.changes);
+      assert.ok(t < 900 && d.phase === 'lesson', '단계 안의 자리에 닿지 않음');
+    }
+    const place = [d.stages[d.stageAt], d.pos, JSON.stringify(stepOf(d))];
+    // 다른 것 하기: 복습으로 가서 두 화면을 한다
+    let r = startPart(w.s, back === 'closed' ? JSON.parse(JSON.stringify(d)) : d, 'review', at(DAY, 700))!;
+    save(w, r.changes);
+    for (let i = 0; i < 2 && r.phase === 'review'; i++) { r = dispatch(r, { type: 'review', missed: [], replayed: false, at: r.seq }, at(DAY, 710 + i * 9)); save(w, r.changes); }
+    if (back === 'closed') r = JSON.parse(JSON.stringify(r));
+    // 돌아온다
+    let again: DayState;
+    if (back === 'all') {
+      again = startPart(w.s, r, 'all', at(DAY, 800))!;
+      save(w, again.changes);
+      for (let t = 810; again.phase !== 'lesson'; t += 7) {
+        assert.notEqual(again.phase, 'done', '대화에 닿지 않음');
+        again = dispatch(again, (again.phase === 'check' ? { type: 'check', known: true, at: again.seq } : { ...ace(stepOf(again), again).e, at: again.seq }) as DayEvent, at(DAY, t));
+        save(w, again.changes);
+      }
+    } else again = startPart(w.s, r, text, at(DAY, 800))!;
+    assert.deepEqual([again.stages[again.stageAt], again.pos, JSON.stringify(stepOf(again))], place, back);
+    // 그 자리는 한 번 쓰면 없어진다. 다음 학습일에는 단계를 처음부터 한다
+    assert.equal(Object.keys(again.parts?.places ?? {}).length, 0, back);
+    const tomorrow = startPart(w.s, again, text, at(DAY + 1))!;
+    assert.equal(tomorrow.pos, 0, back);
+  }
+});
+
+test('하루에 두 언어의 새 단어: 하루 기록이 덱마다 확인한 수와 카드가 된 수를 든다. 덱 하나만 적힌 0.8.0의 기록도 읽는다', () => {
+  const w = both();
+  const [en, zh] = w.s.decks!;
+  runDay(w, DAY, ace, { check: (k) => k.index % 2 === 0, start: (s, c) => startPart(s, null, 'words:en', c)! });
+  const first = structuredClone(w.s.days.find((r) => r.day === DAY)!);
+  runDay(w, DAY, ace, { check: (k) => k.index % 2 === 0, from: 3000, start: (s, c) => startPart(s, null, 'words:zh-TW', c)! });
+  const rec = w.s.days.find((r) => r.day === DAY)!;
+  assert.ok(first.byDeck![en!.id]!.checked > 0 && rec.byDeck![zh!.id]!.checked > 0);
+  assert.deepEqual([rec.byDeck![en!.id], rec.checked, rec.words, [...rec.parts!].sort()], [first.byDeck![en!.id], first.byDeck![en!.id]!.checked + rec.byDeck![zh!.id]!.checked, zh!.id, ['words:en', 'words:zh-TW']]);
+  assert.deepEqual(rec.byDeck![en!.id]!.by, { word: rec.byDeck![en!.id]!.checked });
+  // 홈의 '오늘 확인한 수'는 확인한 것만 센다(글에서 만난 단어는 세지 않는다)
+  w.s.items.push({ id: 'en:met-in-text:uw1', rev: 1, kind: 'word', lemma: 'heron', ko: '왜가리', by: 'library', lang: 'en', met: DAY, tags: ['sheet:word'] });
+  const h = home(w.s, null, w.log, at(DAY, 6000));
+  const row = h.rows.find((r) => r.part === 'words' && r.lang === 'en') as Extract<HomeRow, { part: 'words' }>;
+  assert.deepEqual([row.done, row.groups[0]!.today, row.state], [rec.byDeck![en!.id]!.checked, rec.byDeck![en!.id]!.checked, 'done']);
+  // 덱의 속도: 그 덱을 한 날로 센다. 0.8.0의 기록은 words의 덱 하나
+  const old: DayRecord = { day: DAY - 50, course: ZH, secs: { review: 1, text: 1, tryout: 0 }, reviewed: 0, newCards: 3, done: true, screens: 0, est: 0, hold: false, started: true, words: zh!.id, checked: 9, deckNew: 3 };
+  assert.deepEqual([deckDay(old, zh!.id), deckDay(old, en!.id), deckDay(rec, en!.id)?.checked, deckDay({ ...rec, byDeck: { [zh!.id]: { checked: 1, deckNew: 0 } } }, en!.id)], [{ checked: 9, deckNew: 3 }, undefined, first.byDeck![en!.id]!.checked, undefined]);
+});
+
+test('내 조합: [오늘 시작]은 평일과 주말에 정한 부분만 한다. 뺀 부분은 홈의 줄에서 따로 열 수 있다', () => {
+  const w = both();
+  const sat = DAY + ((6 - new Date(DAY * 86_400_000).getUTCDay() + 7) % 7);
+  const day = sat === DAY ? DAY + 2 : DAY;
+  w.s.settings.mix = { weekday: ['review'], weekend: [`text:${ZH}`, `text:${EN}`] };
+  const h = home(w.s, null, w.log, at(day));
+  assert.deepEqual([h.weekend, h.all.parts], [false, ['review']]);
+  const run = runDay(w, day, ace, {});
+  const rec = w.s.days.find((r) => r.day === day)!;
+  assert.deepEqual([rec.parts, rec.done, rec.checked ?? 0, run.d.parts?.mix, run.steps.some((s) => s.kind === 'lines')], [['review'], true, 0, true, false]);
+  assert.ok(startPart(w.s, run.d, `text:${rec.course!}`, at(day, 5000)), '뺀 부분도 따로 열린다');
+  // 주말: 대화나 글만
+  const d = startDay(w.s, at(sat > day ? sat : sat + 7));
+  assert.deepEqual([d.phase, d.parts!.order.every((x) => x.startsWith('text:')), d.parts!.order.length], ['lesson', true, 1]);
+});
+
+test('플래시카드에서 복습에 넣은 단어를 열려 있는 하루가 싣고 있을 때: 접으면 하루가 그 후보를 알고, 하루를 마쳐도 그대로다', () => {
+  const w = both();
+  let d = startPart(w.s, null, `text:${ZH}`, at(DAY))!;
+  save(w, d.changes);
+  let p = startFlash(w.s, w.log, { lang: 'zh-TW', filter: { status: ['none'] } }, { size: 30, dir: 'toKo' }, [], at(DAY, 5))!;
+  const held = p.flash.find((x) => d.items[x.itemId] && !Object.keys(d.cards).some((k) => k.startsWith(`${x.itemId}|`)));
+  assert.ok(held, '하루가 싣고 있고 카드가 없는 단어');
+  for (let t = 10; flashOf(p); t += 3) { p = answerFlash(p, flashOf(p)!.itemId !== held.itemId, at(DAY, t)); save(w, p.changes); d = applyToDay(d, p.changes); }
+  p = flashAdd(p, [held.itemId], at(DAY, 300));
+  save(w, p.changes);
+  d = applyToDay(d, p.changes);
+  const key = Object.keys(d.cards).find((k) => k.startsWith(`${held.itemId}|`))!;
+  assert.deepEqual([d.cards[key]?.status, d.cards[key]?.pinned, d.elsewhere?.includes(key) ?? false], ['candidate', true, false]);
+  const end = runDay(w, DAY, ace, { from: 400, start: () => d });
+  const card = w.s.cards.find((k) => k.itemId === held.itemId)!;
+  assert.deepEqual([card.status, card.pinned, card.srcRef, end.d.struck ?? []], ['candidate', true, held.sentence.ref, []]);
 });

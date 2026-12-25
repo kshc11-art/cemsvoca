@@ -214,6 +214,11 @@ export type DayRecord = {
   checkDone?: boolean;
   /** 0.9.0: 그날 마친 부분. 하나라도 있으면 학습한 날이다. done은 [오늘 시작]을 끝까지 한 날, 복습한 날은 parts에 'review' */
   parts?: PartId[];
+  /**
+   * 0.9.0: 그날 한 낱말 덱마다 확인한 수(구분마다는 by)와 카드가 된 수. 하루에 두 언어의 새 단어를 할 수 있어 덱마다 적는다.
+   * words, checked, deckNew는 그대로 적는다(마지막에 한 덱, 그날의 합): 0.8.0이 읽는다. 이 칸이 없는 기록은 words의 덱 하나로 읽는다(deckDay)
+   */
+  byDeck?: Record<string, { checked: number; deckNew: number; by?: Partial<Record<Group, number>> }>;
 };
 
 export type CheckRecord = {

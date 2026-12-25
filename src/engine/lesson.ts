@@ -232,7 +232,10 @@ function settle0(d: DayState): void {
     }
     if (i !== d.stageAt) {
       d.stageAt = i;
-      d.pos = 0;
+      // 오늘 하다가 다른 부분으로 옮긴 단계면 그 자리에서 잇는다(0.9.0)
+      const place = Object.entries(d.parts?.places ?? {}).find(([, x]) => JSON.stringify(x.stage) === JSON.stringify(d.stages[i]));
+      d.pos = place ? place[1].pos : 0;
+      if (place) d.parts = { ...d.parts!, places: Object.fromEntries(Object.entries(d.parts!.places!).filter(([k]) => k !== place[0])) };
     }
     const { st, pack } = current(d);
     // 맡을 줄이 없는 역할은 한 것으로 한다
