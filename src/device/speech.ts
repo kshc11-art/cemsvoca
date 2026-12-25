@@ -1,5 +1,7 @@
-// 기기 음성으로 읽어 주기. check/app.js(0.1.2)에서 아이폰으로 확인한 방식이다.
-import { pause, takeAudio } from './audio.ts';
+// 기기 음성으로 읽어 주기. 누름 안에서 speak()를 부르는 것뿐이다: 대상 아이폰에서 사람이 들은 유일한 방식(check 0.1.1)이다.
+// 0.2.0부터 0.5.0까지는 재생 방식을 바꾸고 소리 없는 파일을 함께 틀었고(check 0.1.2의 방식), 확인하지 않은 채로 내보내 아이폰에서 소리가 나지 않았다.
+// 다른 방식은 소리 확인에서 그 기기의 사람이 들었을 때만 쓴다(audio.ts의 WAYS).
+import { closeWay, openWay, pause, soundWay, takeAudio, type SoundWay } from './audio.ts';
 
 const VOICE_WAIT_MS = 2000;
 const LINE_GAP_MS = 1000;
@@ -27,6 +29,10 @@ export type SpeakOptions = {
   onLine?: (index: number | null) => void;
   /** 화면을 떠날 때 끊는다 */
   signal?: AbortSignal;
+  /** 소리 확인에서만 정한다. 없으면 이 기기에서 들린 방식 */
+  way?: SoundWay;
+  /** 소리 확인이 볼 신호: start, end, error …, none(시작도 없음), no end, silent playing, silent pause(시키지 않은 멈춤) */
+  onEvent?: (name: string) => void;
 };
 
 const synth = () => globalThis.speechSynthesis as SpeechSynthesis | undefined;
@@ -65,25 +71,27 @@ function cancel() {
 
 type LineEnd = 'end' | 'limit' | 'dead' | 'error' | 'cancelled';
 
-function speakLine(text: string, lang: string, voice: SpeechSynthesisVoice | null, rate: number, signal: AbortSignal): Promise<LineEnd> {
+function speakLine(text: string, lang: string, voice: SpeechSynthesisVoice | null, rate: number, signal: AbortSignal, onEvent: (name: string) => void = () => {}): Promise<LineEnd> {
   return new Promise((resolve) => {
     const mine = new SpeechSynthesisUtterance(text);
     let started = false;
     const finish = (how: LineEnd) => {
+      mine.onstart = mine.onend = mine.onerror = null;
       clearTimeout(timer);
       signal.removeEventListener('abort', onAbort);
       if (utterance === mine) utterance = null;
       resolve(how);
     };
-    const onAbort = () => { cancel(); finish('cancelled'); };
-    const timer = setTimeout(() => { cancel(); finish(started ? 'limit' : 'dead'); }, lineLimitMs(text, rate));
+    // 끝을 먼저 정하고 멈춘다. WebKit은 cancel()이 돌아오기 전에 error를 불러, 뒤에 정하면 모두 '실패'가 된다.
+    const onAbort = () => { finish('cancelled'); cancel(); };
+    const timer = setTimeout(() => { onEvent(started ? 'no end' : 'none'); finish(started ? 'limit' : 'dead'); cancel(); }, lineLimitMs(text, rate));
     signal.addEventListener('abort', onAbort);
     mine.lang = lang;
     mine.rate = rate;
     if (voice) mine.voice = voice;
-    mine.onstart = () => { started = true; };
-    mine.onend = () => finish('end');
-    mine.onerror = () => finish('error');
+    mine.onstart = () => { started = true; onEvent('start'); };
+    mine.onend = () => { onEvent('end'); finish('end'); };
+    mine.onerror = (e) => { onEvent(`error ${e.error}`); finish('error'); };
     utterance = mine;
     if (synth()!.paused) synth()!.resume(); // 앱을 오갔다 오면 멈춘 채일 수 있다.
     synth()!.speak(mine);
@@ -94,7 +102,7 @@ function speakLine(text: string, lang: string, voice: SpeechSynthesisVoice | nul
  * 줄을 차례로 읽는다. 첫 줄은 누른 순간에 나와야 하므로 누름 처리 안에서, 앞에 await 없이 부른다.
  * 실패는 던지지 않고 end로 알린다. 읽는 중에 다시 부르면 앞의 것은 'cancelled'가 된다.
  */
-export async function speak(lines: string | string[], lang: string, { rate = 1, gapMs = LINE_GAP_MS, onLine, signal }: SpeakOptions = {}): Promise<SpeakResult> {
+export async function speak(lines: string | string[], lang: string, { rate = 1, gapMs = LINE_GAP_MS, onLine, signal, way = soundWay(), onEvent }: SpeakOptions = {}): Promise<SpeakResult> {
   const result: SpeakResult = { end: 'cancelled', played: 0, voice: null };
   const ending = (end: SpeakEnd): SpeakResult => ({ ...result, end });
   if (!synth()) return ending('unsupported');
@@ -102,7 +110,9 @@ export async function speak(lines: string | string[], lang: string, { rate = 1, 
 
   const run = new AbortController();
   const stop = () => run.abort();
-  const release = takeAudio('playback', stop, true);
+  const release = takeAudio(stop, () => closeWay(way));
+  const silent = openWay(way);
+  for (const type of ['playing', 'pause']) silent?.addEventListener(type, () => onEvent?.(`silent ${type}`), { signal: run.signal });
   signal?.addEventListener('abort', stop);
   try {
     let voice = voiceNow(lang);
@@ -119,7 +129,7 @@ export async function speak(lines: string | string[], lang: string, { rate = 1, 
       result.voice = voice?.name ?? null;
 
       onLine?.(i);
-      const how = await speakLine(text, lang, voice, rate, run.signal);
+      const how = await speakLine(text, lang, voice, rate, run.signal, onEvent);
       if (how === 'cancelled') return result;
       onLine?.(null);
       if (how === 'end') result.played += 1;

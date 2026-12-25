@@ -17,8 +17,9 @@ export const voice = (name: string, lang: string, novelty = false): Voice => ({
 });
 export const IPHONE_VOICES = [voice('Eddy', 'zh-TW', true), voice('Tingting', 'zh-CN'), voice('Meijia', 'zh-TW'), voice('Albert', 'en-US', true), voice('Samantha', 'en-US')];
 
-// 소리 없는 파일은 앱에서 하나를 계속 쓰므로 기기를 바꿔도 남는다.
+// 소리 없는 파일은 앱에서 계속 쓰므로 기기를 바꿔도 남는다. 지난 기기의 부름은 적지 않는다.
 const audios = new Set<{ loop: boolean; playing: boolean }>();
+let calls: string[] = [];
 
 class Utterance {
   text: string;
@@ -27,7 +28,7 @@ class Utterance {
   voice: Voice | null = null;
   onstart: (() => void) | null = null;
   onend: (() => void) | null = null;
-  onerror: (() => void) | null = null;
+  onerror: ((e: { error: string }) => void) | null = null;
   constructor(text: string) { this.text = text; }
 }
 
@@ -45,6 +46,8 @@ export type PhoneOptions = {
   mic?: 'denied' | 'busy' | 'none' | { delay: number };
   recorder?: 'none' | 'throws' | 'empty' | 'error' | 'no-stop';
   noAudioSession?: boolean;
+  /** 이 기기에 적어 둔 것(localStorage). null이면 쓸 수 없는 기기 */
+  kept?: Record<string, string> | null;
 };
 
 let clock = 0;
@@ -57,8 +60,12 @@ export function phone(o: PhoneOptions = {}) {
   const log = {
     spoken: [] as { text: string; lang: string; voice: string | null; rate: number; at: number; session: string; silence: boolean; mic: number }[],
     swallowed: 0, resumed: 0, liveMic: 0, micOpened: 0, played: [] as string[], recorded: 0,
+    /** 소리에 관한 부름을 온 차례대로 */
+    calls: [] as string[],
   };
-  const session = { type: 'auto' };
+  calls = log.calls;
+  let type = 'auto';
+  const session = { get type() { return type; }, set type(to: string) { type = to; log.calls.push(`type ${to}`); } };
   audios.forEach((a) => { a.playing = false; });
   const silence = () => [...audios].some((a) => a.loop && a.playing);
 
@@ -67,8 +74,9 @@ export function phone(o: PhoneOptions = {}) {
   const synth = {
     paused: o.paused ?? false,
     getVoices: () => (Date.now() - t0 >= (o.voicesAt ?? 0) ? o.voices ?? IPHONE_VOICES : []),
-    resume() { synth.paused = false; log.resumed += 1; },
+    resume() { synth.paused = false; log.resumed += 1; log.calls.push('resume'); },
     speak(u: Utterance) {
+      log.calls.push('speak');
       if (current) throw new Error('두 발화가 겹침');
       if (Date.now() - cancelledAt < 100) { log.swallowed += 1; return; } // cancel() 직후의 speak()는 삼켜진다.
       const n = log.spoken.length;
@@ -80,12 +88,13 @@ export function phone(o: PhoneOptions = {}) {
       current.timer = setTimeout(() => { current = null; u.onend?.(); }, o.lineMs ?? 500);
     },
     cancel() {
+      log.calls.push('cancel');
       cancelledAt = Date.now();
       if (!current) return;
       const { u, timer } = current;
       clearTimeout(timer);
       current = null;
-      setTimeout(() => u.onerror?.(), 0);
+      u.onerror?.({ error: 'interrupted' }); // WebKit은 cancel()이 돌아오기 전에 부른다.
     },
   };
 
@@ -98,13 +107,16 @@ export function phone(o: PhoneOptions = {}) {
     #timer: ReturnType<typeof setTimeout> | undefined;
     constructor(src: string) { super(); this.src = src; audios.add(this); }
     async play() {
+      calls.push(this.src.startsWith('blob:') && this.loop ? 'loop' : 'audio');
       this.playing = true;
+      queueMicrotask(() => this.dispatchEvent(new Event('playing')));
       if (this.loop) return;
-      log.played.push(session.type);
+      log.played.push(type);
       clearTimeout(this.#timer);
       this.#timer = setTimeout(() => { this.playing = false; this.dispatchEvent(new Event('ended')); }, 800);
     }
-    pause() { this.playing = false; clearTimeout(this.#timer); }
+    get paused() { return !this.playing; }
+    pause() { calls.push('pause'); this.playing = false; clearTimeout(this.#timer); }
   }
 
   class Recorder extends EventTarget {
@@ -137,7 +149,8 @@ export function phone(o: PhoneOptions = {}) {
     if (typeof o.mic === 'object') await new Promise((done) => { setTimeout(done, (o.mic as { delay: number }).delay); });
     log.liveMic += 1;
     log.micOpened += 1;
-    const track = Object.assign(new EventTarget(), { live: true, stop() { if (track.live) { track.live = false; log.liveMic -= 1; } } });
+    log.calls.push('mic');
+    const track = Object.assign(new EventTarget(), { live: true, stop() { if (track.live) { track.live = false; log.liveMic -= 1; log.calls.push('mic off'); } } });
     lastTrack = track;
     return { getTracks: () => [track] };
   };
@@ -148,6 +161,8 @@ export function phone(o: PhoneOptions = {}) {
   if (!o.noAudioSession) nav.audioSession = session;
   put('navigator', nav);
   put('document', doc);
+  const notes = new Map(Object.entries(o.kept ?? {}));
+  put('localStorage', o.kept === null ? undefined : { getItem: (k: string) => notes.get(k) ?? null, setItem: (k: string, v: string) => { notes.set(k, v); }, removeItem: (k: string) => { notes.delete(k); } });
   put('speechSynthesis', o.noSynth ? undefined : synth);
   put('SpeechSynthesisUtterance', Utterance);
   put('Audio', FakeAudio);

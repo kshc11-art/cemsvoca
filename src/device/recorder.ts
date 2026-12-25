@@ -1,5 +1,5 @@
 // 내 소리 녹음과 다시 듣기. 마이크는 어떤 경우에도 녹음이 끝나면 끈다(열려 있으면 음성이 작게 들린다).
-import { pause, takeAudio } from './audio.ts';
+import { hush, pause, setSession, takeAudio } from './audio.ts';
 
 const MAX_MS = 30_000;
 const STOP_WAIT_MS = 3000;
@@ -60,8 +60,11 @@ async function run({ maxMs = MAX_MS, onStart, signal }: RecordOptions, stop: Abo
   let over = false;
   let stream: MediaStream | null = null;
   const closeMic = () => stream?.getTracks().forEach((track) => track.stop());
-  const drop = () => { closeMic(); cancel.abort(); }; // 이어서 시작하는 소리보다 먼저 끈다.
-  const release = takeAudio('play-and-record', drop);
+  const rest = () => { closeMic(); setSession('auto'); }; // 이어서 시작하는 소리보다 먼저 끄고 되돌린다.
+  const drop = () => { rest(); cancel.abort(); };
+  const release = takeAudio(drop, rest);
+  hush();
+  setSession('play-and-record');
   signal?.addEventListener('abort', drop);
   try {
     const opening = media.getUserMedia({ audio: true }).then((opened) => {
@@ -118,7 +121,8 @@ function makeClip(blob: Blob, ms: number): Clip {
       if (signal?.aborted) return 'cancelled';
       const run = new AbortController();
       const stop = () => { audio?.pause(); run.abort(); };
-      const release = takeAudio('playback', stop);
+      const release = takeAudio(stop);
+      hush();
       stopNow = stop;
       signal?.addEventListener('abort', stop);
       try {

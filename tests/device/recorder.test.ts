@@ -126,3 +126,50 @@ test('소리는 한 번에 하나: 읽기와 녹음과 다시 듣기가 겹치�
   assert.equal((await settled(over))?.value.end, 'done');
   assert.equal(p.log.spoken.at(-1)!.mic, 0, '읽을 때 마이크는 꺼져 있음');
 });
+
+test('녹음한 뒤의 듣기는 다시 기본 방식이다: 마이크를 모두 끄고, 재생 방식을 되돌리고, 그다음에 speak()', async () => {
+  const p = phone();
+  const listen = async () => {
+    p.log.calls.length = 0;
+    const speaking = speak('一', 'zh-TW');
+    assert.deepEqual(p.log.calls, ['speak']);
+    await pass(1000);
+    assert.equal((await speaking).end, 'done');
+    assert.deepEqual(p.log.calls, ['speak']);
+  };
+  await listen();
+  // 녹음하고 멈춤
+  p.log.calls.length = 0;
+  const recording = record();
+  await pass(500);
+  recording.stop();
+  await pass(100);
+  const result = await recording.done;
+  assert.ok(result.ok);
+  assert.deepEqual(p.log.calls, ['type play-and-record', 'mic', 'mic off', 'type auto']);
+  await listen();
+  // 내 소리를 끝까지 듣거나 도중에 멈춘 뒤
+  p.log.calls.length = 0;
+  const playing = result.clip.play();
+  await pass(1000);
+  assert.equal(await playing, 'done');
+  assert.deepEqual(p.log.calls, ['audio'], '내 소리는 <audio>라 재생 방식을 바꾸지 않아도 들린다');
+  await listen();
+  void result.clip.play();
+  await pass(100);
+  p.log.calls.length = 0;
+  const cut = speak('二', 'zh-TW');
+  assert.deepEqual(p.log.calls, ['pause', 'speak']);
+  await pass(1000);
+  assert.equal((await cut).end, 'done');
+  // 녹음하는 도중에 듣기를 누르면 그 자리에서 마이크를 끄고 되돌린 후 읽는다
+  p.log.calls.length = 0;
+  const second = record();
+  await pass(300);
+  const over = speak('三', 'zh-TW');
+  assert.deepEqual(p.log.calls, ['type play-and-record', 'mic', 'mic off', 'type auto', 'speak']);
+  await pass(1000);
+  assert.equal((await over).end, 'done');
+  assert.deepEqual(await second.done, { ok: false, error: 'cancelled' });
+  assert.equal(p.session.type, 'auto');
+});
