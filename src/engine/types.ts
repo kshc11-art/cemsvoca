@@ -262,7 +262,9 @@ export type LogEntry = {
   dir: Dir;
   kind: Item['kind'];
   /** undo: 잘못 선택한 뜻의 판정을 그날 되돌림(0.5.0). 그 줄은 undoes가 가리키는 줄을 없던 것으로 한다. 0.4.0까지의 앱은 이 줄을 건너뛰고 되돌린 판정을 곡선과 '최근에 틀린 것'에 그대로 보인다(카드는 맞다) */
-  src: 'review' | 'lookup' | 'tryout' | 'other' | 'practice' | 'undo';
+  src: 'review' | 'lookup' | 'tryout' | 'other' | 'practice' | 'undo' | 'drill';
+  /** 채점하는 연습의 기록(0.8.0). 이 줄에는 grade가 없다 */
+  drill?: DrillLog;
   /** 이 줄이 되돌린 기록의 id */
   undoes?: string;
   /** 연습 판정 때 기한이 된 카드였는지 */
@@ -301,3 +303,4 @@ export type * from './fixTypes.ts';
 export type * from './studyTypes.ts';
 import type { FeedState, Secrets } from './feedTypes.ts';
 import type { Fix, LineFix } from './fixTypes.ts';
+import type { DrillLog } from './studyTypes.ts';
