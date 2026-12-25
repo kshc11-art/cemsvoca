@@ -516,3 +516,62 @@ test('창구의 형(FixEngine)과 내보낸 함수가 맞는다', () => {
   const api: FixEngine = { fixEntry, fixPack, refix, refixPack, fixItem, fixLine, unfix, fixRows, fixCsv, readJoin, readSplit, tidyTexts, tidy };
   assert.equal(Object.keys(api).length, 13);
 });
+
+test("원본이 다르게 바뀐 고침: 같은 값을 다시 넣으면('내 것 그대로') 바뀜 표시만 걷히고, 새 자료의 값을 받으면 고침이 없어지고 저장된 값이 자료의 값이 된다. 없어짐 표시는 사실이라 남는다", () => {
+  const pack = builtin()[0]!;
+  const w = world([pack]);
+  const up = promote(zh(), '', DAY - 3);
+  w.s.items.push(up.item);
+  w.s.variants.push(...up.variants);
+  const ex = up.variants[0]!.id;
+  const line = pack.lines[0]!;
+  const ref = `${pack.id}/${line.id}`;
+  const talk = pack.items.find((it) => it.kind === 'word' && !it.name)!;
+  const mine = { v: '내 것', old: '새 자료', at: 1, changed: true as const };
+  const read = { v: readJoin(line.read!.map((x, i) => (i === 0 ? `${x}!` : x))), old: readJoin(line.read), at: 1, changed: true as const };
+  const setup = () => {
+    w.s.variants = [{ ...up.variants[0]!, ko: '내 것' }];
+    w.s.packs = [{ ...pack, lines: pack.lines.map((l) => (l === line ? { ...l, ko: '내 것', read: readSplit(read.v) } : l)), items: pack.items.map((it) => (it.id === talk.id ? { ...it, ko: '내 것' } : it)) }];
+    w.s.items = w.s.items.map((it) => (it.id === up.item.id ? { ...it, ko: '내 것' } : it));
+    w.s.flags = [{ sentenceRef: ex, at: 1, kind: 'fix', resolved: true, of: up.variants[0]!.text, fix: { ko: mine } }, { sentenceRef: ref, at: 1, kind: 'fix', resolved: true, fix: { ko: mine, read } }];
+    w.s.marks = [{ itemId: up.item.id, at: 1, fix: { ko: mine } }, { itemId: talk.id, at: 1, fix: { ko: mine } }];
+  };
+  const kept = { v: '내 것', old: '새 자료', at: 1 };
+  // 내 것 그대로: 예문, 대화의 줄(번역과 읽기), 항목. 저장된 문장과 묶음은 건드리지 않는다
+  setup();
+  const a = fixLine(w.s, ex, { ko: '내 것' }, at(DAY));
+  const b = fixLine(w.s, ref, { ko: '내 것', read: readSplit(read.v) }, at(DAY));
+  assert.deepEqual([a.flags.map((f) => f.fix), a.variants, b.flags.map((f) => f.fix), b.packs], [[{ ko: kept }], undefined, [{ ko: kept, read: { v: read.v, old: read.old, at: 1 } }], undefined]);
+  for (const id of [up.item.id, talk.id]) { const c = fixItem(w.s, id, { ko: '내 것' }, at(DAY)); assert.deepEqual([c.marks.map((m) => m.fix), c.items, c.packs], [[{ ko: kept }], undefined, undefined], id); }
+  save(w, a);
+  assert.deepEqual(fixLine(w.s, ex, { ko: '내 것' }, at(DAY)), emptyChanges(), '걷을 표시가 없으면 아무 일도 없다');
+  // 진행 중인 하루: 그 문장을 든 화면의 표시도 걷힌다
+  w.s.progress = [{ packId: pack.id, status: 'done', step: 'END', startedDay: DAY - 9, endedDay: DAY - 8, days: 2, tryouts: {}, roles: {}, wpm: [], marked: [], lookups: 0, relookups: 0, metTokens: 0, tokens: 0 }];
+  const sp = line.spans.find((x) => pack.items.some((it) => it.id === x.item && !it.name))!;
+  w.s.cards = [{ itemId: sp.item, dir: 'listen', status: 'active', evidenceAt: [DAY - 9], srcRef: ref, s: 2, d: 5, dueDay: DAY, lastDay: DAY - 3, reps: 1, lapses: 0, shown: {} }];
+  setup();
+  let d = startDay(w.s, at(DAY));
+  const at0 = d.screens.findIndex((sc) => sc.sentence.ref === ref);
+  assert.equal(d.screens[at0]!.sentence.own?.fix?.ko?.changed, true);
+  d = applyToDay(d, b);
+  assert.deepEqual(d.screens[at0]!.sentence.own?.fix?.ko, kept);
+  // 새 자료로: 고침이 없어지고 자료의 값이 저장된 문장, 묶음, 항목, 하루에 온다
+  const u1 = unfix(w.s, { sentenceRef: ex, field: 'ko' }, at(DAY));
+  const u2 = unfix(w.s, { sentenceRef: ref, field: 'ko' }, at(DAY));
+  const u3 = unfix(w.s, { itemId: up.item.id, field: 'ko' }, at(DAY));
+  const u4 = unfix(w.s, { itemId: talk.id, field: 'ko' }, at(DAY));
+  assert.deepEqual([u1.flags[0]!.fix, u1.variants![0]!.ko, u2.flags[0]!.fix, u2.packs![0]!.lines[0]!.ko, u3.marks[0]!.fix, u3.items![0]!.ko, u4.marks[0]!.fix, u4.packs![0]!.items.find((it) => it.id === talk.id)!.ko], [undefined, '새 자료', { read }, '새 자료', undefined, '새 자료', undefined, '새 자료']);
+  d = applyToDay(d, u2);
+  assert.deepEqual([d.screens[at0]!.sentence.ko, d.screens[at0]!.sentence.own?.fix], ['새 자료', { read }]);
+  save(w, u4);
+  d = applyToDay(d, u4);
+  assert.equal(d.items[talk.id]?.ko ?? '새 자료', '새 자료');
+  // 자료에서 없어진 것(gone): 같은 값을 다시 넣어도 표시는 남고, 다른 값으로 고쳐도 남는다
+  const goneFix = { v: '내 것', old: '전의 자료', at: 1, gone: true as const };
+  w.s.flags = [{ sentenceRef: ex, at: 1, kind: 'fix', resolved: true, of: up.variants[0]!.text, fix: { ko: goneFix } }];
+  w.s.marks = [{ itemId: up.item.id, at: 1, fix: { ko: goneFix } }];
+  w.s.variants = [{ ...up.variants[0]!, ko: '내 것' }];
+  w.s.items = w.s.items.map((it) => (it.id === up.item.id ? { ...it, ko: '내 것' } : it));
+  assert.deepEqual([fixLine(w.s, ex, { ko: '내 것' }, at(DAY)), fixItem(w.s, up.item.id, { ko: '내 것' }, at(DAY))], [emptyChanges(), emptyChanges()]);
+  assert.deepEqual([fixLine(w.s, ex, { ko: '또 고침' }, at(DAY)).flags[0]!.fix!.ko!.gone, fixItem(w.s, up.item.id, { ko: '또 고침' }, at(DAY)).marks[0]!.fix!.ko!.gone], [true, true]);
+});

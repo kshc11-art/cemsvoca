@@ -1,13 +1,12 @@
 // 고치기(0.6.0, DESIGN 9.7): 저장된 항목과 문장은 '자료 + 고침'이다. 자료가 말하는 것은 자료실의 행과 대화 묶음,
 // 사용자가 고친 것은 Mark.fix(항목)와 Flag.fix(문장) 한 곳에만 있고, 둘을 합치는 함수는 fixEntry와 fixPack뿐이다
-import type { Card, Changes, Clock, Fix, Fixed, FixPatch, FixRow, Flag, Item, LibEntry, LineFix, LinePatch, Mark, Own, Pack, Range, Refixed, Snapshot, Variant } from './types.ts';
+import type { Card, Changes, Clock, Fix, Fixed, FixPatch, Flag, Item, LibEntry, LineFix, LinePatch, Mark, Own, Pack, Range, Refixed, Snapshot, Variant } from './types.ts';
 import { findForm } from './libkeys.ts';
 import { findInflected } from './forms.ts';
 import { emptyChanges } from './plan.ts';
 import { lineRef, packItems, sentenceId } from './util.ts';
 import { promote } from './decks.ts';
 import { tidyTexts } from './reading.ts';
-import { ymd, studyDay } from './day.ts';
 
 const exRef = (id: string, i: number): string => `v:${id}:${i + 1}`;
 /**
@@ -209,11 +208,16 @@ export function refixPack(pack: Pack, marks: Mark[], flags: Flag[]): { marks: Ma
   return out;
 }
 
-/** 칸 하나를 고친다: 자료의 값으로 고치면 고침이 없어진다. old는 처음의 자료 값 그대로다 */
+/**
+ * 칸 하나를 고친다: 자료의 값으로 고치면 고침이 없어진다. old는 처음의 자료 값 그대로다.
+ * 같은 값을 다시 넣으면('내 것 그대로') 원본이 바뀌었다는 표시만 걷힌다. 자료에서 없어졌다는 표시는 사실이므로 남는다
+ */
 function put(f: Fixed | undefined, cur: string, v: string | undefined, at: number): { fix: Fixed | undefined; value: string } {
   if (v === undefined) return { fix: f, value: cur };
   const old = f?.old ?? cur;
-  return v === old ? { fix: undefined, value: old } : { fix: { v, old, at }, value: v };
+  if (v === old) return { fix: undefined, value: old };
+  const gone = f?.gone ? { gone: true as const } : {};
+  return { fix: f && v === f.v ? { v, old, at: f.at, ...gone } : { v, old, at, ...gone }, value: v };
 }
 
 const markOf = (s: Snapshot, itemId: string, at: number): Mark => s.marks.find((m) => m.itemId === itemId) ?? { itemId, at };
@@ -273,9 +277,10 @@ export function fixLine(s: Snapshot, sentenceRef: string, patch: LinePatch, c: C
     if (patch.read && (!next.read || patch.read.length !== next.read.length)) return emptyChanges();
     const read = put(old.fix?.read, joined(variant.read), patch.read ? joined(patch.read) : undefined, c.ms);
     if (next.read && read.value !== joined(next.read)) next = { ...next, read: parts(read.value) };
-    if (next === variant) return ch;
-    ch.variants = [next];
-    done(bare<LineFix>({ text: text.fix, ko: ko.fix, read: read.fix }), sentenceId(sentenceRef).kind === 'example' ? old.fix?.text?.old ?? variant.text : undefined);
+    const fix = bare<LineFix>({ text: text.fix, ko: ko.fix, read: read.fix });
+    if (next === variant && same(fix, old.fix)) return ch;
+    if (next !== variant) ch.variants = [next];
+    done(fix, sentenceId(sentenceRef).kind === 'example' ? old.fix?.text?.old ?? variant.text : undefined);
     return ch;
   }
   const pack = s.packs.find((p) => dialogue(p) && sentenceRef.startsWith(`${p.id}/`));
@@ -285,9 +290,11 @@ export function fixLine(s: Snapshot, sentenceRef: string, patch: LinePatch, c: C
   if (patch.read && (!line.read || patch.read.length !== line.read.length)) return ch;
   const ko = put(old.fix?.ko, line.ko, patch.ko?.trim(), c.ms);
   const read = put(old.fix?.read, joined(line.read), patch.read ? joined(patch.read) : undefined, c.ms);
-  if (ko.value === line.ko && read.value === joined(line.read)) return ch;
-  ch.packs = [{ ...pack, lines: pack.lines.map((l) => (l === line ? { ...l, ko: ko.value, ...(l.read ? { read: parts(read.value) } : {}) } : l)) }];
-  done(bare<LineFix>({ text: old.fix?.text, ko: ko.fix, read: read.fix }));
+  const fix = bare<LineFix>({ text: old.fix?.text, ko: ko.fix, read: read.fix });
+  const moved = ko.value !== line.ko || read.value !== joined(line.read);
+  if (!moved && same(fix, old.fix)) return ch;
+  if (moved) ch.packs = [{ ...pack, lines: pack.lines.map((l) => (l === line ? { ...l, ko: ko.value, ...(l.read ? { read: parts(read.value) } : {}) } : l)) }];
+  done(fix);
   return ch;
 }
 
@@ -308,51 +315,6 @@ export function unfix(s: Snapshot, target: { itemId: string; field: keyof Fix } 
   const f = s.flags.find((x) => x.sentenceRef === target.sentenceRef)?.fix?.[target.field];
   if (!f) return emptyChanges();
   return fixLine(s, target.sentenceRef, target.field === 'read' ? { read: parts(f.old) } : { [target.field]: f.old }, c);
-}
-
-/**
- * 고친 것과 제외한 문장을 모은 줄: 항목의 뜻, 읽기, 대만에서 안 씀, 그리고 문장의 글, 번역, 읽기, 제외.
- * 문장의 줄에는 자료가 말하는 그 문장(of)이 함께 간다(엑셀에서 그 예문을 찾는 열쇠). 저장된 문장이 없어도 id는 그 말의 ID다.
- * 아직 만나지 않은 말은 lemma가 비어 있다(저장 층이 자료실에서 채운다)
- */
-export function fixRows(s: Snapshot): FixRow[] {
-  const items = new Map<string, Item & { lang: FixRow['lang'] }>(packItems(s.packs));
-  for (const it of s.items) if (it.lang && it.by) items.set(it.id, { ...it, lang: it.lang });
-  const rows: FixRow[] = [];
-  const flagsOf = (x: Fixed) => ({ ...(x.changed ? { changed: true as const } : {}), ...(x.gone ? { gone: true as const } : {}) });
-  const langOf = (id: string): FixRow['lang'] => items.get(id)?.lang ?? (id.startsWith('zh:') ? 'zh-TW' : 'en');
-  for (const m of s.marks) {
-    const head = { id: m.itemId, lang: langOf(m.itemId), lemma: items.get(m.itemId)?.lemma ?? '' };
-    for (const field of ['ko', 'read'] as const) {
-      const f = m.fix?.[field];
-      if (f) rows.push({ ...head, field, old: f.old, now: f.v, at: f.at, ...flagsOf(f) });
-    }
-    if (m.attrs?.tw?.by === 'user') rows.push({ ...head, field: 'tw', old: '', now: m.attrs.tw.v, at: m.at });
-  }
-  const variants = new Map(s.variants.map((v) => [v.id, v]));
-  const lines = new Map(s.packs.flatMap((p) => p.lines.map((l) => [lineRef(p.id, l.id), { text: l.text, lang: p.lang }] as const)));
-  for (const f of s.flags) {
-    const v = variants.get(f.sentenceRef);
-    const kind = sentenceId(f.sentenceRef);
-    const line = lines.get(f.sentenceRef);
-    const id = v?.item ?? (kind.kind === 'other' ? f.sentenceRef : kind.item);
-    const text = v?.text ?? line?.text ?? '';
-    const of = f.of ?? f.fix?.text?.old ?? text;
-    const head = { id, lang: line?.lang ?? langOf(id), lemma: items.get(id)?.lemma ?? '', ref: f.sentenceRef, of };
-    for (const field of ['text', 'ko', 'read'] as const) {
-      const x = f.fix?.[field];
-      if (x) rows.push({ ...head, field: `ex.${field}`, old: x.old, now: x.v, at: x.at, ...flagsOf(x) });
-    }
-    if (!f.resolved) rows.push({ ...head, field: 'ex.removed', old: text, now: '', at: f.at });
-  }
-  return rows;
-}
-
-/** 내보내는 표(CSV). 첫 줄은 칸의 이름이다 */
-export function fixCsv(rows: FixRow[], tz: number): string {
-  const cell = (x: string) => (/[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x);
-  const date = (ms: number) => { const n = String(ymd(studyDay({ ms, tz }))); return `${n.slice(0, 4)}-${n.slice(4, 6)}-${n.slice(6, 8)}`; };
-  return [['id', 'lang', 'lemma', 'field', 'ref', 'old', 'now', 'date', 'of'], ...rows.map((r) => [r.id, r.lang, r.lemma, r.field, r.ref ?? '', r.old, r.now, date(r.at), r.of ?? ''])].map((row) => row.map(cell).join(',')).join('\n');
 }
 
 /**

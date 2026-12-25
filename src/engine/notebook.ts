@@ -1,10 +1,11 @@
-import type { AttrValue, Card, Changes, Clock, Dir, Facets, Filter, Item, LogEntry, Mark, Pack, Row, Snapshot, Status } from './types.ts';
+import type { AttrValue, Card, Changes, Clock, Dir, Facets, Filter, Fixed, FixRow, Item, LogEntry, Mark, Pack, Row, Snapshot, Status } from './types.ts';
 import { isLib, libCandidate, naturalDir } from './decks.ts';
 import { isSure, matchTags } from './libkeys.ts';
 import { isDue, nextDay } from './memory.ts';
 import { cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
-import { aliasId, courseOf, lineRef, metIds, ownItems, packItems } from './util.ts';
+import { aliasId, courseOf, lineRef, metIds, ownItems, packItems, sentenceId } from './util.ts';
+import { studyDay, ymd } from './day.ts';
 
 export const STABLE_DAYS = 21;
 export const RECENT_DAYS = 7;
@@ -310,4 +311,51 @@ export function unflag(s: Snapshot, sentenceRef: string): Changes {
 export function peekItem(s: Snapshot, itemId: string, c: Clock): Changes {
   const today = todayOf(s, c);
   return changesOf({ cards: cardsOn(s, today).filter((k) => k.itemId === itemId && isDue(k, today) && k.peekDay !== today).map((k) => ({ ...k, peekDay: today })) });
+}
+
+// ── 고친 것의 목록과 내보내는 표(9.7) ──────────────────────
+
+/**
+ * 고친 것과 제외한 문장을 모은 줄: 항목의 뜻, 읽기, 대만에서 안 씀, 그리고 문장의 글, 번역, 읽기, 제외.
+ * 문장의 줄에는 자료가 말하는 그 문장(of)이 함께 간다(엑셀에서 그 예문을 찾는 열쇠). 저장된 문장이 없어도 id는 그 말의 ID다.
+ * 아직 만나지 않은 말은 lemma가 비어 있다(저장 층이 자료실에서 채운다)
+ */
+export function fixRows(s: Snapshot): FixRow[] {
+  const items = new Map<string, Item & { lang: FixRow['lang'] }>(packItems(s.packs));
+  for (const it of s.items) if (it.lang && it.by) items.set(it.id, { ...it, lang: it.lang });
+  const rows: FixRow[] = [];
+  const flagsOf = (x: Fixed) => ({ ...(x.changed ? { changed: true as const } : {}), ...(x.gone ? { gone: true as const } : {}) });
+  const langOf = (id: string): FixRow['lang'] => items.get(id)?.lang ?? (id.startsWith('zh:') ? 'zh-TW' : 'en');
+  for (const m of s.marks) {
+    const head = { id: m.itemId, lang: langOf(m.itemId), lemma: items.get(m.itemId)?.lemma ?? '' };
+    for (const field of ['ko', 'read'] as const) {
+      const f = m.fix?.[field];
+      if (f) rows.push({ ...head, field, old: f.old, now: f.v, at: f.at, ...flagsOf(f) });
+    }
+    if (m.attrs?.tw?.by === 'user') rows.push({ ...head, field: 'tw', old: '', now: m.attrs.tw.v, at: m.at });
+  }
+  const variants = new Map(s.variants.map((v) => [v.id, v]));
+  const lines = new Map(s.packs.flatMap((p) => p.lines.map((l) => [lineRef(p.id, l.id), { text: l.text, lang: p.lang }] as const)));
+  for (const f of s.flags) {
+    const v = variants.get(f.sentenceRef);
+    const kind = sentenceId(f.sentenceRef);
+    const line = lines.get(f.sentenceRef);
+    const id = v?.item ?? (kind.kind === 'other' ? f.sentenceRef : kind.item);
+    const text = v?.text ?? line?.text ?? '';
+    const of = f.of ?? f.fix?.text?.old ?? text;
+    const head = { id, lang: line?.lang ?? langOf(id), lemma: items.get(id)?.lemma ?? '', ref: f.sentenceRef, of };
+    for (const field of ['text', 'ko', 'read'] as const) {
+      const x = f.fix?.[field];
+      if (x) rows.push({ ...head, field: `ex.${field}`, old: x.old, now: x.v, at: x.at, ...flagsOf(x) });
+    }
+    if (!f.resolved) rows.push({ ...head, field: 'ex.removed', old: text, now: '', at: f.at });
+  }
+  return rows;
+}
+
+/** 내보내는 표(CSV). 첫 줄은 칸의 이름이다 */
+export function fixCsv(rows: FixRow[], tz: number): string {
+  const cell = (x: string) => (/[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x);
+  const date = (ms: number) => { const n = String(ymd(studyDay({ ms, tz }))); return `${n.slice(0, 4)}-${n.slice(4, 6)}-${n.slice(6, 8)}`; };
+  return [['id', 'lang', 'lemma', 'field', 'ref', 'old', 'now', 'date', 'of'], ...rows.map((r) => [r.id, r.lang, r.lemma, r.field, r.ref ?? '', r.old, r.now, date(r.at), r.of ?? ''])].map((row) => row.map(cell).join(',')).join('\n');
 }
