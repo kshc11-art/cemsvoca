@@ -138,12 +138,12 @@ export type DrillLog = { kind: Drill['kind']; ok: boolean; said?: string };
 
 /**
  * 진행 중인 연습. 지금의 연습(PracticeState, kind가 'recall')과 같은 자리 하나에 저장한다: 진행 중인 연습은 종류를 가리지 않고 하나다.
- * cards: 틀린 성조가 적힐 말하기 카드(있는 것만). speak: 카드가 없어도 말하기 후보가 될 수 있는 단어(말해 볼 문장이 있다)
+ * cards: 틀린 성조가 적힐 말하기 카드(있는 것만). speak: 카드가 없어도 말하기 후보가 될 수 있는 단어와 그 처음 문장(말해 볼 문장이 있다)
  */
 export type DrillState = {
   v: 1; kind: Drill['kind']; day: number; seq: number; lastMs: number; logBase: number; logN: number;
   drills: Drill[]; at: number; results: DrillResult[];
-  cards: Record<string, Card>; items: Record<string, Item>; speak: string[]; record: DayRecord; changes: Changes;
+  cards: Record<string, Card>; items: Record<string, Item>; speak: Record<string, string>; record: DayRecord; changes: Changes;
 };
 
 /** 대화를 한 날의 끝에 그 대화의 단어 셋까지 성조를 누른다(중국어). 하루 안에 있어 하루와 함께 저장된다 */
