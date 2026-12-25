@@ -274,7 +274,8 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
         }
         const { rev, ...loaded } = await tidied(all);
         seen = rev;
-        return loaded;
+        const groups = await library.groups().catch(() => undefined); // 세지 못해도 앱은 연다
+        return groups ? { ...loaded, snapshot: { ...loaded.snapshot, groups } } : loaded;
       });
     },
 

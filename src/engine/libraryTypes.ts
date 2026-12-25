@@ -180,6 +180,8 @@ export type LibraryStore = {
   flashRows(s: Snapshot, want: { query: DeckQuery; deck: string | null; n: number; group?: Group[] } | null): Promise<LibEntry[]>;
   /** 위와 같은 조건과 규칙으로 센 수(n과 상관없이 모두). 화면이 열릴 때 구분마다 부른다: 행을 읽지 않는다 */
   flashCount(s: Snapshot, want: { query: DeckQuery; deck: string | null; n: number; group?: Group[] } | null): Promise<number>;
+  /** 언어와 구분마다, 쓸 예문이 있는 행의 수(Snapshot.groups). 낱말 파일이 없으면 undefined */
+  groups(): Promise<Snapshot['groups']>;
   /** 물은 단어 가운데 중국어의 글자가 하나라도 든 행 모두(mainlandReads에 넘긴다: 읽기마다의 수를 세므로 일부만 주면 안 된다). 읽기는 고친 것 */
   readingsOf(asked: { lang: Lang; word: string }[]): Promise<{ lemma: string; read?: string; extra?: Record<string, string> }[]>;
   /** 값이 있는 속성과 값별 수 */
