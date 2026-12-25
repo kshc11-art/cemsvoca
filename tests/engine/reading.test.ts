@@ -2,8 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import type { Card, Changes, DictEntry, Drill, DrillState, LibEntry, Pack, ReadStep, Sense, Snapshot } from '../../src/engine/index.ts';
-import { applyToDay, checkOf, deckOfDay, dispatch, homeSummary, makeDeck, markItem, promote, notebook, notebookCounts, readOf, removeText, restoreLost, setDeck, startDay, stepOf, tagsOf } from '../../src/engine/index.ts';
+import type { Card, DayState, PartId, Changes, DictEntry, Drill, DrillState, LibEntry, Pack, ReadStep, Sense, Snapshot } from '../../src/engine/index.ts';
+import { applyToDay, startPart, checkOf, deckOfDay, dispatch, homeSummary, makeDeck, markItem, promote, notebook, notebookCounts, readOf, removeText, restoreLost, setDeck, startDay, stepOf, tagsOf } from '../../src/engine/index.ts';
 import { TEXT, applyFound, chunkLines, cutsOf, findInText, lookup, lookupKeys, planText, sentencesOf } from '../../src/engine/reading.ts';
 import { countWords, lemmaKeys, phraseKeys, phraseKeysOf } from '../../src/engine/forms.ts';
 import { ZH, ace, at, beginner, builtin, rng, runDay, save, world } from './helpers.ts';
@@ -917,8 +917,10 @@ test('스스로를 가리키는 항목이 기록에 있어도 읽는 쪽은 버�
  * 모의 실행의 지킬 것 둘: ① 복습한 카드(s가 있음)는 어느 날에도 사라지지 않는다 ② 선택한 말은 카드이거나(후보, 복습 중, 보류) 빠진 것으로 적혀 있다.
  * 글의 말이 자료실과 켜진 덱에서 오고, 글은 앱이 하는 대로 applyFound를 거친다. 0.4.0을 내보내기 전의 모의 실행은 글의 말을 모두 사전의 말로 지어 이 길을 지나지 않았다
  */
-function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): Record<string, number> {
+function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30, parts = false): Record<string, number> {
   const next = rng(seed);
+  // 부분을 무작위로 고르는 날(0.9.0): 제 난수를 쓴다(다른 것의 차례를 바꾸지 않게)
+  const pr = rng(seed + 1000);
   const w = world(builtin(), minutes);
   w.s.settings.courses = [ZH, EN];
   const words = Array.from({ length: 120 }, (_, i) => { const e = enWord(i); return { ...e, ex: [...e.ex, { text: `A second ${e.lemma} stood near the gate that evening.`, ko: '번역 둘' }] }; });
@@ -940,6 +942,7 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): Record<s
   const rowsNow = (list: LibEntry[]) => list.flatMap((e) => (cur.has(e.id) ? [fixEntry(cur.get(e.id)!, ownOf(e.id))] : []));
   const excluded = new Map<string, Set<string>>();
   const seen = { absorbed: 0, changed: 0, gone: 0, moved: 0, kept: 0, drills: 0 };
+  let partRuns = 0;
   /** 새 자료를 받음: 행마다 그대로, 고친 값이 됨, 다른 값으로 바뀜, 첫 예문이 빠짐, 행이 없어짐 */
   const newFile = (n: number) => {
     for (const [id, e] of [...cur]) {
@@ -1021,7 +1024,7 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): Record<s
     const placedBefore = new Set(placed);
     w.s.feed = { [deck.id]: rowsNow(words).filter((e) => !w.s.items.some((it) => it.id === e.id)).slice(0, 60), [zhDeck.id]: rowsNow(zhWords).filter((e) => !w.s.items.some((it) => it.id === e.id)) };
     w.s.counts = { [deck.id]: { total: 120, unseen: w.s.feed[deck.id]!.length }, [zhDeck.id]: { total: zhWords.length, unseen: w.s.feed[zhDeck.id]!.length } };
-    runDay(w, day, (step) => {
+    const go = (more: Parameters<typeof runDay>[3]) => runDay(w, day, (step) => {
       if (step.kind === 'review') {
         // 제외한 예문은 다시 나오지 않는다(새 자료가 자리를 옮겨도). 더러 예문을 제외한다
         const k = sentenceId(step.screen.sentence.ref);
@@ -1088,7 +1091,27 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): Record<s
         });
         return { before: before as never, e: { type: 'read', activeMs: r.words * 450 }, secs: r.words * 0.5 };
       },
+      ...more,
     });
+    if (!parts || pr() < 0.25) go({});
+    else {
+      // 부분 몇을 아무 순서로, 더러 그 뒤에 [오늘 시작]. 같은 부분을 두 번 열기도 한다
+      const all: PartId[] = ['review', 'words:en', 'words:zh-TW', `text:${ZH}`, `text:${EN}`, 'review'];
+      const order = all.map((x) => [pr(), x] as const).sort((a, b) => a[0] - b[0]).map((x) => x[1]).slice(0, 1 + Math.floor(pr() * all.length));
+      let running: DayState | null = null;
+      let t = 0;
+      for (const part of order) {
+        const before = structuredClone(w.s.days.find((r) => r.day === day));
+        const d0 = startPart(w.s, running, part, at(day, t));
+        if (!d0) continue;
+        running = go({ start: () => d0, from: t, ...(t ? { afterStart: undefined } : {}) }).d;
+        partRuns++;
+        t += 4000;
+        const now = w.s.days.find((r) => r.day === day)!;
+        if (before) assert.ok(now.reviewed >= before.reviewed && now.newCards >= before.newCards && now.secs.review >= before.secs.review && now.secs.text >= before.secs.text && (now.checked ?? 0) >= (before.checked ?? 0) && (before.parts ?? []).every((x) => now.parts?.includes(x)), `${i + 1}일째: ${part}가 하루 기록을 줄임`);
+      }
+      if (pr() < 0.5) go({ from: t, afterStart: undefined });
+    }
     for (const [id, was] of doneTexts) {
       const now = w.s.progress.find((pr) => pr.packId === id);
       if (!now) continue;
@@ -1140,9 +1163,15 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): Record<s
     assert.deepEqual(gone, [], `${i + 1}일째: 선택한 말이 흔적 없이 사라짐`);
   }
   assert.ok(reviewed.size > 20, `복습한 카드 ${reviewed.size}`);
+  if (parts) assert.ok(partRuns > days, `부분으로 연 수 ${partRuns}`);
   if (process.env.SIM_SHOW) console.log(seed, seen, 'excluded', excluded.size, 'fixes', fixRows(w.s).length);
   return { ...seen, excluded: excluded.size };
 }
+
+test('모의 실행: 부분을 무작위로 골라 60일. 같은 불변식이 선다(복습한 카드, 선택한 말, 하루 기록이 줄지 않음)', () => {
+  libraryRun(7, 60, 20, true);
+  libraryRun(8, 30, 10, true);
+});
 
 test('모의 실행: 자료실과 덱의 말이 든 글을 40일, 고치기와 새 자료 받기를 끼워서. 복습한 카드는 사라지지 않고, 선택한 말은 카드이거나 빠진 것으로 남고, 고친 값이 보이고, 제외한 예문은 다시 나오지 않고, 글은 항목을 들지 않는다', () => {
   const runs = [libraryRun(1, 40, 20), libraryRun(2, 40, 10), libraryRun(3, 30, 30)];

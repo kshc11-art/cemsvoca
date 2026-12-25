@@ -235,8 +235,8 @@ export type Select = { lang: Lang; group?: Group[]; quick?: Quick; filter?: Filt
 export type HomeRow = { count: number; done: number; minutes: number } & (
   /** state: none 오늘 할 것이 없다, open 아직, begun 하다 만 것, done 오늘 마침 */
   | { part: 'review'; id: 'review'; state: PartState; /** 가장 오래 밀린 날수(0이면 밀린 것 없음) */ overdueDays: number; /** 기한인 것 가운데 말하기 */ speak: number; /** 카드가 되기를 기다리는 후보 */ waiting: number }
-  /** count는 오늘의 몫. groups: 구분마다 남은 수와 오늘 확인한 수. blocked: 기다리는 후보가 한도에 닿아 멈춤('복습 n개가 먼저'의 n) */
-  | { part: 'words'; id: `words:${Lang}`; state: PartState; lang: Lang; deck: { id: string; name: string } | null; groups: { group: Group; left: number; today: number }[]; blocked?: number }
+  /** count는 오늘의 몫. groups: 구분마다 남은 수(left), 오늘 확인한 수(today), 배운 수(learned: 만난 것)와 모두(total). blocked: 기다리는 후보가 한도에 닿아 멈춤('복습 n개가 먼저'의 n) */
+  | { part: 'words'; id: `words:${Lang}`; state: PartState; lang: Lang; deck: { id: string; name: string } | null; groups: { group: Group; left: number; today: number; learned: number; total: number }[]; blocked?: number }
   /** pack: 오늘 할 대화나 글과 그 단계(이어 하는 것이면 begun). again: 다시 듣기나 다시 읽기뿐인 날 */
   | { part: 'text'; id: `text:${string}`; state: PartState; course: string; lang: Lang; pack: { id: string; title: string; step: PackStep | null; again: boolean } | null }
   /** 연습: 만난 단어의 수와 빠른 선택마다의 수(언어마다). 하루가 열려 있어도 시작한다 */
@@ -259,9 +259,10 @@ export type PartsEngine = {
   /**
    * 부분 하나를 시작하거나 이어 한다. 오늘의 하루가 없으면 그 부분만의 하루를 열고, 있으면 그 하루를 그 부분으로 옮긴다(하던 부분은 그 자리에 선다).
    * 하루는 학습일에 하나다: 돌려준 것을 저장하고 화면은 지금처럼 stepOf로 읽는다. 시작할 것이 없으면 null.
+   * o.group: 새 단어를 그 구분에서만 낸다('구동사 3개 시작').
    * [오늘 시작]은 startDay 그대로이고, 열려 있는 하루가 있으면 `{ type: 'all' }` 사건으로 남은 부분을 차례로 잇는다
    */
-  startPart(s: Snapshot, running: DayState | null, part: PartId, c: Clock): DayState | null;
+  startPart(s: Snapshot, running: DayState | null, part: PartId, c: Clock, o?: { group?: Group }): DayState | null;
   /** [다른 것 하기]에 보일 부분: 오늘 아직 마치지 않았고 지금 서 있지 않은 것. 사건 `{ type: 'switch', to }`로 옮기고 `{ type: 'leave' }`로 홈에 간다 */
   othersOf(d: DayState): PartId[];
   /** 그 단어의 구분 */
