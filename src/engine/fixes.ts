@@ -255,7 +255,7 @@ export function fixItem(s: Snapshot, itemId: string, patch: FixPatch, c: Clock, 
 }
 
 /** 문장의 글·번역·읽기를 고친다. 예문은 variants, 대화의 줄은 그 묶음에 쓴다 */
-export function fixLine(s: Snapshot, sentenceRef: string, patch: LinePatch, c: Clock): Changes {
+export function fixLine(s: Snapshot, sentenceRef: string, patch: LinePatch, c: Clock, entry?: LibEntry): Changes {
   const ch = emptyChanges();
   const old: Flag = s.flags.find((f) => f.sentenceRef === sentenceRef) ?? { sentenceRef, at: c.ms, kind: 'fix', resolved: true };
   // of: 자료가 말하는 그 문장(자료실의 예문만). 글을 고친 뒤에도 처음의 글이다
@@ -281,6 +281,16 @@ export function fixLine(s: Snapshot, sentenceRef: string, patch: LinePatch, c: C
     if (next === variant && same(fix, old.fix)) return ch;
     if (next !== variant) ch.variants = [next];
     done(fix, sentenceId(sentenceRef).kind === 'example' ? old.fix?.text?.old ?? variant.text : undefined);
+    return ch;
+  }
+  // 아직 올라오지 않은 행의 예문(낱말 확인, 검색 결과): 고침만 적는다. 항목과 예문은 만들지 않는다(덱이 만난 말로 세지 않게)
+  const k = sentenceId(sentenceRef);
+  const x = entry && k.kind === 'example' && k.item === entry.id && /^\d+$/.test(k.n) ? entry.ex[Number(k.n) - 1] : undefined;
+  if (entry && x) {
+    const text = put(old.fix?.text, x.text, patch.text?.trim() || undefined, c.ms);
+    if ((text.value !== x.text && !placeOf(entry, text.value)) || (patch.read && (!x.read || patch.read.length !== x.read.length))) return ch;
+    const fix = bare<LineFix>({ text: text.fix, ko: put(old.fix?.ko, x.ko ?? '', patch.ko?.trim(), c.ms).fix, read: put(old.fix?.read, joined(x.read), patch.read ? joined(patch.read) : undefined, c.ms).fix });
+    if (!same(fix, old.fix)) done(fix, old.fix?.text?.old ?? x.text);
     return ch;
   }
   const pack = s.packs.find((p) => dialogue(p) && sentenceRef.startsWith(`${p.id}/`));
@@ -312,9 +322,16 @@ export function unfix(s: Snapshot, target: { itemId: string; field: keyof Fix } 
     }
     return ch;
   }
-  const f = s.flags.find((x) => x.sentenceRef === target.sentenceRef)?.fix?.[target.field];
-  if (!f) return emptyChanges();
-  return fixLine(s, target.sentenceRef, target.field === 'read' ? { read: parts(f.old) } : { [target.field]: f.old }, c);
+  const flag = s.flags.find((x) => x.sentenceRef === target.sentenceRef);
+  const f = flag?.fix?.[target.field];
+  if (!flag || !f) return emptyChanges();
+  const ch = fixLine(s, target.sentenceRef, target.field === 'read' ? { read: parts(f.old) } : { [target.field]: f.old }, c);
+  // 저장된 문장이 없는 고침(아직 올라오지 않은 행의 예문): 표시에서만 지운다
+  if (!ch.flags.length) {
+    const { [target.field]: _x, ...rest } = flag.fix!;
+    ch.flags.push({ ...withFix(flag, bare<LineFix>(rest)), at: c.ms });
+  }
+  return ch;
 }
 
 /**
