@@ -17,6 +17,14 @@ test('단계마다 닫았다 다시 열어도 그 단계에서 이어지고 기�
   for (let i = 0; i < 40; i++) {
     const at = await where(page);
     if (at === 'done') break;
+    // 끝의 성조에서는 하루를 이미 마쳤다: 닫으면 이어 할 것이 없다
+    if (at === 'tones') {
+      page = await reopen(phone, page);
+      await page.locator('.home-date').waitFor();
+      assert.equal(await page.getByRole('button', { name: '이어 하기', exact: true }).count(), 0);
+      assert.equal((await rowsIn(page, 'days')).at(-1).done, true);
+      break;
+    }
     // 종류가 바뀔 때마다 한 번씩 닫는다. 답을 연 화면은 앞면으로 돌아온다.
     if (stops.at(-1) !== at && at !== 'judge') {
       const count = await page.locator('.count').first().textContent().catch(() => null);

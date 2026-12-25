@@ -1,9 +1,10 @@
 // 채점하는 연습: 성조, 문장 순서, 빈칸, 대화를 한 날의 끝의 성조. 맞히면 저절로 넘어가고 틀리면 멈춘다. 단어와 문장은 이 시험을 위해 지은 것이다.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { dump } from '../store/device.ts';
 import { audit, copyFaults } from './lib/audit.mjs';
 import { LIMIT, reopen, use } from './lib/day.mjs';
-import { overflowX, rowsIn, setTextSize } from './lib/harness.mjs';
+import { overflowX, rowsIn, setTextSize, setTime } from './lib/harness.mjs';
 import { finishDay, firstRun, press, settled } from './lib/learner.mjs';
 import { begin, chinese, english } from './lib/library.mjs';
 import { notebook, sheet, sheetGone } from './lib/notebook.mjs';
@@ -37,6 +38,68 @@ async function learned(phone) {
   await notebook(page);
   return page;
 }
+
+for (const [name, options, size] of [['', {}, null], ['어두운 화면과 가장 큰 글자에서 ', { colorScheme: 'dark' }, 53]]) test(`${name}마친 대화와 글을 다시 연다: 몇 번이든 듣고 줄마다 따라 말하고 문장을 듣는다. 저장된 것은 하나도 바뀌지 않는다`, { timeout: 90_000 }, async () => {
+  const phone = await kit.phone(options);
+  if (size) await setTextSize(phone, size);
+  const shoot = async (at) => { assert.equal(await overflowX(page), 0, at); if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${size ? '큰 글자' : '밝은 화면'}-${at}.png` }); };
+  const page = await phone.open();
+  await begin(page, english());
+  await addText(page, ARTICLE);
+  await press(page, '오늘 시작');
+  await finishDay(page);
+  await press(page, '닫기');
+  await settled(page);
+  await setTime(phone, '2026-12-25T09:00');
+  await page.reload();
+  await settled(page);
+  await onlyReading(page);
+  await press(page, '오늘 시작');
+  await readTo(page, 'done');
+  await press(page, '닫기');
+  await settled(page);
+  await notebook(page);
+  await page.waitForTimeout(100);
+  const before = await page.evaluate(dump);
+  await shoot('표현장의 줄');
+  await page.getByRole('button', { name: /^마친 대화와 글/ }).tap();
+  await settled(page);
+  const rows = page.locator('.nb-row');
+  assert.equal(await rows.count(), 2);
+  assert.match(await rows.first().innerText(), new RegExp(`${ARTICLE.title}[\\s\\S]*오늘[\\s\\S]*영어 글`));
+  assert.match(await rows.last().innerText(), /12\.24\.[\s\S]*중국어 대화/);
+  await audit(page, '마친 대화와 글');
+  await shoot('마친 대화와 글');
+  // 글: 누른 문장의 소리와 전체
+  await rows.first().locator('button').tap();
+  await settled(page);
+  await audit(page, '소리 내어 읽기');
+  await shoot('소리 내어 읽기');
+  await page.locator('.say').nth(1).tap();
+  const second = await page.locator('.say').nth(1).textContent();
+  await page.waitForFunction((t) => window.__said.at(-1) === t, second);
+  const from = (await said(page)).length;
+  await press(page, '전체 듣기');
+  await page.waitForFunction((n) => window.__said.length > n + 2, from);
+  await press(page, '목록으로');
+  await settled(page);
+  // 대화: 글 없이 듣기는 몇 번이든, 그다음 줄마다
+  await rows.last().locator('button').tap();
+  await settled(page);
+  assert.equal(await page.locator('.frame-main [lang|="zh"]:visible').filter({ hasText: /[\u4e00-\u9fff]{4}/ }).count(), 0, '글이 보이지 않는다');
+  for (let i = 0; i < 4; i++) { await page.getByRole('button', { name: /^(다시 )?듣기$/ }).tap(); await page.getByRole('button', { name: '다시 듣기', exact: true }).waitFor(); }
+  await shoot('다시 듣기');
+  await press(page, '줄마다 따라 말하기');
+  await settled(page);
+  await audit(page, '따라 말하기');
+  while (await page.getByRole('button', { name: '다음 줄' }).count()) { await press(page, '다음 줄'); await settled(page); }
+  await page.locator('.foot-pair').getByRole('button', { name: '목록으로' }).tap();
+  await settled(page);
+  assert.equal(await rows.count(), 2);
+  await press(page, '표현장으로');
+  await settled(page);
+  assert.deepEqual((await page.evaluate(dump)).stores, before.stores);
+});
 
 /** 네 음절이고 소리 나는 성조가 적힌 것과 다른 단어를 넣는다 */
 const four = (list) => list.map((e) => (e.lemma === '散步' ? { ...e, id: 'zh:一模一樣:w1', key: '一模一樣', lemma: '一模一樣', read: 'yīmúyīyàng', ko: '아주 똑같다', ex: [{ text: '這兩把傘一模一樣。', ko: '이 두 우산은 아주 똑같다.' }] } : e));

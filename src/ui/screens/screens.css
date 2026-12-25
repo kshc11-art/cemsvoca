@@ -253,6 +253,11 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .chunk-wait > span { color: transparent; background: var(--color-track); border-radius: 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; -webkit-user-select: none; user-select: none; }
 .chunk-wait .mark { text-decoration: none; }
 
+/* 다 읽은 글: 누른 문장의 소리 */
+.aloud > p + p { margin-block-start: 14px; }
+.say { display: block; inline-size: calc(100% + 16px); min-block-size: 44px; margin-inline: -8px; padding: 6px 8px; border-radius: 10px; text-align: start; font: inherit; line-height: 1.55; }
+.say[data-on] { background: var(--color-accent-muted); }
+
 .add-text { display: grid; gap: 12px; padding-block: 8px; }
 .add-says { display: flex; justify-content: space-between; align-items: center; min-block-size: 44px; }
 .add-says [data-trouble] { color: var(--color-text-error); }

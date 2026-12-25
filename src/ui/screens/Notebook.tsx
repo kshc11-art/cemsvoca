@@ -6,12 +6,13 @@ import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { useAnnounce } from '@astryxdesign/core/hooks';
 import type { DictEntry, Filter, LibEntry, Row, WordHit, WordLine } from '../../engine/index.ts';
-import { askLater, findWords, libKey, notebook, parseWords, peekItem, restoreLost, resumeItem, takeWord, unknownWords } from '../../engine/index.ts';
+import { askLater, findWords, finished, libKey, notebook, parseWords, peekItem, restoreLost, resumeItem, takeWord, unknownWords } from '../../engine/index.ts';
 import { isDrill, isUnderway, todayIn, useApp, useAppState } from '../app.ts';
-import { itemLang, langTag, titleTag, whenOf } from '../format.ts';
+import { itemLang, langTag, num, titleTag, whenOf } from '../format.ts';
 import { chipsOf, isPlain, sameFilter, tidy, type Sort } from '../filters.ts';
 import { Icon } from '../icons.tsx';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
+import { Leader } from '../parts/Leader.tsx';
 import { Put } from '../parts/Put.tsx';
 import { FilterSheet } from '../sheets/FilterSheet.tsx';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
@@ -19,6 +20,7 @@ import { PracticeSheet } from '../sheets/PracticeSheet.tsx';
 import { WordSheet } from '../sheets/WordSheet.tsx';
 import { addedWhen, keepWordDraft, takeEntry, wordDraft } from '../words.ts';
 import { Waiting } from './AddWords.tsx';
+import { Again } from './Again.tsx';
 
 const HELD: Filter = { status: ['held'] };
 const LOST: Filter = { lost: true };
@@ -46,6 +48,8 @@ export function Notebook() {
   const hit = useWord(line);
   const [writing, setWriting] = useState<WordLine | null>(null);
   const waiting = useMemo(() => unknownWords(snapshot), [snapshot]);
+  const past = useMemo(() => finished(snapshot).length, [snapshot]);
+  const [isAgain, setAgain] = useState(false);
   const langs = useMemo(() => new Map(snapshot.packs.flatMap((p) => p.items.map((it) => [it.id, p.lang] as const))), [snapshot.packs]);
   /** 찾은 자리에서 방금 넣은 것은 그 줄에 그대로 두고 위의 목록에는 올리지 않는다: 누른 줄이 손가락 아래에서 움직이지 않게 */
   const senses = useMemo(() => hit?.choices.flatMap((c, choice) => (c.from === 'dict' ? [{ id: c.newId, ko: c.ko, lemma: c.lemma, choice }] : [])) ?? [], [hit]);
@@ -121,6 +125,8 @@ export function Notebook() {
     </div>
   );
 
+  if (isAgain) return <Again onClose={() => setAgain(false)} />;
+
   const foot = counts.all === 0 ? null
     : isGoing ? <Button label="오늘 학습 이어 하기" size="lg" variant="primary" width="100%" onClick={() => app.openDay()} />
       : practice ? <Button label={`연습 이어 하기 ${practice.at + 1} / ${isDrill(practice) ? practice.drills.length : practice.limit}`} size="lg" variant="primary" width="100%" onClick={() => app.openPractice()} />
@@ -151,6 +157,7 @@ export function Notebook() {
             </div>
           )}
         </div>
+        {!typed && past > 0 && <Leader label="마친 대화와 글" value={num(past)} onPress={() => setAgain(true)} />}
         {!typed && <Waiting lines={waiting} onOpen={() => { keepWordDraft({ ...wordDraft(), step: 'unknown' }); app.show('words'); }} />}
         {isNone ? (
           <div className="empty">

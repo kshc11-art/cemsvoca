@@ -27,7 +27,7 @@ test('약함으로 걸러 연습하고 표현장으로 돌아온다', LIMIT, asy
   const n = await numberIn(quick(page, '약함'));
   assert.equal(await rows(page).count(), n);
   await page.getByRole('button', { name: `연습 ${n}` }).tap();
-  assert.match(await sheet(page).textContent(), new RegExp(`약함.*표현 ${n}개`));
+  assert.match(await sheet(page).textContent(), new RegExp(`약함.*뜻 떠올리기.*?${n}성조`));
   await sheet(page).getByRole('button', { name: '시작' }).tap();
   await practise(page);
   await press(page, '닫기');
