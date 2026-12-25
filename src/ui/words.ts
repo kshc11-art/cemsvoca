@@ -20,7 +20,8 @@ export const isHeld = (c: WordChoice): boolean => c.from === 'mine' && c.card;
  */
 export function clearChoice(hit: WordHit): number | null {
   const { choices } = hit;
-  if (isIn(hit)) return null;
+  // 가르고도 병음이나 괄호가 남은 줄은 저절로 켜지 않고 확인하게 둔다
+  if (isIn(hit) || hit.line.doubt) return null;
   const at = (is: (c: WordChoice) => boolean) => choices.flatMap((c, i) => (is(c) ? [i] : []));
   const typed = choices.find((c) => c.from === 'typed');
   if (typed) return at((c) => c.from === 'mine' && isSame(typed.ko, c.item.ko))[0] ?? at((c) => c.from === 'library' && c.usable && isSame(typed.ko, c.entry.ko))[0] ?? choices.indexOf(typed);
@@ -42,7 +43,7 @@ function isIn({ choices }: WordHit): boolean {
 export type WordGroup = 'choose' | 'ready' | 'have' | 'unknown';
 export function groupOf(hit: WordHit): WordGroup {
   if (isIn(hit)) return 'have';
-  if (!hit.choices.length) return 'unknown';
+  if (!hit.choices.length) return hit.line.doubt ? 'choose' : 'unknown';
   return clearChoice(hit) === null ? 'choose' : 'ready';
 }
 export function groupsIn(hits: WordHit[]): Record<WordGroup, WordHit[]> {
@@ -115,10 +116,10 @@ export function addedIn(before: Held, after: Held): Added {
   return { ready: fresh.length - bare, bare, woken: woken.size, read: after.items.filter((it) => it.read && mute.has(it.id) && !woken.has(it.id)).length };
 }
 
-/** 남은 줄을 다시 적을 글로. 한 줄에 여럿이 적혀 있던 단어는 저마다 한 줄이 된다 */
-export function textOf(lines: WordLine[], all: WordLine[]): string {
+/** 남은 줄을 다시 적을 글로. rest: 읽지 못한 줄은 적은 그대로 뒤에 붙는다. 한 줄에 여럿이 적혀 있던 단어는 저마다 한 줄이 된다 */
+export function textOf(lines: WordLine[], all: WordLine[], rest: string[] = []): string {
   const shared = (raw: string) => all.filter((l) => l.raw === raw).length > 1;
-  return lines.map((l) => (l.raw !== undefined && !shared(l.raw) ? l.raw : l.ko ? `${l.word}: ${l.ko}` : l.word)).join('\n');
+  return [...lines.map((l) => (l.raw !== undefined && !shared(l.raw) ? l.raw : l.ko ? `${l.word}: ${l.ko}` : l.word)), ...rest].join('\n');
 }
 
 // ── 적던 글: 이 기기에만, 다 넣을 때까지 ──

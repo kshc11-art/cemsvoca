@@ -156,6 +156,8 @@ test('로마자를 고치면 성조는 남고, 병음이 아니면 저장하지 
   assert.equal((await readings(page))[0], 'nǐn hǎo', '성조는 앞의 것 그대로다');
   await press(page, '줄 뜻');
   await page.getByText('어서 오세요. 무엇을 드릴까요?').waitFor();
+  const gap = await page.locator('.turn-ko').filter({ has: page.locator('.ko') }).first().evaluate((el) => { const range = document.createRange(); range.selectNodeContents(el.querySelector('.ko')); const [a, b] = [range.getBoundingClientRect(), el.querySelector('button').getBoundingClientRect()]; return b.top >= a.bottom ? 99 : b.left - a.right; });
+  assert.ok(gap >= 8, `번역과 [고치기]가 붙지 않는다: ${gap}`);
 });
 
 test('한 글자의 읽기를 문장에서 고치면 그 문장만 바뀐다. 단어의 읽기는 켠 때만, 그 줄에 걸린 것만 바뀐다', LIMIT, async () => {

@@ -1,6 +1,7 @@
 // 채점하는 연습(0.8.0): 성조, 문장 순서, 빈칸. 맞히면 저절로 다음 문제로 가고 틀렸을 때만 멈춘다. 잘못 누른 답은 다음 답을 하기 전까지 거둘 수 있다.
 // 대화를 한 날의 끝의 성조 셋도 같은 화면이다.
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { useAnnounce } from '@astryxdesign/core/hooks';
@@ -267,8 +268,8 @@ function ClozeDrill({ drill, kept, done, auto, top, acts, give }: Shared & { dri
   useAuto(isRight, 'sound', () => { auto(); setText(''); });
   const answer = (said: string) => { give({ kind: 'cloze', text: said }); sound.play(DRILL_SOUND, drill.right[0]!, 'en'); };
   const onSubmit = (e: FormEvent) => { e.preventDefault(); if (text.trim() && !done) answer(text); };
-  // 아이폰은 누른 순간에만 자판을 연다
-  const onNext = () => { done?.next(); setText(''); box.current?.focus(); };
+  // 아이폰은 누른 순간에만 자판을 연다. 칸은 틀린 답을 보는 동안 숨어 있으므로 다음 문제를 그린 뒤에 초점을 준다
+  const onNext = () => { flushSync(() => { done?.next(); setText(''); }); box.current?.focus(); };
   const words = drill.right[0]!.split(/\s+/).length;
   const mine = done?.answer.kind === 'cloze' ? done.answer.text.trim() : '';
   useEffect(() => { document.querySelector('.frame-main')?.scrollTo(0, 0); }, [drill.ref]);
@@ -309,7 +310,7 @@ export function Drills({ onMore }: { /** 같은 종류로 한 번 더. 만들 �
       step="drill-done" tone="scene" className="frame-receipt"
       foot={<div className="foot-stack"><Button label="닫기" size="lg" variant="on-scene" width="100%" onClick={app.closePractice} />{onMore && <Button label="한 번 더" size="md" variant="on-scene-quiet" width="100%" onClick={onMore} />}</div>}
     >
-      <Receipt title={<Title>연습 완료</Title>} when={`${dateText(day)} ${Math.max(1, Math.round((lastMs - logBase) / 60_000))}분`}>
+      <Receipt title={<Title>연습 완료</Title>} when={`${dateText(day)} ${Math.max(1, Math.round((practice.secs ?? (lastMs - logBase) / 1000) / 60))}분`}>
         <Cut />
         <dl className="entries"><Entry name={kind === 'order' ? '원래 문장과 같은 것' : `맞힌 ${KIND[kind]}`} value={`${right} / ${at}`} /></dl>
         {missed.length > 0 && kind !== 'order' && (

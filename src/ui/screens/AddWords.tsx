@@ -6,7 +6,7 @@ import { Spinner } from '@astryxdesign/core/Spinner';
 import { Switch } from '@astryxdesign/core/Switch';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import type { Answer, Changes, Clock, DictEntry, LibEntry, MainlandReads, Row, Snapshot, WordChoice, WordHit, WordLine } from '../../engine/index.ts';
-import { askFor, askLater, findWords, mainlandReads, notebook, parseWords, readAnswer, takeAnswers, takeWords, unknownWords, WORDS_IN } from '../../engine/index.ts';
+import { askFor, askLater, findWords, mainlandReads, notebook, parseWords, readAnswer, skippedWords, takeAnswers, takeWords, unknownWords } from '../../engine/index.ts';
 import { clock, todayIn, useApp, useAppState } from '../app.ts';
 import { applyChanges } from '../changes.ts';
 import { langTag, num, whenOf } from '../format.ts';
@@ -70,9 +70,9 @@ export function AddWords({ at }: { at: 'write' | 'ask' }) {
 function Write({ draft, waiting, go, onClose }: { draft: WordDraft; waiting: WordLine[]; go: Go; onClose: () => void }) {
   const text = useDeferredValue(draft.text);
   const lines = useMemo(() => parseWords(text), [text]);
-  const isLong = lines.length >= WORDS_IN.lines && text.split('\n').filter((x) => x.trim()).length > WORDS_IN.lines;
+  const skipped = useMemo(() => skippedWords(text).length, [text]);
   const zh = lines.filter((l) => l.lang !== 'en').length;
-  const says = [lines.length - zh > 0 && `영어 ${lines.length - zh}`, zh > 0 && `중국어 ${zh}`, isLong && `앞의 ${WORDS_IN.lines}줄만`].filter(Boolean).join(' · ');
+  const says = [lines.length - zh > 0 && `영어 ${lines.length - zh}`, zh > 0 && `중국어 ${zh}`, skipped > 0 && `못 읽은 줄 ${skipped}`].filter(Boolean).join(' · ');
   return (
     <Frame
       step="words" className="frame-add" top={<TopBar leave={{ label: '표현장으로', icon: 'back', onPress: onClose }}><Title className="step-title">단어 넣기</Title></TopBar>}
@@ -127,21 +127,23 @@ function Found({ draft, isBusy, go, onPut }: { draft: WordDraft; isBusy: boolean
   const [item, setItem] = useState<string | null>(null);
   const { snapshot, now } = useAppState();
   const rows = useMemo(() => new Map(notebook(snapshot, [], {}, 'recent', now).rows.map((r) => [r.item.id, r])), [snapshot, now]);
-  const { choose, ready, have, unknown } = useMemo(() => groupsIn(hits ?? []), [hits]);
+  const { choose: ask, ready, have, unknown } = useMemo(() => groupsIn(hits ?? []), [hits]);
+  const [choose, odd] = [ask.filter((h) => !h.line.doubt), ask.filter((h) => h.line.doubt)];
+  const skipped = useMemo(() => skippedWords(draft.text), [draft.text]);
   /** 사전을 읽지 못한 때의 영어 단어는 모르는 단어가 아니다 */
   const blind = noDict ? unknown.filter((h) => h.line.lang === 'en') : [];
   const lost = unknown.filter((h) => !blind.includes(h));
   const n = countPicks(hits ?? [], draft.picks);
   const toggle = (hit: WordHit, i: number) => go({ picks: togglePick(hit, draft.picks, i) });
   const take = () => {
-    const picks = [...choose, ...ready].flatMap((hit) => picksOf(hit, draft.picks).map((choice) => ({ hit, choice })));
-    // 뜻을 정하지 않은 것과 사전 없이 찾지 못한 것은 남겨 둔다
-    const left = [...choose.filter((h) => draft.picks[h.line.word] === undefined), ...blind].map((h) => h.line);
+    const picks = [...ask, ...ready].flatMap((hit) => picksOf(hit, draft.picks).map((choice) => ({ hit, choice })));
+    // 뜻을 정하지 않은 것, 사전 없이 찾지 못한 것, 읽지 못한 줄은 남겨 둔다
+    const left = [...ask.filter((h) => draft.picks[h.line.word] === undefined), ...blind].map((h) => h.line);
     onPut(n, (s, c) => {
       const ask = askLater(s, lost.map((h) => h.line), true);
       const ch = takeWords(applyChanges(s, ask), picks, c);
       return { ...ch, settings: ch.settings ?? ask.settings };
-    }, { step: 'write', text: textOf(left, lines), picks: {} });
+    }, { step: 'write', text: textOf(left, lines, skipped.map((x) => x.raw)), picks: {} });
   };
   const label = n ? `${n}개 넣기` : lost.length ? `모르는 단어 ${lost.length}개 모으기` : '넣기';
   return (
@@ -154,8 +156,10 @@ function Found({ draft, isBusy, go, onPut }: { draft: WordDraft; isBusy: boolean
           <>
             {choose.length > 0 && <Part title="뜻 선택" n={choose.length}>{choose.map((h) => <Choose key={h.line.word} hit={h} picks={draft.picks} onToggle={toggle} />)}</Part>}
             {ready.length > 0 && <Part title="넣을 것" n={ready.length}>{ready.map((h) => <Ready key={h.line.word} hit={h} picks={draft.picks} onToggle={toggle} />)}</Part>}
+            {odd.length > 0 && <Part title="줄 확인" n={odd.length} act={<Button label="줄 고치기" variant="secondary" size="sm" onClick={() => go({ step: 'write' })} />}>{odd.map((h) => <Odd key={h.line.word} hit={h} picks={draft.picks} onToggle={toggle} />)}</Part>}
             {lost.length > 0 && <Part title="모르는 단어" n={lost.length} note="모아서 AI에 묻기">{lost.map((h) => <Lost key={h.line.word} line={h.line} onWrite={setWriting} />)}</Part>}
             {blind.length > 0 && <Part title="사전 없이 못 찾음" n={blind.length} note="연결 후 다시 찾기" act={<Button label="다시 찾기" variant="secondary" size="sm" onClick={again} />}>{blind.map((h) => <Lost key={h.line.word} line={h.line} onWrite={setWriting} />)}</Part>}
+            {skipped.length > 0 && <Part title="못 읽은 줄" n={skipped.length}>{skipped.map(({ raw, why }) => <li key={raw} className="words-row got"><p className="got-raw" data-learn>{raw}</p><p className="note" data-trouble>{why}</p></li>)}</Part>}
             {have.length > 0 && <Part title="이미 있음" n={have.length}>{have.map((h) => <Have key={h.line.word} hit={h} rows={rows} onOpen={setItem} />)}</Part>}
           </>
         )}
@@ -177,7 +181,7 @@ function Part({ title, n, note, act, children }: { title: string; n: number; not
 
 const FROM: Record<WordChoice['from'], string> = { typed: '적은 뜻', mine: '내 것', library: '자료실', dict: '사전' };
 const koOf = (c: WordChoice): string => (c.from === 'library' ? c.entry.ko : c.from === 'mine' ? c.item.ko : c.ko);
-const readIn = (c: WordChoice | undefined): string => (c?.from === 'library' ? c.entry.read : c?.from === 'mine' ? c.item.read : undefined) ?? '';
+const readIn = (c: WordChoice | undefined, line: WordLine): string => (c?.from === 'library' ? c.entry.read : c?.from === 'mine' ? c.item.read : c?.from === 'typed' ? line.read : undefined) ?? '';
 
 /** 적은 꼴. 다른 꼴로 찾았으면 그것도 */
 function Word({ line, found, read }: { line: Pick<WordLine, 'lang' | 'word'>; found?: string | null; read?: string }) {
@@ -191,7 +195,7 @@ type RowProps = { hit: WordHit; picks: Picks; onToggle: (hit: WordHit, i: number
 function Choose({ hit, picks, onToggle }: RowProps) {
   const on = picksOf(hit, picks);
   const { found, groups } = formsOf(hit);
-  const reads = new Set(hit.choices.map(readIn).filter(Boolean));
+  const reads = new Set(hit.choices.map((c) => readIn(c, hit.line)).filter(Boolean));
   return (
     <li className="words-row">
       <p className="words-head"><Word line={hit.line} found={found} read={reads.size === 1 ? [...reads][0] : undefined} /><span className="nb-from">{[...new Set(hit.choices.map((c) => FROM[c.from]))].join(' · ')}</span></p>
@@ -200,7 +204,7 @@ function Choose({ hit, picks, onToggle }: RowProps) {
           {(lemma || n > 0) && <span className="sense-form" lang={langTag(hit.line.lang)} data-learn>{lemma ?? hit.line.word}</span>}
           {at.map((i) => (
             isHeld(hit.choices[i]!) ? <span key={i} className="sense-held" data-learn>{koOf(hit.choices[i]!)} <span className="nb-from">· 복습 중</span></span> : <button key={i} type="button" className="sense-pick" aria-pressed={on.includes(i)} onClick={() => onToggle(hit, i)} data-learn>
-              {reads.size > 1 && readIn(hit.choices[i]) && <span className="nb-read">{readIn(hit.choices[i])} </span>}{koOf(hit.choices[i]!)}
+              {reads.size > 1 && readIn(hit.choices[i], hit.line) && <span className="nb-read">{readIn(hit.choices[i], hit.line)} </span>}{koOf(hit.choices[i]!)}
             </button>
           ))}
         </div>
@@ -220,7 +224,7 @@ function Ready({ hit, picks, onToggle }: RowProps) {
     <li className="nb-row">
       <button type="button" className="ready" aria-pressed={on.length > 0} onClick={() => onToggle(hit, on[0] ?? first)}>
         <span className="tick" aria-hidden="true">{on.length > 0 && <Icon name="check" size={18} />}</span>
-        <Word line={hit.line} found={formsOf(hit).found} read={readIn(c)} />
+        <Word line={hit.line} found={formsOf(hit).found} read={readIn(c, hit.line)} />
         <span className="nb-ko"><span data-learn>{koOf(c)}</span> <span className="nb-from">· {FROM[c.from]}</span></span>
       </button>
       {hit.choices.length > 1 && <Button label={`${hit.line.word} 다른 뜻 ${hit.choices.length - 1}`} variant="ghost" size="sm" onClick={() => setWide(true)}>{`다른 뜻 ${hit.choices.length - 1}`}</Button>}
@@ -228,6 +232,10 @@ function Ready({ hit, picks, onToggle }: RowProps) {
   );
 }
 
+/** 가르고도 병음이나 괄호가 남은 줄: 적은 그대로와, 읽은 대로 넣을 때의 단어와 뜻 */
+function Odd({ hit, picks, onToggle }: RowProps) {
+  return <><li className="words-row got"><p className="got-raw" data-learn>{hit.line.raw}</p></li>{hit.choices.length > 0 && <Choose hit={hit} picks={picks} onToggle={onToggle} />}</>;
+}
 function Lost({ line, onWrite }: { line: WordLine; onWrite: (line: WordLine) => void }) {
   return <li className="words-row words-lost"><Word line={line} /><Button label={`${line.word} 뜻 적기`} variant="secondary" size="sm" onClick={() => onWrite(line)}>뜻 적기</Button></li>;
 }
@@ -259,7 +267,7 @@ function AddedScreen({ n, ready, bare, woken, read, left, waiting, go, onClose }
       {woken + read > 0 && <p className="note">{[ready + bare > 0 && `새 단어 ${ready + bare}개`, woken > 0 && `문장을 더한 단어 ${woken}개`, read > 0 && `읽기를 더한 단어 ${read}개`].filter(Boolean).join(' · ')}</p>}
       {ready + bare + woken > 0 && <p className="note">{[ready + woken > 0 && `${ready + woken}개 내일부터 차례로 복습`, bare > 0 && `${bare}개 문장 기다림`].filter(Boolean).join(' · ')}</p>}
       <div className="added-more">
-        {left > 0 && <Leader label="뜻을 못 정한 단어" value={num(left)} onPress={() => go({ step: 'found' })} />}
+        {left > 0 && <Leader label="남은 단어" value={num(left)} onPress={() => go({ step: 'found' })} />}
         <Waiting lines={waiting} onOpen={() => go({ step: 'unknown' })} />
       </div>
     </Frame>

@@ -8,6 +8,7 @@ import type { Card, Dir, Item, LibEntry, LogEntry, Sentence, Snapshot, Status, V
 import { addToReview, attrsOf, fixEntry, holdItem, idsOf, libKey, lineSentence, markItem, memoryOf, promote, removeSentence, resumeItem, returnDay, sentenceId, unflag } from '../../engine/index.ts';
 import { todayIn, useApp, useAppState } from '../app.ts';
 import { partsOf } from '../attrs.ts';
+import { isOut } from '../fix.ts';
 import { dateText, DIR, farText, itemLang, langName, langTag, posName, STATUS } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { keepSheet, sheetDraft } from '../memory.ts';
@@ -129,9 +130,9 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
   const held = cards.filter((c) => dirs.some((d) => d.dir === c.dir && d.status === 'held'));
   const hasActive = dirs.some((d) => d.status !== 'held' && d.status !== 'empty');
   const all = sentencesOf(snapshot, item.id, lang, variants);
-  const flagged = new Set(snapshot.flags.filter((f) => !f.resolved).map((f) => f.sentenceRef));
-  const sentences = memory?.sentences.length ? memory.sentences : all.filter((s) => !flagged.has(s.ref));
-  const excluded = all.filter((s) => flagged.has(s.ref));
+  const outs = new Set(all.flatMap((s) => (isOut(snapshot, s.ref) ? [s.ref] : [])));
+  const sentences = memory?.sentences.length ? memory.sentences : all.filter((s) => !outs.has(s.ref));
+  const excluded = all.filter((s) => outs.has(s.ref));
   const back = held.flatMap((c) => returnDay(c, today) ?? [])[0];
   const others = useOthers(item, lang, isOpen);
   const extras = extrasOf(item);

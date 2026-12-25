@@ -1,5 +1,5 @@
 // 고치기의 화면이 쓰는 셈: 한 화면에서 고친 것을 모아 한 번의 변경으로 만든다. 고치는 규칙과 적는 자리는 엔진(fixes.ts)이 정한다.
-import { fixItem, fixLine, packItems, promote } from '../engine/index.ts';
+import { fixItem, fixLine, packItems, promote, unflag } from '../engine/index.ts';
 import type { Changes, Clock, Item, Lang, LibEntry, Pack, Snapshot, Span, Variant } from '../engine/index.ts';
 import { applyChanges, mergeChanges, NO_CHANGES } from './changes.ts';
 import { itemLang } from './format.ts';
@@ -32,6 +32,9 @@ export function sentenceAt(s: Snapshot, ref: string, entry?: LibEntry): FixSente
   const line = pack?.lines.find((l) => `${pack.id}/${l.id}` === ref);
   return pack && line ? { ref, isLine: true, lang: pack.lang, text: line.text, ko: line.ko, seg: line.seg, read: line.read, spans: line.spans } : null;
 }
+
+/** 제외한 문장인지: 되돌릴 것이 있으면 그렇다. 지운 글에서 남긴 문장이 그 줄의 제외를 따르는 것까지 엔진이 정한다 */
+export const isOut = (s: Snapshot, ref: string): boolean => unflag(s, ref).flags.length > 0;
 
 /** 저장된 항목이거나, 아직 만나지 않은 행 */
 export const itemIn = (s: Snapshot, d: Pick<Draft, 'entry'>, id: string): Item | LibEntry | undefined => itemsOf(s).get(id) ?? (d.entry?.id === id ? d.entry : undefined);

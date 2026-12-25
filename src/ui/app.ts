@@ -142,6 +142,10 @@ export function createApp(store: Store) {
   let feedTurn = 0;
   /** 화면의 자료가 바뀐 횟수. 읽기를 기다리는 동안 바뀌었는지를 이것으로 안다 */
   let turn = 0;
+  /** 마지막에 부른 저장. 끝나면(실패해도) 풀린다 */
+  let lastSave: Promise<unknown> = Promise.resolve();
+  /** 덱의 다음 단어는 밀려 있는 저장이 끝난 뒤에 읽는다: 앞서 읽으면 방금 고친 뜻이 빠진 행이 온다 */
+  const feedOf = async (make: () => Snapshot, c: Clock) => { await lastSave; return feeder.load(make(), c); };
   const listeners = new Set<() => void>();
   const set = (part: Partial<AppState>) => {
     state = { ...state, ...part };
@@ -238,7 +242,7 @@ export function createApp(store: Store) {
     if (feedDay === today) return;
     feedDay = today;
     const mine = ++feedTurn;
-    await renew(() => feeder.load(state.snapshot, c).catch(() => null), (words) => { if (words) fillWords(words, c); }, () => mine === feedTurn);
+    await renew(() => feedOf(() => state.snapshot, c).catch(() => null), (words) => { if (words) fillWords(words, c); }, () => mine === feedTurn);
   }
   function fillWords(words: Partial<Feed>, c: Clock): void {
     feedDay = todayIn(state.snapshot, c);
@@ -251,7 +255,9 @@ export function createApp(store: Store) {
     turn++;
     if (changes !== NO_CHANGES) feedDay = null;
     set({ snapshot: applyChanges(state.snapshot, changes), recent: addLog(state.recent, changes), ...running });
-    return store.saveChanges(changes, running).then(() => { saved(); return true; }, (error) => { failed(error); return false; });
+    const saving = store.saveChanges(changes, running).then(() => { saved(); return true; }, (error) => { failed(error); return false; });
+    lastSave = saving;
+    return saving;
   }
 
   /** 덱과 글의 변경은 열려 있는 하루의 남은 일을 바꾼다. 남은 것이 없어지면 그날의 완료까지 함께 저장한다 */
@@ -442,7 +448,7 @@ export function createApp(store: Store) {
       await renew(async () => {
         const c = clock();
         const changes = make(state.snapshot, c);
-        return { c, changes, words: await feeder.load(applyChanges(state.snapshot, changes), c).catch(() => ({})) };
+        return { c, changes, words: await feedOf(() => applyChanges(state.snapshot, changes), c).catch(() => ({})) };
       }, ({ c, changes, words }) => {
         saving = commitToDay(changes);
         feedTurn++;

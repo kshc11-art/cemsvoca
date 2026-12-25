@@ -95,8 +95,8 @@ test('목록: 물을 것이 없는 줄은 켜져 있고, 뜻은 둘을 켤 수 �
   await page.getByText('2개 내일부터 차례로 복습 · 3개 문장 기다림').waitFor();
   const cards = await soon(async () => { const list = await cardsOf(page); assert.equal(list.length, 6); return list; });
   assert.deepEqual(['en:pace:d1|read|candidate', 'en:pace:d2|read|candidate'].filter((c) => !cards.includes(c)), []);
-  assert.deepEqual(await leaders(page), ['뜻을 못 정한 단어 1', '모르는 단어 AI에 묻기 2', '문장 없는 단어 대기 · AI에 묻기 3']);
-  await page.getByRole('button', { name: /^뜻을 못 정한 단어/ }).tap();
+  assert.deepEqual(await leaders(page), ['남은 단어 1', '모르는 단어 AI에 묻기 2', '문장 없는 단어 대기 · AI에 묻기 3']);
+  await page.getByRole('button', { name: /^남은 단어/ }).tap();
   await page.getByRole('group', { name: 'spell 뜻' }).waitFor();
   assert.equal(await page.locator('.words-part').count(), 1, '정하지 않은 줄만 남는다');
   await press(page, '단어 고치기');
@@ -348,25 +348,26 @@ test('시트에서 적던 것은 바깥을 누르거나 닫아도 남고, 넣으
   assert.equal(await topSheet(page).getByLabel('문장', { exact: true }).inputValue(), '', '넣은 것은 다시 나오지 않는다');
 });
 
-test('받은 답을 넣은 수는 단추의 수와 같다: 새 단어와 문장만 더한 단어를 나누어 적는다. 넣을 것이 없는 답은 세지 않는다', LIMIT, async () => {
+test('받은 답을 넣은 수는 단추의 수와 같다: 새 단어, 문장만 더한 단어, 읽기만 더한 단어를 나누어 적는다. 넣을 것이 없는 답은 세지 않는다', LIMIT, async () => {
   const phone = await kit.phone();
   const page = await open(phone);
-  await find(page, 'pace\nspell: 주문\nqvostik\n量販店\nmitten: 벙어리장갑');
+  await find(page, 'pace\nspell: 주문\n散步: 거닐다\nqvostik\n量販店\nmitten: 벙어리장갑');
   await page.getByRole('group', { name: 'pace 뜻' }).getByRole('button', { name: '보조' }).tap();
   await take(page);
-  await heading(page, '3개 넣음').waitFor();
+  await heading(page, '4개 넣음').waitFor();
   await page.getByRole('button', { name: /^모르는 단어/ }).tap();
   await settled(page);
   await press(page, '답 붙여 넣기');
   await settled(page);
-  await answerBox(page).fill('mitten | | 벙어리장갑 | The witch forgot. | 마녀는 잊었다.\npace | | 보조 | She kept pace with the dog. | 그녀는 개와 보조를 맞추었다.\nspell | | 주문 | The witch forgot the spell. | 마녀는 주문을 잊었다.\nqvostik | | 작은 꼬리 | The kite has a long blue qvostik. | 연에 꼬리가 있다.\n量販店 | liàngfàndiàn | 대형 마트 | 那家量販店十點半關門。 | 그 마트는 10시 반에 닫는다.');
-  await page.getByRole('button', { name: '4개 넣기' }).waitFor();
+  await answerBox(page).fill('mitten | | 벙어리장갑 | The witch forgot. | 마녀는 잊었다.\npace | | 보조 | She kept pace with the dog. | 그녀는 개와 보조를 맞추었다.\nspell | | 주문 | The witch forgot the spell. | 마녀는 주문을 잊었다.\n散步 | sànbù | 거닐다 | 我們去買傘。 | 우리는 우산을 사러 간다.\nqvostik | | 작은 꼬리 | The kite has a long blue qvostik. | 연에 꼬리가 있다.\n量販店 | liàngfàndiàn | 대형 마트 | 那家量販店十點半關門。 | 그 마트는 10시 반에 닫는다.');
+  await page.getByRole('button', { name: '5개 넣기' }).waitFor();
   assert.equal(await page.getByRole('switch', { name: 'mitten 넣기' }).count(), 0, '문장을 받지 못한 단어에는 넣을 것이 없다');
   await part(page, '못 넣는 줄').getByText('mitten').waitFor();
-  await page.getByRole('button', { name: '4개 넣기' }).tap();
-  await heading(page, '4개 넣음').waitFor();
-  assert.deepEqual(await page.locator('.frame-added .note').allInnerTexts(), ['새 단어 2개 · 문장을 더한 단어 2개', '4개 내일부터 차례로 복습']);
-  assert.deepEqual(await leaders(page), ['문장 없는 단어 대기 · AI에 묻기 1']);
+  await page.getByRole('switch', { name: '散步 넣기' }).waitFor();
+  await page.getByRole('button', { name: '5개 넣기' }).tap();
+  await heading(page, '5개 넣음').waitFor();
+  assert.deepEqual(await page.locator('.frame-added .note').allInnerTexts(), ['새 단어 2개 · 문장을 더한 단어 2개 · 읽기를 더한 단어 1개', '4개 내일부터 차례로 복습']);
+  assert.deepEqual(await leaders(page), ['문장 없는 단어 대기 · AI에 묻기 2']);
 });
 
 test('다른 창이 먼저 저장해 저장하지 못한 것은 남아 있다: 단어 목록, 받은 답, 뜻 적기, 메모', { timeout: 90_000 }, async () => {
@@ -424,6 +425,24 @@ test('다른 창이 먼저 저장해 저장하지 못한 것은 남아 있다: �
   assert.equal(await sheet(page).getByLabel('메모').inputValue(), '역 앞에 있음');
   await closeSheet(page);
   await soon(async () => assert.equal((await rowsIn(page, 'marks')).find((m) => m.note)?.note, '역 앞에 있음'));
+});
+
+test('읽지 못한 줄은 까닭과 함께 보이고 칸에 남는다. 모양이 이상한 줄은 켜지 않고 확인할 것으로 보인다. 적어 온 병음은 읽기가 된다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await open(phone);
+  await find(page, 'ladder\n24/7\nladder: 사닥다리\n量販店 liàngfàndiàn 대형 마트\n散步 [san4 bu4x] 거닐다');
+  assert.match(await part(page, '못 읽은 줄').innerText(), /24\/7\s+글자 없음[^]*사닥다리\s+같은 단어가 위에 있음/);
+  assert.match(await part(page, '줄 확인').innerText(), /san4 bu4x/);
+  assert.match(await part(page, '넣을 것').innerText(), /liàngfàndiàn/);
+  await page.getByRole('button', { name: '2개 넣기' }).waitFor();
+  await take(page);
+  await heading(page, '2개 넣음').waitFor();
+  await soon(async () => assert.equal((await rowsIn(page, 'items')).find((it) => it.lemma === '量販店').read, 'liàngfàndiàn'));
+  await press(page, '닫기');
+  await settled(page);
+  await press(page, '단어 넣기');
+  await settled(page);
+  assert.equal(await box(page).inputValue(), '散步 [san4 bu4x] 거닐다\n24/7\nladder: 사닥다리');
 });
 
 test('사전을 읽지 못하면 영어 단어를 모르는 단어로 넘기지 않는다', LIMIT, async () => {

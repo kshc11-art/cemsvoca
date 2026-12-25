@@ -427,6 +427,9 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 
 .plan { display: grid; gap: 4px; padding-block: 4px 8px; }
 .plan-what { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
+.plan-more { display: grid; }
+.plan-more > * { grid-area: 1 / 1; align-self: start; }
+.plan-more > [data-off] { visibility: hidden; }
 .plan-size { font-size: var(--font-size-xl); font-weight: 700; }
 .plan-size b { font-size: var(--font-size-3xl); }
 .plan-size span { font-size: var(--font-size-sm); font-weight: 400; color: var(--color-text-secondary); margin-inline-start: 6px; }

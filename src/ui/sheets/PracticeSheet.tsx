@@ -56,20 +56,22 @@ export function PracticeSheet({ isOpen, filter, name, count, onClose }: Props) {
               </button>
             ))}
           </div>
-          {kind === 'recall' ? plan.screens > 0 ? (
-            <>
-              <p className="plan-size"><b>{plan.screens}</b>화면 <span>약 {plan.minutes}분</span></p>
-              <dl className="plan-rules">
-                {plan.dueIncluded > 0 && <div><dt>오늘 기한 {plan.dueIncluded}개</dt><dd>오늘 복습으로 기록</dd></div>}
-                <div><dt>{plan.dueIncluded > 0 ? '그 외 맞힌 표현' : '맞힌 표현'}</dt><dd>기한 그대로</dd></div>
-                <div><dt>틀린 표현</dt><dd>내일 다시</dd></div>
-              </dl>
-            </>
-          ) : <p className="note">오늘 물을 문장 없음</p> : n > 0 && (
-            <>
-              <p className="plan-size"><b>{n}</b>문제 <span>약 {Math.max(1, Math.round((n * it.secs) / 60))}분</span></p>
-            </>
-          )}
+          {/* 종류를 눌러도 줄이 손가락 아래에서 움직이지 않게, 뜻 떠올리기의 칸은 자리를 늘 차지한다 */}
+          <div className="plan-more">
+            <div data-off={kind !== 'recall' || undefined}>
+              {plan.screens > 0 ? (
+                <>
+                  <p className="plan-size"><b>{plan.screens}</b>화면 <span>약 {plan.minutes}분</span></p>
+                  <dl className="plan-rules">
+                    {plan.dueIncluded > 0 && <div><dt>오늘 기한 {plan.dueIncluded}개</dt><dd>오늘 복습으로 기록</dd></div>}
+                    <div><dt>{plan.dueIncluded > 0 ? '그 외 맞힌 표현' : '맞힌 표현'}</dt><dd>기한 그대로</dd></div>
+                    <div><dt>틀린 표현</dt><dd>내일 다시</dd></div>
+                  </dl>
+                </>
+              ) : <p className="note">오늘 물을 문장 없음</p>}
+            </div>
+            {kind !== 'recall' && n > 0 && <p className="plan-size"><b>{n}</b>문제 <span>약 {Math.max(1, Math.round((n * it.secs) / 60))}분</span></p>}
+          </div>
         </div>
       )}
     </Sheet>

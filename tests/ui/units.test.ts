@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { builtinPacks } from '../../src/content/index.ts';
-import { askLater, drillOf, parseWords, unknownWords, planText, adopt, checkOf, dayOfYmd, deckStatus, fixEntry, fixRows, homeSummary, type Item, type LibEntry, type Pack, type Variant, lineSentence, makeDeck, markItem, practiceStep, type PracticeState, removeDeck, setDeck, stepOf, wordsDeck, type Clock, type LibFile, type LogEntry, type Snapshot, type Upload } from '../../src/engine/index.ts';
+import { askLater, unflag, drillOf, parseWords, unknownWords, planText, adopt, checkOf, dayOfYmd, deckStatus, fixEntry, fixRows, homeSummary, type Item, type LibEntry, type Pack, type Variant, lineSentence, makeDeck, markItem, practiceStep, type PracticeState, removeDeck, setDeck, stepOf, wordsDeck, type Clock, type LibFile, type LogEntry, type Snapshot, type Upload } from '../../src/engine/index.ts';
 import { createApp, isDrill, isUnderway, todayIn, type View } from '../../src/ui/app.ts';
 import { applyChanges, NO_CHANGES } from '../../src/ui/changes.ts';
 import { groupsOf as attrGroups, partsOf, registerParts } from '../../src/ui/attrs.ts';
@@ -15,7 +15,7 @@ import { lastRead, markedPieces, openingOf, readMinutes } from '../../src/ui/rea
 import type { FeedFile, FeedState } from '../../src/engine/feedTypes.ts';
 import { StoreError, type Received } from '../../src/store/index.ts';
 import { checkStep, checkText, iosVersion, type SoundAsk, type SoundTry } from '../../src/ui/sound.ts';
-import { fixChanges, hasFix, placesOf, sentenceAt, withItemRead, withPiece, withWord, wordOf, type Draft } from '../../src/ui/fix.ts';
+import { fixChanges, hasFix, isOut, placesOf, sentenceAt, withItemRead, withPiece, withWord, wordOf, type Draft } from '../../src/ui/fix.ts';
 import { addedIn, backForAnswer, clearChoice, countPicks, formsOf, groupOf, groupsIn, keepWordDraft, leaveForAnswer, picksOf, takeEntry, textOf, togglePick, wordDraft } from '../../src/ui/words.ts';
 import type { Card, WordChoice, WordHit } from '../../src/engine/index.ts';
 import { plainOf, retyped, syllables, withTone, type Tone } from '../../src/lang/pinyin.ts';
@@ -1048,6 +1048,34 @@ test('자료실의 행을 검색에서 넣기: 예문이 있으면 그 예문, �
   assert.deepEqual(first(row('kettle', [{ text: 'The kettle is on.' }])), [['candidate', 'v:en:kettle:uw1:1']]);
   assert.deepEqual(first(row('trellis', [])), [['candidate', `${s.packs[0]!.id}/L1`]]);
   assert.deepEqual(first(row('gravel', [])), [['candidate', undefined]]);
+});
+
+test('가르고도 병음이나 괄호가 남은 줄은 저절로 켜지 않는다. 뜻이 없어도 모르는 단어로 넘기지 않는다', () => {
+  const doubt = (h: WordHit): WordHit => ({ ...h, line: { ...h.line, doubt: true } });
+  assert.deepEqual([groupOf(doubt(hitOf('危險(x1)', [{ from: 'typed', ko: '위험' }], '위험'))), groupOf(doubt(hitOf('危險(x1)', [])))], ['choose', 'choose']);
+  const h = doubt(hitOf('危險(x1)', [{ from: 'typed', ko: '위험' }], '위험'));
+  assert.deepEqual([picksOf(h, {}), picksOf(h, togglePick(h, {}, 0))], [[], [0]]);
+});
+
+test('제외한 문장인지는 엔진이 정한다: 지운 글에서 남긴 문장은 그 줄의 제외를 따르다가, 되돌리면 제 표시를 따른다', () => {
+  const s: Snapshot = { ...fixWorld(), flags: [{ sentenceRef: 'en.r.t9/l1', at: 1, kind: 'mark', resolved: false }] };
+  const kept = 'v:en.r.t9/l1:en:give up:up1';
+  assert.deepEqual([isOut(s, kept), isOut(s, 'v:en:give up:up1:1')], [true, false]);
+  assert.equal(isOut(applyChanges(s, unflag(s, kept)), kept), false);
+});
+
+test('저장이 밀려 있는 동안 고친 단어도 덱의 다음 단어에 고친 값으로 온다', async () => {
+  const { app } = openMidway();
+  await app.load();
+  app.saveSettings({ courses: [], minutes: 20, levels: {} });
+  await app.importLib(file(manyEntries(40)), 1, 'a');
+  await app.changeDecks(WORD_DECK);
+  const next = () => Object.values(app.get().snapshot.feed!)[0]!;
+  const row = next()[0]!;
+  for (const minutes of [10, 30, 20] as const) app.saveSettings({ minutes });
+  await app.fix({ entry: row, items: { [row.id]: { ko: '고친 뜻' } } });
+  await new Promise((done) => { setTimeout(done, 80); });
+  assert.equal(next().find((e) => e.id === row.id)?.ko, '고친 뜻');
 });
 
 test('같은 뜻에 닿는 두 줄(ran, run)은 하나로 센다', () => {

@@ -268,6 +268,38 @@ test('문장 순서: 조각을 놓고 맞춰 본다. 순서가 다르면 두 문
   await page.locator('.topbar .count', { hasText: /^2 / }).waitFor();
 });
 
+test('연습의 종류를 눌러도 줄이 움직이지 않는다', LIMIT, async () => {
+  const page = await learned(await kit.phone());
+  await page.getByRole('button', { name: /^연습 / }).tap();
+  await settled(page);
+  const top = async () => { await page.waitForTimeout(80); return Math.round((await kind(page, '성조').boundingBox()).y); };
+  await kind(page, '뜻 떠올리기').tap();
+  const was = await top();
+  await kind(page, '성조').tap();
+  assert.equal(await top(), was);
+});
+
+test('빈칸을 틀린 뒤 [다음]을 누르면 다음 문제의 칸에 이어 쓴다', { timeout: 90_000 }, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await begin(page, english());
+  const [head, ...rest] = ARTICLE.text.split('\n\n');
+  await addText(page, { ...ARTICLE, text: [head, 'The crew ran out of blue paint before noon.', ...rest].join('\n\n') });
+  await onlyReading(page);
+  await press(page, '오늘 시작');
+  await settled(page);
+  for (const [word, ko] of [['ran', /다 써 버리다/], ['gave', /포기하다/]]) { await tapWord(page, word); await page.locator('.slip').getByRole('button', { name: ko }).tap(); await settled(page); }
+  await readTo(page, 'done');
+  await press(page, '닫기');
+  await settled(page);
+  await notebook(page);
+  await start(page, '빈칸');
+  await press(page, '모름');
+  await settled(page);
+  await press(page, '다음');
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), '답');
+});
+
 test('빈칸과 영어의 긴 문장: 읽은 글의 표현을 쳐 넣고, 덩어리를 차례로 놓는다. 글이 없을 때는 무엇을 하면 생기는지 알린다', { timeout: 90_000 }, async () => {
   const phone = await kit.phone();
   const page = await phone.open();
