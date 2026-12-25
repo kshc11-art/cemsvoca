@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  adopt, checkOf, deckStatus, dispatch, fixItem, homeSummary, mainlandReads, makeDeck, matchTags, nextUnseen, parseWords, phraseKeysOf, planText, planUpload, promote, readAnswer, recognize, removeDeck, removeText, startDay, startPractice, WORDS,
+  adopt, checkOf, deckStatus, dispatch, fixItem, flashWant, groupOf, homeSummary, mainlandReads, makeDeck, matchTags, nextUnseen, parseWords, phraseKeysOf, planText, planUpload, promote, readAnswer, recognize, removeDeck, removeText, startDay, startPractice, WORDS,
 } from '../../src/engine/index.ts';
 import type { AttrValue, Changes, DayEvent, Deck, DeckQuery, Item, LibEntry, LibFile, Snapshot, Table, Variant } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
@@ -485,6 +485,47 @@ test('안 배운 단어의 수는 플래시카드의 행과 같은 규칙으로 
   const then = await same();
   assert.deepEqual([then[0], then[4]], [first[0]! - 3, 1]);
   assert.equal(await app.library.flashCount(snapshot, null), 0);
+});
+
+/** 구분이 섞인 낱말 파일 둘. 중국어의 시트 이름은 급수의 것(hsk)이다: 단어와 표현은 종류로 가른다 */
+const GROUPED = (() => {
+  const e = (lemma: string, sheet: string, kind: 'word' | 'expr', o: Parameters<typeof entry>[1] = {}) => entry(lemma, { sheet, kind, ...o });
+  const bare = e('nowhere', 'word', 'expr');
+  const zh = (lemma: string, kind: 'word' | 'expr', sheet: string) => entry(lemma, { lang: 'zh-TW', kind, sheet, ex: [{ text: `${lemma}。` }] });
+  return {
+    en: [e('ladder', 'word', 'word'), e('kettle', 'word', 'word'), e('basket', 'word', 'word', { ex: [] }), e('of course', 'word', 'expr'), e('put off', 'phrasalverb', 'expr'), e('hand in', 'phrasalverb', 'expr'), e('on the mend', 'idiom', 'expr'), e('strong tea', 'collocation', 'word'), { ...bare, tags: bare.tags.filter((t) => !t.startsWith('sheet:')) }],
+    zh: [zh('雨傘', 'word', 'hsk'), zh('杯子', 'word', 'hsk'), zh('沒問題', 'expr', 'hsk'), zh('加油', 'expr', 'zh'), zh('地圖', 'word', 'zh')],
+  };
+})();
+async function grouped(): Promise<{ idb: IDBFactory; app: Store }> {
+  const idb = newDevice();
+  const app = openApp(idb);
+  await app.loadSnapshot();
+  await put(app, file(GROUPED.en));
+  await put(app, file(GROUPED.zh, { lang: 'zh-TW' }), 2);
+  return { idb, app };
+}
+
+test('플래시카드의 행과 수는 고른 구분의 것만이다(엔진의 groupOf): 덱이 있어도 없어도. 한 판의 수는 거른 뒤에 센다', async () => {
+  const { app } = await grouped();
+  await app.saveChanges({ ...NOTHING, decks: [{ ...deck, query: { lang: 'en' }, sort: ['file'] }] });
+  const { snapshot: s } = await app.loadSnapshot();
+  const { rows } = await shelf(app);
+  for (const [lang, id] of [['en', undefined], ['en', deck.id], ['zh-TW', undefined]] as const) for (const group of [undefined, ['word'], ['phrasal'], ['expr'], ['word', 'phrasal']] as const) {
+    const want = flashWant(s, { lang, fresh: true, ...(id && { deck: id }), ...(group && { group: [...group] }) }, 20)!;
+    const got = (await app.library.flashRows(s, want)).map((r) => r.id).sort();
+    assert.deepEqual(got, rows.filter((r) => r.lang === lang && r.ex.length && (!group || (group as readonly string[]).includes(groupOf(r)))).map((r) => r.id).sort(), `${lang} ${id} ${group}`);
+    assert.equal(await app.library.flashCount(s, want), got.length);
+  }
+  const phrasal = { ...flashWant(s, { lang: 'en', fresh: true, deck: deck.id, group: ['phrasal'] }, 10)!, n: 1 };
+  assert.deepEqual([(await app.library.flashRows(s, phrasal)).map((r) => r.lemma), await app.library.flashCount(s, phrasal)], [['put off'], 2]);
+});
+
+test('중국어 낱말 파일의 단어는 단어이고 표현은 표현이다', { todo: '엔진의 groupOf가 고쳐지면' }, async () => {
+  const { app } = await grouped();
+  const { snapshot: s } = await app.loadSnapshot();
+  const of = async (group: 'word' | 'expr') => (await app.library.flashRows(s, flashWant(s, { lang: 'zh-TW', fresh: true, group: [group] }, 10))).map((r) => r.lemma).sort();
+  assert.deepEqual([await of('word'), await of('expr')], [['地圖', '杯子', '雨傘'].sort(), ['加油', '沒問題'].sort()]);
 });
 
 test('덱의 순서: 우선순위, 빈도, 급수, 가나다. 급수순은 값의 순서. 파일 순은 올린 순서', async () => {
