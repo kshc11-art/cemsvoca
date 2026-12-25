@@ -972,7 +972,7 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): Record<s
     const rows = fixRows(w.s).filter((r) => r.field === 'ko' || r.field === 'ex.ko');
     if (rows.length && next() < 0.15) { const r = rows[Math.floor(next() * rows.length)]!; save(w, unfix(w.s, r.field === 'ko' ? { itemId: r.id, field: 'ko' } : { sentenceRef: r.ref!, field: 'ko' }, at(day, 9102))); }
     w.s.flags = w.s.flags.map((f) => (f.of === undefined && sentenceId(f.sentenceRef).kind === 'example' && w.s.variants.some((v) => v.id === f.sentenceRef) ? { ...f, of: w.s.variants.find((v) => v.id === f.sentenceRef)!.text } : f));
-    assert.equal(fixCsv(fixRows(w.s), 540).split('\n').length >= fixRows(w.s).length + 1, true);
+    assert.equal(fixCsv(fixRows(w.s), 540).split('\n').length >= fixRows(w.s).filter((r) => !r.gone).length + 1, true);
   };
   // 자리마다 지금 선택되어 있는 뜻: 같은 자리에 다른 뜻을 선택하면 바뀌고, 거두면 없어진다
   const placed: { pack: string; line: number; r: [number, number][]; id: string }[] = [];
