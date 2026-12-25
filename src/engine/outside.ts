@@ -1,4 +1,5 @@
-import type { Card, Changes, DayState, PracticeState } from './types.ts';
+import type { Card, Changes, DayState, LibEntry, LineFix, PracticeState } from './types.ts';
+import { readJoin, readSplit } from './fixes.ts';
 import { settle } from './lesson.ts';
 import { cardKey, courseOf, keyOf, lineRef, newProgress, notedIn } from './util.ts';
 import { lineSentence, variantSentence } from './sentences.ts';
@@ -65,6 +66,16 @@ function fold<T extends Host>(h0: T, ch: Changes, at: number, ghosts: string[] =
       if (JSON.stringify(sentence) === JSON.stringify(sc.sentence)) return sc;
       touched = true;
       return { ...sc, sentence };
+    });
+  }
+  // 문장의 고침이 바뀌었으면(내 것 그대로, 버림) 그 문장을 든 화면이 아는 고침도 바꾼다
+  for (const f of ch.flags) {
+    const own = f.fix || f.of !== undefined ? { ...(f.fix ? { fix: f.fix } : {}), ...(f.of !== undefined ? { of: f.of } : {}) } : undefined;
+    h.screens = h.screens.map((sc) => {
+      if (sc.sentence.ref !== f.sentenceRef || JSON.stringify(sc.sentence.own) === JSON.stringify(own)) return sc;
+      touched = true;
+      const { own: _o, ...rest } = sc.sentence;
+      return { ...sc, sentence: own ? { ...rest, own } : rest };
     });
   }
   // 직전 사건의 changes를 다시 써도 옛 사본이 덮지 않게 한다
@@ -197,8 +208,47 @@ function withTidied(d: DayState, ch: Changes): DayState {
   return { ...d, packs };
 }
 
+/**
+ * 낱말 확인이 든 행(아직 올라오지 않은 자료실의 행)의 뜻·읽기·예문을 밖에서 고치거나 고침을 버렸다: 그 행을 다시 맞춘다.
+ * 보이는 화면이 바로 고친 것이 되고, 누른 뒤에 올라오는 항목과 예문도 고친 것이다. 버린 칸은 적어 둔 자료의 값(old)으로 돌아간다
+ */
+function withFeedFixes(d: DayState, ch: Changes): DayState {
+  const k = d.check;
+  if (!k || (!ch.marks.length && !ch.flags.length)) return d;
+  const fixes = { ...k.fixes };
+  let touched = false;
+  const value = (key: string, now: LineFix | undefined, field: keyof LineFix): string | undefined => now?.[field]?.v ?? fixes[key]?.[field]?.old;
+  const remake = (e: LibEntry): LibEntry => {
+    let next = e;
+    const m = ch.marks.find((x) => x.itemId === e.id);
+    if (m) {
+      const [ko, read] = [value(e.id, m.fix, 'ko'), value(e.id, m.fix, 'read')];
+      if ((ko !== undefined && ko !== e.ko) || (read !== undefined && read !== (e.read ?? ''))) next = { ...next, ...(ko !== undefined ? { ko } : {}), ...(read !== undefined ? { read } : {}) };
+    }
+    const ex = next.ex.map((x, i) => {
+      const ref = `v:${e.id}:${i + 1}`;
+      const f = ch.flags.find((y) => y.sentenceRef === ref);
+      if (!f) return x;
+      const [text, ko, read] = [value(ref, f.fix, 'text'), value(ref, f.fix, 'ko'), value(ref, f.fix, 'read')];
+      let y = x;
+      if (text !== undefined && text !== y.text) { const { at: _a, seg: _s, read: _r, ...rest } = y; y = { ...rest, text }; }
+      if (ko !== undefined && ko !== (y.ko ?? '')) y = { ...y, ko };
+      if (read !== undefined && y.read && readJoin(y.read) !== read && readSplit(read).length === y.read.length) y = { ...y, read: readSplit(read) };
+      return y;
+    });
+    if (ex.some((x, i) => x !== next.ex[i])) next = { ...next, ex };
+    if (next !== e) touched = true;
+    return next;
+  };
+  const feed = k.feed.map(remake);
+  const twins = k.twins ? Object.fromEntries(Object.entries(k.twins).map(([id, list]) => [id, list.map(remake)])) : undefined;
+  for (const m of ch.marks) if (m.fix) fixes[m.itemId] = m.fix; else delete fixes[m.itemId];
+  for (const f of ch.flags) if (f.fix) fixes[f.sentenceRef] = f.fix; else delete fixes[f.sentenceRef];
+  return touched ? { ...d, check: { ...k, feed, ...(twins ? { twins } : {}), fixes } } : d;
+}
+
 export function applyToDay(d0: DayState, ch: Changes): DayState {
-  const d = withTidied(d0, ch);
+  const d = withFeedFixes(withTidied(d0, ch), ch);
   // 복습이 닫힌 후에는 남은 화면이 '더 하기'로만 나온다. 그때도 앞의 화면만 고친다
   const folded = withNewText(withoutPacks(withNoted(fold(d, ch, d.phase === 'review' ? d.screenAt : d.screenAt - 1)?.next ?? d, ch), ch), ch);
   // 하루 도중에 낱말 덱을 끄거나 지우면 남은 낱말 확인을 내지 않는다. 이미 모른다고 한 낱말은 그대로 복습에 들어온다

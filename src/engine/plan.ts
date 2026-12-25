@@ -4,7 +4,7 @@ import {
 } from './constants.ts';
 import { studyDay } from './day.ts';
 import { nextDay } from './memory.ts';
-import { aliasId, cardKey, courseOf, fromText, guardRemovals, metIds, must, newProgress, notedIn, ownItems, packItems } from './util.ts';
+import { aliasId, cardKey, courseOf, fromText, guardRemovals, metIds, must, newProgress, notedIn, ownItems, packItems, sentenceId } from './util.ts';
 import { tidy as tidyAll } from './fixes.ts';
 import { buildIndex, hasSentence, usableSentences } from './sentences.ts';
 import { expired, reviewQueue } from './candidates.ts';
@@ -242,6 +242,10 @@ export function startDay(s0: Snapshot, c: Clock): DayState {
         feed, at: 0, quota, pending: cards.filter((x) => x.status === 'candidate' && own(x) && hasSentence(x, index)).length, limit, budget: total * (course === null ? WORDS.checkAlone : WORDS.checkWithText), secs: 0,
         ...(Object.keys(twins).length ? { twins } : {}),
       };
+      // 저장 층이 준 행에는 고침이 입혀져 있다. 그 고침을 적어 둔다: 하루 도중에 버리면 자료의 값(old)으로 돌아갈 수 있게
+      const ids = new Set([...feed, ...Object.values(twins).flat()].map((e) => e.id));
+      const lineOf = (ref: string) => { const k = sentenceId(ref); return k.kind === 'example' && ids.has(k.item); };
+      if (check) check.fixes = Object.fromEntries([...s.marks.flatMap((m) => (m.fix && ids.has(m.itemId) ? [[m.itemId, m.fix] as const] : [])), ...s.flags.flatMap((f) => (f.fix && lineOf(f.sentenceRef) ? [[f.sentenceRef, f.fix] as const] : []))]);
     }
     const wait = (card: Card) => lib(card) && !own(card) && otherZh.includes(isZh(allItems[card.itemId]!.lang ?? 'en'));
     queue = reviewQueue(cards, allItems, day, { own, ahead: (card) => card.pinned === true || lib(card), quota: Math.max(0, quota - (existing?.deckNew ?? 0)), focus, wait });
