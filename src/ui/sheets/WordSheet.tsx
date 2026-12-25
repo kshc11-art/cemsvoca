@@ -1,10 +1,10 @@
-// 뜻 적기: 어디에도 없거나 맞는 뜻이 없는 단어를 손으로 넣는다. 문장은 없어도 된다.
-import { useState } from 'react';
+// 뜻 적기: 어디에도 없거나 맞는 뜻이 없는 단어를 손으로 넣는다. 문장은 없어도 된다. 문장 더하기: 이미 있는 단어에 문장 하나.
+import { useEffect, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import type { WordLine } from '../../engine/index.ts';
-import { askLater, findWords, takeWord } from '../../engine/index.ts';
+import type { Item, WordLine } from '../../engine/index.ts';
+import { addSentence, askLater, findWords, takeWord } from '../../engine/index.ts';
 import { clock, useApp, useAppState } from '../app.ts';
 import { langTag } from '../format.ts';
 import { Sheet } from './Sheet.tsx';
@@ -47,6 +47,48 @@ function Body({ line, isOpen, onClose, onAdded }: { line: WordLine; isOpen: bool
       <div className="deck-form">
         <TextInput label="뜻" value={ko} onChange={setKo} width="100%" hasAutoCorrect={false} data-learn />
         <SentenceFields text={text} ko={koText} word={line.word} isWrong={isWrong} onText={(v) => { setText(v); setWrong(false); }} onKo={setKoText} isOptional />
+      </div>
+    </Sheet>
+  );
+}
+
+const CLOSED_MS = 500;
+
+/** [문장 더하기]와 그 시트. 닫히는 동안에는 내용이 남아 있다가 닫힌 뒤에 치운다 */
+export function SentenceButton({ item, lang }: { item: Item; lang: string }) {
+  const [form, setForm] = useState<{ n: number; isOpen: boolean } | null>(null);
+  useEffect(() => {
+    if (!form || form.isOpen) return;
+    const timer = setTimeout(() => setForm(null), CLOSED_MS);
+    return () => clearTimeout(timer);
+  }, [form]);
+  return (
+    <>
+      <Button label="문장 더하기" variant="secondary" size="sm" onClick={() => setForm({ n: (form?.n ?? 0) + 1, isOpen: true })} />
+      {form && <SentenceForm key={form.n} item={item} lang={lang} isOpen={form.isOpen} onClose={() => setForm({ ...form, isOpen: false })} />}
+    </>
+  );
+}
+
+function SentenceForm({ item, lang, isOpen, onClose }: { item: Item; lang: string; isOpen: boolean; onClose: () => void }) {
+  const app = useApp();
+  const [text, setText] = useState('');
+  const [ko, setKo] = useState('');
+  const [isWrong, setWrong] = useState(false);
+  const add = () => {
+    const changes = addSentence(app.get().snapshot, item.id, { text, ...(ko.trim() && { ko }) }, clock());
+    if (!changes.variants?.length) return setWrong(true);
+    app.outside(() => changes);
+    onClose();
+  };
+  return (
+    <Sheet
+      isOpen={isOpen} onClose={onClose} label="문장 더하기" height="tall" head={<h2>문장 더하기</h2>}
+      foot={<Button label="넣기" size="lg" variant="primary" width="100%" isDisabled={!text.trim()} onClick={add} />}
+    >
+      <div className="deck-form">
+        <p data-learn><span className="nb-word"><span lang={langTag(lang)}>{item.lemma}</span> <span className="nb-read">{item.read}</span></span> <span className="nb-ko">{item.ko}</span></p>
+        <SentenceFields text={text} ko={ko} word={item.lemma} isWrong={isWrong} onText={(v) => { setText(v); setWrong(false); }} onKo={setKo} />
       </div>
     </Sheet>
   );

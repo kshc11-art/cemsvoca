@@ -6,7 +6,7 @@ import { LIMIT, reopen, use } from './lib/day.mjs';
 import { overflowX, rowsIn, setTextSize, setTime } from './lib/harness.mjs';
 import { press, settled, step, where } from './lib/learner.mjs';
 import { begin, chinese, english } from './lib/library.mjs';
-import { notebook, sheet, sheetGone, topSheet } from './lib/notebook.mjs';
+import { closeSheet, notebook, openFix, saveFix, sheet, sheetGone, topSheet } from './lib/notebook.mjs';
 import { ARTICLE, addText, onlyReading, readTo, tapWord } from './lib/reading.mjs';
 
 const kit = use();
@@ -262,6 +262,53 @@ test('뜻 적기: 단어가 없는 문장은 받지 않고 알려 주며, 있으
     await page.locator('.nb-row', { hasText: ko }).waitFor();
   }
   assert.deepEqual((await rowsIn(page, 'variants')).filter((v) => v.origin === 'user').map((v) => v.text).sort(), ['The kite has a long blue qvostik.', '那家量販店十點半關門。']);
+});
+
+test('문장 더하기: 기다리던 단어가 그 문장으로 복습에 들어오고, 더한 문장은 고치고 지울 수 있다. 자료의 예문에는 지우기가 없다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await open(phone);
+  await find(page, 'pace\n散步: 거닐다\nkettle');
+  await page.getByRole('group', { name: 'pace 뜻' }).getByRole('button', { name: '보조' }).tap();
+  await take(page);
+  await press(page, '닫기');
+  await settled(page);
+  const row = (word) => page.locator('.nb-row', { hasText: word });
+  for (const [word, wrong, right, ko] of [['pace', 'The dog sleeps.', 'She kept pace with the dog.', '그녀는 개와 보조를 맞추었다.'], ['散步', '我們去買傘。', '下雨天我也去散步。', '비 오는 날에도 나는 거닌다.']]) {
+    assert.equal(await row(word).locator('.nb-when').textContent(), '쓸 문장 없음');
+    await row(word).locator('button').first().tap();
+    await sheet(page).getByRole('button', { name: '문장 더하기' }).tap();
+    const form = topSheet(page);
+    await heading(page, '문장 더하기').waitFor();
+    await form.getByLabel('문장', { exact: true }).fill(wrong);
+    await form.getByRole('button', { name: '넣기' }).tap();
+    await form.getByRole('alert').waitFor();
+    await form.getByLabel('문장', { exact: true }).fill(right);
+    await form.getByLabel(/^번역/).fill(ko);
+    await form.getByRole('button', { name: '넣기' }).tap();
+    await heading(page, '문장 더하기').waitFor({ state: 'detached' });
+    const use = sheet(page).locator('.uses li', { hasText: right });
+    await use.getByText('더한 문장').waitFor();
+    assert.ok((await use.innerText()).includes(ko));
+    // 고치면 문장이 그 자리에서 바뀐다
+    const form2 = await openFix(page, use);
+    await form2.getByLabel('번역').fill(`${ko} 고침`);
+    await saveFix(page);
+    await sheet(page).getByText(`${ko} 고침`).waitFor();
+    assert.equal((await rowsIn(page, 'flags')).length, 0, '원본이 없으므로 고침을 적지 않는다');
+    await closeSheet(page);
+    assert.equal(await row(word).locator('.nb-when').textContent(), '대기');
+    // 지우면 다시 문장을 기다린다
+    await row(word).locator('button').first().tap();
+    await sheet(page).getByRole('button', { name: '지우기' }).tap();
+    await page.getByRole('alertdialog').getByText('남는 문장 없음 · 복습 대기').waitFor();
+    await page.getByRole('alertdialog').getByRole('button', { name: '지우기' }).tap();
+    await use.waitFor({ state: 'detached' });
+    await closeSheet(page);
+    assert.equal(await row(word).locator('.nb-when').textContent(), '쓸 문장 없음');
+  }
+  await row('kettle').locator('button').first().tap();
+  await sheet(page).getByText('Please fill the kettle').waitFor();
+  assert.equal(await sheet(page).getByRole('button', { name: '지우기' }).count(), 0);
 });
 
 const twice = (phone) => phone.context.addInitScript(() => addEventListener('DOMContentLoaded', () => { document.documentElement.style.fontSize = '200%'; }));
