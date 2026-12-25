@@ -601,6 +601,8 @@ test('0.3.0의 기록이 든 기기에 병음이 든 자료를 다시 가져오�
 
   const after = await rowsIn();
   const kept = Object.keys(before).filter((name) => !['library', 'uploads', 'variants', 'items', 'running'].includes(name));
+  // 제외한 문장에는 자료가 말하는 그 문장(of)이 채워진다: 예문의 자리가 옮겨 가도 따라가기 위한 것이다(0.6.0)
+  before.flags = before.flags!.map((x) => ({ ...x, of: key!.variants[0]!.text }));
   for (const name of kept) assert.deepEqual(after[name], before[name], name);
   assert.deepEqual(after.running!.filter((r) => r.name !== 'rev'), before.running!.filter((r) => r.name !== 'rev'), '진행 중인 하루');
   const without = (list: Row[], ...keys: string[]) => list.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !keys.includes(k))));
@@ -701,7 +703,7 @@ test('카드 키는 엔진의 것과 같은 짝이다', async () => {
 });
 
 
-test('엔진 시험의 처음 상태(world)는 저장소에서 읽은 것과 칸마다 같다: 내장 묶음만, 그리고 묶음을 가져온 뒤', { todo: 'tests/engine/helpers.ts의 world()가 대화의 항목을 items에 넣지 않게 되면' }, async () => {
+test('엔진 시험의 처음 상태(world)는 저장소에서 읽은 것과 칸마다 같다: 내장 묶음만, 그리고 묶음을 가져온 뒤', async () => {
   const idb = newDevice();
   const app = openApp(idb);
   const first = (await app.loadSnapshot()).snapshot;

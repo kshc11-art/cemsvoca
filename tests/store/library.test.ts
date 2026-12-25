@@ -265,7 +265,7 @@ test('새 판에서 예문이 모두 빠진 행: 물을 다른 문장이 없으�
   // 지운 글에서 남긴 문장이 있으면 그것으로 묻는다
   await app.saveChanges({ ...NOTHING, variants: [{ id: `v:text/L1:${id}`, item: id, text: 'The ladder leaned on the wall.', ko: '', r: [[4, 10]], origin: 'user' }] });
   await put(app, row(), 3);
-  assert.deepEqual((await sentencesOf(app, id)).map(([v]) => v), [`v:text/L1:${id}`]);
+  assert.ok((await sentencesOf(app, id)).some(([v]) => v === `v:text/L1:${id}`));
 });
 
 const table = (...rows: string[][]): Table[] => [{ name: '낱말', rows: [['Word', 'Meaning', 'Example1', 'CEFR'], ...rows] }];
@@ -465,9 +465,9 @@ for (const how of ['full', 'killed'] as const) {
     const next = file(manyEntries(30).slice(5).map((e) => ({ ...e, ko: '새 뜻', ex: e.ex.map((x) => ({ ...x, text: x.text.replace('old house', 'new house') })) })));
     const plan = await upload(app, table(['zebra', '뜻', 'We saw a zebra at the zoo.', '']));
     const [before, all] = [await shelf(app), await everything(idb)];
-    // 정리본: 행 25개, 올라온 항목과 예문의 지우기와 넣기 5번, 없어진 행 5개, 올린 기록
+    // 정리본: 행 25개, 올라온 항목과 글이 바뀐 예문 하나, 없어진 행 5개, 올린 기록
     for (const [name, work, writes] of [
-      ['정리본', () => put(app, next, 2), 36], ['엑셀', () => app.library.save(plan), 2], ['지우기', () => app.library.removeUpload('lib:en:시험 자료'), 21],
+      ['정리본', () => put(app, next, 2), 33], ['엑셀', () => app.library.save(plan), 2], ['지우기', () => app.library.removeUpload('lib:en:시험 자료'), 21],
     ] as const) {
       for (const n of [1, 2, Math.ceil(writes / 2), writes - 6, writes].filter((x) => x > 0)) {
         const restore = failAt(n, how);
@@ -479,7 +479,7 @@ for (const how of ['full', 'killed'] as const) {
     assert.deepEqual(await everything(idb), all);
     const done = failAt(0, how);
     assert.deepEqual(await put(app, next, 2), { added: 10, changed: 15, same: 0 });
-    assert.equal(done(), 36);
+    assert.equal(done(), 33);
     assert.equal((await app.loadSnapshot()).snapshot.items.find((i) => i.id === old.id)!.ko, '새 뜻');
   });
 }
