@@ -45,6 +45,7 @@ function fold<T extends Host>(h0: T, ch: Changes, at: number, ghosts: string[] =
     delete h.cards[cardKey(k)];
     touched = true;
   }
+  for (const id of ch.erased ?? []) if (h.items[id]) { delete h.items[id]; touched = true; }
   // 밖에서 고친 항목과 문장(고치기, 새 자료): 하루가 든 사본을 바꾼다. 지금 화면도 고친 값으로 보인다
   for (const it of ch.items ?? []) {
     if (!h.items[it.id] || JSON.stringify(h.items[it.id]) === JSON.stringify(it)) continue;

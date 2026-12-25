@@ -44,7 +44,9 @@ export type Answer = {
   ko: string;
   read?: string;
   ex?: { text: string; ko?: string; r: Range[] };
-  dropped: ('read: 음절 수' | 'read: 성조 없음' | 'ex: 그 말 없음' | 'ex: 간체')[];
+  dropped: ('read: 음절 수' | 'read: 성조 없음' | 'ex: 그 말 없음' | 'ex: 간체' | 'ko: 다른 뜻')[];
+  /** 'ko: 다른 뜻'일 때 AI가 적은 뜻. 미리 보기는 이것을 보이고 그 줄을 켜 두지 않는다(다른 뜻의 문장이 사용자의 뜻에 붙는다) */
+  said?: string;
   /** 대륙의 읽기로 보이는 글자들(읽기는 받는다. 미리 보기에 '대만 읽기 확인'으로 보인다) */
   twCheck?: string;
 };
@@ -85,6 +87,8 @@ export type WordsEngine = {
    * 이 문장들은 앱과 백업에만 있다: 새 자료(refix)가 건드리지 않고, 고친 것의 표에 나가지 않으며, 고치면 문장을 바로 바꾸고 고침을 적지 않는다(원본이 없다)
    */
   removeSentence(s: Snapshot, sentenceRef: string, c: Clock): Changes;
+  /** 직접 만든 단어(`by: 'user'`)를 지운다: 더한 문장, 카드(복습한 것도), 표시, 글의 자리까지 한 변경. 기록(log)은 남는다. 화면이 한 번 묻는다 */
+  removeWord(s: Snapshot, itemId: string, c: Clock): Changes;
 
   // ── ② 모르는 단어 ──
   /** 뜻을 모르는 단어를 목록에 더하고 빼기(`Settings.asked`) */

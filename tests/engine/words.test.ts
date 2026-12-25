@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, Deck, DictEntry, LibEntry, WordsEngine } from '../../src/engine/index.ts';
 import {
-  addSentence, applyToDay, askFor, askLater, drillCount, fixItem, lookup, mainlandReads, skippedWords, dispatch, findWords, fixLine, fixRows, levelTable, notebook, parseWords, planText, promote, readAnswer, readOf, removeSentence, sentenceId, startDay,
+  addSentence, applyToDay, askFor, askLater, drillCount, fixItem, lookup, mainlandReads, skippedWords, removeWord, guardRemovals, dispatch, findWords, fixLine, fixRows, levelTable, notebook, parseWords, planText, promote, readAnswer, readOf, removeSentence, sentenceId, startDay,
   stepOf, syllables, tagsOf, takeAnswers, takeWord, takeWords, toSpeak, unknownWords, wordKeys,
 } from '../../src/engine/index.ts';
 import { emptyChanges } from '../../src/engine/plan.ts';
@@ -160,7 +160,7 @@ test('바깥 AI에 묻기: 단어만 보낸다. 뜻을 아는 단어는 그 뜻�
     ['zebrafish', '제브라피시', undefined, 'Zebrafish are small.', [], false],
     ['垃圾', '쓰레기', 'lèsè', '請把垃圾拿出去。', [], false],
     ['一百塊', '백 원', undefined, undefined, ['read: 음절 수', 'ex: 그 말 없음'], false],
-    ['lantern', '등불', undefined, 'He lit the lantern.', [], true],
+    ['lantern', '등불', undefined, 'He lit the lantern.', ['ko: 다른 뜻'], true],
   ]);
   save(w, takeAnswers(w.s, got, at(DAY)));
   const made = w.s.items.filter((it) => it.by === 'user');
@@ -217,8 +217,8 @@ test('병음을 글자마다의 음절로 나눈다. 나눌 수 없으면 null',
 });
 
 test('창구의 형(WordsEngine)과 내보낸 함수가 맞는다', () => {
-  const api: WordsEngine = { parseWords, wordKeys, findWords, takeWord, takeWords, addSentence, removeSentence, askLater, unknownWords, askFor, readAnswer, mainlandReads, takeAnswers, toSpeak, levelTable, syllables };
-  assert.equal(Object.keys(api).length, 16);
+  const api: WordsEngine = { parseWords, wordKeys, findWords, takeWord, takeWords, addSentence, removeSentence, removeWord, askLater, unknownWords, askFor, readAnswer, mainlandReads, takeAnswers, toSpeak, levelTable, syllables };
+  assert.equal(Object.keys(api).length, 17);
 });
 
 test('찾기: 사전이 바탕말로 알려 준 단어, 활용된 표현', () => {
@@ -560,4 +560,40 @@ test('말하기로 넘어갈 때의 문장은 쓸 수 있는 첫 예문이다(�
   w.s.cards.push({ itemId: e.id, dir: 'listen', status: 'active', pinned: true, evidenceAt: [DAY - 30], srcRef: `v:${e.id}:1`, s: 20, d: 5, dueDay: DAY + 9, lastDay: DAY - 3, lastGrade: 3, reps: 3, lapses: 0, shown: {} });
   w.s.flags.push({ sentenceRef: `v:${e.id}:1`, at: 1, kind: 'odd', resolved: false });
   assert.deepEqual(toSpeak(w.s, DAY, 2).map((c) => c.srcRef), [`v:${e.id}:2`]);
+});
+
+test('문장을 기다리던 단어의 답이 다른 뜻으로 왔으면 표시한다: 미리 보기는 AI의 뜻을 보이고 그 줄은 꺼져 있다', () => {
+  const asked = [{ lang: 'en' as const, word: 'bank', ko: '강둑', itemId: 'A' }, { lang: 'en' as const, word: 'spring', ko: '용수철, 스프링', itemId: 'B' }];
+  const got = readAnswer('bank | | 은행 | I went to the bank. | 번역\nspring | | 스프링 | The spring broke. | 번역', asked).answers;
+  assert.deepEqual(got.map((a) => [a.itemId, a.ko, a.said, a.dropped]), [['A', '강둑', '은행', ['ko: 다른 뜻']], ['B', '용수철, 스프링', undefined, []]]);
+});
+
+test('손으로 넣은 단어 지우기: 단어, 더한 문장, 카드(복습한 것도), 표시, 글의 자리가 한 변경으로 없어진다. 기록은 남는다. 파일과 사전의 단어는 지우지 않는다', () => {
+  const w = reading();
+  save(w, takeWord(w.s, findWords(parseWords('harbour: 포구'), w.s, [], DICT)[0]!, 0, at(DAY)));
+  const item = w.s.items.find((it) => it.ko === '포구')!;
+  save(w, addSentence(w.s, item.id, { text: 'The harbour is small.', ko: '' }, at(DAY, 1)));
+  w.s.cards = w.s.cards.map((c) => ({ ...c, status: 'active' as const, s: 4, d: 5, dueDay: DAY + 1, lastDay: DAY, reps: 2 }));
+  w.s.marks.push({ itemId: item.id, at: 1, star: true, note: '적어 둔 것' });
+  w.s.items.push({ id: 'en:quay:d1', rev: 1, kind: 'word', lemma: 'quay', ko: '부두', by: 'dict', lang: 'en', met: DAY });
+  assert.deepEqual(removeWord(w.s, 'en:quay:d1', at(DAY, 2)), emptyChanges());
+  let d = startDay(w.s, at(DAY + 1));
+  save(w, d.changes);
+  assert.ok(d.screens.some((sc) => sc.targets.some((k) => k.startsWith(item.id))));
+  const ch = removeWord(w.s, item.id, at(DAY + 1, 2));
+  assert.deepEqual(ch.erased, [item.id]);
+  save(w, ch);
+  d = applyToDay(d, ch);
+  assert.deepEqual([w.s.items.map((it) => it.id), w.s.cards, w.s.variants, w.s.marks.filter((m) => m.star || m.note), w.s.packs.flatMap((p) => p.lines.flatMap((l) => l.spans.filter((sp) => sp.item === item.id))), ch.log], [['en:quay:d1'], [], [], [], [], []]);
+  // 지금 떠 있는 화면은 그대로다(화면 순서는 바뀌지 않는다). 그 뒤의 화면에서는 빠지고, 떠 있는 화면에 답해도 카드가 돌아오지 않는다
+  assert.deepEqual([d.screens.slice(1).some((sc) => sc.targets.some((k) => k.startsWith(item.id))), Object.keys(d.cards).some((k) => k.startsWith(item.id)), d.items[item.id]], [false, false, undefined]);
+  d = dispatch(d, { type: 'review', missed: [], replayed: false, at: d.seq }, at(DAY + 1, 9));
+  save(w, d.changes);
+  assert.deepEqual([w.s.cards, w.s.items.map((it) => it.id), d.struck ?? []], [[], ['en:quay:d1'], []]);
+  // 이 표시가 있어도 사람이 만든 단어의 카드가 아니면 복습한 카드는 지워지지 않는다
+  const card: Card = { itemId: 'en:quay:d1', dir: 'read', status: 'active', evidenceAt: [1], s: 4, d: 5, dueDay: DAY, lastDay: DAY - 1, reps: 2, lapses: 0, shown: {} };
+  const bad = { ...emptyChanges(), removedCards: [{ itemId: card.itemId, dir: card.dir }], removedItems: [card.itemId], erased: [card.itemId] };
+  assert.deepEqual(guardRemovals(() => card, bad), ['en:quay:d1|read']);
+  const noItem = { ...emptyChanges(), removedCards: [{ itemId: item.id, dir: 'read' as const }], erased: [item.id] };
+  assert.equal(guardRemovals(() => ({ ...card, itemId: item.id }), noItem).length, 1);
 });

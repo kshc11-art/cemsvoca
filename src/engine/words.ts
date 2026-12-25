@@ -7,7 +7,7 @@ import { findInflected, lemmaKeys, phraseKeys } from './forms.ts';
 import { cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence, speakable } from './sentences.ts';
 import { statusOf } from './notebook.ts';
-import { aliasId, lineRef, packItems, sentenceId } from './util.ts';
+import { aliasId, lineRef, packItems, sentenceId, OWN_ID } from './util.ts';
 import { syllables } from './answers.ts';
 
 export const WORDS_IN = { lines: 200, places: 2, speakPerDay: 2, speakReps: 3, speakDays: 7 };
@@ -285,6 +285,20 @@ export function removeSentence(s: Snapshot, sentenceRef: string, _c: Clock): Cha
   const ch = emptyChanges();
   ch.removedVariants = [sentenceRef];
   ch.cards = s.cards.filter((k) => k.srcRef === sentenceRef).map(({ srcRef: _s, ...k }) => k);
+  return ch;
+}
+
+/** 직접 만든 단어를 지운다(사용자가 이름으로 시킨 일). 파일, 사전, 대화의 단어는 지우지 않는다 */
+export function removeWord(s: Snapshot, itemId: string, c: Clock): Changes {
+  const ch = emptyChanges();
+  if (s.items.find((it) => it.id === itemId)?.by !== 'user' || !OWN_ID.test(itemId)) return ch;
+  ch.erased = [itemId];
+  ch.removedItems = [itemId];
+  ch.removedCards = s.cards.filter((k) => k.itemId === itemId).map((k) => ({ itemId, dir: k.dir }));
+  ch.removedVariants = s.variants.filter((v) => v.item === itemId).map((v) => v.id);
+  // 표시는 지우는 길이 없어 비운 것으로 덮는다
+  if (s.marks.some((m) => m.itemId === itemId)) ch.marks = [{ itemId, at: c.ms }];
+  ch.packs = s.packs.filter((p) => p.lines.some((l) => l.spans.some((sp) => sp.item === itemId))).map((p) => ({ ...p, lines: p.lines.map((l) => ({ ...l, spans: l.spans.filter((sp) => sp.item !== itemId) })) }));
   return ch;
 }
 
