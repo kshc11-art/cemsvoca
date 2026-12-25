@@ -41,7 +41,8 @@ export function dispatch(d0: DayState, e: DayEvent, c: Clock): DayState {
   d.changes.cards = lastByKey(d.changes.cards, cardKey);
   d.changes.progress = lastByKey(d.changes.progress, (p) => p.packId);
   d.changes.day = d.record;
-  if (d.course) d.changes.settings = { lastCourse: d.course };
+  // 부분으로 연 하루(0.9.0)는 대화나 글을 실제로 한 때에만 과정의 차례를 적는다
+  if (d.course && !(d0.parts?.only && d0.phase !== 'lesson')) d.changes.settings = { lastCourse: d.course };
   return d;
 }
 
@@ -55,8 +56,15 @@ function apply(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
   if (e.type === 'tones') return toneEvent(d, e, c, stayMs);
   if (e.type === 'more') return more(d);
   if (d.phase === 'done') return false;
+  // 지금 부분을 그 자리에 두고 홈으로(0.9.0). 하루는 열린 채다: startPart가 그 자리에서 잇거나 다른 부분으로 다시 짠다
+  if (e.type === 'leave') {
+    if (!d.parts?.at) return false;
+    d.parts = { ...d.parts, begun: [...new Set([...d.parts.begun, d.parts.at])], at: null };
+    d.seq++;
+    return true;
+  }
   if (e.type === 'stop') {
-    d.record.done = d.record.done || d.phase !== 'review' || d.reviewClosed || d.screenAt >= d.screens.length;
+    d.record.done = d.record.done || (!d.parts?.only && (d.phase !== 'review' || d.reviewClosed || d.screenAt >= d.screens.length));
     d.phase = 'done';
     d.seq++;
     return true;

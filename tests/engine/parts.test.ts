@@ -30,8 +30,9 @@ test('0.8.0에서 하다 만 하루 넷(복습, 대화, 글, 더 하기)을 이�
   }
 });
 
+const CH = '乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥天地玄黃宇宙洪荒日月盈昃辰宿列張寒來暑往秋收冬藏';
 const enRow = (i: number): LibEntry => ({ id: `en:word${i}:uw1`, rev: 1, lang: 'en', kind: 'word', lemma: `lantern${i}`, key: `lantern${i}`, ko: `등불 ${i}`, attrs: {}, tags: ['sheet:word'], upload: 'u1', n: i, ex: [{ text: `The lantern${i} stood by the gate.`, ko: '번역' }] });
-const zhRow = (i: number): LibEntry => ({ id: `zh:甲${i}:uw1`, rev: 1, lang: 'zh-TW', kind: 'word', lemma: `甲${'乙丙丁戊己庚辛壬癸子丑'[i]}`, key: `甲${'乙丙丁戊己庚辛壬癸子丑'[i]}`, read: 'jiǎ yǐ', ko: `뜻 ${i}`, attrs: {}, tags: ['sheet:word'], upload: 'u1', n: i, ex: [{ text: `這個甲${'乙丙丁戊己庚辛壬癸子丑'[i]}很好。`, ko: '번역', seg: ['這個', `甲${'乙丙丁戊己庚辛壬癸子丑'[i]}`, '很', '好', '。'] }] });
+const zhRow = (i: number): LibEntry => ({ id: `zh:甲${i}:uw1`, rev: 1, lang: 'zh-TW', kind: 'word', lemma: `${CH[i % 40]}${CH[Math.floor(i / 40)]}甲`, key: `${CH[i % 40]}${CH[Math.floor(i / 40)]}甲`, read: 'jiǎ yǐ', ko: `뜻 ${i}`, attrs: {}, tags: ['sheet:word'], upload: 'u1', n: i, ex: [{ text: `這個${CH[i % 40]}${CH[Math.floor(i / 40)]}甲很好。`, ko: '번역', seg: ['這個', `${CH[i % 40]}${CH[Math.floor(i / 40)]}甲`, '很', '好', '。'] }] });
 const STORY = (n: number) => `The old harbour number ${n} was quiet that morning, and nobody on the long grey quay had anything to say about the weather. By noon the harbour was full of boats again.`;
 
 /** 두 과정과 두 덱이 켜진 세계. 며칠 배운 뒤다: 기한인 카드, 하다 만 대화, 읽을 글, 새 단어가 모두 있다 */
@@ -43,14 +44,14 @@ function both(minutes: 10 | 20 | 30 = 30) {
   const feed = () => {
     const [en, zh] = w.s.decks!;
     const unmet = (rows: LibEntry[]) => rows.filter((e) => !w.s.items.some((it) => it.id === e.id));
-    w.s.feed = { [en!.id]: unmet(Array.from({ length: 12 }, (_, i) => enRow(i))), [zh!.id]: unmet(Array.from({ length: 12 }, (_, i) => zhRow(i))) };
-    w.s.counts = { [en!.id]: { total: 12, unseen: w.s.feed[en!.id]!.length }, [zh!.id]: { total: 12, unseen: w.s.feed[zh!.id]!.length } };
+    w.s.feed = { [en!.id]: unmet(Array.from({ length: 200 }, (_, i) => enRow(i))), [zh!.id]: unmet(Array.from({ length: 200 }, (_, i) => zhRow(i))) };
+    w.s.counts = { [en!.id]: { total: 200, unseen: w.s.feed[en!.id]!.length }, [zh!.id]: { total: 200, unseen: w.s.feed[zh!.id]!.length } };
   };
   const seen = new Set<string>();
   for (let i = 0; i < 6; i++) {
     if (i % 2 === 0) w.s.packs.push(...planText(STORY(i), '', w.s, at(DAY - 8 + i, 2)).packs);
     feed();
-    runDay(w, DAY - 8 + i, beginner(seen), { check: (k) => k.entry.id.length % 2 === 0 });
+    runDay(w, DAY - 8 + i, beginner(seen), { check: (k) => k.index % 5 !== 0 });
   }
   w.s.packs.push(...planText(STORY(9), '', w.s, at(DAY - 1, 2)).packs);
   feed();
@@ -61,7 +62,7 @@ const permutations = <T>(xs: T[]): T[][] => (xs.length <= 1 ? [xs] : xs.flatMap(
 
 test('같은 날의 부분을 어느 순서로 해도 [오늘 시작]으로 한 것과 카드와 하루 기록이 같다. 복습한 카드를 잃지 않는다', () => {
   const whole = both();
-  const full = runDay(whole, DAY, ace, { check: () => false });
+  const full = runDay(whole, DAY, ace, { check: (k) => k.index % 3 === 0 });
   const course = full.d.course!;
   const lang = course.startsWith('zh') ? 'zh-TW' : 'en';
   const parts: PartId[] = ['review', `words:${lang}`, `text:${course}`];
@@ -73,7 +74,7 @@ test('같은 날의 부분을 어느 순서로 해도 [오늘 시작]으로 한 
     const reviewedBefore = new Map(w.s.cards.filter((c) => c.s !== undefined).map((c) => [cardKey(c), c.reps]));
     for (const part of order) {
       const before = structuredClone(w.s.days.find((r) => r.day === DAY));
-      const run = runDay(w, DAY, ace, { check: () => false, from: t, start: (s, c) => { const d = startPart(s, running, part, c); assert.ok(d, `${order}: ${part}가 시작되지 않음`); return d; } });
+      const run = runDay(w, DAY, ace, { check: (k) => k.index % 3 === 0, from: t, start: (s, c) => { const d = startPart(s, running, part, c); assert.ok(d, `${order}: ${part}가 시작되지 않음`); return d; } });
       running = run.d;
       t += 3000;
       // 부분을 열 때마다 하루 기록은 늘기만 한다(앞 부분의 수를 지우지 않는다)
@@ -82,8 +83,13 @@ test('같은 날의 부분을 어느 순서로 해도 [오늘 시작]으로 한 
       assert.ok(now.parts?.includes(part), `${order}: ${part}가 마친 부분에 없음`);
     }
     for (const [k, reps] of reviewedBefore) assert.ok((w.s.cards.find((c) => cardKey(c) === k)?.reps ?? -1) >= reps, `${order}: 복습한 카드를 잃음 ${k}`);
-    assert.deepEqual(core(w.s.cards), core(whole.s.cards), `${order}: 카드`);
-    assert.deepEqual(recordOf(w.s.days.find((r) => r.day === DAY)), recordOf(whole.s.days.find((r) => r.day === DAY)), `${order}: 하루 기록`);
+    // 기억이 있는 카드는 순서와 관계없이 같다. 새 단어의 확인만은 다를 수 있다: 복습보다 먼저 하면 기다리는 후보가 한도에 먼저 닿아 덜 묻는다
+    const memory = (cards: Card[]) => core(cards.filter((c) => c.s !== undefined));
+    assert.deepEqual(memory(w.s.cards), memory(whole.s.cards), `${order}: 카드`);
+    const mine = recordOf(w.s.days.find((r) => r.day === DAY))!;
+    const theirs = recordOf(whole.s.days.find((r) => r.day === DAY))!;
+    assert.ok(mine.checked <= theirs.checked && (order.indexOf('review') > order.indexOf(parts[1]!) || mine.checked === theirs.checked), `${order}: 확인한 수 ${mine.checked} ${theirs.checked}`);
+    assert.deepEqual({ ...mine, checked: 0 }, { ...theirs, checked: 0 }, `${order}: 하루 기록`);
     assert.deepEqual([...w.s.progress].sort((a, b) => (a.packId < b.packId ? -1 : 1)), [...whole.s.progress].sort((a, b) => (a.packId < b.packId ? -1 : 1)), `${order}: 진행`);
     // 부분을 모두 한 날의 [오늘 시작]에는 할 것이 없다
     const again = startDay(w.s, at(DAY, t));

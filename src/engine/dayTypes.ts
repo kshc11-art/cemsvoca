@@ -2,7 +2,7 @@
 import type { Card, CardKey, DayRecord, Dir, Flag, Give, Item, Lang, LogEntry, Mark, Pack, PackProgress, Secs, Settings, Span, Tryout, Variant } from './types.ts';
 import type { Deck, DeckStatus, LibEntry, Upload } from './libraryTypes.ts';
 import type { Act, Sense } from './readingTypes.ts';
-import type { DayParts, DayTones, LineFix, PartId } from './types.ts';
+import type { DayParts, DayTones, LineFix } from './types.ts';
 
 // ── 엔진 창구 ────────────────────────────────────────────
 
@@ -112,7 +112,7 @@ export type DayEvent = { at: number } & (
   | { type: 'undo'; itemId: string; dir: Dir }
   | { type: 'read'; activeMs: number; upTo?: number }
   | { type: 'stop' } | { type: 'more' }
-  | { type: 'leave' } | { type: 'switch'; to: PartId } | { type: 'all' } // 0.9.0: leave 지금 부분을 그 자리에 두고 홈으로. switch 다른 부분으로(다른 것 하기). all 남은 부분을 차례로([오늘 시작])
+  | { type: 'leave' } // 0.9.0: 지금 부분을 그 자리에 두고 홈으로. 다른 부분으로 옮기기([다른 것 하기])와 남은 부분을 차례로([오늘 시작])는 사건이 아니라 startPart다(저장된 것에서 다시 짠다)
 );
 
 export type DaySummary = {

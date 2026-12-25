@@ -251,20 +251,23 @@ export type PartState = 'none' | 'open' | 'begun' | 'done';
 export type Home = { day: number; rows: HomeRow[]; all: { parts: PartId[]; minutes: number }; used: number; limit: number; running: PartId | null; weekend: boolean };
 
 /** 오늘의 하루 안에서 부분이 서 있는 모습. only: 부분 하나만 하려고 연 하루(그 부분이 끝나면 완료 화면이 아니라 홈). 없으면 [오늘 시작] */
-export type DayParts = { order: PartId[]; done: PartId[]; begun: PartId[]; at: PartId | null; only?: true };
+export type DayParts = { order: PartId[]; done: PartId[]; begun: PartId[]; at: PartId | null; only?: true; /** order가 내 조합으로 줄어 있다 */ mix?: true };
 
 export type PartsEngine = {
   /** 홈의 줄. running은 열려 있는 오늘의 하루(없으면 null). 수는 저장된 것과 열려 있는 하루에서 한곳으로 센다 */
   home(s: Snapshot, running: DayState | null, recent: LogEntry[], c: Clock): Home;
   /**
-   * 부분 하나를 시작하거나 이어 한다. 오늘의 하루가 없으면 그 부분만의 하루를 열고, 있으면 그 하루를 그 부분으로 옮긴다(하던 부분은 그 자리에 선다).
-   * 하루는 학습일에 하나다: 돌려준 것을 저장하고 화면은 지금처럼 stepOf로 읽는다. 시작할 것이 없으면 null.
-   * o.group: 새 단어를 그 구분에서만 낸다('구동사 3개 시작').
-   * [오늘 시작]은 startDay 그대로이고, 열려 있는 하루가 있으면 `{ type: 'all' }` 사건으로 남은 부분을 차례로 잇는다
+   * 부분 하나를 시작하거나 이어 한다. part가 'all'이면 남은 부분을 차례로([오늘 시작]: startDay(s, c)와 같되 열려 있는 하루를 넘겨받는다).
+   * running(열려 있는 오늘의 하루)이 그 부분에 서 있으면 그 자리에서 잇고, 아니면 저장된 것에서 하루를 다시 짠다: 하루 기록은 이어지고 오늘의 선택과 되돌리기를 넘겨받는다.
+   * 다른 부분으로 옮기는 것([다른 것 하기])도 이것이다: 사건이 아니다. 부르기 전에 running의 변경이 저장되어 있어야 한다.
+   * 하루는 학습일에 하나다: 돌려준 것을 저장하고 화면은 지금처럼 stepOf로 읽는다. 따로 연 부분이 끝나면 phase가 'done'이고 parts.only가 참이다(완료한 날로 적지 않는다).
+   * o.group: 새 단어를 그 구분에서만 낸다('구동사 3개 시작'). 시작할 것이 없으면 null
    */
-  startPart(s: Snapshot, running: DayState | null, part: PartId, c: Clock, o?: { group?: Group }): DayState | null;
-  /** [다른 것 하기]에 보일 부분: 오늘 아직 마치지 않았고 지금 서 있지 않은 것. 사건 `{ type: 'switch', to }`로 옮기고 `{ type: 'leave' }`로 홈에 간다 */
-  othersOf(d: DayState): PartId[];
+  startPart(s: Snapshot, running: DayState | null, part: PartId | 'all', c: Clock, o?: { group?: Group }): DayState | null;
+  /** [다른 것 하기]에 보일 부분: 오늘 아직 마치지 않았고 지금 서 있지 않은 것. `{ type: 'leave' }`는 그 자리에 두고 홈으로 간다 */
+  othersOf(s: Snapshot, d: DayState, c: Clock): PartId[];
+  /** 하루가 서 있는 부분. 마쳤으면 null */
+  partOf(d: DayState): PartId | null;
   /** 그 단어의 구분 */
   groupOf(x: Pick<Item, 'kind' | 'attrs'> | Pick<LibEntry, 'kind' | 'tags'>): Group;
   /** 대상을 표현장의 조건으로(만난 단어). 연습의 수와 시작(drillCount, startDrill, practicePreview, startPractice)에 그대로 넣는다 */
