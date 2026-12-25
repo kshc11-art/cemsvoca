@@ -46,7 +46,7 @@ test('늦은 덱: 세 가지 방법이 나오고, 목표일을 바꾸면 사라�
   // 다 마친 덱은 목표일이 지나도 늦지 않는다.
   await setTime(phone, '2026-12-28T09:00');
   page = await reopen(phone, page);
-  await page.getByRole('button', { name: /영어 표현.*10 \/ 10/ }).tap();
+  await deckSheet(page);
   await sheet(page).locator('.deck-more').waitFor();
   assert.deepEqual([await sheet(page).getByText(/늦음|예상/).count(), await late().count()], [0, 0]);
 });
@@ -86,8 +86,6 @@ test('단어 덱은 언어마다 하나씩 켜지고, 오늘을 시작한 후에
   await settled(page);
   assert.match(await page.locator('.words .vh').textContent(), /give up/);
   await press(page, '홈으로');
-  await press(page, '오늘은 여기까지');
-  await page.locator('.receipt').waitFor();
   await setTime(phone, '2026-12-25T09:00');
   page = await reopen(phone, page);
   await press(page, '오늘 시작');

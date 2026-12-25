@@ -147,7 +147,7 @@ test('플래시카드의 방향과 병음은 카드에서 바꾸고 다음에도
 });
 
 const row = (page, name) => page.locator('.today-row').filter({ has: page.locator('b', { hasText: new RegExp(`^${name}$`) }) });
-const above = (page) => page.locator('.today ol .today-name b').allTextContents();
+const above = async (page) => { await page.locator('.today-row').first().waitFor(); return page.locator('.today ol .today-name b').allTextContents(); };
 const below = (page) => page.locator('.home-more .today-name b').allTextContents();
 /** 지금 부분이 끝나 홈이 나올 때까지 */
 async function toHome(page) {
