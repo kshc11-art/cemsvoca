@@ -197,6 +197,9 @@ test('성조의 바뀜은 뒤의 음절에 달려 있다: 不은 4성 앞에서�
   // 보여 줄 답: 적힌 것과 소리 나는 것이 다르면 둘 다
   const shown = (word: string, read: string) => markDrill({ kind: 'tone', itemId: 'x', mode: 'see', word, read, syllables: ['a', 'b'], tones: tonesOf(word, read)!, ko: '' }, { kind: 'tone', tones: [] }).spoken;
   assert.deepEqual([shown('不對', 'bùduì'), shown('不好', 'bùhǎo'), shown('一起', 'yīqǐ')], ['bú duì', undefined, 'yì qǐ']);
+  // 경성으로 적힌 不은 이미 소리 나는 대로다: 다른 소리를 덧붙이지 않는다. 그래도 2성과 4성은 맞다
+  assert.deepEqual([shown('對不起', 'duìbuqǐ'), shown('忘不掉', 'wàngbudiào')], [undefined, undefined]);
+  assert.ok(ok('忘不掉', 'wàngbudiào', [4, 5, 4]) && ok('忘不掉', 'wàngbudiào', [4, 2, 4]) && ok('忘不掉', 'wàngbudiào', [4, 4, 4]));
 });
 
 test('연습의 차례: 가장 오래전에 물은 것부터. 틀린 것은 다음 판에 다시 나오고, 같은 열 개만 되풀이하지 않는다', () => {

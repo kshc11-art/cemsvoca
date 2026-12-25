@@ -53,7 +53,9 @@ export function markDrill(drill: Drill, a: DrillAnswer): DrillResult {
     const wrong = drill.tones.findIndex((_, i) => !fits(i));
     const ok = wrong < 0 && got.length === drill.tones.length;
     const syl = syllables(drill.word, drill.read);
-    const said = syl && spoken.some((x, i) => x !== drill.tones[i]) ? syl.map((x, i) => numberTones(`${plain(x)}${spoken[i]}`)).join(' ') : undefined;
+    // 경성으로 적힌 음절(想不到의 不)은 이미 소리 나는 대로다
+    const shown = drill.tones.map((t, i) => (t === 5 ? 5 : spoken[i]!));
+    const said = syl && shown.some((x, i) => x !== drill.tones[i]) ? syl.map((x, i) => numberTones(`${plain(x)}${shown[i]}`)).join(' ') : undefined;
     return { ok, ...(ok ? {} : { wrongAt: wrong < 0 ? drill.tones.length : wrong }), right: drill.read, ...(said ? { spoken: said } : {}) };
   }
   if (drill.kind === 'order') {
