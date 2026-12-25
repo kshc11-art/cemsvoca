@@ -1163,9 +1163,10 @@ function keptMemory(w: ReturnType<typeof world>, before: Card | undefined, label
   return now;
 }
 
-test('읽는 글: 카드의 상태마다, 하루가 그 말을 알든 모르든, 선택·바꾸기·거두기·뜻 입력 뒤에 기억이 남는다', () => {
-  for (const st of STATES) for (const known of [true, false]) for (const op of ['pick', 'pick-take', 'replace-by-it', 'replace-it', 'gloss-over', 'pick-without-card'] as const) {
-    const label = `${st}, ${known ? '아는 말' : '모르는 말'}, ${op}`;
+test('읽는 글: 카드의 상태마다, 하루가 그 말을 알든 모르든, 뜻을 고쳤든 새 자료가 왔든, 선택·바꾸기·거두기·뜻 입력 뒤에 기억이 남고 고친 뜻이 보인다', () => {
+  // file: 고치지 않음 / 뜻을 고친 뒤 새 자료가 그 값이 됨, 전의 값 그대로, 다른 값으로 바뀜, 그 행이 없어짐. 글은 그 말을 들고 있다
+  for (const file of ['plain', 'same', 'old', 'third', 'gone'] as const) for (const st of STATES) for (const known of [true, false]) for (const op of ['pick', 'pick-take', 'replace-by-it', 'replace-it', 'gloss-over', 'pick-without-card'] as const) {
+    const label = `${file}, ${st}, ${known ? '아는 말' : '모르는 말'}, ${op}`;
     const w = world([]);
     w.s.settings.courses = [EN];
     const entry = libRow('harbour', '항구');
@@ -1182,6 +1183,16 @@ test('읽는 글: 카드의 상태마다, 하루가 그 말을 알든 모르든,
     if (known) before = put();
     paste(w, story(0));
     if (!known) before = put();
+    let rows = [entry];
+    if (file !== 'plain') {
+      save(w, fixItem(w.s, entry.id, { ko: '항구, 포구' }, at(DAY - 1)));
+      const row = { same: { ...entry, ko: '항구, 포구' }, old: entry, third: { ...entry, ko: '항만' }, gone: undefined }[file];
+      const own = () => ({ mark: w.s.marks.find((m) => m.itemId === entry.id)!, flags: w.s.flags });
+      const r = refix(entry.id, row, own(), w.s.variants.filter((v) => v.item === entry.id), w.s.cards.filter((c) => c.itemId === entry.id));
+      save(w, { ...emptyChanges(), marks: r.marks, flags: r.flags, cards: r.cards, ...(r.entry ? { items: [{ ...w.s.items.find((it) => it.id === entry.id)!, ko: r.entry.ko }], variants: r.put, removedVariants: r.remove } : {}) });
+      rows = row ? [fixEntry(row, own())] : [];
+      assert.deepEqual(r.cards, [], label);
+    }
     let d = startDay(w.s, at(DAY));
     save(w, d.changes);
     const send = (e: object) => { const next = dispatch(d, { ...e, at: d.seq } as Parameters<typeof dispatch>[1], at(DAY, d.seq + 1)); const moved = next !== d; d = next; if (moved) save(w, d.changes); return moved; };
@@ -1192,8 +1203,8 @@ test('읽는 글: 카드의 상태마다, 하루가 그 말을 알든 모르든,
     const r = readOf(d)!;
     const a = r.pack.lines[0]!.text.indexOf('harbour');
     const word: [number, number] = [a, a + 7];
-    const mine = () => lookup(d.packs[r.pack.id]!, 0, a, w.s, [entry], [{ key: 'harbour', ko: ['피난처'] }]).senses.find((x) => x.itemId === entry.id)!;
-    const dict = () => lookup(d.packs[r.pack.id]!, 0, a, w.s, [entry], [{ key: 'harbour', ko: ['피난처'] }]).senses.find((x) => x.from === 'dict')!;
+    const mine = () => lookup(d.packs[r.pack.id]!, 0, a, w.s, rows, [{ key: 'harbour', ko: ['피난처'] }]).senses.find((x) => x.itemId === entry.id)!;
+    const dict = () => lookup(d.packs[r.pack.id]!, 0, a, w.s, rows, [{ key: 'harbour', ko: ['피난처'] }]).senses.find((x) => x.from === 'dict')!;
     if (op === 'pick' || op === 'pick-take') assert.ok(send({ type: 'pick', line: 0, sense: mine(), rank: 0 }), label);
     if (op === 'pick-take') send({ type: 'unpick', line: 0, word });
     if (op === 'replace-by-it') { send({ type: 'pick', line: 0, sense: dict(), rank: 1 }); send({ type: 'pick', line: 0, sense: mine(), rank: 0 }); }
@@ -1209,6 +1220,12 @@ test('읽는 글: 카드의 상태마다, 하루가 그 말을 알든 모르든,
     assert.equal(d.struck, undefined, label);
     assert.equal(w.s.items.filter((it) => it.id === entry.id).length, 1, `${label}: 항목`);
     assert.equal(w.s.variants.length, 1, `${label}: 예문`);
+    if (file !== 'plain') {
+      // 고친 뜻이 저장된 항목과 뜻 찾기에 보이고, 고침의 상태는 표대로다
+      const fix = w.s.marks.find((m) => m.itemId === entry.id)!.fix?.ko;
+      assert.deepEqual([w.s.items.find((it) => it.id === entry.id)!.ko, mine().ko], ['항구, 포구', '항구, 포구'], label);
+      assert.deepEqual(fix && [fix.old, fix.changed, fix.gone], { same: undefined, old: ['항구', undefined, undefined], third: ['항만', true, undefined], gone: ['항구', undefined, true] }[file], label);
+    }
     if (op === 'pick' && (known || st === 'none')) {
       // 5.4: 카드가 없으면 후보, 후보면 증거가 더해지고, 복습 중이면 몰랐음, 쉬어 가던 것은 풀려 내일
       const got = w.s.cards.find((c) => c.itemId === entry.id)!;
