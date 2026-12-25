@@ -400,7 +400,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .got { gap: 2px; }
 .got-raw { font-size: var(--font-size-sm); overflow-wrap: anywhere; color: var(--color-text-secondary); }
 .got-ko { font-size: var(--font-size-base); }
-.got[data-off] > :not(:first-child) { opacity: .5; }
+.got[data-off] > * { color: var(--color-text-secondary); }
 .note[data-trouble] { color: var(--color-text-error); }
 
 /* ── 시트 ───────────────────────────────────────── */

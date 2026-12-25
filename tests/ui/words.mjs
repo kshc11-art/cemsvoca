@@ -1,6 +1,7 @@
 // 단어 넣기: 검색에서 하나, 목록으로 여럿, 모르는 단어를 AI에 묻고 답을 넣기. 단어와 문장은 모두 이 시험을 위해 지은 것이다.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { entry } from '../store/lib.ts';
 import { audit, copyFaults } from './lib/audit.mjs';
 import { LIMIT, reopen, use } from './lib/day.mjs';
 import { overflowX, rowsIn, setTextSize, setTime } from './lib/harness.mjs';
@@ -186,6 +187,31 @@ test('받은 답에는 답 없는 단어와 못 넣는 줄이 까닭과 함께 �
   await take(page);
   const own = (await rowsIn(page, 'variants')).filter((v) => v.origin === 'ai' && v.item.startsWith('en:pace'));
   assert.deepEqual(own.map((v) => [v.item, v.text]).sort(), [['en:pace:d1', 'She kept pace with the dog.'], ['en:pace:d4', 'His next pace surprised the town.']]);
+});
+
+test('대륙의 읽기로 보이는 답에는 확인하라는 표시가 붙고, 켠 것과 끈 것은 그대로다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  // 자료는 危의 대만 읽기(wéi)와 대륙 읽기(wēi)를 안다
+  await begin(page, chinese((list) => [...list, ...[['危險', 'wéixiǎn', 'wēixiǎn', '위험하다'], ['危機', 'wéijī', 'wēijī', '위기']].map(([lemma, read, readCN, ko]) => entry(lemma, { lang: 'zh-TW', sheet: 'hsk', read, ko, extra: { readCN }, ex: [{ text: `這個${lemma}很大。`, ko: `이 ${ko}.` }] }))]));
+  await notebook(page);
+  await find(page, '危樓\n量販店');
+  await take(page);
+  await page.getByRole('button', { name: /^모르는 단어/ }).tap();
+  await settled(page);
+  await press(page, '답 붙여 넣기');
+  await settled(page);
+  await answerBox(page).fill('危樓 | wēilóu | 무너질 듯한 건물 | 那棟危樓沒有人住。 | 그 위험한 건물에는 아무도 살지 않는다.\n量販店 | liàngfàndiàn | 대형 마트 | 那家量販店十點半關門。 | 그 대형 마트는 10시 반에 닫는다.');
+  await page.getByRole('switch', { name: '量販店 넣기' }).tap();
+  const row = (word) => page.locator('.got', { hasText: word });
+  await row('危樓').getByText('대만 읽기 확인').waitFor();
+  assert.equal(await row('量販店').getByText('대만 읽기 확인').count(), 0);
+  assert.equal(await page.getByRole('switch', { name: '危樓 넣기' }).isChecked(), true);
+  assert.equal(await page.getByRole('switch', { name: '量販店 넣기' }).isChecked(), false);
+  await audit(page, '대만 읽기 확인');
+  await page.getByRole('button', { name: '1개 넣기' }).tap();
+  await heading(page, '1개 넣음').waitFor();
+  assert.equal((await rowsIn(page, 'items')).find((it) => it.lemma === '危樓').read, 'wēilóu', '읽기는 적힌 대로 들어간다');
 });
 
 test('읽는 도중에 표시만 한 단어의 답을 넣어도 글은 보던 자리에 있고, 그 단어에는 뜻이 걸린다', LIMIT, async () => {

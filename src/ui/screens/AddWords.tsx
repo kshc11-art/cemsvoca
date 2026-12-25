@@ -5,8 +5,8 @@ import { Button } from '@astryxdesign/core/Button';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { Switch } from '@astryxdesign/core/Switch';
 import { TextArea } from '@astryxdesign/core/TextArea';
-import type { Answer, Changes, Clock, DictEntry, LibEntry, Row, Snapshot, WordChoice, WordHit, WordLine } from '../../engine/index.ts';
-import { askFor, askLater, findWords, notebook, parseWords, readAnswer, takeAnswers, takeWords, unknownWords, WORDS_IN } from '../../engine/index.ts';
+import type { Answer, Changes, Clock, DictEntry, LibEntry, MainlandReads, Row, Snapshot, WordChoice, WordHit, WordLine } from '../../engine/index.ts';
+import { askFor, askLater, findWords, mainlandReads, notebook, parseWords, readAnswer, takeAnswers, takeWords, unknownWords, WORDS_IN } from '../../engine/index.ts';
 import { todayIn, useApp, useAppState } from '../app.ts';
 import { langTag, num, whenOf } from '../format.ts';
 import { Icon } from '../icons.tsx';
@@ -295,7 +295,16 @@ const DROPPED: Record<Answer['dropped'][number], string> = { 'read: 음절 수':
 
 function Answers({ draft, asked, go, onPut }: { draft: WordDraft; asked: WordLine[]; go: Go; onPut: Put }) {
   const text = useDeferredValue(draft.answer);
-  const { answers, missing, extra } = useMemo(() => readAnswer(text, asked), [text, asked]);
+  // 답을 붙여 넣기 전에 읽어 둔다(1초까지). 늦으면 표시만 나중에 붙는다. 읽지 못해도 답은 넣을 수 있다
+  const app = useApp();
+  const [mainland, setMainland] = useState<MainlandReads>();
+  useEffect(() => {
+    if (asked.every((l) => l.lang === 'en')) return;
+    let here = true;
+    app.library.readingsOf(asked).then((rows) => { if (here) setMainland(mainlandReads(rows)); }, () => {});
+    return () => { here = false; };
+  }, [app, asked]);
+  const { answers, missing, extra } = useMemo(() => readAnswer(text, asked, mainland), [text, asked, mainland]);
   const off = new Set(draft.off);
   /** 한 단어의 두 뜻이 함께 있을 수 있다 */
   const nameOf = ({ itemId, word }: { itemId?: string; word: string }) => itemId ?? word;
@@ -320,6 +329,7 @@ function Answers({ draft, asked, go, onPut }: { draft: WordDraft; asked: WordLin
             <li key={nameOf(a)} className="words-row got" data-off={off.has(nameOf(a)) || undefined}>
               <div className="words-head"><Word line={a} read={a.read} /><Switch label={`${a.word} 넣기`} isLabelHidden value={!off.has(nameOf(a))} onChange={(isOn) => flip(nameOf(a), isOn)} /></div>
               <p className="got-ko" data-learn>{a.ko}</p>
+              {a.twCheck && <p className="note">대만 읽기 확인 <span lang={langTag(a.lang)} data-learn>{a.twCheck}</span></p>}
               {a.ex && <p className="use-text" lang={langTag(a.lang)} data-learn>{a.ex.text}</p>}
               {a.ex && <p className="use-ko"><span data-learn>{a.ex.ko}</span><AiMark /></p>}
               {a.dropped.map((d) => <p key={d} className="note" data-trouble>{DROPPED[d]}</p>)}
