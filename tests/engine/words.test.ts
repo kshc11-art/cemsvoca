@@ -325,3 +325,13 @@ test('글에서 뜻 없이 표시만 한 단어: 답을 넣으면 목록에서 �
   w.s.progress[0]!.unknown = [mark('grey')];
   assert.deepEqual(unknownWords(w.s), []);
 });
+
+test('찾기: 꼬리를 떼어 어림한 기본형은 적은 단어가 어디에도 없을 때만 쓴다. 확실한 불규칙 꼴(ran → run)은 그 뜻이 먼저 나온다', () => {
+  const w = reading();
+  const dict: DictEntry[] = [{ key: 'ladder', ko: ['사다리'] }, { key: 'lad', ko: ['소년'] }, { key: 'ran', ko: ['란'] }, { key: 'run', ko: ['달리다', '운영하다'] }, { key: 'harbour', ko: ['항구'] }];
+  const hits = findWords(parseWords('ladder\nran\nharbours'), w.s, [en('run', '뛰다')], dict);
+  const shown = (i: number) => hits[i]!.choices.map((x) => (x.from === 'dict' ? `${x.lemma}=${x.ko}` : x.from === 'library' ? `${x.entry.lemma}=${x.entry.ko}` : x.from));
+  assert.deepEqual([hits[0]!.found, shown(0)], [undefined, ['ladder=사다리']]);
+  assert.deepEqual([hits[1]!.found, shown(1)], ['run', ['run=뛰다', 'run=달리다', 'run=운영하다', 'ran=란']]);
+  assert.deepEqual([hits[2]!.found, shown(2)], ['harbour', ['harbour=항구']]);
+});
