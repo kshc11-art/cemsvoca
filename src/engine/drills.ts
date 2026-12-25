@@ -108,7 +108,9 @@ function toneDrill(item: Item, mode: 'hear' | 'see'): Drill | null {
 /** 지금 필터의 결과로 만들 수 있는 문제 전부 */
 function make(s: Snapshot, recent: LogEntry[], f: Filter, kind: Drill['kind'], c: Clock): Drill[] {
   const today = todayOf(s, c);
-  const rows = selection(s, recent, f, today).rows.filter((r) => !r.item.name);
+  // 사용자가 복습에서 뺀 단어(쉬는 카드가 있다)와 대만에서 쓰지 않는 말로 적은 단어는 어느 연습에도 내지 않는다: 틀린 답이 그 단어를 복습으로 되돌려 놓는다
+  const out0 = new Set([...s.cards.filter((k) => k.status === 'suspended').map((k) => k.itemId), ...s.marks.filter((m) => m.attrs?.tw?.by === 'user').map((m) => m.itemId)]);
+  const rows = selection(s, recent, f, today).rows.filter((r) => !r.item.name && !out0.has(r.item.id));
   const started = startedPacks(s);
   const prog = new Map(s.progress.map((p) => [p.packId, p]));
   // 글은 읽은 줄만 쓴다: 읽는 중인 글의 뒤쪽 줄을 미리 보이지 않는다

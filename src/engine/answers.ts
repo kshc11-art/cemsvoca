@@ -33,10 +33,11 @@ function marks(s: Snapshot): { lang: Lang; word: string; p: PackProgress; line: 
 
 export function unknownWords(s: Snapshot): WordLine[] {
   const asked = s.settings.asked ?? [];
-  const out: WordLine[] = asked.filter((x) => !x.off).map((x) => ({ lang: x.lang, word: x.word }));
-  const seen = new Set(asked.map(keyOf));
-  // 글에서 뜻 없이 표시만 한 단어. 그 열쇠의 항목이 생겼으면(답을 넣었거나 다른 길로 뜻이 생김) 더 묻지 않는다
+  // 그 열쇠의 항목이 생겼으면(목록, 검색, 글, 답: 어느 길로든 뜻이 생김) 더 묻지 않는다. 적어 둔 줄은 다음에 목록을 쓸 때 지워진다
   const have = new Set(s.items.filter((it) => it.by && it.lang).map((it) => keyOf({ lang: it.lang!, word: it.lemma })));
+  const out: WordLine[] = asked.filter((x) => !x.off && !have.has(keyOf(x))).map((x) => ({ lang: x.lang, word: x.word }));
+  const seen = new Set(asked.map(keyOf));
+  // 글에서 뜻 없이 표시만 한 단어
   for (const m of marks(s)) {
     if (seen.has(keyOf(m)) || have.has(keyOf(m))) continue;
     seen.add(keyOf(m));

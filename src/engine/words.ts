@@ -26,30 +26,50 @@ export const placeOf = (lang: Lang, lemma: string, text: string): Range[] | null
 
 const HANGUL = /[\uac00-\ud7a3]/;
 const langOf = (word: string): Lang | null => (HAN.test(word) ? 'zh-TW' : /[A-Za-z]/.test(word) ? 'en' : null);
-/** 한 줄에서 단어와 뜻을 가른다. 공책에 적는 모양들: `단어: 뜻`, `단어<탭>뜻`, `단어 뜻`, `단어(뜻)`, 중국어는 사이의 병음을 뗀다 */
-function splitLine(body: string): { words: string[]; ko: string; read?: string } {
-  const cut = /\t|\s*[:：=]\s*|\s+[-–—]\s+/.exec(body);
-  let word = (cut ? body.slice(0, cut.index) : body).trim();
-  let ko = cut ? body.slice(cut.index + cut[0].length).trim() : '';
-  // 한글로 끝나면 그것이 뜻이다
-  const h = cut ? -1 : word.search(HANGUL);
-  if (h > 0) {
-    ko = word.slice(h).replace(/[)\]）]\s*$/, '').trim();
-    word = word.slice(0, h).replace(/[([（,，]\s*$/, '').trim();
-  }
-  // 중국어 단어 뒤에 적은 병음은 뗀다
-  // 중국어 단어 뒤에 적은 병음: 성조 부호가 있고 음절 수가 맞으면 읽기로 받고, 아니면 뗀다
+const PY = "A-Za-zāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜü";
+const TONED = /[\u0300\u0301\u0304\u030c]/;
+/**
+ * 한 줄에서 단어와 뜻, 읽기를 가른다. 공책과 표에 적는 모양들: `단어: 뜻`, `단어<탭>뜻`, `단어<탭>병음<탭>뜻`, `단어 뜻`, `단어(뜻)`,
+ * `단어 병음 뜻`, `단어(병음) 뜻`, `단어 [병음] 뜻`. 글머리표(①, ※, –), 낫표, 끝의 고리점, 주음 부호는 뗀다.
+ * 가르고도 단어나 뜻에 병음이나 괄호가 남았으면 doubt: 화면이 그 줄을 미리 고르지 않는다
+ */
+function splitLine(body0: string): { words: string[]; ko: string; read?: string; doubt?: true } {
+  const body = body0.replace(/^[\s①-⑳※·•*▶▷■□◆◇○●–—-]+/, '').replace(/[「」『』]/g, '').replace(/[。．]\s*$/, '').replace(/[\u3105-\u312f\u02ca\u02c7\u02cb\u02d9][\u3105-\u312f\u02ca\u02c7\u02cb\u02d9\s]*/g, ' ').trim();
+  const cells = body.split('\t').map((x) => x.trim()).filter(Boolean);
+  let word: string;
+  let ko = '';
   let read: string | undefined;
-  const py = HAN.test(word) && !/[,，、;]/.test(word) ? /^([\u3400-\u9fff]+)\s+([A-Za-zāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜü\s'’]+)$/.exec(word) : null;
-  if (py) {
-    word = py[1]!;
-    const syl = syllables(word, py[2]!.trim());
-    if (syl && (syl.length === 1 || /[\u0300\u0301\u0304\u030c]/.test(py[2]!.normalize('NFD')))) read = py[2]!.trim();
+  /** 그 단어의 병음이면 받는다: 성조 부호가 있으면 읽기로, 없으면 떼기만 한다. 병음이 아니면 false */
+  const pinyin = (w: string, py: string): boolean => {
+    const syl = syllables(w, py.trim());
+    if (!syl) return false;
+    if (syl.length === 1 || TONED.test(py.normalize('NFD'))) read = py.trim();
+    return true;
+  };
+  if (cells.length >= 3 && HAN.test(cells[0]!) && pinyin(cells[0]!, cells[1]!)) [word, ko] = [cells[0]!, cells.slice(2).join(' ')];
+  else if (cells.length >= 2) [word, ko] = [cells[0]!, cells.slice(1).join(' ')];
+  else {
+    const cut = /\s*[:：=]\s*|\s+[-–—]\s+/.exec(body);
+    word = (cut ? body.slice(0, cut.index) : body).trim();
+    ko = cut ? body.slice(cut.index + cut[0].length).trim() : '';
+    // 한글로 끝나면 그것이 뜻이다. 뜻이 괄호 안에 있었으면 닫는 괄호도 뗀다
+    const h = cut ? -1 : word.search(HANGUL);
+    if (h > 0) {
+      const opened = /[([（]\s*$/.test(word.slice(0, h));
+      ko = word.slice(h).trim();
+      if (opened) ko = ko.replace(/[)\]）]\s*$/, '').trim();
+      word = word.slice(0, h).replace(/[([（,，]\s*$/, '').trim();
+    }
   }
+  // 단어 뒤의 병음: 빈칸 뒤, 괄호 안. 영어 단어 뒤의 괄호(품사 같은 것)는 뗀다
+  const py = HAN.test(word) && !/[,，、;]/.test(word) ? new RegExp(`^([\\u3400-\\u9fff]+)\\s*(?:[(\\[（]\\s*([${PY}\\s'’]+?)\\s*[)\\]）]|\\s+([${PY}\\s'’]+))$`).exec(word) : null;
+  if (py && pinyin(py[1]!, py[2] ?? py[3]!)) word = py[1]!;
+  if (!HAN.test(word)) word = word.replace(/\s*\([^)]*\)\s*$/, '').trim();
   // 쉼표로 이은 단어들: 뜻이 없고 모두 같은 언어의 단어일 때만 나눈다
   const parts = ko ? [] : word.split(/\s*[,，、;]\s*/).filter(Boolean);
-  if (parts.length > 1 && parts.every((x) => langOf(x) === langOf(parts[0]!) && langOf(x) !== null && !(langOf(x) === 'en' && HAN.test(x)) && x.split(/\s+/).length <= 5) && !(langOf(parts[0]!) === 'zh-TW' && parts.some((x) => /[A-Za-z]/.test(x)))) return { words: parts, ko: '' };
-  return { words: [word], ko, ...(read ? { read } : {}) };
+  if (parts.length > 1 && parts.every((x) => langOf(x) === langOf(parts[0]!) && langOf(x) !== null && x.split(/\s+/).length <= 5) && !(langOf(parts[0]!) === 'zh-TW' && parts.some((x) => /[A-Za-z]/.test(x)))) return { words: parts, ko: '' };
+  const doubt = (HAN.test(word) && /[^\u3400-\u9fff]/.test(word)) || /[[\]{}()（）]/.test(word) || /[[\]{}\t]/.test(ko) || TONED.test(ko.replace(/[\uac00-\ud7a3]/g, '').normalize('NFD'));
+  return { words: [word], ko, ...(read ? { read } : {}), ...(doubt ? { doubt: true as const } : {}) };
 }
 
 /** 붙여 넣은 글을 줄로. 번호와 글머리표는 뗀다. 글자가 없는 줄과 겹친 단어는 빼고 200줄까지. 모르겠으면 줄을 그대로 둔다(raw에 적은 그대로가 있다) */
@@ -58,14 +78,14 @@ export function parseWords(text: string): WordLine[] {
   const seen = new Set<string>();
   for (const raw0 of text.split(/\r?\n/)) {
     const raw = raw0.trim();
-    const { words, ko, read } = splitLine(raw.replace(/^(?:[-*•·]|\d+[.)])\s*/, ''));
+    const { words, ko, read, doubt } = splitLine(raw.replace(/^(?:[-*•·]|\d+[.)])\s*/, ''));
     for (const word of words) {
       const lang = langOf(word);
       if (!lang || word.length > 60) continue;
       const key = `${isZh(lang) ? 'zh' : 'en'}:${libKey(lang, word)}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      out.push({ lang, word, ...(ko ? { ko } : {}), ...(read ? { read } : {}), raw });
+      out.push({ lang, word, ...(ko ? { ko } : {}), ...(read ? { read } : {}), ...(doubt ? { doubt } : {}), raw });
       if (out.length >= WORDS_IN.lines) return out;
     }
   }
@@ -215,6 +235,10 @@ export function takeWord(s: Snapshot, hit: WordHit, choice: number, c: Clock, se
   }
   // 문장이 없어도 후보는 생긴다: 묻지 않고 기다리며, 문장을 기다리는 단어로 모인다
   if (!ch.cards.length) ch.cards = candidate(now, item, day, first);
+  // 뜻이 생겼으니 물을 목록에 적어 둔 줄은 지운다
+  const asked = s.settings.asked ?? [];
+  const left = asked.filter((x) => !(sameLang(x.lang, item!.lang ?? lang) && libKey(x.lang, x.word) === libKey(item!.lang ?? lang, item!.lemma)) && !(sameLang(x.lang, lang) && libKey(x.lang, x.word) === libKey(lang, hit.line.word)));
+  if (left.length !== asked.length) ch.settings = { asked: left };
   return ch;
 }
 
