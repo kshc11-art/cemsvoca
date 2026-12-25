@@ -275,6 +275,31 @@ test('기다리지 않고 이어 저장해도 부른 순서대로 들어간다',
   assert.equal((await app.loadSnapshot()).snapshot.settings.minutes, 20);
 });
 
+test('기다리지 않고 다시 읽어도 앞에 부른 저장이 모두 들어 있다. 앞의 저장이 실패했으면 다시 저장한 뒤에 읽고, 그래도 안 되면 옛것을 주지 않고 알린다', async () => {
+  const idb = newDevice();
+  const app = openApp(idb);
+  await app.loadSnapshot();
+  const mark = (itemId: string): Changes => ({ ...NOTHING, marks: [{ itemId, at: 1, star: true }] });
+  const marks = async () => (await app.loadSnapshot()).snapshot.marks.map((m) => m.itemId).sort();
+  void app.saveChanges(mark('a'));
+  void app.saveChanges(mark('b'));
+  assert.deepEqual(await marks(), ['a', 'b']);
+  // 부른 저장이 아직 끝나지 않았고 곧 실패한다: 읽은 것에 그 변경이 없으면 부분을 다시 열 때 한 것을 되풀이한다
+  let restore = failAt(1, 'full');
+  const failed = assert.rejects(app.saveChanges(mark('c')), { code: 'full' });
+  assert.deepEqual(await marks(), ['a', 'b', 'c']);
+  restore();
+  await failed;
+  const proto = IDBObjectStore.prototype;
+  const { put } = proto;
+  proto.put = () => { throw new DOMException('', 'QuotaExceededError'); };
+  const lost = assert.rejects(app.saveChanges(mark('d')), { code: 'full' });
+  await assert.rejects(app.loadSnapshot(), { code: 'full' });
+  proto.put = put;
+  await lost;
+  assert.deepEqual(await marks(), ['a', 'b', 'c', 'd']);
+});
+
 test('더 새 앱이 저장소를 고치면 막지 않고, 옛 창은 newer로 알린다', async () => {
   const idb = newDevice();
   const app = openApp(idb);
@@ -333,6 +358,7 @@ test('내보낸 버전의 저장소를 열면 줄은 그대로이고 배치는 �
           const day = (list: unknown[]) => JSON.parse(JSON.stringify((list as Named[]).filter((r) => r.name !== 'rev'), (k, v) => (k === 'met' && typeof v === 'number' ? undefined : v)));
           assert.deepEqual(day(now.rows), day(rows), name);
         }
+        else if (name === 'settings') assert.deepEqual((now.rows as Named[]).filter((r) => r.name !== 'groups'), rows, name); // 낱말 파일의 구분마다의 수를 적어 둔 줄(0.9.0)
         else assert.deepEqual([now.rows, now.keys], [rows, keys], name);
       }
       for (const name of lost) assert.deepEqual(after.stores[name]!.rows, []);

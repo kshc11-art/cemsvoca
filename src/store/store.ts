@@ -195,7 +195,11 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
       return all;
     }
   }
-  const flush = async () => { if (unsaved) await save(NOTHING, {}); };
+  /** 앞에 부른 저장이 끝나기를 기다리고, 저장하지 못한 것이 있으면 다시 저장한다. 읽는 일은 모두 이 뒤에 한다: 읽은 것에 앞의 변경이 빠져 있으면 한 일을 되풀이한다 */
+  const flush = async () => {
+    await last;
+    if (unsaved) await save(NOTHING, {});
+  };
 
   const logBy = (index: 'day' | 'itemId', range: () => IDBKeyRange) =>
     run('readonly', ['log'], (tx) => ask<LogEntry[]>(tx.objectStore('log').index(index).getAll(range())), LONG_WORK_MS);
@@ -274,7 +278,8 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
         }
         const { rev, ...loaded } = await tidied(all);
         seen = rev;
-        return loaded;
+        const groups = await library.groups().catch(() => undefined); // 세지 못해도 앱은 연다
+        return groups ? { ...loaded, snapshot: { ...loaded.snapshot, groups } } : loaded;
       });
     },
 

@@ -2,7 +2,7 @@
 // 덱의 조건은 tags 색인으로 찾는다. 한 번 읽은 것은 이 창이 들고 있다가 자료실이 바뀌면 버린다.
 import { groupOf, nextUnseen, promote, refix, sumOf } from '../engine/index.ts';
 import { coveredKeys } from '../engine/decks.ts';
-import type { Card, Deck, DeckQuery, Group, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Upload, UploadPlan, Variant } from '../engine/index.ts';
+import type { Card, Deck, DeckQuery, Group, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Snapshot, Upload, UploadPlan, Variant } from '../engine/index.ts';
 import { ask, LONG_WORK_MS, type StoreName } from './db.ts';
 import { readLibFile } from './libfile.ts';
 import { dropEmpty, exampleOf, FIXED, fixesIn, ownsIn, putOwn, withFixes } from './owns.ts';
@@ -21,6 +21,8 @@ const USABLE = 'use:deck';
 /** 속성이 아닌 토막. kind와 sheet는 덱의 조건이므로 facets에 함께 준다 */
 const NOT_FACETS = new Set(['lang', 'use', 'tw']);
 const SEARCH_KEEP = 200;
+/** 구분마다의 수를 적어 두는 줄의 이름(settings 저장소) */
+const GROUPS = 'groups';
 /** 누른 자리 하나의 열쇠는 많아야 3백 개다 */
 const MANY_KEYS = 1000;
 /** 한 언어의 행을 모두 훑을 때 한 번에 읽는 수. 한 열쇠의 행(뜻마다 하나)보다 훨씬 많아야 한다 */
@@ -64,20 +66,19 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     return ids;
   }
 
-  /** 행 → 구분. 무엇이 어느 구분인지는 엔진의 groupOf가 정한다: 행을 읽지 않고 시트와 종류의 짝마다 한 번씩 묻는다 */
+  /** 시트와 종류의 짝마다의 구분. 무엇이 어느 구분인지는 엔진의 groupOf가 정한다 */
+  async function rulesIn(tx: IDBTransaction): Promise<{ kind: string; sheet: string; group: Group }[]> {
+    const [sheets, kinds] = [['', ...await tagNames(tx, 'sheet:')], await tagNames(tx, 'kind:')];
+    return kinds.flatMap((kind) => sheets.map((sheet) => ({ kind, sheet, group: groupOf({ kind: kind.slice(5), tags: sheet ? [sheet] : [] }) })));
+  }
+  /** 행 → 구분. 행을 읽지 않고 색인으로 안다 */
   async function groupsIn(tx: IDBTransaction, held: Cache): Promise<Map<string, Group>> {
     if (held.groups) return held.groups;
+    const rules = new Map((await rulesIn(tx)).map((r) => [`${r.kind} ${r.sheet}`, r.group]));
     const sheets = new Map<string, string>();
     for (const sheet of await tagNames(tx, 'sheet:')) for (const id of await having(tx, held, sheet)) if (!sheets.has(id)) sheets.set(id, sheet);
     const out = new Map<string, Group>();
-    const known = new Map<string, Group>();
-    for (const tag of await tagNames(tx, 'kind:')) for (const id of await having(tx, held, tag)) {
-      const sheet = sheets.get(id);
-      const pair = `${tag} ${sheet ?? ''}`;
-      let group = known.get(pair);
-      if (!group) known.set(pair, group = groupOf({ kind: tag.slice(5), tags: sheet ? [sheet] : [] }));
-      out.set(id, group);
-    }
+    for (const kind of await tagNames(tx, 'kind:')) for (const id of await having(tx, held, kind)) out.set(id, rules.get(`${kind} ${sheets.get(id) ?? ''}`)!);
     return held.groups = out;
   }
 
@@ -325,6 +326,30 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
         ((await ask(index.getAllKeys(IDBKeyRange.only([want.query.lang, key])))) as string[]).map((id) => [id, key] as const)))).flat());
       return nextUnseen(s, { query: want.query } as Deck, { ids, keys: ids.map((id) => known.get(id) ?? '') }, Infinity).length;
     })),
+
+    /**
+     * 앱을 열 때마다 부르므로 센 것을 적어 둔다(settings 저장소의 제 줄. 설정도 백업도 아니다). 자료와 구분의 규칙이 그때와 같을 때만 쓴다.
+     * 적지 못해도 된다: 다음에 다시 센다
+     */
+    async groups() {
+      const { stamp, isKept, groups } = await run('readonly', [...FIXED, 'uploads', 'settings'], async (tx) => {
+        const { held, uploads } = await fresh(tx);
+        if (!uploads.length) return { stamp: '', isKept: true, groups: undefined };
+        const stamp = JSON.stringify([held.stamp, await rulesIn(tx)]);
+        const old = await ask<{ stamp: string; groups: Snapshot['groups'] } | undefined>(tx.objectStore('settings').get(GROUPS));
+        if (old?.stamp === stamp) return { stamp, isKept: true, groups: old.groups };
+        const [group, english] = [await groupsIn(tx, held), await having(tx, held, 'lang:en')];
+        const out: NonNullable<Snapshot['groups']> = {};
+        for (const id of await having(tx, held, USABLE)) {
+          const of = (out[english.has(id) ? 'en' : 'zh-TW'] ??= {});
+          const name = group.get(id)!;
+          of[name] = (of[name] ?? 0) + 1;
+        }
+        return { stamp, isKept: false, groups: out };
+      }, LONG_WORK_MS);
+      if (!isKept) await run('readwrite', ['settings'], async (tx) => { tx.objectStore('settings').put({ name: GROUPS, stamp, groups }); }).catch(() => {});
+      return groups;
+    },
 
     readingsOf: async (asked) => {
       const chars = new Set(asked.flatMap(({ lang, word }) => (lang === 'en' ? [] : word.match(/\p{Script=Han}/gu) ?? [])));

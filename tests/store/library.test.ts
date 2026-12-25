@@ -9,7 +9,7 @@ import type { AttrValue, Changes, DayEvent, Deck, DeckQuery, Item, LibEntry, Lib
 import { builtinPacks } from '../../src/content/index.ts';
 import { at, beginner, runDay, world } from '../engine/helpers.ts';
 import type { Store } from '../../src/store/store.ts';
-import { everything, failAt, newDevice, openApp, plain } from './device.ts';
+import { dump, everything, failAt, newDevice, openApp, plain } from './device.ts';
 import { entry, file, manyEntries } from './lib.ts';
 
 const DAY = 21_000;
@@ -521,11 +521,43 @@ test('플래시카드의 행과 수는 고른 구분의 것만이다(엔진의 g
   assert.deepEqual([(await app.library.flashRows(s, phrasal)).map((r) => r.lemma), await app.library.flashCount(s, phrasal)], [['put off'], 2]);
 });
 
-test('중국어 낱말 파일의 단어는 단어이고 표현은 표현이다', { todo: '엔진의 groupOf가 고쳐지면' }, async () => {
+test('중국어 낱말 파일의 단어는 단어이고 표현은 표현이다', async () => {
   const { app } = await grouped();
   const { snapshot: s } = await app.loadSnapshot();
   const of = async (group: 'word' | 'expr') => (await app.library.flashRows(s, flashWant(s, { lang: 'zh-TW', fresh: true, group: [group] }, 10))).map((r) => r.lemma).sort();
   assert.deepEqual([await of('word'), await of('expr')], [['地圖', '杯子', '雨傘'].sort(), ['加油', '沒問題'].sort()]);
+});
+
+test('Snapshot.groups: 언어와 구분마다 쓸 예문이 있는 행의 수. 한 번 세어 적어 두고, 자료나 구분의 규칙이 바뀌면 다시 센다. 백업에는 없다', async () => {
+  assert.equal((await openApp(newDevice()).loadSnapshot()).snapshot.groups, undefined, '낱말 파일이 없다');
+  const { idb, app } = await grouped();
+  const { rows } = await shelf(app);
+  const wanted: Snapshot['groups'] = {};
+  for (const r of rows) if (r.ex.length) { const g = (wanted[r.lang] ??= {}); g[groupOf(r)] = (g[groupOf(r)] ?? 0) + 1; }
+  const now = async (device = idb) => { const { groups } = (await openApp(device).loadSnapshot()).snapshot; return groups && plain(groups); };
+  assert.deepEqual(await now(), plain(wanted));
+  assert.deepEqual((await now())!.en, { expr: 2, phrasal: 2, word: 4 });
+  // 적어 둔 것을 쓴다: 다음에 열 때 쓰지도 세지도 않는다
+  const kept = ((await dump(idb)).stores.settings!.rows as { name: string; stamp?: string }[]).find((r) => r.name === 'groups')!;
+  const writes = failAt(0, 'full');
+  await now();
+  assert.equal(writes(), 0);
+  const wrong = { ...kept, groups: { en: { word: 99 } } };
+  const write = (value: object) => new Promise<void>((done) => { const open = idb.open('cems'); open.onsuccess = () => { const tx = open.result.transaction('settings', 'readwrite'); tx.objectStore('settings').put(value); tx.oncomplete = () => { open.result.close(); done(); }; }; });
+  await write(wrong);
+  assert.deepEqual(await now(), { en: { word: 99 } });
+  await write({ ...wrong, stamp: kept.stamp!.replace('"group":"word"', '"group":"expr"') });
+  assert.deepEqual(await now(), plain(wanted), '구분의 규칙이 다른 때에 센 것은 쓰지 않는다');
+  const next = newDevice();
+  const { text } = await app.exportBackup();
+  assert.ok(!text.includes('"stamp"'));
+  assert.ok((await openApp(next).restoreBackup(text)).ok);
+  assert.deepEqual(await now(next), plain(wanted));
+  await app.loadSnapshot();
+  await put(app, file(GROUPED.en.slice(0, 4)), 3);
+  assert.deepEqual((await now())!.en, { word: 3 });
+  for (const u of await app.library.uploads()) await app.library.removeUpload(u.id);
+  assert.equal(await now(), undefined);
 });
 
 test('덱의 순서: 우선순위, 빈도, 급수, 가나다. 급수순은 값의 순서. 파일 순은 올린 순서', async () => {
