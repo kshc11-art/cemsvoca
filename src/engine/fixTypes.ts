@@ -61,7 +61,8 @@ export type FixEngine = {
   /** 항목의 뜻·읽기를 고치거나 '대만에서 쓰지 않는 말'로 적는다. 고침을 적고(Mark) 같은 값을 항목에 쓴다(자료실의 항목은 items, 대화의 항목은 그 묶음). 아직 올라오지 않은 자료실의 행이면 고침만 적는다(entry를 준다) */
   fixItem(s: Snapshot, itemId: string, patch: FixPatch, c: Clock, entry?: LibEntry): Changes;
   /** 문장의 글·번역·읽기를 고친다. 고침을 적고(Flag) 같은 값을 예문(variants)이나 대화의 줄(packs)에 쓴다. 글을 고치면 항목의 자리(r)를 다시 찾고, 찾지 못하면 고치지 않는다(빈 변경) */
-  fixLine(s: Snapshot, sentenceRef: string, patch: LinePatch, c: Clock): Changes;
+  /** entry: 아직 올라오지 않은 행의 예문(`v:<entry.id>:<n>`)을 고칠 때 화면이 든 그 행. 고침(Flag의 fix와 of)만 적고 항목과 예문은 만들지 않는다 */
+  fixLine(s: Snapshot, sentenceRef: string, patch: LinePatch, c: Clock, entry?: LibEntry): Changes;
   /** 고침 하나를 버린다: 자료의 값(old)으로 되돌리고 그 칸의 고침을 지운다 */
   unfix(s: Snapshot, target: { itemId: string; field: keyof Fix } | { sentenceRef: string; field: keyof LineFix }, c: Clock): Changes;
   /** 고친 것과 제외한 문장을 모은 줄(목록과 내보내기) */

@@ -2,6 +2,7 @@
 import type { Card, CardKey, DayRecord, Dir, Flag, Give, Item, Lang, LogEntry, Mark, Pack, PackProgress, Secs, Settings, Span, Tryout, Variant } from './types.ts';
 import type { Deck, DeckStatus, LibEntry, Upload } from './libraryTypes.ts';
 import type { Act, Sense } from './readingTypes.ts';
+import type { LineFix } from './fixTypes.ts';
 
 // ── 엔진 창구 ────────────────────────────────────────────
 
@@ -294,6 +295,8 @@ export type DayCheck = {
   limit?: number;
   /** 열쇠, 읽기, 뜻이 같은 다른 행: 앞의 행을 확인하면 함께 만난 것이 된다 */
   twins?: Record<string, LibEntry[]>;
+  /** 확인할 행에 입혀져 있는 고침(행의 ID나 예문의 ID → 고침). 하루 도중에 고치거나 버리면 applyToDay가 행을 다시 맞춘다 */
+  fixes?: Record<string, LineFix>;
   budget: number;
   secs: number;
 };

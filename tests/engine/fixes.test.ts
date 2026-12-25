@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { Card, DayState, Deck, DictEntry, FixEngine, Flag, LibEntry, Mark, Own, Pack, Variant } from '../../src/engine/index.ts';
-import { applyToDay, deckStatus, dispatch, lookup, nextUnseen, notebook, readOf, startDay, stepOf, tidy, tidyTexts, fixCsv, fixEntry, fixItem, fixLine, fixPack, fixRows, packItems, promote, readJoin, readSplit, refix, refixPack, sentenceId, tagsOf, unfix } from '../../src/engine/index.ts';
+import { applyToDay, checkOf, deckStatus, dispatch, lookup, makeDeck, nextUnseen, notebook, readOf, startDay, stepOf, tidy, tidyTexts, fixCsv, fixEntry, fixItem, fixLine, fixPack, fixRows, packItems, promote, readJoin, readSplit, refix, refixPack, sentenceId, tagsOf, unfix } from '../../src/engine/index.ts';
 import { ace, at, builtin, runDay, save, world, type World } from './helpers.ts';
 import { emptyChanges } from '../../src/engine/plan.ts';
 
@@ -574,4 +574,69 @@ test("원본이 다르게 바뀐 고침: 같은 값을 다시 넣으면('내 것
   w.s.items = w.s.items.map((it) => (it.id === up.item.id ? { ...it, ko: '내 것' } : it));
   assert.deepEqual([fixLine(w.s, ex, { ko: '내 것' }, at(DAY)), fixItem(w.s, up.item.id, { ko: '내 것' }, at(DAY))], [emptyChanges(), emptyChanges()]);
   assert.deepEqual([fixLine(w.s, ex, { ko: '또 고침' }, at(DAY)).flags[0]!.fix!.ko!.gone, fixItem(w.s, up.item.id, { ko: '또 고침' }, at(DAY)).marks[0]!.fix!.ko!.gone], [true, true]);
+});
+
+test('아직 올라오지 않은 행의 예문을 고친다(낱말 확인, 검색 결과): 표시만 적히고 항목과 예문은 생기지 않는다', () => {
+  const w = world([]);
+  const e = en();
+  const ref = `v:${e.id}:2`;
+  const fixedText = 'The harbour was full of fishing boats.';
+  const ch = fixLine(w.s, ref, { text: fixedText, ko: '항구는 고깃배로 가득했다.' }, at(DAY), e);
+  assert.deepEqual([ch.items, ch.variants, ch.cards, ch.flags.map((f) => [f.sentenceRef, f.of, f.fix?.text?.v, f.fix?.text?.old, f.fix?.ko?.old, f.resolved])], [undefined, undefined, [], [[ref, e.ex[1]!.text, fixedText, e.ex[1]!.text, '', true]]]);
+  save(w, ch);
+  const shown = () => fixEntry(e, { flags: w.s.flags });
+  assert.deepEqual([shown().ex[1]!.text, shown().ex[1]!.ko], [fixedText, '항구는 고깃배로 가득했다.']);
+  // 화면이 든 행은 고침을 입힌 것이다: 그 행으로 다시 고쳐도 전의 값(old)은 자료의 값 그대로다
+  save(w, fixLine(w.s, ref, { ko: '다시 고친 번역' }, at(DAY, 1), shown()));
+  assert.deepEqual([w.s.flags[0]!.fix!.ko, w.s.flags[0]!.fix!.text!.old, w.s.flags[0]!.of], [{ v: '다시 고친 번역', old: '', at: at(DAY, 1).ms }, e.ex[1]!.text, e.ex[1]!.text]);
+  // 고친 것의 줄: id는 그 말의 ID, of는 자료가 말하는 문장
+  assert.deepEqual(fixRows(w.s).map((r) => [r.id, r.field, r.ref, r.of, r.now]), [[e.id, 'ex.text', ref, e.ex[1]!.text, fixedText], [e.id, 'ex.ko', ref, e.ex[1]!.text, '다시 고친 번역']]);
+  // 그 말이 없는 글, 조각의 수가 다른 읽기, 그 행의 것이 아닌 예문: 빈 변경
+  assert.deepEqual([fixLine(w.s, ref, { text: 'The port was full.' }, at(DAY), e), fixLine(w.s, `v:${e.id}:9`, { ko: 'x' }, at(DAY), e), fixLine(w.s, 'v:en:other:uw1:1', { ko: 'x' }, at(DAY), e), fixLine(w.s, ref, { ko: 'x' }, at(DAY))], [emptyChanges(), emptyChanges(), emptyChanges(), emptyChanges()]);
+  // 자료의 값으로 고치면 그 고침이 없어진다. 버려도 같다
+  save(w, fixLine(w.s, ref, { text: e.ex[1]!.text }, at(DAY, 2), shown()));
+  assert.deepEqual(Object.keys(w.s.flags[0]!.fix!), ['ko']);
+  save(w, unfix(w.s, { sentenceRef: ref, field: 'ko' }, at(DAY, 3)));
+  assert.deepEqual([w.s.flags[0]!.fix, shown().ex[1], w.s.items, w.s.variants, fixRows(w.s)], [undefined, e.ex[1], [], [], []]);
+  // 원본이 다르게 바뀐 고침: 내 것 그대로
+  w.s.flags = [{ sentenceRef: ref, at: 1, kind: 'fix', resolved: true, of: e.ex[1]!.text, fix: { ko: { v: '내 것', old: '새 자료', at: 1, changed: true } } }];
+  const mine = fixEntry({ ...e, ex: [e.ex[0]!, { ...e.ex[1]!, ko: '새 자료' }] }, { flags: w.s.flags });
+  assert.deepEqual(fixLine(w.s, ref, { ko: '내 것' }, at(DAY, 4), mine).flags.map((f) => f.fix), [{ ko: { v: '내 것', old: '새 자료', at: 1 } }]);
+  // 중국어: 예문의 병음
+  const z = zh();
+  const zr = fixLine(w.s, `v:${z.id}:1`, { read: ['qǐng', 'bǎ', 'lèsè', 'ná', 'chūqù', ''] }, at(DAY), z);
+  assert.deepEqual([zr.flags[0]!.fix!.read!.old, zr.variants, fixLine(w.s, `v:${z.id}:1`, { read: ['qǐng'] }, at(DAY), z)], ['qǐng bǎ lājī ná chūqù ', undefined, emptyChanges()]);
+});
+
+test('낱말 확인 도중에 그 예문과 뜻을 고치면 보이는 화면이 바로 고친 것이 되고, 누른 뒤에 올라오는 항목과 예문도 고친 것이다. 버리면 자료의 값으로 돌아온다', () => {
+  const w = world([]);
+  w.s.settings.courses = [];
+  save(w, makeDeck(w.s, { name: '영어', kind: 'words', on: true, query: { lang: 'en' } }, at(DAY - 1)));
+  const deck = w.s.decks![0]!;
+  const rows = [en(), en({ id: 'en:quay:uw1', lemma: 'quay', key: 'quay', ko: '부두', ex: [{ text: 'The quay was wet after the rain.', ko: '비 온 뒤 부두가 젖어 있었다.' }] })];
+  w.s.feed = { [deck.id]: rows };
+  w.s.counts = { [deck.id]: { total: 2, unseen: 2 } };
+  let d = startDay(w.s, at(DAY));
+  save(w, d.changes);
+  const outside = (ch: ReturnType<typeof fixLine>) => { save(w, ch); d = applyToDay(d, ch); };
+  const k = () => checkOf(d)!;
+  assert.deepEqual([k().entry.id, k().sentence.text], [rows[0]!.id, rows[0]!.ex[0]!.text]);
+  // 보이는 예문의 글과 번역, 그 말의 뜻을 고친다(화면이 든 행을 함께 넘긴다)
+  outside(fixLine(w.s, k().sentence.ref, { text: 'They saw the harbour once more before winter.', ko: '고친 번역' }, at(DAY, 1), k().entry));
+  outside(fixItem(w.s, k().entry.id, { ko: '항구, 포구' }, at(DAY, 2), k().entry));
+  assert.deepEqual([k().sentence.text, k().sentence.ko, k().item.ko, k().sentence.spans[0]!.r.map(([a, b]) => k().sentence.text.slice(a, b))], ['They saw the harbour once more before winter.', '고친 번역', '항구, 포구', ['harbour']]);
+  assert.deepEqual([w.s.items, w.s.variants], [[], []], '누르기 전에는 만난 말이 아니다');
+  // 번역의 고침을 버리면 화면도 자료의 값으로 돌아온다
+  outside(unfix(w.s, { sentenceRef: k().sentence.ref, field: 'ko' }, at(DAY, 3)));
+  assert.equal(k().sentence.ko, '');
+  d = dispatch(d, { type: 'check', known: false, at: d.seq }, at(DAY, 9));
+  save(w, d.changes);
+  const v = w.s.variants.find((x) => x.id === `v:${rows[0]!.id}:1`)!;
+  assert.deepEqual([w.s.items.map((it) => [it.id, it.ko]), v.text, v.ko, w.s.cards.map((c) => [c.itemId, c.srcRef])], [[[rows[0]!.id, '항구, 포구']], 'They saw the harbour once more before winter.', '', [[rows[0]!.id, v.id]]]);
+  assert.deepEqual(tidy(w.s), emptyChanges(), '저장된 것은 자료 + 고침이다');
+  // 다음 낱말: 뜻의 고침을 버린다
+  outside(fixItem(w.s, k().entry.id, { ko: '선창' }, at(DAY, 10), k().entry));
+  assert.equal(k().item.ko, '선창');
+  outside(unfix(w.s, { itemId: k().entry.id, field: 'ko' }, at(DAY, 11)));
+  assert.equal(k().item.ko, '부두');
 });
