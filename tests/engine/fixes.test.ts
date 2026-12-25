@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import type { Card, DayState, Deck, DictEntry, Flag, LibEntry, Mark, Own, Pack, Variant } from '../../src/engine/index.ts';
+import type { Card, DayState, Deck, DictEntry, FixEngine, Flag, LibEntry, Mark, Own, Pack, Variant } from '../../src/engine/index.ts';
 import { applyToDay, deckStatus, dispatch, lookup, nextUnseen, notebook, readOf, startDay, stepOf, tidy, tidyTexts, fixCsv, fixEntry, fixItem, fixLine, fixPack, fixRows, packItems, promote, readJoin, readSplit, refix, refixPack, sentenceId, tagsOf, unfix } from '../../src/engine/index.ts';
 import { ace, at, builtin, runDay, save, world, type World } from './helpers.ts';
 import { emptyChanges } from '../../src/engine/plan.ts';
@@ -510,4 +510,9 @@ test('덱의 말이 대화의 말로 합쳐질 때 대화의 말에 적어 둔 �
   save(w, startDay(w.s, at(DAY + 1)).changes);
   const m = w.s.marks.find((x) => x.itemId === talk.id)!;
   assert.deepEqual([w.s.items.find((it) => it.id === lib.id)!.aliasOf, m.star, m.fix?.ko?.v], [talk.id, true, `${talk.ko}, 고침`]);
+});
+
+test('창구의 형(FixEngine)과 내보낸 함수가 맞는다', () => {
+  const api: FixEngine = { fixEntry, fixPack, refix, refixPack, fixItem, fixLine, unfix, fixRows, fixCsv, readJoin, readSplit, tidyTexts, tidy };
+  assert.equal(Object.keys(api).length, 13);
 });

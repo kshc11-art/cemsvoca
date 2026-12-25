@@ -10,7 +10,7 @@ import { Frame } from '../parts/Frame.tsx';
 import { Gloss, nextNote, openPiece, type Opened } from '../parts/Gloss.tsx';
 import { BlankTurn, PastTurn, PlayIcon, Slow, SoundNote, Speaker, Turns } from '../parts/Turns.tsx';
 import { Words } from '../parts/Words.tsx';
-import { sound, soundTrouble, useSound } from '../sound.ts';
+import { isOn, sound, soundTrouble, useSound } from '../sound.ts';
 import { StepTop } from './StepTop.tsx';
 
 type Props = { day: DayState; pack: Pack; at: number; level: number; send: (e: DayMove) => void; onUndo: (itemIds: string[]) => void; onLeave: () => void };
@@ -25,7 +25,7 @@ export function Lines({ day, pack, at, level, send, onUndo, onLeave }: Props) {
   const now = useSound(key);
   const past = useSound(`past:${pack.id}`);
   const [pastLine, setPastLine] = useState<number | null>(null);
-  const trouble = soundTrouble(now, langName(pack.lang));
+  const trouble = soundTrouble(now, langName(pack.lang)) ?? soundTrouble(past, langName(pack.lang));
   useEffect(() => { void card.current?.scrollIntoView({ block: 'nearest' }); }, [opened, hasKo]);
 
   const isLast = at === pack.lines.length - 1;
@@ -42,7 +42,7 @@ export function Lines({ day, pack, at, level, send, onUndo, onLeave }: Props) {
     >
       <Turns label="대화">
         {pack.lines.slice(0, at).map((l, i) => (
-          <PastTurn key={l.id} pack={pack} line={l} isOn={past.playing && pastLine === i} onPlay={() => { setPastLine(i); sound.play(`past:${pack.id}`, l.text, pack.lang); }} />
+          <PastTurn key={l.id} pack={pack} line={l} isOn={isOn(past) && pastLine === i} onPlay={() => { setPastLine(i); sound.play(`past:${pack.id}`, l.text, pack.lang); }} />
         ))}
         <li className="turn-now" ref={card} aria-current="true">
           <Speaker pack={pack} line={line} isOn />

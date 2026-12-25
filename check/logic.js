@@ -1,6 +1,6 @@
 // 판정과 결과 문구. 화면과 기기 기능을 쓰지 않아 Node에서 그대로 시험한다.
 
-export const VERSION = '0.1.2';
+export const VERSION = '0.1.3';
 
 export const ZH_LINES = [
   '你好，請問要喝什麼？',
@@ -10,7 +10,11 @@ export const ZH_LINES = [
   '六十塊。',
 ];
 export const EN_LINE = 'He got up at three every morning, burned the first few batches, and kept at it.';
-export const STEPS = ['install', 'zh', 'en', 'record', 'file', 'keep'];
+// 소리 방식: 하나씩 들어 보고 까닭을 가른다. 신호음은 음성이 아닌 대조다. 되풀이하는 소리 없는 파일(0.1.2의 방식)은 들리지 않아 뺐다.
+export const WAYS = [
+  { id: 'plain', name: '1 기본' }, { id: 'tone', name: '2 신호음' }, { id: 'type', name: '3 재생 방식' }, { id: 'clip', name: '4 짧은 무음' }, { id: 'again', name: '5 기본 다시' },
+];
+export const STEPS = ['install', 'ways', 'zh', 'en', 'record', 'file', 'keep'];
 
 const normLang = (lang) => String(lang ?? '').replace('_', '-').toLowerCase();
 
@@ -27,6 +31,7 @@ export const lineTimeoutMs = (text) => [...text].length * 600 + 3000;
 
 const judge = {
   install: (d) => d.standalone,
+  ways: (d) => (d.plain ? d.plain.answer === '들림' : undefined),
   zh: (d) => (d.answer === undefined ? undefined
     : normLang(d.lang) === 'zh-tw' && d.played === ZH_LINES.length && !['소리 없음', '대륙 중국어'].includes(d.answer)),
   en: (d) => (d.answer === undefined ? undefined
@@ -77,8 +82,11 @@ const RECORD_ERROR_KO = { denied: '마이크 사용 거부', unsupported: '녹�
 const PERSIST_KO = new Map([[true, '유지 요청 허용'], [false, '유지 요청 거부'], [undefined, '유지 요청 기능 없음']]);
 const voiceKo = (d, lang) => (d.voice ? `${d.voice} ${d.lang}` : `${lang} 음성 없음`);
 
+const describeWays = (d) => WAYS.filter(({ id }) => d[id]).map(({ id, name }) => `${name} ${d[id].answer}${d[id].signals ? ` [${d[id].signals}]` : ''}`);
+
 const ITEMS = [
   ['install', '홈 화면 앱', () => []],
+  ['ways', '소리 방식', describeWays],
   ['zh', '중국어 음성', (d) => [d.answer, voiceKo(d, 'zh-TW'), `${d.played ?? 0}/${ZH_LINES.length}줄`]],
   ['en', '영어 음성', (d) => [d.answer, voiceKo(d, 'en-US')]],
   ['record', '녹음', (d) => [RECORD_ERROR_KO[d.error], d.heard, d.after && `녹음 후 ${d.after}`]],
@@ -93,7 +101,7 @@ export function resultRows(state) {
     const data = state[step];
     const result = verdict(step, data);
     const parts = result !== 'unknown' ? describe(data)
-      : [RECORD_ERROR_KO[data?.error]]; // 녹음을 시도했다가 건너뛴 이유는 남긴다.
+      : [RECORD_ERROR_KO[data?.error], ...(step === 'ways' && data ? describeWays(data) : [])]; // 녹음을 시도했다가 건너뛴 이유는 남긴다.
     return { step, label, verdict: result, detail: parts.filter(Boolean).join(', ') };
   });
 }

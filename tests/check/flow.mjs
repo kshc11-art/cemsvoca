@@ -43,7 +43,7 @@ after(async () => {
 
 // 아이폰의 기기 기능을 흉내 낸 대역. 실제로 겪는 함정도 함께 넣는다.
 function installFakes(o) {
-  const log = (window.__log = { spoken: [], blocked: 0, swallowed: 0, liveMic: 0, recorderTypes: [], shared: [], copied: [] });
+  const log = (window.__log = { spoken: [], blocked: 0, swallowed: 0, liveMic: 0, recorderTypes: [], shared: [], copied: [], calls: [] });
   const define = (target, key, value) => Object.defineProperty(target, key, { value, configurable: true });
   const now = () => performance.now();
 
@@ -61,14 +61,15 @@ function installFakes(o) {
   }
   define(navigator.storage, 'persist', async () => true);
 
-  // 무음 모드. iOS는 음성 합성만 막고, 재생 방식이 playback이면 막지 않는다. 옛 iOS에는 audioSession이 없어 재생 중인 소리가 대신한다.
-  const session = { type: 'auto' };
-  define(navigator, 'audioSession', o.noAudioSession ? undefined : session);
+  // 읽는 소리는 페이지의 소리와 다른 자리를 쓴다. 무음 모드는 재생 방식과 상관없이 읽는 소리를 막고, 페이지의 소리가 켜져 있거나 켜지면 읽는 소리가 끊긴다.
+  let type = 'auto';
+  const session = { get type() { return type; }, set type(to) { type = to; log.calls.push(`type ${to}`); } };
+  define(navigator, 'audioSession', session);
   const playing = new Set();
   const { play, pause } = HTMLMediaElement.prototype;
-  HTMLMediaElement.prototype.play = function () { playing.add(this); return play.call(this); };
+  HTMLMediaElement.prototype.play = function () { log.calls.push('audio'); playing.add(this); this.addEventListener('ended', () => playing.delete(this)); const last = log.spoken.at(-1); if (current && last) last.audible = false; return play.call(this); };
   HTMLMediaElement.prototype.pause = function () { playing.delete(this); return pause.call(this); };
-  const audible = () => !o.silentMode || session.type === 'playback' || [...playing].some((a) => a.loop);
+  const audible = () => !o.silentMode && !playing.size && log.liveMic === 0;
 
   // 음성 합성
   const V = (name, lang) => ({ name, lang, localService: true, default: true, voiceURI: `com.apple.voice.compact.${lang}.${name}` });
@@ -91,6 +92,7 @@ function installFakes(o) {
     getVoices: () => (now() >= loadedAt ? list : []),
     get speaking() { return Boolean(current); },
     speak(u) {
+      log.calls.push('speak');
       if (!unlocked && !inTap) { log.blocked += 1; return; }
       unlocked = true;
       if (now() - cancelledAt < 100) { log.swallowed += 1; return; }
@@ -98,6 +100,7 @@ function installFakes(o) {
       log.spoken.push(entry);
       const ref = new WeakRef(u);
       current = { ref };
+      current.timer = setTimeout(() => fire(ref, 'start'), 1);
       if (o.noEndSignal) return;
       const end = () => {
         if (o.holdSecondLine && log.spoken.length === 2 && !log.released) { current.timer = setTimeout(end, 50); return; }
@@ -113,7 +116,7 @@ function installFakes(o) {
       const { ref, timer } = current;
       clearTimeout(timer);
       current = null;
-      setTimeout(() => fire(ref, 'error', { error: 'interrupted' }), 0);
+      fire(ref, 'error', { error: 'interrupted' }); // WebKit은 cancel()이 돌아오기 전에 부른다.
     },
   });
   if (o.voiceDelay && !o.noVoicesEvent) setTimeout(() => synth.dispatchEvent(new Event('voiceschanged')), o.voiceDelay + 5);
@@ -124,7 +127,6 @@ function installFakes(o) {
   define(navigator, 'mediaDevices', {
     async getUserMedia() {
       if (o.mic === 'denied') throw new DOMException('denied', 'NotAllowedError');
-      log.sessionAtMic = session.type;
       if (o.micDelay) await new Promise((r) => setTimeout(r, o.micDelay));
       log.liveMic += 1;
       let live = true;
@@ -219,6 +221,8 @@ const tap = (page, name) => button(page, name).click();
 const seen = (page, text) => page.getByText(text, { exact: true }).filter({ visible: true }).first().waitFor();
 const heading = (page, name) => page.getByRole('heading', { level: 1, name, exact: true }).waitFor();
 const spokenCount = (page, n) => page.waitForFunction((want) => window.__log.spoken.length >= want, n);
+/** 첫 단계를 지나 음성 단계로 */
+const toVoice = async (page, first = '다음') => { await tap(page, first); await skip(page, '소리 방식'); };
 const skip = async (page, ...titles) => { for (const title of titles) { await heading(page, title); await tap(page, '건너뛰기'); } };
 
 async function chooseFile(page, name, text) {
@@ -240,6 +244,15 @@ async function walk({ open, context }, visit = async () => {}) {
   await heading(page, '홈 화면에 추가');
   await seen(page, '홈 화면 앱으로 열림');
   await visit(page, '1-install-app');
+  await tap(page, '다음');
+
+  await heading(page, '소리 방식');
+  await visit(page, '2-ways-ready');
+  await ev(page, () => { window.__log.released = true; });
+  await tap(page, '1 기본');
+  await page.locator('#ways').getByRole('button', { name: '들림', exact: true }).click();
+  await visit(page, '2-ways-answered');
+  await ev(page, () => { window.__log.spoken.length = 0; window.__log.calls.length = 0; window.__log.released = false; });
   await tap(page, '다음');
 
   await heading(page, '중국어 음성');
@@ -322,8 +335,9 @@ test('전체 흐름: 한 번 누르면 다섯 줄이 이어지고, 다시 열면
   assert.match(log.recorderTypes[0], /^audio\/mp4/);
   assert.ok(log.recordedMs > 2800 && log.recordedMs < 4000, `녹음 길이 ${log.recordedMs}ms`);
 
-  assert.equal(copied, `아이폰 확인 ${VERSION}
+  assert.equal(copied.replace(/(?<=(?:시작|끝) )\d+\.\d/g, 'N'), `아이폰 확인 ${VERSION}
 홈 화면 앱: 통과
+소리 방식: 통과 (1 기본 들림 [시작 N, 끝 N, 시작 N, 끝 N])
 중국어 음성: 통과 (대만 중국어, Meijia zh-TW, 5/5줄)
 영어 음성: 통과 (자연스러움, Samantha en-US)
 녹음: 문제 (들림, 녹음 후 작아짐)
@@ -332,8 +346,8 @@ test('전체 흐름: 한 번 누르면 다섯 줄이 이어지고, 다시 열면
 AI 직접 연결: 통과 (400)
 기기: iOS 19.1, 393x852`);
   assert.deepEqual(s.ai, ['https://generativelanguage.googleapis.com/v1beta/models?key=check'], 'AI 주소는 한 번만 부른다');
-  assert.deepEqual(await page.locator('[data-item]').allInnerTexts().then((r) => r.map((x) => x.replace(/\s+/g, ' ').trim())), [
-    '홈 화면 앱 통과', '중국어 음성 통과 대만 중국어, Meijia zh-TW, 5/5줄', '영어 음성 통과 자연스러움, Samantha en-US',
+  assert.deepEqual(await page.locator('[data-item]').allInnerTexts().then((r) => r.map((x) => x.replace(/\s+/g, ' ').replace(/(?<=(?:시작|끝) )\d+\.\d/g, 'N').trim())), [
+    '홈 화면 앱 통과', '소리 방식 통과 1 기본 들림 [시작 N, 끝 N, 시작 N, 끝 N]', '중국어 음성 통과 대만 중국어, Meijia zh-TW, 5/5줄', '영어 음성 통과 자연스러움, Samantha en-US',
     '녹음 문제 들림, 녹음 후 작아짐 다시', '파일 가져오기 통과', '저장 유지 통과 유지 요청 허용', 'AI 직접 연결 통과 400',
   ]);
   await seen(page, `아이폰 확인 ${VERSION}`);
@@ -348,7 +362,7 @@ for (const [title, voices, tapWhileEmpty] of [
   test(`음성 목록이 늦게 채워져도 zh-TW를 찾는다 (${title})`, LIMIT, async (t) => {
     const s = await start(t, voices);
     const page = await s.open();
-    await tap(page, '다음');
+    await toVoice(page);
     if (!tapWhileEmpty) await seen(page, '이 아이폰의 음성: Meijia, zh-TW'); // 소리를 내기 전에 찾는다.
     await tap(page, '대화 듣기');
     const [first] = (await getLog(page)).spoken;
@@ -368,7 +382,7 @@ for (const [title, voices, tapWhileEmpty] of [
 test('zh-TW 음성이 없으면 2초 후 없다고 알리고 문제로 기록한다', LIMIT, async (t) => {
   const s = await start(t, { noZhTw: true });
   const page = await s.open();
-  await tap(page, '다음');
+  await toVoice(page);
   await seen(page, '이 아이폰의 음성: 확인 중');
   await seen(page, '이 아이폰의 음성: zh-TW 없음');
   await tap(page, '대화 듣기');
@@ -382,7 +396,7 @@ test('zh-TW 음성이 없으면 2초 후 없다고 알리고 문제로 기록한
 test('종료 신호가 없는 음성: 제한 시간마다 다음 줄로 넘어가고 0/5줄로 기록한다', LIMIT, async (t) => {
   const s = await start(t, { noEndSignal: true });
   const page = await s.open((p) => p.clock.install());
-  await tap(page, '다음');
+  await toVoice(page);
   await tap(page, '대화 듣기');
   await spokenCount(page, 1);
   await page.clock.runFor(8000);
@@ -404,7 +418,7 @@ test('종료 신호가 없는 음성: 제한 시간마다 다음 줄로 넘어�
 test('재생 중에 건너뛰면 소리를 멈추고, 다음 단계의 소리는 삼켜지지 않는다', LIMIT, async (t) => {
   const s = await start(t, { lineMs: 1500 });
   const page = await s.open();
-  await tap(page, '다음');
+  await toVoice(page);
   await tap(page, '대화 듣기');
   await button(page, '대화 듣기').click({ force: true }); // 두 번 눌러도 겹치지 않는다.
   await spokenCount(page, 1);
@@ -420,7 +434,7 @@ test('재생 중에 건너뛰면 소리를 멈추고, 다음 단계의 소리는
 test('마이크 거부: 이유와 해결 방법을 보여 주고 건너뛸 수 있다', LIMIT, async (t) => {
   const s = await start(t, { mic: 'denied' });
   const page = await s.open();
-  await tap(page, '다음');
+  await toVoice(page);
   await skip(page, '중국어 음성', '영어 음성');
   await tap(page, '3초 녹음');
   await page.getByText(/^마이크 사용 거부됨\..*설정.*Safari/).waitFor();
@@ -433,7 +447,7 @@ test('마이크 거부: 이유와 해결 방법을 보여 주고 건너뛸 수 �
 test('녹음 기능이 없는 기기: 이유를 보여 주고 건너뛸 수 있다', LIMIT, async (t) => {
   const s = await start(t, { noRecorder: true });
   const page = await s.open();
-  await tap(page, '다음');
+  await toVoice(page);
   await skip(page, '중국어 음성', '영어 음성');
   await tap(page, '3초 녹음');
   await page.getByText(/^녹음 기능 없음$/).waitFor();
@@ -448,7 +462,7 @@ test('녹음을 건너뛰면 마이크를 끈다 (권한 대기 중, 녹음 중)
   for (const micDelay of [600, 0]) {
     const s = await start(t, { micDelay });
     const page = await s.open();
-    await tap(page, '다음');
+    await toVoice(page);
     await skip(page, '중국어 음성', '영어 음성');
     await tap(page, '3초 녹음');
     if (!micDelay) await page.waitForFunction(() => window.__log.liveMic === 1);
@@ -463,7 +477,7 @@ test('녹음을 건너뛰면 마이크를 끈다 (권한 대기 중, 녹음 중)
 test('녹음을 들려주는 중에 다시 녹음할 수 있다', LIMIT, async (t) => {
   const s = await start(t, { soundMs: 3000 });
   const page = await s.open();
-  await tap(page, '다음');
+  await toVoice(page);
   await skip(page, '중국어 음성', '영어 음성');
   await tap(page, '3초 녹음');
   await tap(page, '녹음 듣기');
@@ -489,16 +503,16 @@ test('다음을 두 번 눌러도 한 단계만 넘어간다', LIMIT, async (t) 
   const page = await s.open();
   await button(page, '다음').dblclick();
   await page.waitForTimeout(700);
-  await heading(page, '중국어 음성');
+  await heading(page, '소리 방식');
   await button(page, '건너뛰기').dblclick();
   await page.waitForTimeout(700);
-  await heading(page, '영어 음성');
+  await heading(page, '중국어 음성');
 });
 
 test('저장 취소는 실패가 아니고, 다른 파일은 문제로 기록한다', LIMIT, async (t) => {
   const s = await start(t, { shareCancels: 1 });
   const page = await s.open();
-  await tap(page, '다음');
+  await toVoice(page);
   await skip(page, '중국어 음성', '영어 음성', '녹음');
   await tap(page, '시험 파일 저장');
   await page.getByText(/^저장 취소됨$/).waitFor();
@@ -522,7 +536,7 @@ test('저장 취소는 실패가 아니고, 다른 파일은 문제로 기록한
 test('파일 공유가 안 되는 브라우저에서는 내려받는다', LIMIT, async (t) => {
   const s = await start(t, { share: false });
   const page = await s.open();
-  await tap(page, '다음');
+  await toVoice(page);
   await skip(page, '중국어 음성', '영어 음성', '녹음');
   const [download] = await Promise.all([page.waitForEvent('download'), tap(page, '시험 파일 저장')]);
   assert.equal(download.suggestedFilename(), 'cems-check.json');
@@ -533,7 +547,7 @@ test('파일 공유가 안 되는 브라우저에서는 내려받는다', LIMIT,
 test('새로 고침만 하면 저장 유지가 통과가 아니고, 닫았다 열면 통과한다', LIMIT, async (t) => {
   const s = await start(t);
   let page = await s.open();
-  await tap(page, '다음');
+  await toVoice(page);
   await skip(page, '중국어 음성', '영어 음성', '녹음', '파일 가져오기');
   await heading(page, '저장 유지');
   const notClosed = page.getByText(/^앱이 닫히지 않음\./);
@@ -548,15 +562,35 @@ test('새로 고침만 하면 저장 유지가 통과가 아니고, 닫았다 �
   assert.equal(lineOf(await copyResult(page), '저장 유지'), '저장 유지: 통과 (유지 요청 허용)');
 });
 
-for (const noAudioSession of [false, true]) {
-  test(`무음 모드에서도 음성이 들린다${noAudioSession ? ' (재생 방식을 바꿀 수 없는 옛 iOS)' : ''}`, LIMIT, async (t) => {
-    const s = await start(t, { silentMode: true, noAudioSession });
-    const { log } = await walk(s);
-    assert.ok(log.spoken.length >= 7, '중국어 5줄, 영어 1줄, 녹음 후 1줄');
-    assert.deepEqual(log.spoken.filter((x) => !x.audible).map((x) => x.text), []);
-    if (!noAudioSession) assert.equal(log.sessionAtMic, 'play-and-record', '녹음할 때는 마이크를 쓰는 방식이어야 한다');
-  });
-}
+test('음성과 녹음 단계는 0.1.1의 방식이다: speak()뿐이고 재생 방식을 건드리지 않으며, 녹음한 뒤에도 들린다', LIMIT, async (t) => {
+  const s = await start(t);
+  const { log } = await walk(s);
+  assert.deepEqual(log.calls, ['speak', 'speak', 'speak', 'speak', 'speak', 'speak', 'audio', 'speak'], '중국어 5줄, 영어 1줄, 내 소리, 녹음 후 1줄');
+  assert.deepEqual(log.spoken.filter((x) => !x.audible).map((x) => x.text), []);
+});
+
+test('소리 방식: 하나씩 들어 보고, 온 신호와 함께 결과에 남는다', LIMIT, async (t) => {
+  const s = await start(t);
+  const page = await s.open();
+  await tap(page, '다음');
+  await heading(page, '소리 방식');
+  const say = page.locator('#ways').getByRole('button', { name: '들림', exact: true });
+  assert.equal(await say.isVisible(), false);
+  const want = { '1 기본': ['speak', 'speak'], '2 신호음': ['audio'], '3 재생 방식': ['type playback', 'speak', 'speak'], '4 짧은 무음': ['audio', 'speak', 'speak'], '5 기본 다시': ['type auto', 'speak', 'speak'] };
+  for (const [name, calls] of Object.entries(want)) {
+    await ev(page, () => { window.__log.calls.length = 0; });
+    await page.locator('.ways button', { hasText: name }).click();
+    await page.getByText(`${name}, 들린 소리`).waitFor();
+    assert.deepEqual((await getLog(page)).calls, calls, name);
+    await page.locator('#ways').getByRole('button', { name: name === '4 짧은 무음' ? '뒤만 들림' : '들림', exact: true }).click();
+  }
+  assert.deepEqual(await page.locator('.said').allTextContents(), ['들림', '들림', '들림', '뒤만 들림', '들림']);
+  await tap(page, '다음');
+  await skip(page, '중국어 음성', '영어 음성', '녹음', '파일 가져오기');
+  await tap(page, '지금 결과 보기');
+  assert.match(lineOf(await copyResult(page), '소리 방식'), /^소리 방식: 통과 \(1 기본 들림 \[시작 [^\]]+\], 2 신호음 들림 \[재생 [^\]]+\], .*4 짧은 무음 뒤만 들림 \[.*무음 재생.*\], 5 기본 다시 들림 \[[^\]]+\]\)$/);
+  assert.deepEqual(s.problems, []);
+});
 
 test('결과에서 통과하지 못한 항목만 다시 확인하고 결과로 돌아온다', LIMIT, async (t) => {
   const s = await start(t);
@@ -578,7 +612,7 @@ test('결과에서 통과하지 못한 항목만 다시 확인하고 결과로 �
 test('결과를 먼저 본 후 앱을 닫았다 열어도 저장 유지가 통과한다', LIMIT, async (t) => {
   const s = await start(t);
   let page = await s.open();
-  await tap(page, '다음');
+  await toVoice(page);
   await skip(page, '중국어 음성', '영어 음성', '녹음', '파일 가져오기');
   await tap(page, '지금 결과 보기');
   assert.equal(lineOf(await copyResult(page), '저장 유지'), '저장 유지: 미확인');
@@ -590,7 +624,7 @@ test('결과를 먼저 본 후 앱을 닫았다 열어도 저장 유지가 통�
 test('중간에 닫아도 하던 단계에서 이어진다', LIMIT, async (t) => {
   const s = await start(t);
   let page = await s.open();
-  await tap(page, '다음');
+  await toVoice(page);
   await skip(page, '중국어 음성', '영어 음성');
   await heading(page, '녹음');
   await page.close();
@@ -604,7 +638,7 @@ test('Safari 탭: 1단계에서 안내하고, 건너뛰어도 결과까지 간�
   await heading(page, '홈 화면에 추가');
   for (const line of ['Safari 공유 메뉴 열기(없으면 더 보기 … 안)', "'홈 화면에 추가' 선택", "홈 화면의 '아이폰 확인' 아이콘으로 다시 열기"]) await seen(page, line);
   assert.equal(await button(page, '다음').isVisible(), false);
-  await tap(page, '추가하지 않고 계속');
+  await toVoice(page, '추가하지 않고 계속');
   await skip(page, '중국어 음성', '영어 음성', '녹음', '파일 가져오기');
   await tap(page, '지금 결과 보기');
   await heading(page, '확인 결과');
@@ -632,7 +666,7 @@ for (const [title, broken] of [['저장소 없음', { noStorage: true }], ['쓰�
   test(`저장이 안 되는 기기에서도 끝까지 가고 저장 유지는 문제로 기록한다 (${title})`, LIMIT, async (t) => {
     const s = await start(t, broken);
     const page = await s.open();
-    await tap(page, '다음');
+    await toVoice(page);
     await skip(page, '중국어 음성', '영어 음성', '녹음', '파일 가져오기');
     await heading(page, '저장 유지');
     await page.getByText(/^저장 실패$/).waitFor();
@@ -730,13 +764,13 @@ test('배치: 375, 393, 1024px와 글자 200%, 밝은 화면과 어두운 화면
 
   const denied = await start(t, { mic: 'denied' });
   const mic = await denied.open();
-  await tap(mic, '다음');
+  await toVoice(mic);
   await skip(mic, '중국어 음성', '영어 음성');
   await tap(mic, '3초 녹음');
   await mic.getByText(/^마이크 사용 거부됨/).waitFor();
   await visit(mic, '4-record-denied');
 
-  assert.equal(screens.length, 18);
+  assert.equal(screens.length, 20);
   assert.deepEqual(found, []);
 });
 

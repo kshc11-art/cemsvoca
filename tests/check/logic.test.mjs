@@ -7,14 +7,14 @@ import {
 
 const voice = (name, lang, localService = true, voiceURI = '') => ({ name, lang, localService, default: false, voiceURI });
 
-test('확인 화면의 판 번호는 앱과 별개로 0.1.2이다', () => {
-  assert.equal(VERSION, '0.1.2');
+test('확인 화면의 판 번호는 앱과 별개로 0.1.3이다', () => {
+  assert.equal(VERSION, '0.1.3');
 });
 
 test('문장과 단계는 계획서의 것이다', () => {
   assert.deepEqual(ZH_LINES, ['你好，請問要喝什麼？', '我要一杯珍珠奶茶。', '要大杯還是小杯？', '大杯，謝謝。多少錢？', '六十塊。']);
   assert.equal(EN_LINE, 'He got up at three every morning, burned the first few batches, and kept at it.');
-  assert.deepEqual(STEPS, ['install', 'zh', 'en', 'record', 'file', 'keep']);
+  assert.deepEqual(STEPS, ['install', 'ways', 'zh', 'en', 'record', 'file', 'keep']);
 });
 
 test('pickVoice: 목록이 비어 있으면 null', () => {
@@ -135,9 +135,10 @@ test('iosVersion: 고정된 사용자 에이전트를 실제 판으로 적지 �
 const env = { ios: '19.1', width: 393, height: 852 };
 
 test('resultText: 계획서의 예시와 글자까지 같다', () => {
-  const state = { ...ok, record: { heard: '들림', after: '작아짐' } };
-  assert.equal(resultText(state, env), `아이폰 확인 0.1.2
+  const state = { ...ok, ways: { plain: { answer: '안 들림', signals: '시작 0.1, 끝 2.4' }, tone: { answer: '들림', signals: '' } }, record: { heard: '들림', after: '작아짐' } };
+  assert.equal(resultText(state, env), `아이폰 확인 0.1.3
 홈 화면 앱: 통과
+소리 방식: 문제 (1 기본 안 들림 [시작 0.1, 끝 2.4], 2 신호음 들림)
 중국어 음성: 통과 (대만 중국어, Meijia zh-TW, 5/5줄)
 영어 음성: 통과 (자연스러움, Samantha en-US)
 녹음: 문제 (들림, 녹음 후 작아짐)
@@ -149,8 +150,9 @@ AI 직접 연결: 통과 (400)
 
 test('resultText: 확인하지 않은 항목은 미확인', () => {
   const skipped = Object.fromEntries(Object.keys(ok).map((k) => [k, { skipped: true }]));
-  const want = `아이폰 확인 0.1.2
+  const want = `아이폰 확인 0.1.3
 홈 화면 앱: 미확인
+소리 방식: 미확인
 중국어 음성: 미확인
 영어 음성: 미확인
 녹음: 미확인
@@ -172,8 +174,9 @@ test('resultText: 문제는 이유를 함께 적는다', () => {
     keep: { ok: false },
     ai: { ok: false },
   }, env).split('\n');
-  assert.deepEqual(lines.slice(1, 8), [
+  assert.deepEqual(lines.slice(1, 9), [
     '홈 화면 앱: 문제',
+    '소리 방식: 미확인',
     '중국어 음성: 문제 (소리 없음, zh-TW 음성 없음, 0/5줄)',
     '영어 음성: 문제 (소리 없음, en-US 음성 없음)',
     '녹음: 미확인 (마이크 사용 거부)',
