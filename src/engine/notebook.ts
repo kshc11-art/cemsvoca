@@ -348,14 +348,15 @@ export function fixRows(s: Snapshot): FixRow[] {
       const x = f.fix?.[field];
       if (x) rows.push({ ...head, field: `ex.${field}`, old: x.old, now: x.v, at: x.at, ...flagsOf(x) });
     }
-    if (!f.resolved) rows.push({ ...head, field: 'ex.removed', old: text, now: '', at: f.at });
+    // 자료에서 없어진 문장의 제외(열쇠가 gone)는 내지 않는다: 원본에 이미 반영됐거나 그 문장이 없다. 표시는 남아 그 문장이 돌아오면 다시 제외된다
+    if (!f.resolved && !(kind.kind === 'example' && kind.n.startsWith('gone-'))) rows.push({ ...head, field: 'ex.removed', old: text, now: '', at: f.at });
   }
   return rows;
 }
 
-/** 내보내는 표(CSV). 첫 줄은 칸의 이름이다 */
+/** 내보내는 표(CSV). 첫 줄은 칸의 이름이다. 자료에 없는 고침(gone)은 넣지 않는다: 원본에 넣을 자리가 없다. 목록에는 나온다 */
 export function fixCsv(rows: FixRow[], tz: number): string {
   const cell = (x: string) => (/[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x);
   const date = (ms: number) => { const n = String(ymd(studyDay({ ms, tz }))); return `${n.slice(0, 4)}-${n.slice(4, 6)}-${n.slice(6, 8)}`; };
-  return [['id', 'lang', 'lemma', 'field', 'ref', 'old', 'now', 'date', 'of'], ...rows.map((r) => [r.id, r.lang, r.lemma, r.field, r.ref ?? '', r.old, r.now, date(r.at), r.of ?? ''])].map((row) => row.map(cell).join(',')).join('\n');
+  return [['id', 'lang', 'lemma', 'field', 'ref', 'old', 'now', 'date', 'of'], ...rows.filter((r) => !r.gone).map((r) => [r.id, r.lang, r.lemma, r.field, r.ref ?? '', r.old, r.now, date(r.at), r.of ?? ''])].map((row) => row.map(cell).join(',')).join('\n');
 }
