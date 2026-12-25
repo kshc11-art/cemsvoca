@@ -12,6 +12,34 @@ export const keyOf = (itemId: string, dir: CardKey['dir']): string => `${itemId}
 export const notedIn = (marks: Mark[]): string[] => marks.filter((m) => m.star || m.note).map((m) => m.itemId);
 export const lineRef = (packId: string, lineId: string): string => `${packId}/${lineId}`;
 
+/**
+ * 문장의 ID가 무엇의 것인지 정하는 한 곳. 자료실의 예문 `v:<행의 ID>:<n>`(n은 자리, 또는 자리를 잃은 `kept-<n>`·`gone-<n>`),
+ * 지운 글에서 남긴 문장 `v:<글>/<줄>:<항목>`, 그 밖(묶음의 줄 `<묶음>/<줄>`, 묶음이 준 교체 문장).
+ * 행의 ID에는 빗금이 있을 수 있어(24/7) 빗금이나 쌍점으로 어림하지 않는다
+ */
+export function sentenceId(ref: string): { kind: 'example'; item: string; n: string } | { kind: 'kept'; line: string; item: string } | { kind: 'other' } {
+  const ex = /^v:((?:en|zh):.+:u[wpg]\d+):(\d+|(?:gone|kept)-\d+)$/.exec(ref);
+  if (ex) return { kind: 'example', item: ex[1]!, n: ex[2]! };
+  const kept = /^v:([^:/]+\/[^:/]+):(.+)$/.exec(ref);
+  return kept ? { kind: 'kept', line: kept[1]!, item: kept[2]! } : { kind: 'other' };
+}
+
+/**
+ * 대화 묶음이 정의하는 항목(참은 묶음이다). 두 묶음이 같은 ID를 정의하면 판(rev)이 높은 쪽, 같으면 앞의 묶음의 것이다.
+ * 붙여 넣은 글은 항목을 들지 않는다(0.6.0)
+ */
+export function packItems(packs: Pack[]): Map<string, Item & { lang: Pack['lang'] }> {
+  const out = new Map<string, Item & { lang: Pack['lang'] }>();
+  for (const p of packs) {
+    if (p.source.type === 'pasted') continue;
+    for (const it of p.items) {
+      const old = out.get(it.id);
+      if (!old || it.rev > old.rev) out.set(it.id, { ...it, lang: it.lang ?? p.lang });
+    }
+  }
+  return out;
+}
+
 /** 다른 항목으로 합쳐진 항목이 가리키는 곳. 스스로를 가리키는 것(잘못된 기록)은 합쳐지지 않은 것으로 읽는다 */
 export const aliasId = (it: Pick<Item, 'id' | 'aliasOf'> | undefined): string | undefined => (it?.aliasOf && it.aliasOf !== it.id ? it.aliasOf : undefined);
 
