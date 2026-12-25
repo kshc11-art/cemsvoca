@@ -324,6 +324,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .ask-text { padding: 14px 16px; border-radius: 14px; background: var(--color-background-surface); font: inherit; font-size: var(--font-size-sm); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .added-more { margin-block-start: 20px; }
 .got { gap: 2px; }
+.got-raw { font-size: var(--font-size-sm); overflow-wrap: anywhere; color: var(--color-text-secondary); }
 .got-ko { font-size: var(--font-size-base); }
 .got[data-off] > :not(:first-child) { opacity: .5; }
 .note[data-trouble] { color: var(--color-text-error); }
@@ -608,9 +609,15 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 [data-text='large'] .astryx-segmented-control-item { padding-inline: 2px; font-size: min(var(--font-size-base), 40px); }
 [data-text='large'] .stamp { inset: auto -4px -10px auto; inline-size: 104px; }
 [data-text='large'] .first-scene { flex: 1 0 260px; }
-[data-text='large'] .nb-row:has(> button + button) { flex-wrap: wrap; padding-block-end: 12px; }
-[data-text='large'] .nb-row:has(> button + button) > button:first-child { flex-basis: 100%; }
+[data-text='large'] .nb-row:has(> button + *) { flex-wrap: wrap; padding-block-end: 12px; }
+[data-text='large'] .nb-row:has(> button + *) > button:first-child { flex-basis: 100%; }
 [data-text='large'] .nb-list:not([data-long]) :is(.nb-word, .nb-ko) { white-space: normal; }
+/* 단어 넣기의 줄: 단추를 단어의 아래 줄로 */
+[data-text='large'] .nb-list:not([data-long]) .nb-row > .ready { grid-template-columns: 28px minmax(0, 1fr); }
+[data-text='large'] .nb-list:not([data-long]) .nb-row > .ready .nb-ko { grid-column: 2; }
+[data-text='large'] :is(.words-lost, .words-head, .words-acts) { flex-wrap: wrap; }
+[data-text='large'] .words-lost > :first-child { flex-basis: 100%; }
+[data-text='large'] .words-row .nb-word { white-space: normal; }
 
 /* ── 저장소의 문제 ───────────────────────────────── */
 

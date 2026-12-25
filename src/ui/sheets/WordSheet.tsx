@@ -56,9 +56,9 @@ function Body({ line, isOpen, onClose, onAdded }: { line: WordLine; isOpen: bool
 export function SentenceFields({ text, ko, word, isWrong, isOptional, onText, onKo }: { text: string; ko: string; word: string; isWrong: boolean; isOptional?: boolean; onText: (v: string) => void; onKo: (v: string) => void }) {
   return (
     <>
-      <TextArea label="문장" isOptional={isOptional} value={text} onChange={onText} rows={3} width="100%" hasSpellCheck={false} data-learn />
+      <TextArea label={isOptional ? '문장(선택)' : '문장'} value={text} onChange={onText} rows={3} width="100%" hasSpellCheck={false} data-learn />
       {isWrong && <p className="note" role="alert" data-trouble>문장에 <b data-learn>{word}</b> 없음</p>}
-      <TextInput label="번역" isOptional value={ko} onChange={onKo} width="100%" hasAutoCorrect={false} data-learn />
+      <TextInput label="번역(선택)" value={ko} onChange={onKo} width="100%" hasAutoCorrect={false} data-learn />
     </>
   );
 }

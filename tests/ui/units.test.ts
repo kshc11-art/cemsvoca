@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { builtinPacks } from '../../src/content/index.ts';
-import { adopt, checkOf, dayOfYmd, deckStatus, fixEntry, fixRows, homeSummary, type Item, type LibEntry, type Pack, type Variant, lineSentence, makeDeck, markItem, practiceStep, type PracticeState, removeDeck, setDeck, stepOf, wordsDeck, type Clock, type LibFile, type LogEntry, type Snapshot, type Upload } from '../../src/engine/index.ts';
+import { parseWords, adopt, checkOf, dayOfYmd, deckStatus, fixEntry, fixRows, homeSummary, type Item, type LibEntry, type Pack, type Variant, lineSentence, makeDeck, markItem, practiceStep, type PracticeState, removeDeck, setDeck, stepOf, wordsDeck, type Clock, type LibFile, type LogEntry, type Snapshot, type Upload } from '../../src/engine/index.ts';
 import { createApp, isUnderway, todayIn, type View } from '../../src/ui/app.ts';
 import { applyChanges, NO_CHANGES } from '../../src/ui/changes.ts';
 import { groupsOf as attrGroups, partsOf, registerParts } from '../../src/ui/attrs.ts';
@@ -16,7 +16,7 @@ import type { FeedFile, FeedState } from '../../src/engine/feedTypes.ts';
 import { StoreError, type Received } from '../../src/store/index.ts';
 import { checkStep, checkText, iosVersion, type SoundAsk, type SoundTry } from '../../src/ui/sound.ts';
 import { fixChanges, hasFix, placesOf, sentenceAt, withItemRead, withPiece, type Draft } from '../../src/ui/fix.ts';
-import { addedIn, backForAnswer, clearChoice, countPicks, formsOf, groupOf, groupsIn, keepWordDraft, leaveForAnswer, picksOf, togglePick, wordDraft } from '../../src/ui/words.ts';
+import { addedIn, backForAnswer, clearChoice, countPicks, formsOf, groupOf, groupsIn, keepWordDraft, leaveForAnswer, picksOf, textOf, togglePick, wordDraft } from '../../src/ui/words.ts';
 import type { Card, WordChoice, WordHit } from '../../src/engine/index.ts';
 import { plainOf, retyped, syllables, withTone, type Tone } from '../../src/lang/pinyin.ts';
 import { createReceiver, keyProblem, NOT_RECEIVED, type ReceiveState, rowsOf, tokenUrl } from '../../src/ui/receive.ts';
@@ -935,13 +935,12 @@ test('할 일의 차례로 묶는다. 한 단어의 뜻을 둘 넣을 수 있고
   assert.deepEqual(picksOf(hitOf('ladder', [inLib('other', '사다리꼴')]), { ladder: ['library:ladder'] }), [], '없어진 뜻은 다른 뜻으로 바뀌지 않는다');
 });
 
-test('뜻은 찾은 꼴마다 묶인다: 사전에 뜻이 더 많은 꼴이 먼저, 다른 꼴로만 찾았으면 그 꼴을 단어 곁에 쓴다', () => {
+test('뜻은 찾은 꼴마다 엔진이 준 차례로 묶인다. 다른 꼴로만 찾았으면 그 꼴을 단어 곁에 쓴다', () => {
   const of = (word: string, ...choices: WordChoice[]) => { const f = formsOf(hitOf(word, choices)); return [f.found, f.groups.map((g) => [g.lemma, g.at])]; };
-  assert.deepEqual(of('ran', inDict('란', 'ran'), inDict('달리다', 'run'), inDict('뛰다', 'run')), [null, [['run', [1, 2]], [null, [0]]]], '란보다 run의 뜻이 먼저');
-  assert.deepEqual(of('building', inDict('건물', 'building'), inDict('건축물', 'building'), inDict('짓다', 'build')), [null, [[null, [0, 1]], ['build', [2]]]], '제 뜻이 있는 말은 적은 꼴이 먼저');
+  assert.deepEqual(of('ran', inDict('달리다', 'run'), inDict('뛰다', 'run'), inDict('란', 'ran')), [null, [['run', [0, 1]], [null, [2]]]]);
   assert.deepEqual(of('paces', inDict('보조', 'pace'), inDict('속도', 'pace')), ['pace', [[null, [0, 1]]]]);
-  assert.deepEqual(of('Ladder', inLib('ladder', '사다리'), inDict('청년', 'lad')), [null, [[null, [0]], ['lad', [1]]]], '사다리를 찾았는데 lad라고 적지 않는다');
-  assert.deepEqual(of('ran', { from: 'typed', ko: '뛰었다' }, inDict('달리다', 'run'), inDict('뛰다', 'run')), [null, [[null, [0]], ['run', [1, 2]]]], '적어 온 뜻과 자료실의 행은 늘 위');
+  assert.deepEqual(of('Ladder', inLib('ladder', '사다리')), [null, [[null, [0]]]], '대문자만 다른 것은 같은 꼴이다');
+  assert.deepEqual(of('ran', { from: 'typed', ko: '뛰었다' }, inDict('달리다', 'run'), inDict('뛰다', 'run')), [null, [[null, [0]], ['run', [1, 2]]]]);
   assert.deepEqual(of('會', inLib('會', '할 줄 알다'), inLib('會', '회의')), [null, [[null, [0, 1]]]]);
   assert.deepEqual(of('zzz'), [null, []]);
 });
@@ -949,6 +948,12 @@ test('뜻은 찾은 꼴마다 묶인다: 사전에 뜻이 더 많은 꼴이 먼�
 test('넣은 것 가운데 문장이 있어 복습에 나올 것과 기다리는 것을 나누어 센다', () => {
   const card = (itemId: string, srcRef?: string) => ({ itemId, dir: 'read', status: 'candidate', ...(srcRef && { srcRef }) }) as Card;
   assert.deepEqual(addedIn([card('old')], [card('old'), card('a', 'v:a:1'), card('b'), card('c', 'v:c:1')]), { ready: 2, bare: 1 });
+});
+
+test('남은 줄은 적은 그대로 돌아온다. 한 줄에 여럿 적힌 것은 하나만 남아도 다른 것을 다시 부르지 않는다', () => {
+  const lines = parseWords('1. pace\n捷運, 公車、火車\nharbour: 항구');
+  assert.deepEqual(lines.map((l) => l.word), ['pace', '捷運', '公車', '火車', 'harbour']);
+  assert.equal(textOf([lines[0]!, lines[2]!, lines[4]!], lines), '1. pace\n公車\nharbour: 항구');
 });
 
 test('적던 글과 답은 앱이 닫혀도 남고, 다 넣으면 없어진다. 저장이 막힌 기기에서도 멈추지 않는다', () => {

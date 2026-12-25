@@ -75,7 +75,7 @@ test('목록: 물을 것이 없는 줄은 켜져 있고, 뜻은 둘을 켤 수 �
   const page = await open(phone);
   await search(page).fill('雨傘');
   await press(page, '雨傘 넣기');
-  await find(page, 'ladder\npace\ntack\n雨傘\n蛋糕\n散步: 거닐다\nqvostik\n量販店');
+  await find(page, 'ladder\npace\nspell\n雨傘\n蛋糕\n散步: 거닐다\nqvostik\n量販店');
   assert.deepEqual(await page.locator('.words-part h2').allInnerTexts(), ['뜻 선택 2', '넣을 것 3', '모르는 단어 2', '이미 있음 1']);
   assert.match(await part(page, '이미 있음').innerText(), /雨傘[\s\S]*대기/);
   const senses = page.getByRole('group', { name: 'pace 뜻' }).getByRole('button');
@@ -95,7 +95,7 @@ test('목록: 물을 것이 없는 줄은 켜져 있고, 뜻은 둘을 켤 수 �
   assert.deepEqual(['en:pace:d1|read|candidate', 'en:pace:d2|read|candidate'].filter((c) => !cards.includes(c)), []);
   assert.deepEqual(await leaders(page), ['뜻을 못 정한 단어 1', '모르는 단어 AI에 묻기 2', '문장 없는 단어 대기 · AI에 묻기 3']);
   await page.getByRole('button', { name: /^뜻을 못 정한 단어/ }).tap();
-  await page.getByRole('group', { name: 'tack 뜻' }).waitFor();
+  await page.getByRole('group', { name: 'spell 뜻' }).waitFor();
   assert.equal(await page.locator('.words-part').count(), 1, '정하지 않은 줄만 남는다');
   await press(page, '단어 고치기');
   await settled(page);
@@ -150,7 +150,7 @@ test('AI에 묻기: 보낼 글이 다 보이고 복사된다. 앱이 닫혀도 �
   page = await reopen(phone, page);
   await answerBox(page).waitFor();
   await answerBox(page).fill('무슨 말인지 모르겠습니다');
-  await page.getByText('읽을 수 있는 답 없음').waitFor();
+  await page.getByText('넣을 수 있는 답 없음').waitFor();
   await answerBox(page).fill(ANSWER);
   await page.getByRole('button', { name: '3개 넣기' }).waitFor();
   assert.match(await page.locator('.frame-main').innerText(), /예문 제외 · 단어 없음/);
@@ -169,12 +169,12 @@ test('사전을 읽지 못하면 영어 단어를 모르는 단어로 넘기지 
   const phone = await kit.phone({ serviceWorkers: 'block' });
   await phone.context.route('**/dict/**', (route) => route.abort());
   const page = await open(phone);
-  await find(page, 'tack\n量販店');
+  await find(page, 'spell\n量販店');
   await heading(page, '사전 없이 못 찾음 1').waitFor();
   await heading(page, '모르는 단어 1').waitFor();
   await phone.context.unroute('**/dict/**');
   await press(page, '다시 찾기');
-  await page.getByRole('group', { name: 'tack 뜻' }).waitFor();
+  await page.getByRole('group', { name: 'spell 뜻' }).waitFor();
   phone.errors.splice(0, phone.errors.length, ...phone.errors.filter((e) => !/Failed to load resource|ERR_FAILED/.test(e)));
 });
 

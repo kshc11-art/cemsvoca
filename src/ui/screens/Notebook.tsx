@@ -8,7 +8,7 @@ import { useAnnounce } from '@astryxdesign/core/hooks';
 import type { DictEntry, Filter, LibEntry, Row, WordHit, WordLine } from '../../engine/index.ts';
 import { askLater, findWords, libKey, notebook, parseWords, peekItem, restoreLost, resumeItem, takeWord, unknownWords } from '../../engine/index.ts';
 import { isUnderway, todayIn, useApp, useAppState } from '../app.ts';
-import { itemLang, langTag, titleTag, whenOf } from '../format.ts';
+import { itemLang, langTag, STATUS, titleTag, whenOf } from '../format.ts';
 import { chipsOf, isPlain, sameFilter, tidy, type Sort } from '../filters.ts';
 import { Icon } from '../icons.tsx';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
@@ -55,14 +55,14 @@ export function Notebook() {
   /** 방금 넣은 줄의 끝 */
   const addedAs = (id: string): string | null => {
     if (!snapshot.items.some((it) => it.id === id)) return null;
-    return snapshot.cards.some((c) => c.itemId === id && c.srcRef !== undefined) ? '내일부터' : '문장 없음';
+    return snapshot.cards.some((c) => c.itemId === id && c.srcRef !== undefined) ? '내일부터' : STATUS.empty;
   };
   const put = (hit: WordHit, choice: number) => { app.outside((s, c) => takeWord(s, hit, choice, c)); announce(`${hit.line.word} 넣음`); };
   const putEntry = (entry: LibEntry) => put({ line: { lang: entry.lang, word: entry.lemma }, choices: [{ from: 'library', entry, usable: entry.ex.some((x) => !x.bad) }], places: [] }, 0);
   // 빈 표현장에 첫 단어를 넣어도 검색하는 동안에는 필터의 줄이 끼어들지 않는다
   const [hasRows, setHasRows] = useState(counts.all > 0);
   if (!typed && hasRows !== counts.all > 0) setHasRows(counts.all > 0);
-  const isAsked = line !== null && (snapshot.settings.asked ?? []).some((a) => a.word === line.word);
+  const isAsked = line !== null && unknownWords(snapshot).some((x) => !x.itemId && x.word === line.word);
   // 여러 줄을 검색 칸에 붙여 넣으면 줄이 사라지므로 단어 넣기로 넘긴다
   const onPaste = (e: ClipboardEvent) => {
     const text = e.clipboardData.getData('text');
