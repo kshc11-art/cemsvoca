@@ -105,6 +105,7 @@ function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
     if (r.wasNew) d.record.newCards++;
     if (r.wasNew && isLib(d.items[itemId]) && !textKeys.has(keyOf(itemId, screen.dir))) {
       d.record.deckNew = (d.record.deckNew ?? 0) + 1;
+      if (d.parts && d.record.words) ((d.record.byDeck ??= {})[d.record.words] ??= { checked: 0, deckNew: 0 }).deckNew++;
       // 카드가 된 만큼 기다리는 후보가 준다: 그만큼 오늘의 낱말 확인이 더 묻는다
       if (d.check) d.check.pending = Math.max(0, d.check.pending - 1);
     }

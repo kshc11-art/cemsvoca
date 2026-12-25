@@ -8,7 +8,7 @@ import { isDue } from './memory.ts';
 import type { PlanOpt } from './plan.ts';
 import { WORDS, deckOfDay, wordDecks } from './decks.ts';
 import { partOf } from './lesson.ts';
-import { courseOf } from './util.ts';
+import { courseOf, deckDay } from './util.ts';
 import { groupOf, isZh } from './libkeys.ts';
 
 export { groupOf };
@@ -105,7 +105,13 @@ function carry(from: DayState, d: DayState): DayState {
   const undo = Object.entries(from.undo ?? {}).filter(([key]) => has(key));
   if (undo.length) d.undo = Object.fromEntries(undo);
   if (from.tones && !d.tones) d.tones = from.tones;
-  d.parts = { ...d.parts!, begun: [...new Set([...(from.parts?.begun ?? []), ...(from.parts?.at && from.phase !== 'done' ? [from.parts.at] : [])])] };
+  // 하던 대화나 글의 자리: 같은 날 그 단계로 돌아오면 그 줄에서 잇는다. 다시 짠 하루가 이미 그 단계에 서 있으면 바로 놓는다
+  const places = { ...from.parts?.places };
+  const st = from.phase === 'lesson' ? from.stages[from.stageAt] : undefined;
+  if (st && from.course) places[`text:${from.course}`] = { stage: st, pos: from.pos };
+  const here = d.phase === 'lesson' ? Object.entries(places).find(([, x]) => JSON.stringify(x.stage) === JSON.stringify(d.stages[d.stageAt])) : undefined;
+  if (here) { d.pos = here[1].pos; delete places[here[0]]; }
+  d.parts = { ...d.parts!, ...(Object.keys(places).length ? { places } : {}), begun: [...new Set([...(from.parts?.begun ?? []), ...(from.parts?.at && from.phase !== 'done' ? [from.parts.at] : [])])] };
   return d;
 }
 
@@ -179,9 +185,9 @@ export function home(s: Snapshot, running: DayState | null, recent: LogEntry[], 
     const groups = GROUPS.filter((g) => g !== 'phrasal' || !isZh(lang)).map((group) => {
       const learned = met.filter((it) => isZh(it.lang!) === isZh(lang) && groupOf(it) === group);
       const total = s.groups?.[lang]?.[group] ?? learned.length;
-      return { group, left: Math.max(0, total - learned.length), today: learned.filter((it) => it.met === day).length, learned: learned.length, total };
+      return { group, left: Math.max(0, total - learned.length), today: (rec && deckDay(rec, deck.id)?.by?.[group]) || 0, learned: learned.length, total };
     });
-    rows.push({ part: 'words', id, state: state(id, ask > 0), lang, deck: { id: deck.id, name: deck.name }, groups, count: done.includes(id) ? 0 : ask, done: rec?.words === deck.id || !rec?.words ? rec?.checked ?? 0 : 0, minutes: done.includes(id) ? 0 : mine.minutes.words, ...(ask === 0 && waiting > 0 && !done.includes(id) ? { blocked: waiting } : {}) });
+    rows.push({ part: 'words', id, state: state(id, ask > 0), lang, deck: { id: deck.id, name: deck.name }, groups, count: done.includes(id) ? 0 : ask, done: (rec && deckDay(rec, deck.id)?.checked) || 0, minutes: done.includes(id) ? 0 : mine.minutes.words, ...(ask === 0 && waiting > 0 && !done.includes(id) ? { blocked: waiting } : {}) });
   }
   for (const course of courses) {
     const id = `text:${course}` as const;
