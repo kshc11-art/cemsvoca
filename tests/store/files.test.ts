@@ -68,9 +68,9 @@ async function reader(): Promise<{ idb: IDBFactory; app: Store; pack: Pack }> {
   const pack = planText(text, '시험 글', snapshot, at(DAY)).packs[0]!;
   await app.saveChanges({ ...NOTHING, packs: [pack], settings: { courses: ['en.reading'] } }, {});
   const quiet: Item = { id: 'en:quiet:d1', rev: 1, kind: 'word', lemma: 'quiet', ko: '조용하다', by: 'dict', lang: 'en', attrs: { level: { v: '1', by: 'source', src: '사전' } } };
-  const picked: Pack = { ...pack, lines: pack.lines.map((l, i) => (i ? l : { ...l, spans: [{ item: quiet.id, r: [[16, 21]] }] })), items: [quiet] };
+  const picked: Pack = { ...pack, lines: pack.lines.map((l, i) => (i ? l : { ...l, spans: [{ item: quiet.id, r: [[16, 21]] }] })) };
   await app.saveChanges({
-    ...NOTHING, packs: [picked], items: [{ id: 'en:gull:m1', rev: 1, kind: 'word', lemma: 'gull', ko: '갈매기', by: 'user', lang: 'en' }],
+    ...NOTHING, packs: [picked], items: [quiet, { id: 'en:gull:m1', rev: 1, kind: 'word', lemma: 'gull', ko: '갈매기', by: 'user', lang: 'en' }],
     cards: [card(quiet.id, { dir: 'read', srcRef: `${pack.id}/L1` })],
     progress: [{ packId: pack.id, status: 'active', step: 'READ', days: 0, lookups: 2, relookups: 0, metTokens: 0, tokens: 0, wpm: [], marked: [], tryouts: {}, roles: {}, unknown: [{ line: 'L2', r: [105, 109], word: 'vain' }], notFirst: 1, words: 25, para: 1 }],
     marks: [{ itemId: 'en:gull:m1', at: 3, lost: [{ day: DAY, dir: 'read', ref: `${pack.id}/L2` }] }],
@@ -187,7 +187,7 @@ test('백업 → 새 기기에 복원: 붙여 넣은 글, 표시만 한 곳, 빠
   const [was, now] = [await everything(idb), await everything(next)];
   assert.deepEqual(now, was);
   const s = now.loaded.snapshot;
-  assert.equal(s.packs.find((p) => p.id === pack.id)!.items[0]!.by, 'dict');
+  assert.equal(s.items.find((i) => i.id === 'en:quiet:d1')!.by, 'dict');
   assert.equal(s.progress[0]!.unknown![0]!.word, 'vain');
   assert.equal(s.marks[0]!.lost![0]!.ref, `${pack.id}/L2`);
   assert.equal(s.variants[0]!.more![0]!.item, 'en:harbour:u1');

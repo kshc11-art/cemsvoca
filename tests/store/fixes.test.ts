@@ -1,15 +1,16 @@
 // 고치기(0.6.0)의 저장: 자료실의 행은 언제나 자료 그대로이고, 고침은 읽을 때와 새 자료가 올 때 입힌다. 규칙은 엔진(src/engine/fixes.ts)의 것이다
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { builtinPacks } from '../../src/content/index.ts';
 import { githubFeed } from '../../src/device/feed.ts';
 import { adopt, fixItem, fixLine, markItem, readJoin, unfix } from '../../src/engine/index.ts';
-import type { Changes, FixPatch, LibEntry, LinePatch, Pack, Snapshot } from '../../src/engine/index.ts';
+import type { Changes, DayState, FixPatch, LibEntry, LinePatch, Pack, Snapshot } from '../../src/engine/index.ts';
 import { createFeed } from '../../src/store/feed.ts';
 import type { Store } from '../../src/store/store.ts';
 import { at } from '../engine/helpers.ts';
-import { dump, failAt, fill, newDevice, openApp, recorded } from './device.ts';
+import { dump, failAt, fill, newDevice, openApp, plain, recorded } from './device.ts';
 import { DIR, KEY, REPO, startGithub } from './github.ts';
 import { entry, file } from './lib.ts';
 
@@ -376,7 +377,9 @@ test('0.4.0과 0.5.0의 기록: 같은 자료를 다시 받아도 아무것도 �
     };
     const without = (d: typeof old, ...names: string[]) => Object.fromEntries(Object.entries(d.stores).filter(([n]) => !names.includes(n)).map(([n, s]) => [n, s.rows]));
     await again();
-    assert.deepEqual(without(await dump(idb), 'uploads'), without(old, 'uploads'), version);
+    // 글에서 옮겨 온 항목에는 자료의 이름(src)이 비어 있었다. 받을 때 채워진다
+    const named = (d: typeof old) => JSON.parse(JSON.stringify(without(d, 'uploads'), (k, v) => (k === 'src' ? undefined : v)));
+    assert.deepEqual(named(await dump(idb)), named(old), version);
     // 만난 말 하나를 고치고, 모든 뜻이 바뀐 새 판을 받는다
     const mine = (await snap(app)).items.find((it) => it.by === 'library')!;
     await fixing(app, mine.id, { ko: '내가 고친 뜻' });
@@ -400,4 +403,76 @@ test('고친 것은 백업과 함께 옮겨 가고, 옮긴 기기에서도 새 �
   assert.equal((await row(other, 'en:badoki:uw1'))!.ko, '물레방아');
   await ways.파일!(other, file([ladder({ ko: '사다리' }), entry('badoki')]));
   assert.equal((await told(other, LADDER)).fix, undefined);
+});
+
+// ── 쓰던 글의 옮김 ───────────────────────────────
+
+type Texts = { s: Snapshot; day: DayState; lib: LibEntry[] };
+/** 0.4.0과 0.5.0의 엔진으로 만든 기록(만드는 법은 tests/engine/fixtures/maketexts.ts)이 든 기기. 글마다 항목의 사본이 있고 하루가 열려 있다 */
+async function texts(version: string): Promise<{ idb: IDBFactory; old: Texts }> {
+  const old: Texts = JSON.parse(readFileSync(new URL(`../engine/fixtures/texts-${version}.json`, import.meta.url), 'utf8'));
+  const idb = newDevice();
+  const app = openApp(idb, { builtins: [] });
+  await app.loadSnapshot();
+  const { s } = old;
+  for (const day of s.days) await app.saveChanges({ ...NOTHING, day });
+  await app.saveChanges({ ...NOTHING, packs: s.packs, variants: s.variants, items: s.items, cards: s.cards, progress: s.progress, flags: s.flags, marks: s.marks, settings: s.settings }, { day: old.day });
+  return { idb, old };
+}
+const pasted = (s: Snapshot) => s.packs.filter((p) => p.source.type === 'pasted');
+
+test('앱을 열 때 글이 들던 항목의 사본을 옮긴다. 카드와 기록과 표시는 그대로이고, 하던 하루도 이어지며, 두 번째로 열 때는 아무것도 쓰지 않는다', async () => {
+  for (const version of ['0.4.0', '0.5.0']) {
+    const { idb, old } = await texts(version);
+    const before = await dump(idb);
+    assert.ok(pasted(old.s).some((p) => p.items.length), version);
+    const app = openApp(idb, { builtins: [] });
+    const { snapshot, day } = await app.loadSnapshot();
+    assert.ok(pasted(snapshot).length === pasted(old.s).length && pasted(snapshot).every((p) => !p.items.length && !p.variants?.length), version);
+    const now = await dump(idb);
+    for (const name of ['cards', 'log', 'progress', 'days', 'marks', 'flags', 'decks', 'settings', 'library']) assert.deepEqual(now.stores[name], before.stores[name], `${version} ${name}`);
+    assert.deepEqual(plain(pasted(snapshot).map((p) => p.lines)), plain(pasted(old.s).map((p) => p.lines)), '줄과 걸린 자리는 그대로다');
+    assert.deepEqual(old.s.cards.filter((c) => !snapshot.items.some((it) => it.id === c.itemId)).map((c) => c.itemId), [], '카드가 있는 말은 모두 항목이 있다');
+    assert.ok(Object.values(day!.packs).filter((p) => p.source.type === 'pasted').every((p) => !p.items.length), '하던 하루의 사본도 비운다');
+    assert.deepEqual([day!.seq, day!.screenAt, day!.phase, plain(day!.cards)], [old.day.seq, old.day.screenAt, old.day.phase, plain(old.day.cards)]);
+    const writes = failAt(0, 'full');
+    await openApp(idb, { builtins: [] }).loadSnapshot();
+    assert.equal(writes(), 0, '두 번째로 열 때');
+    // 하루를 이어 저장할 수 있다
+    await app.saveChanges(NOTHING, { day });
+  }
+});
+
+test('옮기다 실패해도 앱은 열리고 앞의 것이 그대로이며, 다음에 열 때 옮긴다. 옛 백업을 복원한 뒤에도 옮긴다', async () => {
+  const { idb } = await texts('0.5.0');
+  const before = await dump(idb);
+  const spare = await texts('0.5.0');
+  const count = failAt(0, 'full');
+  await openApp(spare.idb, { builtins: [] }).loadSnapshot();
+  const total = count();
+  assert.ok(total > 5);
+  for (const how of ['full', 'killed'] as const) for (let n = 1; n <= total; n += 1) {
+    const stop = failAt(n, how);
+    const { snapshot } = await openApp(idb, { builtins: [] }).loadSnapshot();
+    stop();
+    assert.ok(pasted(snapshot).some((p) => p.items.length));
+    assert.deepEqual(await dump(idb), before, `${how} ${n}`);
+  }
+  // 옮기기 전에 만든 백업
+  const { text } = await (async () => { const stop = failAt(1, 'full'); const app = openApp(idb, { builtins: [] }); await app.loadSnapshot(); stop(); return app.exportBackup(); })();
+  assert.ok(pasted((await openApp(idb, { builtins: [] }).loadSnapshot()).snapshot).every((p) => !p.items.length));
+  const other = openApp(newDevice(), { builtins: [] });
+  assert.ok((await other.restoreBackup(text)).ok);
+  assert.ok(pasted((await other.loadSnapshot()).snapshot).every((p) => !p.items.length));
+});
+
+test('옮긴 뒤에 열려 있던 다른 창의 저장은 옛 사본을 되살리지 않는다', async () => {
+  const { idb, old } = await texts('0.5.0');
+  const stop = failAt(1, 'full'); // 이 창은 옮기지 못한 채로 열렸다
+  const late = openApp(idb, { builtins: [] });
+  await late.loadSnapshot();
+  stop();
+  await openApp(idb, { builtins: [] }).loadSnapshot();
+  await assert.rejects(late.saveChanges({ ...NOTHING, packs: [pasted(old.s)[0]!] }), { code: 'stale' });
+  assert.ok(pasted((await late.loadSnapshot()).snapshot).every((p) => !p.items.length));
 });

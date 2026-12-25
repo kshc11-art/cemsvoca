@@ -317,7 +317,24 @@ test('내보낸 버전의 저장소를 열면 줄은 그대로이고 배치는 �
       const after = await dump(idb);
       assert.equal(after.version, version);
       assert.deepEqual(layoutOf(after), now);
-      for (const [name, { rows, keys }] of Object.entries(from.stores)) assert.deepEqual([after.stores[name]!.rows, after.stores[name]!.keys], [rows, keys], name);
+      // 붙여 넣은 글이 들던 항목의 사본만 옮긴다(0.6.0, tests/store/fixes.test.ts). 나머지는 한 줄도 바뀌지 않는다
+      type Named = { id: string; by?: string; name: string };
+      const emptied = (p: Pack): Pack => { if (p.source.type !== 'pasted') return p; const { variants: _v, ...rest } = p; return { ...rest, items: [] }; };
+      const isMoved = (from.stores.packs!.rows as Pack[]).some((p) => p.source.type === 'pasted' && p.items.length);
+      for (const [name, { rows, keys }] of Object.entries(from.stores)) {
+        const now = after.stores[name]!;
+        if (name === 'packs') assert.deepEqual(now.rows, (rows as Pack[]).map(emptied), name);
+        else if (name === 'items' || name === 'variants') {
+          const old = new Set((rows as Named[]).map((r) => r.id));
+          assert.deepEqual((now.rows as Named[]).filter((r) => old.has(r.id)), rows, name);
+          assert.ok(isMoved || now.rows.length === rows.length);
+        } else if (name === 'running') {
+          // 하던 하루에는 옮긴 항목이 접힌다: 만난 날(met)만 더해진다
+          const day = (list: unknown[]) => JSON.parse(JSON.stringify((list as Named[]).filter((r) => r.name !== 'rev'), (k, v) => (k === 'met' && typeof v === 'number' ? undefined : v)));
+          assert.deepEqual(day(now.rows), day(rows), name);
+        }
+        else assert.deepEqual([now.rows, now.keys], [rows, keys], name);
+      }
       for (const name of lost) assert.deepEqual(after.stores[name]!.rows, []);
     }
   }
@@ -332,12 +349,14 @@ test('0.5.0까지 items에 넣어 둔 대화의 항목은 저장소에 그대로
     const { snapshot } = await app.loadSnapshot();
     const rows = old.stores.items!.rows as Item[];
     assert.ok(rows.some((it) => !it.by) && rows.some((it) => it.by));
-    assert.deepEqual(plain(snapshot.items), plain(rows.filter((it) => it.by)), version);
+    // 붙여 넣은 글에서 옮겨 온 항목은 더해진다. 있던 줄은 그대로다
+    const had = (list: Item[]) => list.filter((it) => rows.some((r) => r.id === it.id));
+    assert.deepEqual(plain(had(snapshot.items)), plain(rows.filter((it) => it.by)), version);
     const next = structuredClone(builtinPacks[0]!);
     next.rev += 1;
     next.items = next.items.map((it) => ({ ...it, rev: it.rev + 1, ko: '새 판의 뜻' }));
     assert.ok((await app.importPacks(JSON.stringify(next))).ok);
-    assert.deepEqual((await dump(idb)).stores.items!.rows, rows, version);
+    assert.deepEqual(had((await dump(idb)).stores.items!.rows as Item[]), rows, version);
     assert.equal((await app.loadSnapshot()).snapshot.packs.find((p) => p.id === next.id)!.items[0]!.ko, '새 판의 뜻');
   }
 });
