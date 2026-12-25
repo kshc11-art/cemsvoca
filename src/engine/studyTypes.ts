@@ -1,11 +1,14 @@
-// 0.7.0 단어(말 넣기, 모르는 말, 말하기로 넘어가기, 보이는 수)와 0.8.0 채점하는 연습·다시 열기의 형. 규칙은 docs/ROADMAP.md 6장.
+// 0.7.0 단어(단어 넣기, 모르는 단어, 말하기로 넘어가기, 보이는 수)와 0.8.0 채점하는 연습·다시 열기의 형. 규칙은 docs/ROADMAP.md 6장.
 // 형만 있다. 함수는 아직 없다
 import type { Card, Changes, Clock, Deck, DictEntry, Filter, Item, Lang, LibEntry, LogEntry, Pack, Range, Snapshot } from './types.ts';
 
-// ── 0.7.0 ① 말 넣기 ────────────────────────────────────────
+// ── 0.7.0 ① 단어 넣기 ────────────────────────────────────────
 
-/** 붙여 넣은 한 줄: `말`, `말: 뜻`, `말<탭>뜻`. 언어는 글자로 정한다(한자가 있으면 중국어) */
-export type WordLine = { lang: Lang; word: string; ko?: string };
+/**
+ * 붙여 넣은 한 줄: `단어`, `단어: 뜻`, `단어<탭>뜻`. 언어는 글자로 정한다(한자가 있으면 중국어). raw는 적은 그대로의 줄.
+ * 바깥 AI에 물을 단어의 목록에서는 두 가지다: 뜻을 모르는 단어(ko 없음), 뜻은 아는데 물을 문장이 없는 단어(ko와 itemId가 있다)
+ */
+export type WordLine = { lang: Lang; word: string; ko?: string; itemId?: string; raw?: string };
 
 /** 한 줄에서 선택할 수 있는 것. 위에서부터 보인다: 적어 온 뜻, 내 것, 낱말 파일, 사전 */
 export type WordChoice =
@@ -23,6 +26,8 @@ export type WordPlace = { packId: string; line: string; r: Range[] };
 
 export type WordHit = {
   line: WordLine;
+  /** 찾은 꼴: 적은 꼴과 다른 기본형으로 찾았을 때(ran → run). 같으면 없다 */
+  found?: string;
   choices: WordChoice[];
   /** 읽기 시작한 글에서 찾은 줄, 두 줄까지 */
   places: WordPlace[];
@@ -30,6 +35,8 @@ export type WordHit = {
 
 /** 바깥 AI의 답 한 줄: `말 | 읽기 | 뜻 | 예문 | 예문의 번역`. dropped는 읽을 때 걸러 낸 칸과 이유 */
 export type Answer = {
+  /** 문장을 기다리던 단어의 답이면 그 항목. 넣을 때 문장만 더하고 뜻은 사용자의 것을 둔다 */
+  itemId?: string;
   word: string;
   lang: Lang;
   ko: string;
@@ -44,23 +51,40 @@ export type LevelRow = { level: string; total: number; stable: number; learning:
 export type WordsEngine = {
   /** 붙여 넣은 글을 줄로. 빈 줄과 겹친 말은 빼고 200줄까지 */
   parseWords(text: string): WordLine[];
-  /** 저장 층이 낱말 파일과 사전에서 찾을 열쇠(언어마다) */
+  /** 저장 층이 낱말 파일과 사전에서 찾을 열쇠: 줄마다 한 묶음, 줄과 같은 순서(사전은 어디에도 없는 단어만 바탕말로 다시 찾는다) */
   wordKeys(lines: WordLine[]): { lang: Lang; keys: string[] }[];
-  /** 줄마다 선택할 것을 찾는다. lib과 dict는 wordKeys로 찾아 온 것. choices가 비면 모르는 말이다 */
+  /** 줄마다 선택할 것을 찾는다. lib과 dict는 wordKeys로 찾아 온 것. choices가 비면 모르는 단어이다 */
   findWords(lines: WordLine[], s: Snapshot, lib: LibEntry[], dict: DictEntry[]): WordHit[];
   /**
    * 선택 하나를 넣는다: 항목(필요하면), 직접 넣은 후보(방향은 언어를 따름), 내 글의 줄에 거는 자리.
    * sentence: 사용자가 함께 적은 문장(그 말이 들어 있어야 한다. 없으면 문장만 받지 않는다)
    */
   takeWord(s: Snapshot, hit: WordHit, choice: number, c: Clock, sentence?: { text: string; ko?: string }): Changes;
+  /**
+   * 여럿을 한 변경으로(200개까지): 앞의 것을 넣은 모습 위에 다음 것을 넣는다. 한 목록에 같은 단어의 두 뜻, 같은 기본형으로 닿는 두 줄(ran, run),
+   * 쌍둥이 행이 있어도 항목과 카드는 겹치지 않는다. 진행 중인 하루에는 이 변경 하나를 applyToDay에 넘긴다
+   */
+  takeWords(s: Snapshot, picks: { hit: WordHit; choice: number; sentence?: { text: string; ko?: string } }[], c: Clock): Changes;
   /** 표현 자세히의 [문장 더하기]: 그 말이 든 문장을 교체 문장으로. 그 말이 없으면 빈 변경 */
   addSentence(s: Snapshot, itemId: string, sentence: { text: string; ko?: string }, c: Clock): Changes;
+  /**
+   * 사용자가 더했거나 바깥 AI의 답에서 받은 문장을 지운다(ID가 `v:<항목>:own-<n>`인 것만. sentenceId의 종류 'own').
+   * 이 문장들은 앱과 백업에만 있다: 새 자료(refix)가 건드리지 않고, 고친 것의 표에 나가지 않으며, 고치면 문장을 바로 바꾸고 고침을 적지 않는다(원본이 없다)
+   */
+  removeSentence(s: Snapshot, sentenceRef: string, c: Clock): Changes;
 
-  // ── ② 모르는 말 ──
-  /** 모르는 말의 목록에 더하고 빼기(`Settings.asked`). 글에서 뜻 없이 표시만 한 말은 저장하지 않고 unknownWords가 함께 낸다 */
+  // ── ② 모르는 단어 ──
+  /** 뜻을 모르는 단어를 목록에 더하고 빼기(`Settings.asked`) */
   askLater(s: Snapshot, lines: WordLine[], on: boolean): Changes;
+  /**
+   * 바깥 AI에 물을 단어: 뜻을 모르는 단어(적어 둔 것과 글에서 뜻 없이 표시만 한 것), 그리고 뜻은 있는데 물을 문장이 없어 기다리는 단어(ko와 itemId가 있다).
+   * 뒤의 것은 저장하지 않고 카드와 문장에서 그때그때 센다. 화면은 itemId가 있는 줄의 수를 '문장을 기다리는 단어'로 보인다
+   */
   unknownWords(s: Snapshot): WordLine[];
-  /** 바깥 AI에 붙여 넣을 글: 고정된 물음과 말들. 문장은 넣지 않는다 */
+  /**
+   * 바깥 AI에 붙여 넣을 글: 고정된 물음과 단어들. 문장은 넣지 않는다. 뜻을 아는 단어는 `단어 = 뜻`으로 보내 그 뜻으로 쓰인 문장을 청한다.
+   * 보내는 뜻은 사전의 것, 사용자가 적은 것, 사용자의 낱말 파일의 것뿐이다(교재 묶음의 단어는 목록에 들지 않는다)
+   */
   askFor(lines: WordLine[]): string;
   /** 붙여 넣은 답을 읽는다. 묻지 않은 말과 뜻이 빈 줄은 버린다 */
   readAnswer(text: string, asked: WordLine[]): Answer[];
@@ -73,6 +97,7 @@ export type WordsEngine = {
 
   // ── ④ 보이는 수 ──
   /** levels: 덱의 낱말마다의 급수(저장 층이 ids와 같은 순서로 준다. 없으면 '') */
+  /** levels의 값은 저장 층이 정한 이름 그대로다(`cefr:B1`, `tocfl:L1`, `hsk:3`, 없으면 ''). 표의 줄은 그 이름의 순서다 */
   levelTable(s: Snapshot, deck: Deck, m: { ids: string[]; keys: string[]; levels: string[] }, c: Clock): LevelRow[];
 
   /** 병음을 글자마다의 음절로. 나눌 수 없거나 글자 수와 다르면 null(0.8.0의 성조도 쓴다) */
@@ -92,6 +117,13 @@ export type Drill =
 export type DrillAnswer = { kind: 'tone'; tones: number[] } | { kind: 'order'; order: number[] } | { kind: 'cloze'; text: string };
 /** wrongAt: 처음 어긋난 자리 */
 export type DrillResult = { ok: boolean; wrongAt?: number; right: string };
+
+/**
+ * 연습 하나의 기록(LogEntry에 실린다: `src: 'drill'`, `drill`). grade는 적지 않는다: 판정을 읽는 곳(기억 곡선, 최근 틀림의 옛 코드)이 건너뛴다.
+ * 성조와 빈칸, 중국어 예문의 배열은 그 단어의 것이다(itemId). 영어 글의 덩어리 배열은 단어가 없어 itemId가 ''이고 sentenceRef로 그 문장을 가리킨다.
+ * 틀린 성조가 말하기 카드를 움직였으면 그 판정은 따로 한 줄(지금의 'lookup'과 같은 줄)로 적힌다
+ */
+export type DrillLog = { kind: Drill['kind']; ok: boolean; said?: string };
 
 export type DrillState = { v: 1; day: number; kind: Drill['kind']; drills: Drill[]; at: number; results: DrillResult[]; changes: Changes };
 
