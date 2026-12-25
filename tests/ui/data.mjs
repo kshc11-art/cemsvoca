@@ -207,13 +207,17 @@ test('저장이 안 되면 알리고, 다시 저장하면 이어진다', LIMIT, 
   await firstRun(page);
   const block = (name) => page.evaluate((error) => {
     window.__put ??= IDBObjectStore.prototype.put;
-    IDBObjectStore.prototype.put = error ? function put() { throw new DOMException('', error); } : window.__put;
+    window.__refused ??= 0;
+    IDBObjectStore.prototype.put = error ? function put() { window.__refused++; throw new DOMException('', error); } : window.__put;
   }, name);
   await block('QuotaExceededError');
   await press(page, '오늘 시작');
   await page.getByRole('alert').getByText('저장 공간 부족').waitFor();
+  const before = await page.evaluate(() => window.__refused);
   await step(page);
   assert.equal(await where(page), 'questions', '화면은 이어진다');
+  // 화면은 저장보다 먼저 넘어간다. 이 저장도 막힌 뒤에 푼다: 줄을 서 있을 때 풀면 그 저장이 앞의 것까지 넣고 알림이 스스로 사라진다(느린 저장소)
+  await page.waitForFunction((n) => window.__refused > n, before);
   await block(null);
   await press(page, '다시 저장');
   await page.getByRole('alert').waitFor({ state: 'detached' });
