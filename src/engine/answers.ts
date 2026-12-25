@@ -1,6 +1,6 @@
 // 바깥 AI에 묻기(0.7.0, DESIGN 8.5): 물을 단어의 목록, 고정된 물음, 답 읽기와 넣기, 병음의 음절.
 // 답 읽기는 너그럽게 읽고 버릴 때는 말없이 버리지 않는다: 버린 칸은 dropped에, 넣지 못한 줄은 extra에, 답이 없는 단어는 missing에 낸다
-import type { Answer, AnswerSheet, Card, Changes, Clock, Item, Lang, PackProgress, Snapshot, WordLine } from './types.ts';
+import type { Answer, AnswerSheet, Card, Changes, Clock, Item, Lang, MainlandReads, PackProgress, Snapshot, WordLine } from './types.ts';
 import { sameMeaning } from './decks.ts';
 import { isZh, libKey } from './libkeys.ts';
 import { emptyChanges, startedPacks, todayOf } from './plan.ts';
@@ -100,7 +100,45 @@ function cellsOf(raw: string): string[] | null {
   return (line.includes('|') ? line.replace(/^\|/, '').replace(/\|$/, '').split('|') : line.split('\t')).map((x) => x.trim()).map((x) => (/^[-–—]+$/.test(x) ? '' : x));
 }
 
-export function readAnswer(text: string, asked: WordLine[]): AnswerSheet {
+const TONE_OF: Record<string, number> = { '\u0304': 1, '\u0301': 2, '\u030c': 3, '\u0300': 4 };
+/** 글자마다의 읽기를 `qi1`처럼(성조 없는 음절 + 성조 번호, 경성 5) */
+function perChar(lemma: string, read: string): [string, string][] | null {
+  const syl = syllables(lemma, read);
+  const chars = [...lemma].filter((ch) => HAN.test(ch));
+  return syl ? syl.map((x, i) => [chars[i]!, `${bare(x)}${[...x.normalize('NFD')].reduce((t, ch) => TONE_OF[ch] ?? t, 5)}`]) : null;
+}
+
+/**
+ * 글자마다의 '대륙 읽기': 낱말 파일이 대만 읽기와 다르다고 적어 둔 것(`extra.readCN`)에서 만든다. 새 표를 들이지 않는다.
+ * rows는 그 글자들이 든 파일의 줄 전부다(저장 층이 준다). 경성만 다른 것과 一·不은 뺀다. 그 읽기가 그 글자의 파일 속 읽기의 4분의 1을 넘으면
+ * 대만에서도 쓰는 읽기다(說 shuō는 說服에서만 shuì다): 표에 넣지 않는다.
+ * [측정 2026.12.25. 사용자의 파일: 대륙 읽기가 적힌 줄 656, 글자 142, 표에 드는 짝 108. 파일의 대만 읽기 자체가 표시되는 줄 52/11,764(0.44%, 여럿은 파일 안의
+ * 덜 고쳐진 읽기다), 알려진 차이 34개 가운데 19개를 잡는다. 파일의 읽기에 없는 것만으로 가리면 18개 가운데 2개였다: 파일에 대륙 읽기가 섞여 있다]
+ */
+export function mainlandReads(rows: { lemma: string; read?: string; extra?: Record<string, string> }[]): MainlandReads {
+  const cn = new Map<string, Set<string>>();
+  const seen = new Map<string, Map<string, number>>();
+  for (const e of rows) {
+    const tw = e.read ? perChar(e.lemma, e.read) : null;
+    if (!tw) continue;
+    for (const [ch, r] of tw) seen.set(ch, new Map(seen.get(ch) ?? [])).get(ch)!.set(r, (seen.get(ch)!.get(r) ?? 0) + 1);
+    const other = e.extra?.readCN ? perChar(e.lemma, e.extra.readCN) : null;
+    other?.forEach(([ch, r], i) => {
+      const mine = tw[i]![1];
+      if (r === mine || ch === '一' || ch === '不' || (r.slice(0, -1) === mine.slice(0, -1) && (r.endsWith('5') || mine.endsWith('5')))) return;
+      cn.set(ch, (cn.get(ch) ?? new Set()).add(r));
+    });
+  }
+  const out: MainlandReads = {};
+  for (const [ch, list] of cn) {
+    const total = [...(seen.get(ch)?.values() ?? [])].reduce((a, b) => a + b, 0);
+    const only = [...list].filter((r) => (seen.get(ch)?.get(r) ?? 0) <= total * 0.25);
+    if (only.length) out[ch] = only.sort();
+  }
+  return out;
+}
+
+export function readAnswer(text: string, asked: WordLine[], mainland?: MainlandReads): AnswerSheet {
   const sheet: AnswerSheet = { answers: [], missing: [], extra: [] };
   const done = new Set<WordLine>();
   for (const raw0 of text.split(/\r?\n/)) {
@@ -132,7 +170,12 @@ export function readAnswer(text: string, asked: WordLine[]): AnswerSheet {
       // 성조 부호가 하나도 없는 읽기는 받지 않는다(0.8.0이 이 칸으로 성조를 채점한다). 경성뿐인 한 글자(嗎 ma)는 받는다
       if (!syl) dropped.push('read: 음절 수');
       else if (!toned(read) && syl.length > 1) dropped.push('read: 성조 없음');
-      else a.read = read;
+      else {
+        a.read = read;
+        // 대륙의 읽기로 보이면 받되 표시한다(미리 보기의 '대만 읽기 확인')
+        const off = mainland ? (perChar(line.word, read) ?? []).filter(([ch, r]) => mainland[ch]?.includes(r)).map(([ch]) => ch) : [];
+        if (off.length) a.twCheck = off.join('');
+      }
     }
     if (ex) {
       const r = placeOf(line.lang, line.word, ex);

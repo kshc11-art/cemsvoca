@@ -43,7 +43,12 @@ export type Answer = {
   read?: string;
   ex?: { text: string; ko?: string; r: Range[] };
   dropped: ('read: 음절 수' | 'read: 성조 없음' | 'ex: 그 말 없음' | 'ex: 간체')[];
+  /** 대륙의 읽기로 보이는 글자들(읽기는 받는다. 미리 보기에 '대만 읽기 확인'으로 보인다) */
+  twCheck?: string;
 };
+
+/** 글자 → 대만 읽기와 다른 대륙 읽기들(`qi1`: 성조 없는 음절 + 성조 번호). mainlandReads가 낱말 파일의 줄에서 만든다 */
+export type MainlandReads = Record<string, string[]>;
 
 /**
  * 붙여 넣은 답을 읽은 것. 미리 보기는 셋을 모두 보인다: 넣을 답, 답이 오지 않은 단어, 넣지 못한 줄과 그 까닭
@@ -93,7 +98,10 @@ export type WordsEngine = {
    */
   askFor(lines: WordLine[]): string;
   /** 붙여 넣은 답을 읽는다. 묻지 않은 말과 뜻이 빈 줄은 버린다 */
-  readAnswer(text: string, asked: WordLine[]): AnswerSheet;
+  /** mainland: 물은 중국어 단어의 글자들에 대한 대륙 읽기의 표(없으면 표시하지 않는다) */
+  readAnswer(text: string, asked: WordLine[], mainland?: MainlandReads): AnswerSheet;
+  /** rows: 물은 단어의 글자가 든 낱말 파일의 줄 전부(고침을 입히지 않은 것이어도 된다). 저장 층이 한 번에 찾아 준다 */
+  mainlandReads(rows: { lemma: string; read?: string; extra?: Record<string, string> }[]): MainlandReads;
   /** 미리 보기에서 남긴 답을 넣는다: `by: 'user'`에 출처 '받은 답', 예문은 `origin: 'ai'`. 넣은 말은 목록에서 빠진다 */
   takeAnswers(s: Snapshot, answers: Answer[], c: Clock): Changes;
 
