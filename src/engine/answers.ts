@@ -160,10 +160,13 @@ export function takeAnswers(s: Snapshot, answers: Answer[], c: Clock): Changes {
     }
     if (a.ex) ch = merge(ch, addSentence(after(now, ch), item.id, a.ex, c, 'ai'));
     // 글에서 뜻 없이 표시만 했던 단어: 그 자리에 이 뜻을 걸고 표시는 거둔다. 그 줄이 이 단어의 문장이 된다
-    let first: string | undefined = ch.variants?.[0]?.id;
+    const first: string | undefined = ch.variants?.[0]?.id;
+    let marked: string | undefined;
     if (fresh) {
       const mid = after(now, ch);
-      for (const m of marks(mid).filter((x) => keyOf(x) === keyOf(a))) {
+      // 여러 곳에 표시했으면 앞의 줄에서 시작하고 나머지는 걸기만 한다
+      const lineNo = (x: { line: string }) => Number(x.line.replace(/\D/g, '')) || 0;
+      for (const m of marks(mid).filter((x) => keyOf(x) === keyOf(a)).sort((x, y) => (x.p.packId === y.p.packId ? lineNo(x) - lineNo(y) : 0))) {
         const pack = structuredClone((ch.packs ?? []).find((p) => p.id === m.p.packId) ?? mid.packs.find((p) => p.id === m.p.packId)!);
         const line = pack.lines.find((l) => l.id === m.line);
         if (!line) continue;
@@ -172,10 +175,12 @@ export function takeAnswers(s: Snapshot, answers: Answer[], c: Clock): Changes {
         const next: PackProgress = { ...p, unknown: (p.unknown ?? []).filter((u) => !(u.line === m.line && u.r[0] === m.r[0])) };
         ch.packs = [...(ch.packs ?? []).filter((x) => x.id !== pack.id), pack];
         ch.progress = [...ch.progress.filter((x) => x.packId !== next.packId), next];
-        first ??= lineRef(pack.id, line.id);
+        marked ??= lineRef(pack.id, line.id);
       }
     }
-    if (!ch.cards.length) ch.cards = candidate(after(now, ch), item, day, first);
+    // 글에서 만난 단어의 카드는 그 줄에서 시작한다: 글에서 찾아본 단어와 같은 읽기 후보다(받은 예문이 사용자가 읽은 줄 앞에 서지 않는다)
+    if (marked !== undefined) ch.cards = [{ itemId: item.id, dir: 'read', status: 'candidate', priority: 3, evidenceAt: [day], srcRef: marked, reps: 0, lapses: 0, shown: {} }];
+    else if (!ch.cards.length) ch.cards = candidate(after(now, ch), item, day, first);
     all = merge(all, ch);
     all.progress = [...all.progress.filter((x) => !ch.progress.some((y) => y.packId === x.packId)), ...ch.progress];
     now = { ...after(now, ch), progress: now.progress.map((x) => ch.progress.find((y) => y.packId === x.packId) ?? x) };

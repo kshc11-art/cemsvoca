@@ -3,6 +3,7 @@ import type { Card, CardKey, DayRecord, Dir, Flag, Give, Item, Lang, LogEntry, M
 import type { Deck, DeckStatus, LibEntry, Upload } from './libraryTypes.ts';
 import type { Act, Sense } from './readingTypes.ts';
 import type { LineFix } from './fixTypes.ts';
+import type { DayTones } from './studyTypes.ts';
 
 // ── 엔진 창구 ────────────────────────────────────────────
 
@@ -100,6 +101,7 @@ export type DayEvent = { at: number } & (
   | { type: 'role'; ok: boolean }
   | { type: 'tryout'; result: 'stuck' | 'other' | 'ok' }
   | { type: 'check'; known: boolean }
+  | { type: 'tones'; tones: number[] }
   /** 읽기(0.4.0). pick: 뜻을 선택함(rank는 보인 순서, 0이 첫 뜻). gloss: 뜻을 직접 넣음, ko가 비면 표시만.
    * read: 다 읽음. activeMs는 화면을 떠난 시간과 뜻 풍선이 열린 시간을 뺀 읽은 시간, upTo는 멈춘 문단(그 문단까지 읽음) */
   | { type: 'pick'; line: number; sense: Sense; rank?: number }
@@ -275,6 +277,7 @@ export type DayState = {
   struck?: string[];
   /** 0.4.0의 하루가 남긴 것(오늘 올라온 자료실의 행과 그 예문). 지금은 undo의 items와 variants에 적는다. 그 하루를 이어 하다 거둘 때만 읽는다 */
   raised?: Record<string, string[]>;
+  tones?: DayTones; // 그날 대화의 단어 셋까지의 성조(0.8.0). 완료 화면 앞에 묻는다
   /** 북마크나 메모를 남긴 항목. 뜻을 거두어도 항목은 지우지 않는다 */
   noted?: string[];
   /** 복습 후 남은 시간 가운데 글·대화의 몫. 없으면 2/3 */

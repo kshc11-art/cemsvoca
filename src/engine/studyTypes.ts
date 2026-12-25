@@ -1,6 +1,6 @@
 // 0.7.0 단어(단어 넣기, 모르는 단어, 말하기로 넘어가기, 보이는 수)와 0.8.0 채점하는 연습·다시 열기의 형. 규칙은 docs/ROADMAP.md 6장.
 // 형만 있다. 함수는 아직 없다
-import type { Card, Changes, Clock, Deck, DictEntry, Filter, Item, Lang, LibEntry, LogEntry, Pack, Range, Snapshot } from './types.ts';
+import type { Card, Changes, Clock, DayRecord, DayState, Deck, DictEntry, Filter, Item, Lang, LibEntry, LogEntry, Pack, Range, Snapshot } from './types.ts';
 
 // ── 0.7.0 ① 단어 넣기 ────────────────────────────────────────
 
@@ -110,18 +110,23 @@ export type WordsEngine = {
   syllables(lemma: string, read: string): string[] | null;
 };
 
-// ── 0.8.0 채점하는 연습(윤곽) ──────────────────────────────
+// ── 0.8.0 채점하는 연습 ────────────────────────────────────
 
+/** 문제 하나. 답(tones, right)이 함께 들어 있다: 화면은 답하기 전에 보이지 않는다 */
 export type Drill =
-  /** 성조(중국어): 낱말을 듣거나(hear) 보고(see) 음절마다 성조(1~4, 경성 5)를 누른다 */
-  | { kind: 'tone'; itemId: string; mode: 'hear' | 'see'; word: string; syllables: string[] }
-  /** 배열: 중국어는 예문의 조각, 영어는 긴 문장의 덩어리. pieces는 섞은 것 */
-  | { kind: 'order'; ref: string; lang: Lang; pieces: string[]; ko: string }
-  /** 빈칸(영어): 내 글의 문장에서 찾아본 표현을 지운 것 */
-  | { kind: 'cloze'; ref: string; itemId: string; before: string; after: string; ko: string };
+  /**
+   * 성조(중국어): 단어를 듣거나(hear: 글자와 병음을 보이지 않는다) 보고(see: 글자와 성조 없는 병음) 음절마다 성조(1~4, 경성 5)를 누른다.
+   * syllables는 성조 부호를 뗀 음절, tones는 낱말 파일의 읽기대로의 성조
+   */
+  | { kind: 'tone'; itemId: string; mode: 'hear' | 'see'; word: string; read: string; syllables: string[]; tones: number[]; ko: string }
+  /** 배열: 중국어는 예문의 조각(문장부호는 앞 조각에 붙는다), 영어는 내 글의 긴 문장의 덩어리. pieces는 섞은 것, right는 원래 순서 */
+  | { kind: 'order'; ref: string; itemId: string; lang: Lang; pieces: string[]; right: string[]; ko: string }
+  /** 빈칸(영어): 내 글의 문장에서 찾아본 표현을 지운 것. right는 받는 답(글에 쓰인 꼴과 기본형) */
+  | { kind: 'cloze'; ref: string; itemId: string; before: string; after: string; right: string[]; ko: string };
 
+/** order의 답은 pieces의 번호를 놓은 순서 */
 export type DrillAnswer = { kind: 'tone'; tones: number[] } | { kind: 'order'; order: number[] } | { kind: 'cloze'; text: string };
-/** wrongAt: 처음 어긋난 자리 */
+/** wrongAt: 처음 어긋난 자리(음절, 조각). right: 보여 줄 정답 */
 export type DrillResult = { ok: boolean; wrongAt?: number; right: string };
 
 /**
@@ -131,14 +136,34 @@ export type DrillResult = { ok: boolean; wrongAt?: number; right: string };
  */
 export type DrillLog = { kind: Drill['kind']; ok: boolean; said?: string };
 
-export type DrillState = { v: 1; day: number; kind: Drill['kind']; drills: Drill[]; at: number; results: DrillResult[]; changes: Changes };
+/**
+ * 진행 중인 연습. 지금의 연습(PracticeState, kind가 'recall')과 같은 자리 하나에 저장한다: 진행 중인 연습은 종류를 가리지 않고 하나다.
+ * cards: 틀린 성조가 적힐 말하기 카드(있는 것만). speak: 카드가 없어도 말하기 후보가 될 수 있는 단어(말해 볼 문장이 있다)
+ */
+export type DrillState = {
+  v: 1; kind: Drill['kind']; day: number; seq: number; lastMs: number; logBase: number; logN: number;
+  drills: Drill[]; at: number; results: DrillResult[];
+  cards: Record<string, Card>; items: Record<string, Item>; speak: string[]; record: DayRecord; changes: Changes;
+};
+
+/** 대화를 한 날의 끝에 그 대화의 단어 셋까지 성조를 누른다(중국어). 하루 안에 있어 하루와 함께 저장된다 */
+export type DayTones = { pack: string; drills: Drill[]; at: number; results: DrillResult[] };
 
 export type DrillEngine = {
-  /** 지금 필터의 결과로 만들 수 있는 문제의 수 */
+  /** 지금 필터의 결과로 만들 수 있는 문제의 수(종류마다) */
   drillCount(s: Snapshot, recent: LogEntry[], f: Filter, kind: Drill['kind'], c: Clock): number;
+  /** 한 번에 10문제. 만들 것이 없거나 하루가 진행 중이면 null */
   startDrill(s: Snapshot, recent: LogEntry[], f: Filter, kind: Drill['kind'], c: Clock): DrillState | null;
-  /** 채점하고 다음으로. 맞힌 것은 기록만, 성조를 틀리면 그 말의 말하기 쪽에 적는다 */
+  /** 지금 문제. 다 했으면 null */
+  drillOf(p: DrillState): Drill | null;
+  /** 채점하고 다음으로. 맞힌 것은 기록만, 성조를 틀리면 그 단어의 말하기 쪽에 적는다. 결과는 p.results의 마지막 */
   answerDrill(p: DrillState, a: DrillAnswer, c: Clock): DrillState;
-  /** 다시 열 수 있는 것: 마친 대화와 다 읽은 글 */
+  /** 채점만(저장하지 않는다) */
+  markDrill(drill: Drill, a: DrillAnswer): DrillResult;
+  /** 하루의 끝의 성조: 지금 누를 문제. 없으면 null. 답은 사건 `{ type: 'tones', tones }`로 보낸다. 화면은 완료 화면 앞에 이것을 먼저 본다 */
+  toneOf(d: DayState): Drill | null;
+  /** 읽기의 음절마다의 성조(1~4, 경성 5). 음절로 나눌 수 없으면 null */
+  tonesOf(lemma: string, read: string): number[] | null;
+  /** 다시 열 수 있는 것: 마친 대화와 다 읽은 글, 최근에 마친 것부터 */
   finished(s: Snapshot): { pack: Pack; endedDay: number }[];
 };
