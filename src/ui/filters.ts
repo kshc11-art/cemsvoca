@@ -1,5 +1,5 @@
 // 표현장의 필터: 켠 것의 이름과, 이름표 하나를 지운 필터.
-import type { Facets, Filter, Upload } from '../engine/index.ts';
+import type { Deck, Facets, Filter, Upload } from '../engine/index.ts';
 import { attrName, fullName } from './attrs.ts';
 import { courseName, DIR, examName, KIND_NAME, STATUS } from './format.ts';
 
@@ -27,8 +27,9 @@ export function toggleAttr(f: Filter, name: string, value: string): Filter {
   return tidy({ ...f, attrs: isAny ? attrs : undefined, sure: isAny && f.sure });
 }
 
-export function chipsOf(f: Filter, facets: Facets, uploads: Upload[] = []): FilterChip[] {
+export function chipsOf(f: Filter, facets: Facets, uploads: Upload[] = [], decks: Deck[] = []): FilterChip[] {
   const out: FilterChip[] = [];
+  if (f.deck) out.push({ key: 'deck', label: decks.find((d) => d.id === f.deck)?.name ?? '지운 덱', isLearn: true, without: tidy({ ...f, deck: undefined }) });
   const add = <K extends ListKey>(key: K, name: (value: NonNullable<Filter[K]>[number]) => string, isLearn = false) => {
     for (const value of (f[key] ?? []) as NonNullable<Filter[K]>[number][]) out.push({ key: `${key}:${value}`, label: name(value), isLearn, without: toggle(f, key, value) });
   };

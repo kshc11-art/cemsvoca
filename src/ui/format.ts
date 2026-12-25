@@ -42,7 +42,7 @@ export function courseName(course: string): string {
 }
 
 export const DIR: Record<Dir, string> = { listen: '듣기', read: '읽기', produce: '말하기' };
-export const STATUS: Record<Status, string> = { due: '오늘 기한', waiting: '대기', weak: '약함', learning: '익히는 중', stable: '안정', held: '보류', empty: '쓸 문장 없음', none: '복습 밖' };
+export const STATUS: Record<Status, string> = { due: '오늘 기한', waiting: '대기', weak: '약함', learning: '익히는 중', stable: '익힘', held: '보류', empty: '쓸 문장 없음', none: '복습 밖' };
 export const KIND_NAME: Record<Item['kind'], string> = { word: '단어', expr: '굳은 표현', pattern: '문형' };
 
 const POS: Record<string, string> = {

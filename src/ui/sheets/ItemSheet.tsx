@@ -257,7 +257,7 @@ function EraseButton({ sentence, isLast }: { sentence: Sentence; isLast: boolean
   const [isAsking, setAsking] = useState(false);
   return (
     <>
-      <Button label="지우기" variant="ghost" size="sm" onClick={() => setAsking(true)} />
+      <Button className="fix-open erase" label="지우기" variant="ghost" size="sm" onClick={() => setAsking(true)} />
       <AlertDialog
         isOpen={isAsking} onOpenChange={(open) => { setAsking(open); }} title="문장 지우기" description={isLast ? '남는 문장 없음 · 복습 대기' : '되돌리기 없음'} actionLabel="지우기" cancelLabel="취소"
         onAction={() => { setAsking(false); sound.stop(); app.outside((s, c) => removeSentence(s, sentence.ref, c)); }}

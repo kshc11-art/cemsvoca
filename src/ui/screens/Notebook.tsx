@@ -88,7 +88,7 @@ export function Notebook() {
     ...(counts.lost > 0 || sameFilter(filter, LOST) ? [{ label: '놓친 표현', n: counts.lost, filter: LOST }] : []),
     { label: '북마크', n: counts.star, filter: { star: true }, isStar: true },
   ];
-  const chips = quick.some((c) => sameFilter(c.filter, filter)) ? [] : chipsOf(filter, facets, uploads);
+  const chips = quick.some((c) => sameFilter(c.filter, filter)) ? [] : chipsOf(filter, facets, uploads, snapshot.decks);
   const isGoing = isUnderway({ day, snapshot, now });
   const clear = () => {
     setQ('');
@@ -178,7 +178,7 @@ export function Notebook() {
       </Frame>
       <WordSheet line={writing} onClose={() => setWriting(null)} />
       <FilterSheet isOpen={sheet === 'filter'} filter={filter} sort={sort} facets={facets} uploads={uploads} count={(f) => notebook(snapshot, recent, tidy({ ...f, q: typed }), sort, now).rows.length} onDone={(f, s) => { save(f, s); setSheet(null); }} onClose={() => setSheet(null)} />
-      <PracticeSheet isOpen={sheet === 'practice'} filter={full} count={askable} name={chipsOf(full, facets, uploads).map((c) => c.label).concat(typed ? [`검색 ${typed}`] : []).join(' · ') || '전체'} onClose={() => setSheet(null)} />
+      <PracticeSheet isOpen={sheet === 'practice'} filter={full} count={askable} name={chipsOf(full, facets, uploads, snapshot.decks).map((c) => c.label).concat(typed ? [`검색 ${typed}`] : []).join(' · ') || '전체'} onClose={() => setSheet(null)} />
       <ItemSheet itemId={item} entry={entry} onClose={() => { setItem(null); setEntry(null); }} />
     </>
   );
