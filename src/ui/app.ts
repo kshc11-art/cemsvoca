@@ -1,12 +1,12 @@
 // 화면이 읽는 상태와 사건. 규칙은 엔진, 저장은 store가 맡고 여기서는 둘을 잇기만 한다.
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import type {
-  Changes, CheckStep, Clock, DayEvent, DayState, Deck, DictStore, Filter, LibFile, LogEntry, Lookup, Pack, PracticeEvent, PracticeState, ReadStep, ReviewScreen, Settings, Snapshot, Step,
+  Changes, CheckStep, Clock, DayEvent, DayState, Deck, DictStore, Filter, FixRow, LibFile, LogEntry, Lookup, Pack, PracticeEvent, PracticeState, ReadStep, ReviewScreen, Settings, Snapshot, Step,
   UploadPlan,
 } from '../engine/index.ts';
 import {
-  addToReview, applyFound, applyToDay, applyToPractice, checkOf, dispatch, findInText, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, readOf,
-  removeText, resumeItem, startDay, startPractice, stepOf, studyDay, wordDecks,
+  addToReview, applyFound, applyToDay, applyToPractice, checkOf, dispatch, findInText, fixItem, fixLine, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, readOf,
+  readSplit, removeText, resumeItem, startDay, startPractice, stepOf, studyDay, unfix, unflag, wordDecks,
 } from '../engine/index.ts';
 import { requestPersistence } from '../device/index.ts';
 import type { ImportResult, RestoreResult, StoreErrorCode } from '../store/index.ts';
@@ -23,6 +23,9 @@ export type View = 'home' | 'day' | 'notebook' | 'practice' | 'settings' | 'text
 
 /** 영어 글 읽기의 과정. 묶음이 없어도 켤 수 있는 과정은 이것뿐이다 */
 export const READING = 'en.reading';
+
+/** 고친 것의 줄에서 문장의 칸 */
+const lineField = (field: FixRow['field']) => field.slice(3) as 'text' | 'ko' | 'read';
 
 export type AppState = {
   /** loading: 처음 읽는 중. blocked: 읽지 못함 */
@@ -394,6 +397,26 @@ export function createApp(store: Store) {
       if (!changes) return 'word';
       if (changes !== NO_CHANGES) this.outside(() => changes);
       return 'done';
+    },
+    /** 고친 것과 제외한 문장의 목록, 그것을 엑셀 원본에 넣을 표 */
+    fixes: store.fixes,
+    exportFixes: store.exportFixes,
+    /** 고친 것 하나를 버린다: 자료의 값으로 돌아간다 */
+    dropFix({ id, ref, field }: FixRow): void {
+      this.outside((s, c) => {
+        if (field === 'tw') return fixItem(s, id, { tw: false }, c);
+        if (field === 'ex.removed') return unflag(s, ref!);
+        return field === 'ko' || field === 'read' ? unfix(s, { itemId: id, field }, c) : unfix(s, { sentenceRef: ref!, field: lineField(field) }, c);
+      });
+    },
+    /** 고친 값을 다시 적는다: 방금 버린 것을 되돌리거나, 원본이 바뀌었어도 내 것을 그대로 둔다. 만나지 않은 단어는 그 행이 있어야 한다 */
+    async redoFix({ id, ref, field, now }: FixRow): Promise<void> {
+      const [entry] = await store.library.entries([id]).catch(() => []);
+      this.outside((s, c) => {
+        if (field === 'tw') return fixItem(s, id, { tw: true }, c, entry);
+        if (field === 'ko' || field === 'read') return fixItem(s, id, { [field]: now }, c, entry);
+        return field === 'ex.removed' ? NO_CHANGES : fixLine(s, ref!, field === 'ex.read' ? { read: readSplit(now) } : { [lineField(field)]: now }, c, entry);
+      });
     },
     saveSettings(settings: Partial<Settings>): void {
       commit({ ...NO_CHANGES, settings });

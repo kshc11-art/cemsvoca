@@ -447,6 +447,15 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .fix-read[data-changed] > :nth-child(2), .fix-word[data-changed] .item-read { color: var(--color-text-accent); font-weight: 600; }
 .fix-read .icon { transition: rotate var(--duration-fast); }
 .fix-read[aria-expanded='true'] .icon { rotate: 90deg; }
+.fixes { display: grid; gap: 8px; padding-block: 8px 24px; }
+.fixes > li { display: grid; gap: 4px; padding: 14px 16px 10px; border-radius: 16px; background: var(--color-background-surface); }
+.fixes-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; font-size: var(--font-size-sm); color: var(--color-text-secondary); }
+.fixes-head b { font-size: var(--font-size-base); color: var(--color-text-primary); }
+.fixes-tag[data-changed] { font-weight: 600; color: var(--color-text-accent); }
+.fix-change { font-size: var(--font-size-base); line-height: 1.5; }
+.fix-change b { font-weight: 600; }
+.fixes-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-block-size: 44px; align-items: center; }
+.fixes > li[data-past] :is(.fix-change, .note) { color: var(--color-text-secondary); text-decoration: line-through; }
 .fix-wrong { font-size: var(--font-size-sm); font-weight: 600; color: var(--color-text-error); }
 .tones { display: grid; gap: 8px; }
 .tone-row { display: grid; grid-template-columns: 1.6em repeat(5, minmax(0, 1fr)); align-items: center; gap: 6px; }

@@ -18,46 +18,33 @@ import { Words } from '../parts/Words.tsx';
 import { Sheet } from './Sheet.tsx';
 
 /** ref: 고칠 문장. itemIds: 처음부터 보일 표현. entry: 아직 만나지 않은 자료실의 단어 */
-export type FixTarget = { ref?: string; itemIds: string[]; entry?: LibEntry };
+type FixTarget = { ref?: string; itemIds: string[]; entry?: LibEntry };
 
 /** 고칠 것이 하나라도 있는지. 붙여 넣은 글의 문장은 고치지 않는다 */
-export function canFix(s: Snapshot, { ref, itemIds, entry }: FixTarget): boolean {
+function canFix(s: Snapshot, { ref, itemIds, entry }: FixTarget): boolean {
   if (entry || (ref !== undefined && sentenceAt(s, ref))) return true;
   const items = itemsOf(s);
   return itemIds.some((id) => items.has(id));
 }
 
-/** 문장 곁의 [고치기]와 그 시트 */
-export function FixButton({ target }: { target: FixTarget }) {
-  const { snapshot } = useAppState();
-  const [isOpen, setOpen] = useState(false);
-  if (!isOpen && !canFix(snapshot, target)) return null;
-  return (
-    <>
-      <Button className="fix-open" label="고치기" variant="ghost" size="sm" onClick={() => setOpen(true)} />
-      <FixSheet target={isOpen ? target : null} onClose={() => setOpen(false)} />
-    </>
-  );
-}
-
 const CLOSED_MS = 500;
 
-export function FixSheet({ target, onClose }: { target: FixTarget | null; onClose: () => void }) {
-  // 닫히는 동안에는 내용이 남아 있고, 닫힌 뒤에 치운다. 열 때마다 새로 시작한다.
-  const [kept, setKept] = useState<{ target: FixTarget; n: number } | null>(null);
-  const [wasOpen, setWasOpen] = useState(false);
-  const isOpen = target !== null;
-  if (isOpen !== wasOpen) {
-    setWasOpen(isOpen);
-    if (target) setKept({ target, n: (kept?.n ?? 0) + 1 });
-  }
+/** 문장 곁의 [고치기]와 그 시트. 열 때마다 새로 시작하고, 닫히는 동안에는 내용이 남아 있다가 닫힌 뒤에 치운다 */
+export function FixButton({ target }: { target: FixTarget }) {
+  const { snapshot } = useAppState();
+  const [form, setForm] = useState<{ target: FixTarget; n: number; isOpen: boolean } | null>(null);
   useEffect(() => {
-    if (isOpen) return;
-    const timer = setTimeout(setKept, CLOSED_MS, null);
+    if (!form || form.isOpen) return;
+    const timer = setTimeout(() => setForm(null), CLOSED_MS);
     return () => clearTimeout(timer);
-  }, [isOpen]);
-  if (!kept) return null;
-  return <Form key={kept.n} target={kept.target} isOpen={isOpen} onClose={onClose} />;
+  }, [form]);
+  if (!form && !canFix(snapshot, target)) return null;
+  return (
+    <>
+      <Button className="fix-open" label="고치기" variant="ghost" size="sm" onClick={() => setForm({ target, n: (form?.n ?? 0) + 1, isOpen: true })} />
+      {form && <Form key={form.n} target={form.target} isOpen={form.isOpen} onClose={() => setForm({ ...form, isOpen: false })} />}
+    </>
+  );
 }
 
 type Word = Pick<Item, 'id' | 'lemma' | 'read' | 'ko' | 'extra'>;
@@ -118,7 +105,7 @@ function Form({ target, isOpen, onClose }: { target: FixTarget; isOpen: boolean;
           ) : base.isLine || isZh ? <p className="use-text" lang={langTag(base.lang)} data-learn>{base.text}</p> : (
             <>
               <TextArea label="문장" value={draft.text ?? base.text} onChange={(text) => change({ ...draft, text })} rows={2} width="100%" data-learn />
-              {refused === 'word' && <p className="fix-wrong" role="alert">문장에 <span data-learn>{words[0]?.lemma}</span> 없음 · 저장 안 됨</p>}
+              {refused === 'word' && <p className="fix-wrong" role="alert">문장에 <span data-learn>{itemIn(s, draft, base.spans[0]!.item)?.lemma}</span> 없음 · 저장 안 됨</p>}
             </>
           )}
           <TextArea label="번역" value={draft.ko ?? base.ko} onChange={(ko) => change({ ...draft, ko })} rows={1} width="100%" data-learn />

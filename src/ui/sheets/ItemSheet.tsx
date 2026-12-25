@@ -4,7 +4,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import type { Card, Dir, Item, LibEntry, LogEntry, Sentence, Snapshot, Status, Variant } from '../../engine/index.ts';
-import { addToReview, adopt, attrsOf, holdItem, idsOf, libKey, lineSentence, markItem, memoryOf, promote, resumeItem, returnDay, unflag } from '../../engine/index.ts';
+import { addToReview, adopt, attrsOf, fixEntry, holdItem, idsOf, libKey, lineSentence, markItem, memoryOf, promote, resumeItem, returnDay, unflag } from '../../engine/index.ts';
 import { todayIn, useApp, useAppState } from '../app.ts';
 import { partsOf } from '../attrs.ts';
 import { dateText, DIR, farText, itemLang, langName, langTag, posName, STATUS } from '../format.ts';
@@ -41,7 +41,9 @@ function find(s: Snapshot, itemId: string): Found | null {
   return item ? { item, lang: packs[0]?.lang ?? itemLang(item), packs: (started.length ? started : packs).map(({ id, title }) => ({ id, title })), variants: s.variants.filter((v) => idsOf(s, itemId).includes(v.item)) } : null;
 }
 
-function unmet(s: Snapshot, entry: LibEntry): Found {
+/** 아직 만나지 않은 행. 연 뒤에 고친 것도 입힌다 */
+function unmet(s: Snapshot, row: LibEntry): Found {
+  const entry = fixEntry(row, { mark: s.marks.find((m) => m.itemId === row.id), flags: s.flags.filter((f) => f.sentenceRef.startsWith(`v:${row.id}:`)) });
   const src = s.uploads?.find((u) => u.id === entry.upload)?.name ?? '';
   return { ...promote(entry, src), lang: entry.lang, packs: [], entry };
 }
@@ -174,7 +176,7 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
       {sentences.length > 0 && (
         <section className="item-part">
           <h3>{entry ? '예문' : '쓰인 문장'}</h3>
-          <ul className="uses">{sentences.map((s) => <Use key={s.ref} sentence={s} from={packs.find((p) => s.ref.startsWith(`${p.id}/`))?.title ?? null} isExample={item.by === 'library'} isAi={variants.find((v) => v.id === s.ref)?.origin === 'ai'} canEdit={!entry} />)}</ul>
+          <ul className="uses">{sentences.map((s) => <Use key={s.ref} sentence={s} from={packs.find((p) => s.ref.startsWith(`${p.id}/`))?.title ?? null} isExample={item.by === 'library'} isAi={variants.find((v) => v.id === s.ref)?.origin === 'ai'} entry={entry} />)}</ul>
         </section>
       )}
       {excluded.length > 0 && (
@@ -222,7 +224,7 @@ function headline(status: Status, day: number | undefined, today: number): strin
   return day === undefined || day <= today ? '오늘 다시 확인' : `${farText(day, today)} 다시 확인`;
 }
 
-function Use({ sentence, from, isExample, isAi, canEdit }: { sentence: Sentence; from: string | null; /** 자료실의 예문 */ isExample: boolean; isAi: boolean; canEdit: boolean }) {
+function Use({ sentence, from, isExample, isAi, entry }: { sentence: Sentence; from: string | null; /** 자료실의 예문 */ isExample: boolean; isAi: boolean; entry?: LibEntry }) {
   const key = `use:${sentence.ref}`;
   const now = useSound(key);
   const trouble = soundTrouble(now, langName(sentence.lang));
@@ -236,7 +238,7 @@ function Use({ sentence, from, isExample, isAi, canEdit }: { sentence: Sentence;
       <div className="speak" data-down>
         <IconButton label={now.playing ? '멈춤' : '문장 듣기'} icon={<Icon name={now.playing ? 'stop' : 'sound'} />} variant="ghost" size="sm" onClick={() => sound.toggle(key, sentence.text, sentence.lang)} />
         <Slow onPlay={() => sound.slow(key, sentence.text, sentence.lang)} />
-        {canEdit && <FixButton target={{ ref: sentence.ref, itemIds: [] }} />}
+        <FixButton target={{ ref: sentence.ref, itemIds: [], entry }} />
       </div>
     </li>
   );

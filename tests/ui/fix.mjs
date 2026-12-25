@@ -1,11 +1,12 @@
 // 고치기(0.6.0): 복습하던 중에 틀린 읽기, 뜻, 예문을 고치고 하던 자리에서 이어 한다. 낱말과 문장은 이 시험을 위해 지은 것이다.
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { audit } from './lib/audit.mjs';
 import { LIMIT, reopen, use } from './lib/day.mjs';
 import { rowsIn, setTextSize } from './lib/harness.mjs';
 import { firstRun, press, settled, step, where } from './lib/learner.mjs';
-import { begin, chinese, english, newDeck } from './lib/library.mjs';
+import { begin, bring, chinese, english, newDeck } from './lib/library.mjs';
 import { closeSheet, notebook, sheet } from './lib/notebook.mjs';
 import { history, restore } from './lib/seed.mjs';
 
@@ -39,6 +40,12 @@ test('복습 도중에 성조 하나를 네 번 눌러 고친다: 그 문장이 
   await toAnswer(page);
   const before = { read: await readings(page), count: await page.locator('.count').textContent(), log: (await rowsIn(page, 'log')).length };
   assert.deepEqual(before.read, ['nǐ', 'shì', 'nǎlǐ', 'rén']);
+  // 답을 한참 보다가 눌러도, 고치지 않고 닫은 뒤에 다시 눌러도 열린다
+  await page.waitForTimeout(900);
+  await openFix(page);
+  await top(page).getByRole('button', { name: '닫기' }).tap();
+  await gone(page);
+  await page.waitForTimeout(300);
   await openFix(page);
   assert.equal(await top(page).getByRole('button', { name: '저장' }).isEnabled(), false, '고친 것이 없으면 저장할 것도 없다');
   await word(page, '哪裡').tap();
@@ -128,6 +135,102 @@ test('자세히에서 고치고, 대만에서 쓰지 않는 말은 복습에서 
   await gone(page);
   await closeSheet(page);
   await row.filter({ hasText: '버블 밀크티' }).waitFor();
+});
+
+const settings = async (page) => { await press(page, '설정'); await settled(page); };
+const search = async (page, text) => { await page.getByRole('searchbox', { name: '검색' }).fill(text); };
+const libRow = (page, text) => page.locator('.nb-lib .nb-row > button', { hasText: text });
+/** 검색 결과의 단어를 열어 고친다 */
+async function fixFound(page, lemma, make) {
+  await search(page, lemma);
+  await libRow(page, lemma).first().tap();
+  await openFix(page, sheet(page));
+  await make(top(page));
+  await save(page);
+}
+const openList = async (page) => { await settings(page); await page.getByRole('button', { name: /^고친 것 보기/ }).tap(); await page.getByRole('heading', { name: '고친 것' }).waitFor(); await settled(page); };
+const fixed = (page, text) => page.locator('.fixes > li', { hasText: text });
+
+test('검색 결과에서 고친 뜻과 예문으로 찾고, 목록에서 버리고 되돌리고, 표로 내보낸다', { timeout: 90_000 }, async () => {
+  const phone = await kit.phone({ acceptDownloads: true, time: '2026-12-25T09:00' });
+  const page = await phone.open();
+  await begin(page, english(), chinese());
+  await settings(page);
+  assert.equal(await page.getByText('고친 것').count(), 0, '고친 것이 없으면 줄도 없다');
+  await press(page, '홈으로');
+  await notebook(page);
+  await fixFound(page, 'harbour', async (form) => { await form.getByLabel('뜻').fill('항만'); });
+  await sheet(page).locator('.item-ko', { hasText: '항만' }).waitFor();
+  // 만나지 않은 단어의 예문도 고친다. 만난 것이 되지는 않는다
+  await sheet(page).locator('.uses').getByRole('button', { name: '고치기' }).first().tap();
+  await top(page).getByLabel('문장', { exact: true }).fill('The old harbour was quiet at sunrise.');
+  await save(page);
+  await sheet(page).getByText('The old harbour was quiet at sunrise.').waitFor();
+  await sheet(page).getByText('복습 밖').waitFor({ state: 'detached' });
+  await closeSheet(page);
+  assert.deepEqual(await rowsIn(page, 'items'), []);
+  await search(page, '항만');
+  await libRow(page, 'harbour').filter({ hasText: '항만' }).waitFor();
+  await fixFound(page, '散步', async (form) => { await form.getByRole('button', { name: /^읽기/ }).tap(); await form.getByRole('radiogroup', { name: '散 성조' }).getByRole('radio', { name: '3성' }).tap(); });
+  await sheet(page).locator('.item-read', { hasText: 'sǎnbù' }).waitFor();
+  await closeSheet(page);
+  await press(page, '홈으로');
+
+  await openList(page);
+  assert.deepEqual((await page.locator('.fixes > li').evaluateAll((list) => list.map((li) => li.querySelector('.fix-change').innerText.replace(/다음으로 고침/, '').replace(/\s+/g, ' ')))).sort(), ['sànbù → sǎnbù', 'The harbour was quiet at sunrise. → The old harbour was quiet at sunrise.', '항구 → 항만'].sort());
+  await audit(page, '고친 것');
+  await fixed(page, '항만').getByRole('button', { name: '버리기' }).tap();
+  await fixed(page, '항만').getByText('버림').waitFor();
+  assert.equal((await rowsIn(page, 'marks')).some((m) => m.itemId.startsWith('en:harbour') && m.fix), false);
+  await fixed(page, '항만').getByRole('button', { name: '되돌리기' }).tap();
+  await fixed(page, '항만').getByRole('button', { name: '버리기' }).waitFor();
+  await press(page, '설정으로');
+  await settled(page);
+  await page.getByRole('button', { name: /^고친 것 보기/ }).getByText('3').waitFor();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /^고친 것 내보내기/ }).tap()]);
+  assert.equal(download.suggestedFilename(), 'cems-fixes-20261225.csv');
+  const lines = (await readFile(await download.path(), 'utf8')).replace('\ufeff', '').split('\n');
+  assert.equal(lines[0], 'id,lang,lemma,field,ref,old,now,date,of');
+  assert.ok(lines.some((l) => /,en,harbour,ko,,항구,항만,2026-12-25,/.test(l)), lines.join('\n'));
+  assert.ok(lines.some((l) => /,zh-TW,散步,read,,sànbù,sǎnbù,/.test(l)));
+  await page.getByRole('button', { name: /^고친 것 내보내기/ }).getByText(/내보냄/).waitFor();
+});
+
+test('새 자료가 고친 곳을 바꾸면 내 것과 새 것 가운데 하나를 남긴다. 자료에 없어진 것은 그렇다고 적는다', { timeout: 90_000 }, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await begin(page, english());
+  await notebook(page);
+  await fixFound(page, 'harbour', async (form) => { await form.getByLabel('뜻').fill('항만'); });
+  await sheet(page).locator('.uses').getByRole('button', { name: '고치기' }).first().tap();
+  await top(page).getByLabel('번역').fill('동틀 녘 항구는 조용했다.');
+  await save(page);
+  await closeSheet(page);
+  await fixFound(page, 'ladder', async (form) => { await form.getByLabel('뜻').fill('사닥다리'); });
+  await closeSheet(page);
+  await press(page, '홈으로');
+  await settings(page);
+  await bring(page, { ...english((list) => list.filter((e) => e.lemma !== 'ladder').map((e) => (e.lemma === 'harbour' && e.ko === '항구' ? { ...e, ko: '항구 도시', ex: [{ ...e.ex[0], ko: '해 뜰 때 항구는 고요했다.' }] } : e))), madeAt: '2027-02-01' });
+  await page.getByText('원본이 바뀜 2').waitFor();
+  await audit(page, '원본이 바뀐 설정');
+  await page.getByRole('button', { name: /^고친 것 보기/ }).tap();
+  await settled(page);
+  await audit(page, '원본이 바뀐 목록');
+  await fixed(page, '사닥다리').getByText('자료에 없음').waitFor();
+  const mean = fixed(page, '항만');
+  assert.match(await mean.innerText(), /항구 도시/);
+  await mean.getByRole('button', { name: '새 자료로' }).tap();
+  await mean.getByText('새 자료로 바꿈').waitFor();
+  await fixed(page, '동틀 녘').getByRole('button', { name: '내 것 그대로' }).tap();
+  await fixed(page, '동틀 녘').getByRole('button', { name: '버리기' }).waitFor();
+  await press(page, '설정으로');
+  await settled(page);
+  assert.equal(await page.getByText(/원본이 바뀜/).count(), 0);
+  await press(page, '홈으로');
+  await notebook(page);
+  await search(page, 'harbour');
+  await libRow(page, '항구 도시').first().tap();
+  await sheet(page).getByText('동틀 녘 항구는 조용했다.').waitFor();
 });
 
 for (const [name, look] of [['밝은 화면', {}], ['어두운 화면', { colorScheme: 'dark' }], ['가장 큰 글자', { text: 53 }]]) test(`고치기의 화면: ${name}`, LIMIT, async () => {

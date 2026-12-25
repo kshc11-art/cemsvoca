@@ -1,20 +1,21 @@
 // 설정: 덱과 하루 시간, 단어 자료, 백업. 파일은 [가져오기] 하나로 받아 내용으로 가린다.
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { List, ListItem } from '@astryxdesign/core/List';
 import type { Lang, Upload } from '../../engine/index.ts';
 import type { BackupError, ImportResult } from '../../store/index.ts';
 import { fileKind, StoreError } from '../../store/index.ts';
-import { pickFile, soundCheck } from '../../device/index.ts';
+import { pickFile, saveFile, soundCheck } from '../../device/index.ts';
 import { APP_VERSION } from '../../version.ts';
 import { clock, useApp, useAppState } from '../app.ts';
-import { useBackup } from '../backup.ts';
+import { useBackup, usePrepared } from '../backup.ts';
 import { courseName, dateText, langName, num } from '../format.ts';
 import type { Opened } from '../imports.ts';
-import { studyDay, wordDecks } from '../../engine/index.ts';
+import { fixRows, studyDay, wordDecks } from '../../engine/index.ts';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
 import { DeckSheet } from '../sheets/DeckSheet.tsx';
 import { MinutesControl } from './FirstRun.tsx';
+import { Fixes } from './Fixes.tsx';
 import { Import, PackReports } from './Import.tsx';
 import { FeedList, KeyRow } from './Receive.tsx';
 import { SoundCheck } from './SoundCheck.tsx';
@@ -25,7 +26,7 @@ const BACKUP_TROUBLE: Record<BackupError, string> = {
   'not-json': '백업 파일 아님', format: '백업 파일 아님', newer: '더 새 앱의 백업 · 앱을 다시 연 후 복원', checksum: '손상된 파일 · 기록 그대로', broken: '빠진 내용 있음 · 기록 그대로',
 };
 
-type Row = 'backup' | 'restore' | 'import' | 'upload';
+type Row = 'backup' | 'restore' | 'import' | 'upload' | 'fixes';
 type Report = { of: Row; text: string; packs?: Extract<ImportResult, { ok: true }> };
 
 export function Settings() {
@@ -41,6 +42,16 @@ export function Settings() {
   const [opened, setOpened] = useState<{ file: Opened; n: number } | null>(null);
   const [deckSheet, setDeckSheet] = useState<{ newIn?: Lang } | null>(null);
   const [isSound, setSound] = useState(false);
+  const [isFixes, setFixes] = useState(false);
+  const fixes = useMemo(() => fixRows(snapshot), [snapshot]);
+  const changed = fixes.filter((r) => r.changed).length;
+  const table = usePrepared(app.exportFixes);
+  const exportFixes = () => {
+    void table.take().then(async (file) => {
+      if (!file) return setReport({ of: 'fixes', text: '표 준비 안 됨' });
+      if (await saveFile(file.name, file.text, 'text/csv') !== 'cancelled') setReport({ of: 'fixes', text: `내보냄 · ${file.name}` });
+    });
+  };
   /** 읽거나 저장하는 중인 줄 */
   const [busy, setBusy] = useState<Row | null>(null);
 
@@ -86,7 +97,7 @@ export function Settings() {
     setBusy('upload');
     void app.removeUpload(upload.id).then(() => { setBusy(null); setReport({ of: 'upload', text: `${upload.name} 삭제` }); }).catch(failed('upload'));
   };
-  const said = (of: Row) => (busy === of || (of === 'backup' && backup.isWaiting) ? '준비 중' : report?.of === of ? report.text : null);
+  const said = (of: Row) => (busy === of || (of === 'backup' && backup.isWaiting) || (of === 'fixes' && table.isWaiting) ? '준비 중' : report?.of === of ? report.text : null);
   const decks = [...courses.map(courseName), ...wordDecks(snapshot).map((d) => d.name)];
 
   const closeDecks = () => {
@@ -96,6 +107,7 @@ export function Settings() {
   };
   const sheet = <DeckSheet isOpen={deckSheet !== null} newIn={deckSheet?.newIn} onClose={closeDecks} onImport={() => { setDeckSheet(null); onImport(); }} />;
   if (opened) return <><Import key={opened.n} file={opened.file} onClose={() => setOpened(null)} onPick={onImport} onNewDeck={(newIn) => setDeckSheet({ newIn })} />{sheet}</>;
+  if (isFixes) return <Fixes onClose={() => setFixes(false)} />;
   if (isSound) return <SoundCheck onClose={() => setSound(false)} />;
   return (
     <>
@@ -134,6 +146,15 @@ export function Settings() {
               </List>
             )}
             <p className="note set-report" role="status">{said('upload')}</p>
+          </section>
+        )}
+        {fixes.length > 0 && (
+          <section className="set">
+            <h2 className="set-head">고친 것{changed > 0 && <b>원본이 바뀜 {changed}</b>}</h2>
+            <List hasDividers className="set-list">
+              <ListItem label="고친 것 보기" description={num(fixes.length)} onClick={() => setFixes(true)} />
+              <ListItem label="고친 것 내보내기" description={said('fixes') ?? '엑셀 원본에 넣을 표'} onClick={exportFixes} />
+            </List>
           </section>
         )}
         <section className="set">
