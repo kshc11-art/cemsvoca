@@ -1,7 +1,7 @@
 // 자료실(자료실과 덱 계획 3장의 LibraryStore). 행은 library에, 올린 파일은 uploads에 있고 엔진에 넘기는 Snapshot에는 행을 싣지 않는다.
 // 덱의 조건은 tags 색인으로 찾는다. 한 번 읽은 것은 이 창이 들고 있다가 자료실이 바뀌면 버린다.
-import { fixEntry, keepSentences, promote, refix, sumOf } from '../engine/index.ts';
-import type { Card, Deck, DeckQuery, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Own, Upload, UploadPlan, Variant } from '../engine/index.ts';
+import { promote, refix, sumOf } from '../engine/index.ts';
+import type { Card, Deck, DeckQuery, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Upload, UploadPlan, Variant } from '../engine/index.ts';
 import { ask, LONG_WORK_MS, type StoreName } from './db.ts';
 import { readLibFile } from './libfile.ts';
 import { exampleOf, FIXED, ownsIn, putOwn, withFixes } from './owns.ts';
@@ -116,10 +116,9 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
   const rowsOf = (tx: IDBTransaction, lang: Lang) => ask<LibEntry[]>(tx.objectStore('library').index('tags').getAll(IDBKeyRange.only(`lang:${lang}`)));
 
   /**
-   * 자료실의 행이 바뀐 뒤에 하는 일. 저장된 항목과 문장은 언제나 '자료 + 고침'이다(DESIGN 9.7): 새 행마다 사용자의 고침을 새 자료와 견주고(refix),
-   * 고침을 입힌 행으로 이미 올라온 항목과 예문을 다시 만든다. 행이 바뀌었는지가 아니라 항목이 그것과 다른지를 본다:
+   * 자료실의 행이 바뀐 뒤에 하는 일. 저장된 항목과 문장은 언제나 '자료 + 고침'이다(DESIGN 9.7): 고침, 문장, 제외, 카드의 처음 문장이 있을 자리는
+   * 엔진의 refix가 정하고 여기서는 돌려받은 것을 쓴다. 행이 바뀌었는지가 아니라 항목이 그것과 다른지를 본다:
    * 자료를 지웠다 받거나, 빠졌던 행이 돌아오거나, 도중에 어긋난 것도 다시 받으면 맞는다.
-   * 어느 문장이 남고 지워지는지는 keepSentences가 정한다. 지운 글에서 남긴 문장은 건드리지 않는다. 카드에서 바뀌는 것은 처음 문장의 자리(srcRef)뿐이다.
    * before: 바뀌기 전의 행. gone: 자료실에서 없어진 행
    */
   async function follow(tx: IDBTransaction, { rows, before, gone, src }: { rows: LibEntry[]; before: Map<string, LibEntry>; gone: string[]; src: string }): Promise<void> {
@@ -128,33 +127,25 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     const met = new Map((await ask<Item[]>(items.getAll())).filter((it) => it.by === 'library').map((it) => [it.id, it]));
     const sentences = grouped((await ask<Variant[]>(variants.getAll())).filter((v) => met.has(v.item)), (v) => v.item);
     // 대화의 항목으로 합쳐진 말의 카드도 이 행의 예문을 처음 문장으로 가리킨다
-    const mine = grouped((await ask<Card[]>(cards.getAll())), (c) => exampleOf(c.srcRef) ?? c.itemId);
+    const learning = grouped((await ask<Card[]>(cards.getAll())), (c) => exampleOf(c.srcRef) ?? c.itemId);
     const owns = await ownsIn(tx);
-    /** 고침과 제외의 상태를 정해 저장한다. of가 없는 옛 줄은 바뀌기 전의 행에서 채운다 */
-    const settled = (id: string, now: LibEntry | undefined): Own => {
-      const own = owns.get(id);
-      if (!own) return { flags: [] };
-      const text = (ref: string) => before.get(id)?.ex[Number(ref.slice(ref.lastIndexOf(':') + 1)) - 1]?.text ?? sentences.get(id)?.find((v) => v.id === ref)?.text;
-      const known = { ...own, flags: own.flags.map((f) => { const of = f.of ?? text(f.sentenceRef); return of === undefined || of === f.of ? f : { ...f, of }; }) };
-      const next = refix(now, known);
-      putOwn(tx, own, next);
-      return next;
-    };
-    for (const id of gone) settled(id, undefined);
-    for (const entry of rows) {
-      const old = met.get(entry.id);
-      if (!old && !owns.has(entry.id)) continue;
-      const own = settled(entry.id, entry);
-      if (!old) continue;
-      const next = promote(fixEntry(entry, own), src, old.met);
-      const item = { ...next.item, ...(old.aliasOf && { aliasOf: old.aliasOf }) };
+    const settle = (id: string, now: LibEntry | undefined) => {
+      const [old, own, stored] = [met.get(id), owns.get(id) ?? { flags: [] }, sentences.get(id) ?? []];
+      if (!old && !owns.has(id)) return;
+      // of가 없는 옛 제외 표시: 자리로만 적혀 있다. 그 자리의 글은 바뀌기 전의 행에 있다
+      const text = (ref: string) => before.get(id)?.ex[Number(ref.slice(ref.lastIndexOf(':') + 1)) - 1]?.text ?? stored.find((v) => v.id === ref)?.text;
+      const flags = own.flags.map((f) => { const of = f.of ?? text(f.sentenceRef); return of === undefined || of === f.of ? f : { ...f, of }; });
+      const next = refix(id, now, { ...own, flags }, stored, learning.get(id) ?? []);
+      putOwn(tx, next);
+      if (!old || !next.entry) return;
+      const item = { ...promote(next.entry, src, old.met).item, ...(old.aliasOf && { aliasOf: old.aliasOf }) };
       if (!same(item, old)) items.put(item);
-      const stored = new Map((sentences.get(entry.id) ?? []).map((v) => [v.id, v]));
-      const kept = keepSentences([...stored.values()], next.variants, own.flags, mine.get(entry.id) ?? []);
-      for (const id of kept.remove) variants.delete(id);
-      for (const v of kept.put) if (!same(v, stored.get(v.id))) variants.put(v);
-      for (const card of kept.cards) cards.put(card);
-    }
+      for (const v of next.remove) variants.delete(v);
+      for (const v of next.put) if (!stored.some((x) => same(x, v))) variants.put(v);
+      for (const card of next.cards) cards.put(card);
+    };
+    for (const id of gone) settle(id, undefined);
+    for (const entry of rows) settle(entry.id, entry);
   }
 
   /** 한 트랜잭션에서 자료실을 바꾼다. 도중에 실패하거나 닫히면 앞의 자료실이 그대로 남는다. */

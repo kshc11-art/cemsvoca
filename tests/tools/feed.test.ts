@@ -7,7 +7,7 @@ import path from 'node:path';
 import test, { after, before } from 'node:test';
 import { githubFeed } from '../../src/device/feed.ts';
 import type { FeedIndex } from '../../src/engine/feedTypes.ts';
-import { adopt, fixItem, fixLine } from '../../src/engine/index.ts';
+import { adopt, fixCsv, fixItem, fixLine } from '../../src/engine/index.ts';
 import type { Changes, FixRow, Snapshot } from '../../src/engine/index.ts';
 import { createFeed } from '../../src/store/feed.ts';
 import { readLibFile } from '../../src/store/libfile.ts';
@@ -123,8 +123,7 @@ test('앱에서 고친 것(CSV)을 엑셀에 넣는다: 고친 칸, 전의 값, 
     return [t.name, t.rows.slice(1).map((r) => Object.fromEntries(names.map((n, i) => [n, r[i] ?? '']).filter(([, v]) => v)))];
   }));
   type Line = [id: string, lemma: string, field: FixRow['field'], n: number | string, sentence: string, old: string, now: string, day: number];
-  const cell = (x: string) => (/[",\n]/.test(x) ? `"${x.replaceAll('"', '""')}"` : x);
-  const csv = (...lines: Line[]) => [['id', 'lang', 'lemma', 'field', 'ref', 'old', 'now', 'date', 'of'], ...lines.map(([id, lemma, field, n, sentence, old, now, day]) => [id, id.startsWith('zh') ? 'zh-TW' : 'en', lemma, field, n ? (typeof n === 'number' ? `v:${id}:${n}` : n) : '', old, now, `2027-01-0${day}`, sentence])].map((r) => r.map(cell).join(',')).join('\n');
+  const csv = (...lines: Line[]) => `\ufeff${fixCsv(lines.map(([id, lemma, field, n, of, old, now, day]): FixRow => ({ id, lang: id.startsWith('zh') ? 'zh-TW' : 'en', lemma, field, ...(n && { ref: typeof n === 'number' ? `v:${id}:${n}` : n }), ...(of && { of }), old, now, at: Date.UTC(2027, 0, day, 3) })), 540)}`;
   const enHead = ['Head (낱말)', 'Meaning (뜻)', 'Check', 'Example1', 'Example1_KO', 'Example1_AI', 'Example1_Form', 'Example2', 'Example2_KO', 'Example2_Form', 'ID', 'Changed', 'Old_Meaning_KO', 'Old_Example1'];
   const ladder = ['ladder', '사다리차', 'Y', 'He bought two ladders.', '그는 사다리를 샀다.', 'AI', 'ladders', 'The ladder fell.', '', '', 'en:ladder:uw1', '앞의 일', '', ''];
   save('library/설정.json', JSON.stringify(SETTINGS));

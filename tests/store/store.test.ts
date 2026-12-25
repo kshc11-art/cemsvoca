@@ -601,8 +601,6 @@ test('0.3.0의 기록이 든 기기에 병음이 든 자료를 다시 가져오�
 
   const after = await rowsIn();
   const kept = Object.keys(before).filter((name) => !['library', 'uploads', 'variants', 'items', 'running'].includes(name));
-  // 제외한 문장에는 자료가 말하는 그 문장(of)이 채워진다: 예문의 자리가 옮겨 가도 따라가기 위한 것이다(0.6.0)
-  before.flags = before.flags!.map((x) => ({ ...x, of: key!.variants[0]!.text }));
   for (const name of kept) assert.deepEqual(after[name], before[name], name);
   assert.deepEqual(after.running!.filter((r) => r.name !== 'rev'), before.running!.filter((r) => r.name !== 'rev'), '진행 중인 하루');
   const without = (list: Row[], ...keys: string[]) => list.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !keys.includes(k))));

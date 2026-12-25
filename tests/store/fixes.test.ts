@@ -161,7 +161,7 @@ const usable = async (app: Store, id: string) => {
   return s.variants.filter((v) => v.item === id && !out.has(v.id)).map((v) => v.text).sort();
 };
 
-test('제외한 문장은 그 문장이 저장되어 있는 한 제외된 채다: 자료를 지워도, 행이 빠져도, 자료에서 문장이 없어져 남긴 때에도', { todo: '엔진의 keepSentences와 refix' }, async () => {
+test('제외한 문장은 그 문장이 저장되어 있는 한 제외된 채다: 자료를 지워도, 행이 빠져도, 자료에서 문장이 없어져 남긴 때에도', async () => {
   const cases: [string, (app: Store) => Promise<unknown>][] = [
     ['자료를 지움', (app) => app.library.removeUpload('lib:en:시험 자료')],
     ['행이 빠짐', (app) => ways.파일!(app, file([entry('badoki')]))],
@@ -181,7 +181,7 @@ test('제외한 문장은 그 문장이 저장되어 있는 한 제외된 채다
   }
 });
 
-test('새 판에 제외한 문장만 남으면 전의 문장을 남긴다. 제외한 것을 되살리지는 않는다', { todo: '엔진의 keepSentences와 refix' }, async () => {
+test('새 판에 제외한 문장만 남으면 전의 문장을 남긴다. 제외한 것을 되살리지는 않는다', async () => {
   const { app } = await device();
   await exclude(app, ref(LADDER, 1), ref(LADDER, 2));
   await ways.파일!(app, file([ladder({ ex: [ladder().ex[1]!] })]));
@@ -200,7 +200,7 @@ test('고친 문장이 자료에서 없어지면 고침은 적혀 있고(자료�
   assert.deepEqual([b.ex.map((x) => x[2]), b.flags], [['두 번 올라갔다.', '번역 2', '번역 3'], [{ ref: '1', resolved: true, fix: { ko: f('두 번 올라갔다.', '번역 1') }, of: EX[0] }]]);
 });
 
-test('합쳐진 말의 카드도 처음 문장을 따라간다. 이름에 빗금이 든 말(24/7)도 같다', { todo: '엔진의 keepSentences와 refix' }, async () => {
+test('합쳐진 말의 카드도 처음 문장을 따라간다. 이름에 빗금이 든 말(24/7)도 같다', async () => {
   const app = openApp(newDevice(), { builtins: [] });
   await app.loadSnapshot();
   const texts = ['We are open 24/7 here.', 'She works 24/7 all year.'];
@@ -347,6 +347,14 @@ test('고친 것의 목록과 내보내는 표: 만난 적 없는 말도 기본�
   assert.deepEqual(table!.rows.find((r) => r[0] === badoki.id)!.slice(0, 7), [badoki.id, 'en', 'badoki', 'ko', '', badoki.ko, '물레방아, "큰" 것']);
   assert.ok(text.startsWith('\ufeff'));
   assert.deepEqual(await dump(idb), before, '내보내기는 아무것도 바꾸지 않는다');
+});
+
+test('제외한 문장이 자료에서 빠지면 고친 것의 목록에서도 빠진다: 원본이 따라왔으므로 다시 내보낼 것이 없다', { todo: '엔진의 fixRows' }, async () => {
+  const { app } = await device();
+  await exclude(app, ref(LADDER, 2));
+  assert.equal((await app.fixes()).length, 1);
+  await ways.파일!(app, file([ladder({ ex: [ladder().ex[0]!, ladder().ex[2]!] })]));
+  assert.deepEqual(await app.fixes(), []);
 });
 
 // ── 쓰던 기록 ─────────────────────────────────
