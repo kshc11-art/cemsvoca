@@ -23,9 +23,9 @@ export function unseenTexts(source: string): string[] {
   });
 }
 
-/** 빌드한 코드에서 그 표와, 한자인지 가리는 범위(`[\u3400-\u9fff]`)의 두 끝만 뺀다. 같은 글자가 화면의 글에도 있으면 그쪽에서 센다 */
+/** 빌드한 코드에서 그 표와, 한자인지 가리는 범위(`[\u3400-\u9fff]`. 글로 만든 정규식에서는 `\\`가 둘씩이다)의 두 끝만 뺀다. 같은 글자가 화면의 글에도 있으면 그쪽에서 센다 */
 export const shownCode = (code: string, unseen: Iterable<string>): string =>
-  [...unseen].reduce((rest, text) => rest.replaceAll(text, ''), code).replace(/\\u[0-9a-f]{4}-\\u[0-9a-f]{4}/gi, '');
+  [...unseen].reduce((rest, text) => rest.replaceAll(text, ''), code).replace(/\\{1,2}u[0-9a-f]{4}-\\{1,2}u[0-9a-f]{4}/gi, '');
 
 /** 설치할 때 받는 글꼴의 한도(바이트). 2026.12.25.에 22조각 1.37MB였다. 조각 하나는 60KB쯤이다 */
 const FONTS_MAX = 1_600_000;

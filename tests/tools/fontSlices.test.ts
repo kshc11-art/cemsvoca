@@ -35,7 +35,7 @@ test('화면에 나오지 않는 표는 표시한 사이의 이어진 글자만 
   const source = `const word = '這個國';\n  // glyphs: off 간체의 표\n  // 后는 번체에도 있다\n  const S = '${table}';\n  // glyphs: on\nconst other = '说';`;
   const hidden = unseenTexts(source);
   assert.deepEqual(hidden, [table]);
-  const bundled = `var a="這個國",b="${table}",c="说",d=/[\\u3400-\\u9fff]/,e="\\u8c37";`;
+  const bundled = `var a="這個國",b="${table}",c="说",d=/[\\u3400-\\u9fff]/,f=RegExp("^[\\\\u3400-\\\\u9fff]+"),e="\\u8c37";`;
   const found = kaiCharacters(shownCode(bundled, hidden));
   assert.deepEqual(['這', '個', '國', '说', '谷', '们', '学', '\u3400', '\u9fff'].map((c) => found.has(c)), [true, true, true, true, true, false, false, false, false]);
   assert.deepEqual(unseenTexts(`const a = '${table}';\n/** 줄 가운데의 // glyphs: off는 표시가 아니다 */`), []);

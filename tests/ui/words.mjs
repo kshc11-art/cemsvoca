@@ -401,7 +401,7 @@ test('다른 뜻으로 온 답은 그 뜻을 보이고 꺼져 있다. 직접 만
     await page.getByRole('alertdialog').getByRole('button', { name: '취소' }).tap();
     await erase().tap();
     await audit(page, '단어 지우기');
-    await page.getByRole('alertdialog').getByRole('button', { name: '지우기' }).tap();
+    await page.getByRole('alertdialog').getByRole('button', { name: '지우기', exact: true }).tap();
     await sheetGone(page);
   }
   await soon(async () => assert.deepEqual([(await rowsIn(page, 'items')).map((it) => it.lemma), await cardsOf(page), (await rowsIn(page, 'variants')).filter((v) => v.id.startsWith('own:'))].map((x) => x.length), [1, 1, 0]));
@@ -551,9 +551,9 @@ test('문장 더하기: 기다리던 단어가 그 문장으로 복습에 들어
     assert.equal(await row(word).locator('.nb-when').textContent(), '대기');
     // 지우면 다시 문장을 기다린다
     await row(word).locator('button').first().tap();
-    await sheet(page).getByRole('button', { name: '지우기' }).tap();
+    await sheet(page).getByRole('button', { name: '지우기', exact: true }).tap();
     await page.getByRole('alertdialog').getByText('남는 문장 없음 · 복습 대기').waitFor();
-    await page.getByRole('alertdialog').getByRole('button', { name: '지우기' }).tap();
+    await page.getByRole('alertdialog').getByRole('button', { name: '지우기', exact: true }).tap();
     await use.waitFor({ state: 'detached' });
     await closeSheet(page);
     assert.equal(await row(word).locator('.nb-when').textContent(), '쓸 문장 없음');
@@ -566,7 +566,7 @@ test('문장 더하기: 기다리던 단어가 그 문장으로 복습에 들어
   assert.equal(await row('散步').count(), 2);
   await row('kettle').locator('button').first().tap();
   await sheet(page).getByText('Please fill the kettle').waitFor();
-  assert.equal(await sheet(page).getByRole('button', { name: '지우기' }).count(), 0);
+  assert.equal(await sheet(page).getByRole('button', { name: '지우기', exact: true }).count(), 0);
 });
 
 const DAY = dayOf('2026-12-24');
@@ -670,6 +670,14 @@ for (const [name, options, prepare] of [
     await check('적기 전');
     await press(page, '표현장으로');
     await settled(page);
+    await find(page, '散步 [san4 bu4x] 거닐다\n24/7\nladder');
+    await part(page, '못 읽은 줄').scrollIntoViewIfNeeded();
+    await check('확인할 줄과 못 읽은 줄');
+    await press(page, '단어 고치기');
+    await settled(page);
+    await box(page).fill('');
+    await press(page, '표현장으로');
+    await settled(page);
     await find(page, 'ran\nladder\nharbour\n雨傘\n散步: 거닐다\nqvostik\n量販店');
     await page.getByRole('group', { name: 'run 뜻' }).getByRole('button').first().tap();
     await page.getByRole('button', { name: /^harbour 다른 뜻/ }).tap();
@@ -699,9 +707,9 @@ for (const [name, options, prepare] of [
     await topSheet(page).getByLabel('문장', { exact: true }).fill('下雨天我也去散步。');
     await topSheet(page).getByRole('button', { name: '넣기' }).tap();
     await heading(page, '문장 더하기').waitFor({ state: 'detached' });
-    await sheet(page).getByRole('button', { name: '지우기' }).scrollIntoViewIfNeeded();
+    await sheet(page).getByRole('button', { name: '지우기', exact: true }).scrollIntoViewIfNeeded();
     await check('더한 문장');
-    await sheet(page).getByRole('button', { name: '지우기' }).tap();
+    await sheet(page).getByRole('button', { name: '지우기', exact: true }).tap();
     await page.getByRole('alertdialog').waitFor();
     await check('문장 지우기');
     assert.deepEqual(seen.flatMap(copyFaults), []);
