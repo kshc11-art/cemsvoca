@@ -7,6 +7,7 @@ import { overflowX, rowsIn, setTextSize, soon } from './lib/harness.mjs';
 import { press, settled, step, where } from './lib/learner.mjs';
 import { begin, chinese, english, inSheet, newDeck } from './lib/library.mjs';
 import { closeSheet, kindOf, notebook, sheet, sheetGone } from './lib/notebook.mjs';
+import { addText, ARTICLE } from './lib/reading.mjs';
 import { history, restore } from './lib/seed.mjs';
 
 const kit = use();
@@ -212,6 +213,29 @@ test('다른 것 하기: [오늘 시작]으로 온 대화에서 다른 부분으
   await press(page, '이어 하기');
   await settled(page);
   assert.equal(await where(page), 'listen');
+});
+
+test('다른 것 하기: 대화에서 글로 바로 옮겨 읽고, 홈에서 대화를 다시 열면 하던 단계다. 두 부분이 같은 날의 기록에 남는다', { timeout: 90_000 }, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await begin(page, english());
+  await addText(page, ARTICLE);
+  await row(page, '중국어 대화').waitFor();
+  await press(page, '오늘 시작');
+  for (let i = 0; i < 20 && (await where(page)) !== 'listen'; i++) { await settled(page); await step(page); await settled(page); }
+  await press(page, '다른 것 하기');
+  await sheet(page).getByRole('button', { name: /^영어 글/ }).tap();
+  await page.getByText('The ferry had been out of service', { exact: false }).first().waitFor();
+  await settled(page);
+  assert.equal(await page.getByRole('dialog').count(), 0, '시트가 닫힌다');
+  await page.getByRole('button', { name: /^(홈으로|닫기|멈추고)/ }).first().tap();
+  await settled(page);
+  assert.equal(await row(page, '중국어 대화').getAttribute('data-begun'), 'true');
+  assert.equal(await row(page, '영어 글').getAttribute('data-begun'), 'true');
+  const again = await reopen(phone, page);
+  await row(again, '중국어 대화').tap();
+  await settled(again);
+  assert.equal(await where(again), 'listen', '하던 단계에서 이어진다');
 });
 
 test('내 조합: 주말에 할 것을 끄면 그날 [오늘 시작]에서 빠지고 아래에서 하나씩 할 수 있다. 하나는 남는다', LIMIT, async () => {
