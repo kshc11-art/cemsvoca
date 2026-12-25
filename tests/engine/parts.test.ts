@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, DayEvent, DayRecord, DayState, HomeRow, LibEntry, PartId } from '../../src/engine/index.ts';
-import { answerFlash, backFlash, fixItem, flashAdd, flashAgain, flashCount, flashMissed, flashOf, flashWant, holdItem, startFlash, applyToDay, applyToPractice, cardKey, dispatch, makeDeck, groupOf, home, othersOf, partOf, practiceDispatch, selectCounts, selectFilter, startDay, startPart, startPractice, stepOf } from '../../src/engine/index.ts';
+import { promote, answerFlash, backFlash, fixItem, flashAdd, flashAgain, flashCount, flashMissed, flashOf, flashWant, holdItem, startFlash, applyToDay, applyToPractice, cardKey, dispatch, makeDeck, groupOf, home, othersOf, partOf, practiceDispatch, selectCounts, selectFilter, startDay, startPart, startPractice, stepOf } from '../../src/engine/index.ts';
 import { expired } from '../../src/engine/candidates.ts';
 import { planText } from '../../src/engine/reading.ts';
 import { ace, at, beginner, builtin, leftDays, runDay, save, world, ZH } from './helpers.ts';
@@ -255,4 +255,14 @@ test('플래시카드(아직 만나지 않은 단어): 낱말 파일의 행은 �
   const fixed = fixItem(w.s, q.flash[1]!.itemId, { ko: '고친 뜻' }, at(DAY, 32));
   q = applyToPractice(q, fixed);
   assert.equal(q.flash[1]!.ko, '고친 뜻');
+});
+
+test('구분은 구동사만 시트의 이름으로, 그 밖은 종류로 가른다: 중국어 파일의 시트(hsk)와 이름이 다른 엑셀도. 행과 올라온 항목의 구분이 같다', () => {
+  const zhWord = { ...zhRow(1), tags: ['sheet:hsk', 'hsk:3'] };
+  const zhExpr: LibEntry = { ...zhRow(2), kind: 'expr', tags: ['sheet:hsk'] };
+  const rows: LibEntry[] = [zhWord, zhExpr, enRow(1), { ...enRow(2), kind: 'expr', tags: ['sheet:phrasalverb'] }, { ...enRow(3), kind: 'expr', tags: ['sheet:idiom'] }, { ...enRow(4), tags: ['sheet:myvocab'] }, { ...enRow(5), kind: 'expr', tags: ['sheet:myvocab'] }];
+  assert.deepEqual(rows.map(groupOf), ['word', 'expr', 'word', 'phrasal', 'expr', 'word', 'expr']);
+  assert.deepEqual(rows.map((e) => groupOf(promote(e, '', DAY).item)), rows.map(groupOf));
+  // 오래전에 만난 항목: 행이 없어졌어도, 표시가 없던 때의 것이어도 제 종류로 가른다
+  assert.deepEqual([groupOf({ kind: 'word' }), groupOf({ kind: 'expr' }), groupOf({ kind: 'pattern' }), groupOf({ kind: 'word', tags: ['hsk:2'] })], ['word', 'expr', 'expr', 'word']);
 });
