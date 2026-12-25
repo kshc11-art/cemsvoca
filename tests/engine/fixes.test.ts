@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { Card, DayState, Deck, DictEntry, FixEngine, Flag, LibEntry, Mark, Own, Pack, Variant } from '../../src/engine/index.ts';
-import { applyToDay, checkOf, deckStatus, dispatch, lookup, makeDeck, nextUnseen, notebook, readOf, startDay, stepOf, tidy, tidyTexts, fixCsv, fixEntry, fixItem, fixLine, fixPack, fixRows, packItems, promote, readJoin, readSplit, refix, refixPack, sentenceId, tagsOf, unfix } from '../../src/engine/index.ts';
+import { applyToDay, checkOf, deckStatus, dispatch, lookup, makeDeck, unflag, nextUnseen, notebook, readOf, startDay, stepOf, tidy, tidyTexts, fixCsv, fixEntry, fixItem, fixLine, fixPack, fixRows, packItems, promote, readJoin, readSplit, refix, refixPack, sentenceId, tagsOf, unfix } from '../../src/engine/index.ts';
 import { ace, at, builtin, runDay, save, world, type World } from './helpers.ts';
 import { emptyChanges } from '../../src/engine/plan.ts';
 
@@ -653,4 +653,41 @@ test('고친 것의 줄: 자료에서 없어진 문장의 제외는 내지 않�
   const rows = fixRows(w.s);
   assert.deepEqual(rows.map((r) => [r.id, r.field, r.ref, r.gone]), [[id, 'ko', undefined, true], ['en:quay:uw1', 'ko', undefined, undefined], [id, 'ex.ko', `v:${id}:gone-2`, true], [id, 'ex.removed', `v:${id}:1`, undefined]]);
   assert.deepEqual(fixCsv(rows, 540).split('\n').slice(1).map((l) => l.split(',').slice(0, 4).join()), ['en:quay:uw1,en,,ko', `${id},en,,ex.removed`]);
+});
+
+test('대화의 단어의 뜻을 고쳐도, 그 단어로 합쳐져 있던 덱의 단어가 갈라지지 않는다(고침은 두 단어가 다르다는 근거가 아니다)', () => {
+  const pack = builtin()[0]!;
+  const w = world([pack]);
+  const talk = pack.items.find((it) => it.kind === 'word' && !it.name && pack.items.filter((x) => x.lemma === it.lemma).length === 1)!;
+  w.s.progress = [{ packId: pack.id, status: 'done', step: 'END', startedDay: DAY - 9, endedDay: DAY - 8, days: 2, tryouts: {}, roles: {}, wpm: [], marked: [], lookups: 0, relookups: 0, metTokens: 0, tokens: 0 }];
+  const lib = promote(zh({ id: `zh:${talk.lemma}:uw1`, lemma: talk.lemma, key: talk.lemma, ko: talk.ko, read: talk.read ?? '' }), '', DAY - 1).item;
+  w.s.items.push({ ...lib, aliasOf: talk.id });
+  w.s.cards.push({ itemId: talk.id, dir: 'produce', status: 'active', evidenceAt: [DAY - 9], s: 9, d: 5, dueDay: DAY + 5, lastDay: DAY - 2, reps: 3, lapses: 0, shown: {} });
+  save(w, fixItem(w.s, talk.id, { ko: '전혀 다른 말로 고친 뜻' }, at(DAY)));
+  const d = startDay(w.s, at(DAY + 1));
+  save(w, d.changes);
+  assert.deepEqual([w.s.items.find((it) => it.id === lib.id)!.aliasOf, w.s.cards.map((c) => `${c.itemId}|${c.dir}`), d.struck ?? []], [talk.id, [`${talk.id}|produce`], []]);
+  // 합칠 때도 같다: 고친 뜻이 아니라 자료의 뜻으로 견준다
+  w.s.items = w.s.items.map((it) => (it.id === lib.id ? lib : it));
+  save(w, startDay(w.s, at(DAY + 2)).changes);
+  assert.equal(w.s.items.find((it) => it.id === lib.id)!.aliasOf, talk.id);
+});
+
+test('지운 글에서 남긴 문장의 제외: 그 문장의 표시가 있으면 그것이 정하고(되돌렸으면 쓴다), 없을 때만 그 줄의 표시를 따른다', () => {
+  const w = world([]);
+  const kept: Variant = { id: 'v:en.r.pasted-1/L1:en:harbour:d1', item: 'en:harbour:d1', text: 'The harbour was quiet.', ko: '', r: [[4, 11]] };
+  w.s.items.push({ id: 'en:harbour:d1', rev: 1, kind: 'word', lemma: 'harbour', ko: '항구', by: 'dict', lang: 'en' });
+  w.s.variants.push(kept);
+  w.s.cards.push({ itemId: 'en:harbour:d1', dir: 'read', status: 'active', evidenceAt: [1], srcRef: kept.id, s: 3, d: 5, dueDay: DAY, lastDay: DAY - 3, reps: 2, lapses: 0, shown: {} });
+  const line = { sentenceRef: 'en.r.pasted-1/L1', at: 1, kind: 'odd', resolved: false };
+  const asked = () => startDay(w.s, at(DAY)).screens.map((sc) => sc.sentence.ref);
+  w.s.flags = [line];
+  assert.deepEqual(asked(), []);
+  // 0.5.1에서 되돌린 기록: 남긴 문장의 표시가 풀려 있다
+  w.s.flags = [line, { sentenceRef: kept.id, at: 2, kind: 'odd', resolved: true }];
+  assert.deepEqual(asked(), [kept.id]);
+  // 0.8.0에서 되돌리기: 그 문장의 표시가 없어도 풀린 줄을 적는다
+  w.s.flags = [line];
+  save(w, unflag(w.s, kept.id));
+  assert.deepEqual([w.s.flags.map((f) => [f.sentenceRef, f.resolved]), asked()], [[['en.r.pasted-1/L1', false], [kept.id, true]], [kept.id]]);
 });

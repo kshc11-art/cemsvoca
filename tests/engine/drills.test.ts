@@ -369,3 +369,11 @@ test('하루의 끝의 성조: 오늘 한 중국어 대화 모두에서, 오늘 
   const words = d.tones!.drills.map((x) => (x.kind === 'tone' ? x.word : ''));
   assert.deepEqual([words[0], new Set(words).size, words.length, words.filter((x) => x === twin.lemma).length <= 1], [opened.lemma, 3, 3, true]);
 });
+
+test('복습에서 뺀 단어와 대만에서 쓰지 않는 말로 적은 단어는 어느 연습에도 나오지 않는다', () => {
+  const w = deckWorld();
+  assert.deepEqual([drillCount(w.s, [], {}, 'tone', at(DAY)), drillCount(w.s, [], {}, 'order', at(DAY))], [3, 2]);
+  save(w, holdItem(w.s, ROWS[0]!.id, at(DAY, 1)));
+  save(w, fixItem(w.s, ROWS[1]!.id, { tw: true }, at(DAY, 2)));
+  assert.deepEqual([drillCount(w.s, [], {}, 'tone', at(DAY)), drillCount(w.s, [], {}, 'order', at(DAY)), startDrill(w.s, [], {}, 'tone', at(DAY))!.drills.map((d) => d.kind === 'tone' && d.word)], [1, 0, ['不要']]);
+});
