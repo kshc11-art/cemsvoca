@@ -5,7 +5,8 @@ import type { Card, DayEvent, DayRecord, DayState, HomeRow, LibEntry, PartId } f
 import { promote, answerFlash, backFlash, fixItem, flashAdd, flashAgain, flashCount, flashMissed, flashOf, flashWant, holdItem, startFlash, applyToDay, applyToPractice, cardKey, dispatch, makeDeck, groupOf, home, othersOf, partOf, practiceDispatch, selectCounts, selectFilter, startDay, startPart, startPractice, stepOf } from '../../src/engine/index.ts';
 import { expired } from '../../src/engine/candidates.ts';
 import { deckDay } from '../../src/engine/util.ts';
-import { planText } from '../../src/engine/reading.ts';
+import { planText, removeText } from '../../src/engine/reading.ts';
+import { emptyChanges } from '../../src/engine/plan.ts';
 import { ace, at, beginner, builtin, leftDays, runDay, save, world, ZH } from './helpers.ts';
 
 const DAY = 24_200;
@@ -357,4 +358,41 @@ test('플래시카드에서 복습에 넣은 단어를 열려 있는 하루가 �
   const end = runDay(w, DAY, ace, { from: 400, start: () => d });
   const card = w.s.cards.find((k) => k.itemId === held.itemId)!;
   assert.deepEqual([card.status, card.pinned, card.srcRef, end.d.struck ?? []], ['candidate', true, held.sentence.ref, []]);
+});
+
+test('글이나 대화를 지워서 끝난 부분은 마친 것이 아니다: 지우고 다시 넣은 글은 오늘의 글이고 [오늘 시작]에 남는다. 하나도 확인하지 못한 새 단어도 마친 것이 아니다', () => {
+  const w = world([], 20);
+  w.s.settings.courses = [EN];
+  w.s.packs.push(...planText(STORY(1), '', w.s, at(DAY - 1)).packs);
+  let d = startDay(w.s, at(DAY));
+  save(w, d.changes);
+  const part = `text:${EN}` as const;
+  const gone = removeText(w.s, w.s.packs[0]!.id, at(DAY, 5));
+  save(w, gone);
+  d = applyToDay(d, gone);
+  save(w, d.changes);
+  const rec = () => w.s.days.find((r) => r.day === DAY)!;
+  assert.deepEqual([d.phase, rec().parts?.includes(part) ?? false, d.parts?.done.includes(part)], ['done', false, false]);
+  const added = { ...emptyChanges(), packs: planText(STORY(2), '', w.s, at(DAY, 9)).packs };
+  save(w, added);
+  d = applyToDay(d, added);
+  save(w, d.changes);
+  assert.deepEqual([d.phase, partOf(d), rec().done, rec().parts?.includes(part) ?? false, d.parts?.done.includes(part)], ['lesson', part, false, false, false]);
+  const h = home(w.s, d, w.log, at(DAY, 20));
+  const row = h.rows.find((r) => r.part === 'text') as Extract<HomeRow, { part: 'text' }>;
+  assert.deepEqual([row.state, h.running, h.all.parts.includes(part)], ['begun', part, true]);
+  // 읽고 나면 마친 것이다
+  const end = runDay(w, DAY, ace, { from: 30, start: () => d });
+  assert.deepEqual([end.d.phase, rec().parts?.includes(part), rec().done], ['done', true, true]);
+  // 새 단어: 확인할 것이 하나도 없이 끝난 날(덱이 비었다)은 마친 것이 아니다. 새 자료로 단어가 생기면 그날 열 수 있다
+  const v = both();
+  const [en, zh] = v.s.decks!;
+  const rows = v.s.feed![zh!.id]!;
+  v.s.feed = { [en!.id]: [], [zh!.id]: [] };
+  const run = runDay(v, DAY, ace, {});
+  const lang = run.d.course!.startsWith('zh') ? 'zh-TW' : 'en';
+  assert.equal(v.s.days.find((r) => r.day === DAY)!.parts?.includes(`words:${lang}`) ?? false, false);
+  v.s.feed = { [en!.id]: [], [zh!.id]: rows };
+  assert.equal(home(v.s, run.d, v.log, at(DAY, 9000)).rows.some((r) => r.part === 'words' && r.state === 'done'), false);
+  if (lang === 'zh-TW') assert.ok(startPart(v.s, run.d, 'words:zh-TW', at(DAY, 9001)), '새 단어가 생기면 열린다');
 });
