@@ -5,7 +5,7 @@ import {
 import { studyDay } from './day.ts';
 import { nextDay } from './memory.ts';
 import { aliasId, cardKey, courseOf, fromText, guardRemovals, metIds, must, newProgress, notedIn, ownItems, packItems } from './util.ts';
-import { tidyTexts } from './reading.ts';
+import { tidy as tidyAll } from './fixes.ts';
 import { buildIndex, hasSentence, usableSentences } from './sentences.ts';
 import { expired, reviewQueue } from './candidates.ts';
 import { buildReview } from './review.ts';
@@ -98,10 +98,10 @@ function estScale(days: DayRecord[]): number {
 }
 
 export function startDay(s0: Snapshot, c: Clock): DayState {
-  // 0.5.0까지의 글이 든 항목의 사본을 먼저 옮긴다(옛 백업을 되살린 뒤에도). 그 뒤로는 글이 항목을 들지 않는 모양만 읽는다
-  const tidy = tidyTexts(s0);
+  // 0.5.0까지의 글이 든 항목의 사본을 먼저 옮기고, 고침과 어긋난 저장된 값을 맞춘다(옛 백업을 되살린 뒤에도). 그 뒤로는 글이 항목을 들지 않는 모양만 읽는다
+  const tidy = tidyAll(s0);
   const byId = <T extends { id: string }>(old: T[], add: T[] = []): T[] => [...new Map([...old, ...add].map((x) => [x.id, x])).values()];
-  const s: Snapshot = tidy.packs ? { ...s0, packs: byId(s0.packs, tidy.packs), items: byId(s0.items, tidy.items), variants: byId(s0.variants, tidy.variants) } : s0;
+  const s: Snapshot = tidy.packs || tidy.items || tidy.variants ? { ...s0, packs: byId(s0.packs, tidy.packs), items: byId(s0.items, tidy.items), variants: byId(s0.variants, tidy.variants) } : s0;
   const day = todayOf(s, c);
   const record0 = s.days.find((r) => r.day === day);
   // 연습이 먼저 만든 기록은 과정과 보류를 정하지 않았다
@@ -117,7 +117,7 @@ export function startDay(s0: Snapshot, c: Clock): DayState {
 
   // 덱에서 올라온 항목과 같은 말이 시작한 묶음에 있으면 묶음의 항목으로 합친다(5.17)
   // 스스로를 가리키는 항목(잘못된 기록)은 합쳐지지 않은 것으로 바로잡는다
-  if (tidy.packs) Object.assign(changes, { packs: tidy.packs, ...(tidy.items ? { items: [...tidy.items] } : {}), ...(tidy.variants ? { variants: tidy.variants } : {}) });
+  Object.assign(changes, { ...(tidy.packs ? { packs: tidy.packs } : {}), ...(tidy.items ? { items: [...tidy.items] } : {}), ...(tidy.variants ? { variants: tidy.variants } : {}) });
   const healed = s.items.filter((it) => it.aliasOf !== undefined && it.aliasOf === it.id).map(({ aliasOf: _, ...it }): Item => it);
   const base = healed.length ? s.items.map((it) => healed.find((x) => x.id === it.id) ?? it) : s.items;
   if (healed.length) changes.items = [...(changes.items ?? []), ...healed];

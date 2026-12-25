@@ -376,7 +376,8 @@ export function mergeAliases(s: Snapshot): { items: Item[]; cards: Card[]; remov
     if (from) {
       const to = s.marks.find((m) => m.itemId === target.id);
       const note = [to?.note, from.note].filter((x): x is string => !!x).join(' / ');
-      const mark: Mark = { itemId: target.id, at: Math.max(from.at, to?.at ?? 0) };
+      // 대화의 말에 적어 둔 것(고침, 빠진 기록)은 남긴다
+      const mark: Mark = { ...to, itemId: target.id, at: Math.max(from.at, to?.at ?? 0) };
       if (from.star || to?.star) mark.star = true;
       if (note) mark.note = [...note].slice(0, 200).join('');
       if (from.attrs || to?.attrs) mark.attrs = { ...from.attrs, ...to?.attrs };
