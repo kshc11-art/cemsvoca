@@ -1,194 +1,206 @@
+// 고치기(0.6.0): 자료 + 고침. 자료실의 행과 글은 지어낸 것이다
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Card, Dir } from '../../src/engine/index.ts';
-import { applyToDay, dueOn, forecastOf, homeSummary, peekItem, practiceDispatch, practiceStep, startPractice } from '../../src/engine/index.ts';
-import { ace, at, blankProgress, cardOf, dayRec, fixture, open, runDay, save, world, type Learner, type World } from './helpers.ts';
-import { synthPacks } from './synth.ts';
+import type { Card, Flag, LibEntry, Mark, Own, Pack } from '../../src/engine/index.ts';
+import { fixCsv, fixEntry, fixItem, fixLine, fixPack, fixRows, keepSentences, promote, readJoin, readSplit, refix, refixPack, tagsOf, unfix } from '../../src/engine/index.ts';
+import { at, builtin, save, world } from './helpers.ts';
 
-const T = 1100;
-const P = 'zh.d.orig-0001';
-const card = (itemId: string, line: string, o: Partial<Card> = {}, dir: Dir = 'listen'): Card => ({
-  itemId, dir, status: 'active', evidenceAt: [T - 9], srcRef: `${P}/${line}`, s: 2.3065, d: 2.11810397, dueDay: T, lastDay: T - 3, lastGrade: 3, reps: 1, lapses: 0, shown: {}, ...o,
-});
-function met(cards: Card[]): World {
-  const w = world([fixture(P)]);
-  w.s.progress = [blankProgress(P, { status: 'done', step: 'END', startedDay: T - 9, endedDay: T - 8, days: 2, tryouts: { T1: { day: 1, result: 'ok' }, T2: { day: 1, result: 'ok' }, T3: { day: 1, result: 'ok' } } })];
-  w.s.days = [dayRec(T - 9, { started: true }), dayRec(T - 8, { started: true })];
-  w.s.cards = cards;
-  return w;
-}
+const DAY = 24_000;
+const en = (o: Partial<LibEntry> = {}): LibEntry => { const e: LibEntry = { id: 'en:harbour:uw1', rev: 1, lang: 'en', kind: 'word', lemma: 'harbour', key: 'harbour', ko: '항구', attrs: {}, ex: [{ text: 'They saw the harbour again before winter.' }, { text: 'The harbour was full of small boats.' }], tags: [], upload: 'u', n: 0, ...o }; return { ...e, tags: tagsOf(e) }; };
+const zh = (o: Partial<LibEntry> = {}): LibEntry => { const e: LibEntry = { id: 'zh:垃圾:uw1', rev: 1, lang: 'zh-TW', kind: 'word', lemma: '垃圾', key: '垃圾', read: 'lājī', ko: '쓰레기', attrs: {}, ex: [{ text: '請把垃圾拿出去。', ko: '쓰레기를 내다 놓아 주세요.', seg: ['請', '把', '垃圾', '拿', '出去', '。'], read: ['qǐng', 'bǎ', 'lājī', 'ná', 'chūqù', ''] }], tags: [], upload: 'u', n: 0, ...o }; return { ...e, tags: tagsOf(e) }; };
+const fixed = (v: string, old: string) => ({ v, old, at: 1 });
+const mark = (id: string, fix: Mark['fix']): Mark => ({ itemId: id, at: 1, fix });
+const flag = (ref: string, fix: Flag['fix'], resolved = true): Flag => ({ sentenceRef: ref, at: 1, kind: 'fix', resolved, fix });
+const own = (m?: Mark, flags: Flag[] = []): Own => ({ ...(m ? { mark: m } : {}), flags });
 
-test('5.4 복습 화면 하나에 세는 시간은 60초까지: 10분 과정에서 12분 멈춰 있어도 복습이 이어짐', () => {
-  const packs = synthPacks(1);
-  const w = world(packs, 10);
-  w.s.progress = [blankProgress(packs[0]!.id, { status: 'done', step: 'END', startedDay: T - 9, endedDay: T - 8, days: 2, heardDay: T - 1, tryouts: { T1: { day: 1, result: 'ok' }, T2: { day: 1, result: 'ok' }, T3: { day: 1, result: 'ok' } } })];
-  w.s.days = [dayRec(T - 1, { started: true })];
-  w.s.cards = packs[0]!.items.map((it, i) => ({ itemId: it.id, dir: 'listen', status: 'active', evidenceAt: [T - 9], s: 2 + i, d: 5, dueDay: T, lastDay: T - 2, reps: 2, lapses: 0, shown: {} }));
-  let n = 0;
-  const paused: Learner = (step, d) => (step.kind === 'review' ? { e: { type: 'review', missed: [], replayed: false }, secs: n++ === 0 ? 720 : 8 } : ace(step, d));
-  const r = runDay(w, T, paused);
-  const shown = r.steps.filter((s) => s.kind === 'review').length;
-  assert.ok(shown >= 6 && shown === r.d.screens.length, `화면 ${shown}/${r.d.screens.length}`);
-  assert.equal(w.s.days.at(-1)!.secs.review, 60 + 8 * (shown - 1));
-});
-
-test('5.7 대화 단계의 시간 상한은 그대로 300초', () => {
-  const w = world([fixture(P)]);
-  const day = open(w, T);
-  day.send({ type: 'next' }, 500);
-  assert.equal(day.d.record.secs.text, 300);
+test('자료 + 고침: 뜻, 읽기, 예문의 글·번역·읽기를 입힌다. 고침이 없으면 넘겨받은 행 그대로다', () => {
+  const e = en();
+  assert.equal(fixEntry(e, own()), e);
+  const got = fixEntry(e, own(mark(e.id, { ko: fixed('항구, 포구', '항구') }), [flag('v:en:harbour:uw1:2', { text: fixed('The harbour was full of fishing boats.', 'The harbour was full of small boats.') })]));
+  assert.deepEqual([got.ko, got.ex.map((x) => x.text)], ['항구, 포구', ['They saw the harbour again before winter.', 'The harbour was full of fishing boats.']]);
+  assert.deepEqual(e.ko, '항구', '넘겨받은 행은 그대로');
+  // 중국어: 읽기와 예문의 병음, 번역
+  const z = zh();
+  const zf = fixEntry(z, own(mark(z.id, { read: fixed('lèsè', 'lājī') }), [flag('v:zh:垃圾:uw1:1', { read: fixed('qǐng bǎ lèsè ná chūqù ', 'qǐng bǎ lājī ná chūqù '), ko: fixed('쓰레기 좀 내다 놓아 주세요.', '쓰레기를 내다 놓아 주세요.') })]));
+  assert.deepEqual([zf.read, zf.ex[0]!.read, zf.ex[0]!.ko], ['lèsè', ['qǐng', 'bǎ', 'lèsè', 'ná', 'chūqù', ''], '쓰레기 좀 내다 놓아 주세요.']);
+  // 올라온 항목과 예문도 고친 값이다(한 길: fixEntry 다음 promote)
+  const up = promote(zf, '', DAY);
+  assert.deepEqual([up.item.read, up.variants[0]!.read?.[2], up.variants[0]!.ko], ['lèsè', 'lèsè', '쓰레기 좀 내다 놓아 주세요.']);
+  // 글을 고친 예문에서 그 말을 찾지 못하면 그 고침은 입히지 않는다(자리 없는 문장은 쓸 수 없다)
+  const lost = fixEntry(e, own(undefined, [flag('v:en:harbour:uw1:1', { text: fixed('They saw the port again.', 'They saw the harbour again before winter.') })]));
+  assert.equal(lost.ex[0]!.text, 'They saw the harbour again before winter.');
+  // 조각의 수가 맞지 않는 읽기도 입히지 않는다
+  assert.deepEqual(fixEntry(z, own(undefined, [flag('v:zh:垃圾:uw1:1', { read: fixed('qǐng bǎ', 'x') })])).ex[0]!.read, z.ex[0]!.read);
 });
 
-test('5.9 뜻을 열어 봄은 후보가 되는 항목마다 셈: 낱말을 먼저 열고 문형 안의 같은 낱말을 열면 문형도 후보', () => {
-  const w = world([fixture(P)]);
-  const day = open(w, T);
-  // 줄 순서를 거슬러 볼 수 없으므로 L2(我要…의 要)보다 뒤인 L3의 要를 다음 날 먼저 본 것으로 둔다
-  day.until((s) => s.kind === 'lines' && s.line === 1);
-  day.d.looked.push('zh:要:o2');
-  assert.equal(day.send({ type: 'lookup', itemId: 'zh:要:o2', line: 1, pos: 1 }), true);
-  assert.equal(cardOf(w, 'zh:我要…:o1', 'listen')?.status, 'candidate');
-  assert.equal(cardOf(w, 'zh:要:o2', 'listen'), undefined, '이미 센 낱말은 다시 세지 않음');
-  assert.equal(day.send({ type: 'lookup', itemId: 'zh:要:o2', line: 1, pos: 1 }), false, '같은 누름을 두 번');
-  assert.equal(w.s.progress[0]!.lookups, 0, '낱말은 이미 센 것');
+test('새 자료가 왔을 때 고침의 상태: 같아졌으면 지우고, 전의 값이면 그대로, 다르게 바뀌었으면 사용자의 값이 이기고 표시, 없어졌으면 적어 둔 채', () => {
+  const m = mark('en:harbour:uw1', { ko: fixed('항구, 포구', '항구') });
+  const second = 'The harbour was full of small boats.';
+  const f: Flag = { ...flag('v:en:harbour:uw1:2', { ko: fixed('항구는 작은 배로 가득했다.', '') }), of: second };
+  // 전의 값 그대로: 넘겨받은 것 그대로다
+  const input = own(m, [f]);
+  assert.equal(refix(en(), input), input);
+  // 원본이 고친 값이 됨: 고침이 지워진다
+  const absorbed = refix(en({ ko: '항구, 포구', ex: [{ text: 'They saw the harbour again before winter.' }, { text: second, ko: '항구는 작은 배로 가득했다.' }] }), input);
+  assert.deepEqual([absorbed.mark!.fix, absorbed.flags[0]!.fix], [undefined, undefined]);
+  // 원본이 다르게 바뀜: 사용자의 값이 이긴다
+  const third = en({ ko: '항만', ex: [{ text: 'They saw the harbour again before winter.' }, { text: second, ko: '다른 번역' }] });
+  const changed = refix(third, input);
+  assert.deepEqual([changed.mark!.fix!.ko, changed.flags[0]!.fix!.ko], [{ v: '항구, 포구', old: '항만', at: 1, changed: true }, { v: '항구는 작은 배로 가득했다.', old: '다른 번역', at: 1, changed: true }]);
+  assert.deepEqual([fixEntry(third, changed).ko, fixEntry(third, changed).ex[1]!.ko], ['항구, 포구', '항구는 작은 배로 가득했다.']);
+  // 두 번 해도 같다
+  assert.equal(refix(third, changed), changed);
+  // 행이 없어짐, 예문이 없어짐(글이 달라진 예문은 다른 문장이다)
+  const gone = refix(undefined, input);
+  assert.deepEqual([gone.mark!.fix!.ko!.gone, gone.flags[0]!.fix!.ko!.gone, gone.flags[0]!.sentenceRef], [true, true, 'v:en:harbour:uw1:gone-1']);
+  const shorter = refix(en({ ex: [{ text: 'They saw the harbour again before winter.' }, { text: 'The harbour is busy.' }] }), input);
+  assert.deepEqual([shorter.mark!.fix!.ko!.gone, shorter.flags[0]!.fix!.ko!.gone], [undefined, true]);
+  // 다시 생기면 표시가 걷히고 제자리로 돌아온다
+  assert.deepEqual(refix(en(), gone), input);
+  // of가 없는 옛 줄은 자리로 찾고, 찾으면 of를 채운다
+  const old = flag('v:en:harbour:uw1:2', { ko: fixed('번역', '') });
+  assert.deepEqual(refix(en(), own(undefined, [old])).flags, [{ ...old, of: second }]);
 });
 
-test('5.9 고정 부분과 같아 낱말이 후보가 아니었던 조각도, 다른 줄에서 낱말로 열면 후보', () => {
-  const w = world([fixture(P)]);
-  const day = open(w, T);
-  day.until((s) => s.kind === 'lines' && s.line === 2);
-  day.send({ type: 'lookup', itemId: 'zh:還是:o1', line: 2, pos: 3 });
-  assert.deepEqual(w.s.cards.map((c) => c.itemId), ['zh:…還是…？:o1']);
-  assert.equal(day.send({ type: 'lookup', itemId: 'zh:杯:o1', line: 2, pos: 2 }), true);
-  assert.equal(day.send({ type: 'lookup', itemId: 'zh:杯:o1', line: 2, pos: 6 }), false);
-  assert.equal(w.s.progress[0]!.lookups, 2);
+test('고치기: 올라온 자료실의 항목은 고침을 적고 같은 값을 항목과 예문에 쓴다. 버리면 자료의 값으로 돌아간다', () => {
+  const w = world([]);
+  const up = promote(zh(), '', DAY - 3);
+  w.s.items.push(up.item);
+  w.s.variants.push(...up.variants);
+  w.s.cards.push({ itemId: up.item.id, dir: 'listen', status: 'active', evidenceAt: [DAY - 3], srcRef: up.variants[0]!.id, s: 5, d: 5, dueDay: DAY + 3, lastDay: DAY - 1, reps: 2, lapses: 0, shown: {} });
+  const cards = structuredClone(w.s.cards);
+  save(w, fixItem(w.s, up.item.id, { read: 'lèsè' }, at(DAY)));
+  assert.deepEqual([w.s.items[0]!.read, w.s.marks[0]!.fix], ['lèsè', { read: { v: 'lèsè', old: 'lājī', at: at(DAY).ms } }]);
+  // 다시 고치면 전의 값(old)은 처음의 자료 값 그대로다
+  save(w, fixItem(w.s, up.item.id, { read: 'lè sè', ko: '쓰레기(대만)' }, at(DAY, 5)));
+  assert.deepEqual([w.s.marks[0]!.fix!.read!.old, w.s.marks[0]!.fix!.ko, w.s.items[0]!.ko], ['lājī', { v: '쓰레기(대만)', old: '쓰레기', at: at(DAY, 5).ms }, '쓰레기(대만)']);
+  // 자료의 값으로 고치면 고침이 없어진다
+  save(w, fixItem(w.s, up.item.id, { read: 'lājī' }, at(DAY, 6)));
+  assert.deepEqual([w.s.items[0]!.read, w.s.marks[0]!.fix!.read], ['lājī', undefined]);
+  // 예문의 병음과 번역
+  const ref = up.variants[0]!.id;
+  save(w, fixLine(w.s, ref, { read: ['qǐng', 'bǎ', 'lèsè', 'ná', 'chūqù', ''], ko: '쓰레기 좀 내다 놓아 주세요.' }, at(DAY, 7)));
+  assert.deepEqual([w.s.variants[0]!.read![2], w.s.variants[0]!.ko, w.s.flags[0]!.fix!.read!.old, w.s.flags[0]!.resolved], ['lèsè', '쓰레기 좀 내다 놓아 주세요.', 'qǐng bǎ lājī ná chūqù ', true]);
+  assert.deepEqual(fixLine(w.s, ref, { read: ['qǐng'] }, at(DAY, 8)).variants, undefined, '조각의 수가 다르면 고치지 않는다');
+  // 버리기
+  save(w, unfix(w.s, { itemId: up.item.id, field: 'ko' }, at(DAY, 9)));
+  save(w, unfix(w.s, { sentenceRef: ref, field: 'read' }, at(DAY, 9)));
+  assert.deepEqual([w.s.items[0]!.ko, w.s.marks[0]!.fix, w.s.variants[0]!.read![2], w.s.flags[0]!.fix], ['쓰레기', undefined, 'lājī', { ko: { v: '쓰레기 좀 내다 놓아 주세요.', old: '쓰레기를 내다 놓아 주세요.', at: at(DAY, 7).ms } }]);
+  assert.deepEqual(w.s.cards, cards, '카드는 건드리지 않는다');
+  // 영어 예문의 글: 그 말의 자리를 다시 찾는다. 찾지 못하면 고치지 않는다
+  const w2 = world([]);
+  const e2 = promote(en(), '', DAY);
+  w2.s.items.push(e2.item);
+  w2.s.variants.push(...e2.variants);
+  save(w2, fixLine(w2.s, e2.variants[0]!.id, { text: 'Again they saw the harbour before winter.' }, at(DAY)));
+  const v = w2.s.variants[0]!;
+  assert.deepEqual([v.text, v.text.slice(v.r[0]![0], v.r[0]![1])], ['Again they saw the harbour before winter.', 'harbour']);
+  assert.deepEqual(fixLine(w2.s, v.id, { text: 'They saw the port.' }, at(DAY)).variants, undefined);
 });
 
-test('홈의 기한 수: 지금의 자료로 센 내일의 수가 다음 날 홈의 오늘 수와 같고, 표현 단위로 셈', () => {
-  const w = met([
-    card('zh:多少錢:o1', 'L4'), card('zh:多少錢:o1', 'L4', { dueDay: T + 1 }, 'produce'), card('zh:喝:o1', 'L1', { dueDay: T + 1 }),
-    card('zh:錢:o1', 'L4', { dueDay: T + 1 }), card('zh:六十:o1', 'L5', { dueDay: T + 2 }),
-    card('zh:大:o1', 'L3', { status: 'suspended', heldBy: 'misses', heldDay: T - 13, dueDay: T - 12 }),
+test('아직 올라오지 않은 자료실의 행: 고침만 적힌다. 대만에서 쓰지 않는 말: 속성을 적고 카드를 쉬게 한다', () => {
+  const w = world([]);
+  const e = zh();
+  save(w, fixItem(w.s, e.id, { ko: '쓰레기(대만 독음 lèsè)' }, at(DAY), e));
+  assert.deepEqual([w.s.items, w.s.marks[0]!.fix!.ko!.old], [[], '쓰레기']);
+  assert.equal(fixEntry(e, { mark: w.s.marks[0]!, flags: [] }).ko, '쓰레기(대만 독음 lèsè)');
+  const up = promote(e, '', DAY);
+  w.s.items.push(up.item);
+  w.s.cards.push({ itemId: e.id, dir: 'listen', status: 'active', evidenceAt: [DAY], s: 5, d: 5, dueDay: DAY + 3, lastDay: DAY - 1, reps: 2, lapses: 0, shown: {} });
+  save(w, fixItem(w.s, e.id, { tw: true }, at(DAY, 3)));
+  assert.deepEqual([w.s.marks[0]!.attrs!.tw, w.s.cards[0]!.status, w.s.cards[0]!.heldBy, w.s.cards[0]!.s], [{ v: 'other', by: 'user' }, 'suspended', 'user', 5]);
+  save(w, fixItem(w.s, e.id, { tw: false }, at(DAY, 4)));
+  assert.equal(w.s.marks[0]!.attrs?.tw, undefined);
+});
+
+test('대화: 항목의 뜻·읽기와 줄의 번역·병음을 고치면 묶음에 쓰이고, 묶음의 새 판이 와도 남는다', () => {
+  const w = world(builtin().slice(0, 1));
+  const pack = w.s.packs[0]!;
+  const item = pack.items.find((it) => it.kind === 'word' && !it.name)!;
+  const line = pack.lines[0]!;
+  const ref = `${pack.id}/${line.id}`;
+  const before = structuredClone(pack);
+  save(w, fixItem(w.s, item.id, { read: `${item.read}!` }, at(DAY)));
+  save(w, fixLine(w.s, ref, { ko: '고친 번역', read: line.read!.map((x, i) => (i === 0 && x ? `${x}!` : x)) }, at(DAY)));
+  const now = w.s.packs[0]!;
+  assert.deepEqual([now.items.find((it) => it.id === item.id)!.read, now.lines[0]!.ko, now.lines[0]!.read![0]], [`${item.read}!`, '고친 번역', `${line.read![0]}!`]);
+  assert.deepEqual(fixLine(w.s, ref, { text: '다른 글' }, at(DAY)).packs, undefined, '대화의 줄은 글을 고치지 않는다(자리가 어긋난다)');
+  // 새 판(원본 그대로)이 와도 고침을 입힌다. 두 번 해도 같다
+  const next = fixPack({ ...before, rev: before.rev + 1 }, w.s.marks, w.s.flags);
+  assert.deepEqual([next.items.find((it) => it.id === item.id)!.read, next.lines[0]!.ko], [`${item.read}!`, '고친 번역']);
+  assert.deepEqual(fixPack(next, w.s.marks, w.s.flags), next);
+  assert.deepEqual(refixPack(before, w.s.marks, w.s.flags), { marks: [], flags: [] }, '원본이 그대로면 바뀔 것이 없다');
+  // 원본이 고친 값이 되면 고침이 지워진다
+  const fixedSource: Pack = { ...before, items: before.items.map((it) => (it.id === item.id ? { ...it, read: `${item.read}!` } : it)) };
+  const r = refixPack(fixedSource, w.s.marks, w.s.flags);
+  assert.deepEqual([r.marks.map((m) => [m.itemId, m.fix]), r.flags], [[[item.id, undefined]], []]);
+});
+
+test('고친 것의 줄과 내보내는 표: 뜻, 읽기, 대만에서 안 씀, 예문, 제외한 문장', () => {
+  const w = world([]);
+  const up = promote(zh(), '', DAY);
+  w.s.items.push(up.item);
+  w.s.variants.push(...up.variants);
+  save(w, fixItem(w.s, up.item.id, { read: 'lèsè', tw: true }, at(DAY)));
+  save(w, fixLine(w.s, up.variants[0]!.id, { ko: '고친 "번역", 쉼표' }, at(DAY)));
+  w.s.flags = w.s.flags.map((f) => ({ ...f, resolved: false }));
+  const rows = fixRows(w.s);
+  assert.deepEqual(rows.map((r) => [r.id, r.field, r.ref, r.old, r.now]), [
+    ['zh:垃圾:uw1', 'read', undefined, 'lājī', 'lèsè'],
+    ['zh:垃圾:uw1', 'tw', undefined, '', 'other'],
+    ['zh:垃圾:uw1', 'ex.ko', 'v:zh:垃圾:uw1:1', '쓰레기를 내다 놓아 주세요.', '고친 "번역", 쉼표'],
+    ['zh:垃圾:uw1', 'ex.removed', 'v:zh:垃圾:uw1:1', '請把垃圾拿出去。', ''],
   ]);
-  assert.deepEqual([dueOn(w.s, at(T)), homeSummary(w.s, at(T)).dueItems], [1, 1]);
-  runDay(w, T, ace);
-  const tomorrow = dueOn(w.s, at(T, 9000), 1);
-  assert.equal(tomorrow, 4, '多少錢(말하기), 喝, 錢, 돌아오는 大. 오늘 한 多少錢 듣기는 3일 후');
-  // 하루를 마친 후의 연습: 喝를 틀려도 내일이고, 錢을 뜻을 보고 맞혀도 기한 전이라 그대로다
-  let p = startPractice(w.s, [], { q: '喝' }, at(T, 9100))!;
-  p = practiceDispatch(p, { type: 'review', missed: ['zh:喝:o1'], replayed: false, at: p.seq }, at(T, 9110));
-  save(w, p.changes);
-  assert.equal(dueOn(w.s, at(T, 9200), 1), 4);
-  assert.equal(homeSummary(w.s, at(T + 1)).dueItems, 4);
-  assert.equal(homeSummary(w.s, at(T + 1)).notebook.due, 4);
+  const csv = fixCsv(rows, 540).split('\n');
+  assert.equal(csv[0], 'id,lang,lemma,field,ref,old,now,date');
+  assert.ok(csv[3]!.includes('"고친 ""번역"", 쉼표"'));
+  assert.equal(csv.length, 5);
 });
 
-test("5.8 쉬어 가는 표현에서 '막힘': 풀려서 다음 날 예정이 되고 화면의 날짜와 같음", () => {
-  const w = world([fixture(P)]);
-  w.s.cards = [card('zh:我要…:o1', 'L2', { status: 'suspended', heldBy: 'misses', heldDay: T - 2, lapses: 4, dueDay: T + 30, checkDay: T - 1 }, 'produce')];
-  w.s.progress = [blankProgress(P, { status: 'active', step: 'NOW', startedDay: T - 1, lastDay: T - 1, days: 1 })];
-  w.s.days = [dayRec(T - 1, { started: true })];
-  const day = open(w, T);
-  const s = day.until((x) => x.kind === 'tryout');
-  assert.ok(s.kind === 'tryout');
-  assert.deepEqual([s.targets[0]!.ifStuck, s.targets[0]!.ifOk], [T + 1, null]);
-  day.send({ type: 'tryout', result: 'stuck' });
-  const c = cardOf(w, 'zh:我要…:o1', 'produce')!;
-  assert.deepEqual([c.status, c.dueDay, c.checkDay, c.heldBy, c.heldDay, c.lapses], ['active', T + 1, undefined, undefined, undefined, 0]);
+test('새 자료에서 예문이 바뀔 때: 같은 글은 같은 문장(자리가 옮겨 가면 카드가 따라간다). 남는 것이 없으면 전의 문장을, 카드가 처음 만난 문장도 남긴다', () => {
+  const v = (n: number | string, text = `문장 ${n}`) => ({ id: `v:x:${n}`, item: 'x', text, ko: '', r: [[0, 1]] as [number, number][] });
+  const card = (ref: string): Card => ({ itemId: 'x', dir: 'read', status: 'active', evidenceAt: [1], srcRef: ref, s: 3, d: 5, dueDay: 9, lastDay: 1, reps: 1, lapses: 0, shown: {} });
+  // 예문 2가 빠진 새 자료: 3이 2의 자리로 온다
+  const shifted = keepSentences([v(1), v(2), v(3)], [v(1), v(2, '문장 3')], [], [card('v:x:3')]);
+  assert.deepEqual([shifted.put.map((x) => [x.id, x.text]), shifted.remove, shifted.cards.map((c) => c.srcRef)], [[['v:x:1', '문장 1'], ['v:x:2', '문장 3']], ['v:x:3'], ['v:x:2']]);
+  // 카드가 처음 만난 문장이 자료에서 없어졌고 그 자리를 다른 문장이 차지했다: 어떤 예문도 갖지 못하는 ID로 남는다
+  const taken = keepSentences([v(1), v(2)], [v(1, '새 문장')], [], [card('v:x:1')]);
+  assert.deepEqual([taken.put.map((x) => [x.id, x.text]), taken.remove, taken.cards.map((c) => c.srcRef)], [[['v:x:1', '새 문장'], ['v:x:kept-1', '문장 1']], ['v:x:2'], ['v:x:kept-1']]);
+  // 남는 것이 제외한 문장뿐이면 전의 문장을 남긴다
+  const excluded: Flag = { sentenceRef: 'v:x:1', at: 1, kind: 'odd', resolved: false };
+  const none = keepSentences([v(1, '가'), v(2, '나'), v(3, '다')], [v(1, '가')], [excluded], []);
+  assert.deepEqual([none.put.map((x) => x.id), none.remove], [['v:x:1', 'v:x:2', 'v:x:3'], []]);
+  // 지운 글에서 남긴 문장은 건드리지 않는다. 두 번 해도 같다
+  const copy = { id: 'v:en.r.pasted-1/L1:x', item: 'x', text: '글의 문장', ko: '', r: [[0, 1]] as [number, number][] };
+  const again = keepSentences([copy, ...taken.put], taken.put, [], [card('v:x:kept-1')]);
+  assert.deepEqual([again.remove, again.cards, again.put.map((x) => x.id)], [[], [], ['v:x:1', 'v:x:kept-1']]);
 });
 
-test('5.9 뜻을 열어 보아 풀린 카드는 옛 확인일이 남지 않아 오늘 기한이 아님', () => {
-  const packs = synthPacks(2);
-  const reused = packs[1]!.lines[0]!.spans.at(-1)!.item;
-  const w = world(packs);
-  w.s.progress = [blankProgress(packs[0]!.id, { status: 'done', step: 'END', startedDay: T - 3, endedDay: T - 2, days: 2 })];
-  w.s.days = [dayRec(T - 3, { started: true }), dayRec(T - 2, { started: true })];
-  w.s.cards = [{ itemId: reused, dir: 'listen', status: 'suspended', heldBy: 'user', heldDay: T - 2, evidenceAt: [T - 3], s: 20, d: 5, dueDay: T + 20, checkDay: T - 1, lastDay: T - 2, reps: 3, lapses: 2, shown: {} }];
-  const day = open(w, T);
-  day.until((s) => s.kind === 'lines');
-  day.send({ type: 'lookup', itemId: reused, line: 0 });
-  const c = cardOf(w, reused, 'listen')!;
-  assert.deepEqual([c.status, c.dueDay, c.checkDay, c.heldDay], ['active', T + 1, undefined, undefined]);
-  assert.equal(dueOn(w.s, at(T)), 0);
-});
-
-test("5.5 확인일로 나온 카드의 '다른 말로 함': 다음 날 뜻과 함께 묻고, 그 답 후에는 뜻 표시가 남지 않음", () => {
-  const w = met([card('zh:多少錢:o1', 'L4', { s: 14, dueDay: T + 10, checkDay: T, lastDay: T - 4 }, 'produce')]);
-  open(w, T).send({ type: 'produce', result: 'other' });
-  assert.deepEqual([cardOf(w, 'zh:多少錢:o1', 'produce')!.hinted, cardOf(w, 'zh:多少錢:o1', 'produce')!.checkDay], [true, T + 1]);
-  runDay(w, T, ace);
-  const d2 = open(w, T + 1);
-  const s = d2.step;
-  assert.ok(s.kind === 'review' && s.screen.hinted);
-  d2.send({ type: 'produce', result: 'known' });
-  const c = cardOf(w, 'zh:多少錢:o1', 'produce')!;
-  assert.deepEqual([c.hinted, c.checkDay, c.dueDay, c.s], [undefined, undefined, T + 10, 14]);
-});
-
-test("5.16 뜻을 본 날의 '알았음'은 기록에도 2로 남고 peeked 표시가 붙음", () => {
-  const w = met([card('zh:六十:o1', 'L5')]);
-  save(w, peekItem(w.s, 'zh:六十:o1', at(T)));
-  open(w, T).send({ type: 'review', missed: [], replayed: false });
-  assert.deepEqual([w.log[0]!.grade, w.log[0]!.peeked, cardOf(w, 'zh:六十:o1', 'listen')!.lastGrade], [2, true, 2]);
-});
-
-test('완료 후 연습에서 낸 문장은 더 하기에서 다시 나오지 않고, 연습의 기록(extra, usedRefs)이 하루의 다음 사건에 지워지지 않음', () => {
-  const packs = synthPacks(1);
-  const w = world(packs, 10);
-  w.s.progress = [blankProgress(packs[0]!.id, { status: 'done', step: 'END', startedDay: T - 9, endedDay: T - 8, days: 2, heardDay: T - 1, tryouts: { T1: { day: 1, result: 'ok' }, T2: { day: 1, result: 'ok' }, T3: { day: 1, result: 'ok' } } })];
-  w.s.days = [dayRec(T - 1, { started: true })];
-  w.s.cards = packs[0]!.items.map((it, i) => ({ itemId: it.id, dir: 'listen', status: 'active', evidenceAt: [T - 9], s: 2 + i, d: 5, dueDay: T, lastDay: T - 2, reps: 2, lapses: 0, shown: {} }));
-  // 화면마다 60초: 넷째 화면에서 복습 상한에 닿아 남은 화면이 '더 하기'로 넘어간다
-  const day = open(w, T);
-  const end = day.finish((step, d) => (step.kind === 'review' ? { e: { type: 'review', missed: [], replayed: false }, secs: 60 } : ace(step, d)));
-  assert.ok(end.kind === 'done' && end.summary.canMore);
-  const left = day.d.screens.slice(day.d.screenAt).map((s) => s.sentence.ref);
-  assert.ok(left.length >= 2);
-  let p = startPractice(w.s, [], { status: ['due'] }, at(T, 5000))!;
-  const used: string[] = [];
-  for (let s = practiceStep(p), i = 0; s.kind === 'review' && i < 2; s = practiceStep(p), i++) {
-    used.push(s.screen.sentence.ref);
-    p = practiceDispatch(p, { type: 'review', missed: [], replayed: false, at: p.seq }, at(T, 5010 + i));
-    save(w, p.changes);
-    const folded = applyToDay(day.d, p.changes);
-    assert.deepEqual(applyToDay(folded, p.changes), folded);
-    day.replace(folded);
-  }
-  assert.ok(used.every((r) => left.includes(r)), '연습이 남은 화면의 문장을 냄');
-  const more: string[] = [];
-  if (day.send({ type: 'more' })) {
-    for (let s = day.step; s.kind === 'review'; s = day.step) {
-      more.push(s.screen.sentence.ref);
-      day.send({ type: 'review', missed: [], replayed: false });
-    }
-  }
-  assert.deepEqual(more.filter((r) => used.includes(r)), []);
-  const rec = w.s.days.find((r) => r.day === T)!;
-  assert.equal(rec.extra?.screens, 2);
-  assert.ok(used.every((r) => rec.usedRefs!.includes(r)));
-});
-
-test('7.4 하나뿐인 문장이 오늘 신고된 카드는 완료 화면의 예정에서도 빠짐', () => {
-  const w = met([card('zh:六十:o1', 'L5'), card('zh:喝:o1', 'L1')]);
-  const day = open(w, T);
-  day.send({ type: 'flag' });
-  const end = day.finish();
-  assert.ok(end.kind === 'done');
-  assert.equal(end.summary.forecast.reduce((n, f) => n + f.count, 0), 1, '六十의 문장은 L5뿐');
-  assert.equal(dueOn(w.s, at(T, 900), 1), 0);
-});
-
-test('앞으로 14일의 예정을 지금의 자료로 셈: 완료 요약과 같고, 그 후의 연습과 돌아올 표현이 들어감', () => {
-  const w = met([
-    card('zh:喝:o1', 'L1'), card('zh:錢:o1', 'L4', { dueDay: T + 2 }), card('zh:六十:o1', 'L5', { dueDay: T + 30 }),
-    card('zh:大:o1', 'L3', { status: 'suspended', heldBy: 'misses', heldDay: T - 9, dueDay: T - 8 }),
-  ]);
-  const end = runDay(w, T, ace).steps.at(-1)!;
-  assert.ok(end.kind === 'done');
-  const now = forecastOf(w.s, at(T, 9000));
-  assert.deepEqual(now.map((f) => f.count), [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1], '錢 2일 후, 大는 5일 후 돌아옴, 喝 14일 후');
-  assert.deepEqual(now.filter((_, i) => i !== 4), end.summary.forecast.filter((_, i) => i !== 4));
-  let p = startPractice(w.s, [], { q: '錢', kind: ['word'] }, at(T, 9100))!;
-  p = practiceDispatch(p, { type: 'review', missed: ['zh:錢:o1'], replayed: false, at: p.seq }, at(T, 9110));
-  save(w, p.changes);
-  assert.deepEqual(forecastOf(w.s, at(T, 9200)).slice(0, 3).map((f) => f.count), [1, 0, 0]);
+test('예문에는 변하지 않는 이름이 없다: 고침과 제외는 자료가 말하는 그 문장(of)으로 새 자료에서 다시 찾는다', () => {
+  const e = en({ ex: [{ text: '첫째 the harbour 문장.' }, { text: '둘째 the harbour 문장.' }, { text: '셋째 the harbour 문장.' }] });
+  const w = world([]);
+  const up = promote(e, '', DAY);
+  w.s.items.push(up.item);
+  w.s.variants.push(...up.variants);
+  save(w, fixLine(w.s, 'v:en:harbour:uw1:2', { ko: '둘째의 고친 번역' }, at(DAY)));
+  assert.equal(w.s.flags[0]!.of, '둘째 the harbour 문장.');
+  const out: Flag = { sentenceRef: 'v:en:harbour:uw1:3', at: 1, kind: 'odd', resolved: false, of: '셋째 the harbour 문장.' };
+  const flags = [w.s.flags[0]!, out];
+  // 새 자료: 첫 예문이 빠져 둘째가 1번, 셋째가 2번이 됐다
+  const next = en({ ex: [{ text: '둘째 the harbour 문장.' }, { text: '셋째 the harbour 문장.' }] });
+  const r = refix(next, { flags });
+  assert.deepEqual(r.flags.map((f) => [f.sentenceRef, f.of, f.fix?.ko?.v, f.resolved]), [['v:en:harbour:uw1:1', '둘째 the harbour 문장.', '둘째의 고친 번역', true], ['v:en:harbour:uw1:2', '셋째 the harbour 문장.', undefined, false]]);
+  assert.deepEqual(fixEntry(next, r).ex.map((x) => x.ko), ['둘째의 고친 번역', undefined]);
+  // 그 문장이 없어지면 어떤 예문도 갖지 못하는 열쇠로 옮긴다. 다시 생기면 돌아온다
+  const gone = refix(en({ ex: [{ text: '셋째 the harbour 문장.' }] }), r);
+  assert.deepEqual(gone.flags.map((f) => [f.sentenceRef, f.fix?.ko?.gone]), [['v:en:harbour:uw1:gone-1', true], ['v:en:harbour:uw1:1', undefined]]);
+  assert.deepEqual(refix(next, gone).flags.map((f) => [f.sentenceRef, f.fix?.ko?.gone]), [['v:en:harbour:uw1:1', undefined], ['v:en:harbour:uw1:2', undefined]]);
+  // 글을 고친 예문: 원본이 그 글이 되면 그 글로 찾아 고침이 지워진다
+  save(w, fixLine(w.s, 'v:en:harbour:uw1:1', { text: '첫째 the harbour 고친 문장.' }, at(DAY)));
+  const mine = w.s.flags.find((f) => f.sentenceRef === 'v:en:harbour:uw1:1')!;
+  assert.equal(mine.of, '첫째 the harbour 문장.');
+  const adopted = refix(en({ ex: [{ text: '새 the harbour 문장.' }, { text: '첫째 the harbour 고친 문장.' }] }), { flags: [mine] });
+  assert.deepEqual(adopted.flags.map((f) => [f.sentenceRef, f.of, f.fix]), [['v:en:harbour:uw1:2', '첫째 the harbour 고친 문장.', undefined]]);
+  // 읽기를 한 줄로: 조각 안의 빈칸은 _
+  assert.deepEqual([readJoin(['yìbǎi wǔshí', 'kuài', '']), readSplit('yìbǎi_wǔshí kuài ')], ['yìbǎi_wǔshí kuài ', ['yìbǎi wǔshí', 'kuài', '']]);
 });

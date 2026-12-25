@@ -43,6 +43,8 @@ export type Sentence = {
   spans: Span[];
   give?: Give[];
   variant: boolean;
+  /** 이 문장에 사용자가 적어 둔 고침과 of(Flag). 제외할 때 그 줄을 지우지 않고 함께 쓴다 */
+  own?: Pick<Flag, 'fix' | 'of'>;
 };
 
 export type ReviewTarget = {

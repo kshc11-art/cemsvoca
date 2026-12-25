@@ -225,8 +225,13 @@ export type CheckRecord = {
   questions?: number;
 };
 
-/** 문장 하나에 대해 사용자가 말한 것: 제외(resolved가 거짓이면 제외 중), 고친 글·번역·읽기(fix, 0.6.0) */
-export type Flag = { sentenceRef: string; at: number; kind: string; resolved: boolean; fix?: LineFix };
+/**
+ * 문장 하나에 대해 사용자가 말한 것: 제외(resolved가 거짓이면 제외 중), 고친 글·번역·읽기(fix, 0.6.0).
+ * of: 자료실의 예문이면 자료가 말하는 그 문장(0.6.0). 예문의 ID는 자리여서 새 자료에서 옮겨 가므로 이것으로 다시 찾는다.
+ * 고칠 때는 엔진이 적고, 제외할 때와 옛 줄은 저장 층이 자료실의 행에서 채운다(of가 없는 자료실 예문의 줄).
+ * Changes.flags의 줄은 언제나 그 문장의 줄 전체다(제외할 때도 고침과 of를 실어 쓴다): 저장은 열쇠로 덮어쓴다
+ */
+export type Flag = { sentenceRef: string; at: number; kind: string; resolved: boolean; fix?: LineFix; of?: string };
 
 export type Settings = {
   name?: string;

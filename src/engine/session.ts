@@ -121,7 +121,7 @@ function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
     }
     case 'flag':
       // 신고한 문장의 복습은 기억 상태에 반영하지 않는다(7.4)
-      d.changes.flags.push({ sentenceRef: screen.sentence.ref, at: c.ms, kind: 'odd', resolved: false });
+      d.changes.flags.push({ ...screen.sentence.own, sentenceRef: screen.sentence.ref, at: c.ms, kind: 'odd', resolved: false });
       for (const [key, ref] of Object.entries(d.sole ?? {})) if (ref === screen.sentence.ref && !d.noSentence.includes(key)) d.noSentence.push(key);
       return close(false);
     case 'suspend': {
