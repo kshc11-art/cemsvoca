@@ -1,16 +1,19 @@
 // 앱의 소리는 한 번에 하나. 누름 처리 안에서 앞에 await 없이 play를 부른다(iOS는 누른 순간에만 소리를 허용한다).
 import { useSyncExternalStore } from 'react';
-import { speak, type SpeakEnd } from '../device/index.ts';
+import { speak, type SoundWay, type SpeakEnd } from '../device/index.ts';
 import { langOf } from '../lang/index.ts';
 
 export type SoundState = {
   /** 무엇의 소리인지. 부르는 화면이 정한다 */
   key: string | null;
+  /** 누른 때부터 끝날 때까지. 소리가 실제로 시작된 것은 line으로 안다 */
   playing: boolean;
-  /** 읽고 있는 줄 */
+  /** 읽고 있는 줄. 시작 신호가 온 때부터 */
   line: number | null;
   /** 이번에 읽은 줄 수 */
   read: number;
+  /** 눌렀는데 2초가 지나도 시작 신호가 없음 */
+  isLate: boolean;
   /** 마지막 재생의 결과. 취소는 남기지 않는다 */
   end: Exclude<SpeakEnd, 'cancelled'> | null;
   /** 이 key의 소리를 끝까지 들은 횟수 */
@@ -22,7 +25,7 @@ export type SoundState = {
   turn: number;
 };
 
-const IDLE: SoundState = { key: null, playing: false, line: null, read: 0, end: null, heard: 0, spent: 0, rate: 1, turn: 0 };
+const IDLE: SoundState = { key: null, playing: false, line: null, read: 0, isLate: false, end: null, heard: 0, spent: 0, rate: 1, turn: 0 };
 
 /** [느리게]의 빠르기 */
 export const SLOW = 0.75;
@@ -48,18 +51,19 @@ function play(key: string, lines: string | string[], lang: string, options: { ga
   startedAt = performance.now();
   const old = state.key === key ? state : IDLE;
   // 듣던 중에 처음부터 다시 낸 것도 한 번 들은 것이다.
-  set({ key, playing: true, line: null, read: 0, end: null, heard: old.heard, spent: old.spent + (old.playing && old.read > 0 ? 1 : 0), rate: options.rate ?? 1, turn: state.turn + 1 });
+  set({ key, playing: true, line: null, read: 0, isLate: false, end: null, heard: old.heard, spent: old.spent + (old.playing && old.read > 0 ? 1 : 0), rate: options.rate ?? 1, turn: state.turn + 1 });
   const total = typeof lines === 'string' ? 1 : lines.length;
   void speak(lines, langOf(lang)?.ttsLang ?? lang, {
     ...options,
     signal: mine.signal,
-    onLine: (line) => { if (run === mine) set({ ...state, line, read: line ?? (state.line ?? -1) + 1 }); },
+    onLine: (line) => { if (run === mine) set({ ...state, line, read: line ?? (state.line ?? -1) + 1, isLate: false }); },
+    onLate: () => { if (run === mine) set({ ...state, isLate: true }); },
   }).then(({ end, played }) => {
     if (run !== mine) return;
     run = null;
     endedAt = performance.now();
     // 녹음처럼 다른 소리가 끊은 것이면 멈춘 것으로만 둔다.
-    set({ ...state, playing: false, line: null, end: end === 'cancelled' ? null : end, heard: state.heard + (played >= total ? 1 : 0), spent: state.spent + (played > 0 ? 1 : 0) });
+    set({ ...state, playing: false, line: null, isLate: false, end: end === 'cancelled' ? null : end, heard: state.heard + (played >= total ? 1 : 0), spent: state.spent + (played > 0 ? 1 : 0) });
   });
 }
 
@@ -69,7 +73,7 @@ function stop(): void {
   old?.abort();
   if (!state.playing) return;
   endedAt = performance.now();
-  set({ ...state, playing: false, line: null, spent: state.spent + (state.read > 0 ? 1 : 0) });
+  set({ ...state, playing: false, line: null, isLate: false, spent: state.spent + (state.read > 0 ? 1 : 0) });
 }
 
 const TWICE_MS = 500;
@@ -111,6 +115,53 @@ export function soundTrouble(state: SoundState, langLabel: string): string | nul
   if (state.end === 'no-voice') return `${langLabel} 음성 없음`;
   if (state.end === 'unsupported') return '음성 기능 없음';
   if (state.end === 'failed') return '소리 재생 안 됨';
-  if (state.end === 'no-end' && state.heard === 0) return '소리 확인 안 됨';
+  if (state.end === 'no-end' || state.isLate) return '소리 확인 안 됨';
   return null;
+}
+
+/** 소리가 실제로 나고 있는지(시작 신호가 온 뒤) */
+export const isOn = (state: SoundState): boolean => state.playing && state.line !== null;
+
+// ── 소리 확인: 앱은 들렸는지 알 수 없어 사람에게 묻는다 ──
+
+/** tone: 신호음. again: 무음 모드를 끄고 기본으로 한 번 더. record: 녹음한 뒤의 기본 */
+export type SoundAsk = SoundWay | 'tone' | 'again' | 'record';
+export type SoundTry = { ask: SoundAsk; isHeard: boolean; /** 온 신호와 그때(초) */ signals: string };
+export type CheckStep = { is: 'ask'; ask: SoundAsk } | { is: 'over'; /** 들린 방식 */ way: SoundWay | null; /** 못 들은 까닭: 소리가 나가는 곳인지 음성인지 */ stuck: 'output' | 'voice' | null };
+
+export const wayOf = (ask: SoundAsk): SoundWay => (ask === 'session' || ask === 'clip' ? ask : 'plain');
+
+/**
+ * 다음에 물을 것. 기본 → (안 들리면) 신호음 → 무음 모드를 끄고 기본 한 번 더 → 재생 방식 → 짧은 무음. 들리면 그 자리에서 마친다.
+ * 신호음도 안 들리면 음량이나 블루투스의 일이라 더 묻지 않는다. 도중에 끊긴 것도 안 들린 것이다.
+ */
+export function checkStep(tries: SoundTry[]): CheckStep {
+  const order: SoundAsk[] = ['plain', 'tone', 'again', 'session', 'clip'];
+  for (const [i, ask] of order.entries()) {
+    const one = tries[i];
+    if (!one) return { is: 'ask', ask };
+    if (ask === 'tone' ? !one.isHeard : one.isHeard) return { is: 'over', way: ask === 'tone' ? null : wayOf(ask), stuck: ask === 'tone' ? 'output' : null };
+  }
+  return { is: 'over', way: null, stuck: 'voice' };
+}
+
+const ASK_NAME: Record<SoundAsk, string> = { plain: '기본', tone: '신호음', again: '기본 다시', session: '재생 방식', clip: '짧은 무음', record: '녹음 후 기본' };
+export const wayName = (way: SoundWay): string => ASK_NAME[way];
+/** 만드는 쪽에 붙여 넣을 글: 방식, 음성, 온 신호, iOS 버전뿐이다 */
+export function checkText(tries: SoundTry[], { version, ios, isHomeApp, voices }: { version: string; ios: string | null; isHomeApp: boolean; voices: (string | null)[] }): string {
+  const step = checkStep(tries);
+  const way = step.is === 'over' ? step.way : null;
+  return [
+    `소리 확인 ${version}, iOS ${ios ?? '미확인'}, ${isHomeApp ? '홈 화면 앱' : 'Safari'}`,
+    `음성: 중국어 ${voices[0] ?? '없음'}, 영어 ${voices[1] ?? '없음'}`,
+    `결과: ${way ? wayName(way) : '들린 방식 없음'}`,
+    ...tries.map((t) => `${ASK_NAME[t.ask]}: ${t.isHeard ? '들림' : '안 들림'}${t.signals ? ` (${t.signals})` : ''}`),
+  ].join('\n');
+}
+
+/** iOS 26부터 Safari는 OS 자리를 18_x로 고정한다. 홈 화면 앱에는 Version/이 없어 26에서 생긴 기능으로만 가른다(check/logic.js와 같다) */
+export function iosVersion(userAgent: string, hasIos26Feature: boolean): string | null {
+  const os = userAgent.match(/iPhone OS (\d+)_(\d+)/);
+  if (!os) return null;
+  return userAgent.match(/Version\/(\d+\.\d+)/)?.[1] ?? (os[1] === '18' && hasIos26Feature ? '26 이상' : `${os[1]}.${os[2]}`);
 }

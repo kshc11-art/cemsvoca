@@ -10,7 +10,7 @@ const TROUBLE: Record<Exclude<RecordError, 'cancelled'>, string> = {
 
 type Mode = { is: 'empty' } | { is: 'asking' } | { is: 'recording'; from: number } | { is: 'ready'; isPlaying: boolean };
 
-export function Recorder({ maxMs }: { maxMs?: number }) {
+export function Recorder({ maxMs, onReady }: { maxMs?: number; onReady?: () => void }) {
   const [mode, setMode] = useState<Mode>({ is: 'empty' });
   const [trouble, setTrouble] = useState<string | null>(null);
   const clip = useRef<Clip | null>(null);
@@ -38,6 +38,7 @@ export function Recorder({ maxMs }: { maxMs?: number }) {
       if (signal.aborted) return;
       if (result.ok) {
         clip.current = result.clip;
+        onReady?.();
         setMode({ is: 'ready', isPlaying: false });
       } else {
         setMode({ is: 'empty' });
