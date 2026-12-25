@@ -245,7 +245,10 @@ test('잘못 누른 답은 다음 답 전까지 거둘 수 있다: 카드가 전
   assert.deepEqual(w.log.map((e) => e.src).sort(), ['drill', 'lookup', 'undo', 'undo']);
   p = answerDrill(p, { kind: 'tone', tones: [3, 3] }, at(DAY, 7));
   save(w, p.changes);
-  assert.deepEqual([w.s.cards.find((c) => c.dir === 'produce'), p.results.map((r) => r.ok), backDrill(answerDrill(p, { kind: 'tone', tones: [1] }, at(DAY, 8)), at(DAY, 9)).at], [produce, [true], 1]);
+  assert.deepEqual([w.s.cards.find((c) => c.dir === 'produce'), p.results.map((r) => r.ok)], [produce, [true]]);
+  // 한 번 거둔 뒤에는 더 거둘 것이 없다(마지막 답 하나만)
+  const once = backDrill(p, at(DAY, 8));
+  assert.deepEqual([once.at, backDrill(once, at(DAY, 9)) === once], [0, true]);
   // 하루의 끝
   const d0 = world(builtin().slice(0, 1));
   let d = startDay(d0.s, at(DAY));

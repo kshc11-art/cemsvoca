@@ -82,7 +82,7 @@ const asTrad = (x: string): string => [...x].map((ch) => toTrad.get(ch) ?? ch).j
 
 const MARKS: Record<string, string> = { a: 'āáǎà', e: 'ēéěè', i: 'īíǐì', o: 'ōóǒò', u: 'ūúǔù', ü: 'ǖǘǚǜ', v: 'ǖǘǚǜ' };
 /** 숫자로 적은 성조(jie2yun4)를 부호로. 부호는 a, e, ou의 o, 그 밖에는 마지막 모음에 붙는다. 5와 0은 경성이다 */
-function numberTones(read: string): string {
+export function numberTones(read: string): string {
   return read.replace(/([a-zA-ZüÜ]+)([0-5])/g, (_m, syl: string, n: string) => {
     const t = Number(n);
     if (t < 1 || t > 4) return syl;
