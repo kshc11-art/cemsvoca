@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, DayEvent, DayRecord, DayState, HomeRow, LibEntry, PartId } from '../../src/engine/index.ts';
-import { applyToDay, applyToPractice, cardKey, dispatch, makeDeck, groupOf, home, othersOf, partOf, practiceDispatch, selectCounts, selectFilter, startDay, startPart, startPractice, stepOf } from '../../src/engine/index.ts';
+import { answerFlash, backFlash, fixItem, flashAdd, flashAgain, flashCount, flashMissed, flashOf, flashWant, holdItem, startFlash, applyToDay, applyToPractice, cardKey, dispatch, makeDeck, groupOf, home, othersOf, partOf, practiceDispatch, selectCounts, selectFilter, startDay, startPart, startPractice, stepOf } from '../../src/engine/index.ts';
 import { expired } from '../../src/engine/candidates.ts';
 import { planText } from '../../src/engine/reading.ts';
 import { ace, at, beginner, builtin, leftDays, runDay, save, world, ZH } from './helpers.ts';
@@ -178,4 +178,81 @@ test('구분과 빠른 선택: 새 단어를 한 구분에서만 내고, 대상�
   const counts = selectCounts(w.s, w.log, 'en', at(DAY));
   assert.deepEqual(counts.map((x) => x.group), ['word', 'phrasal', 'expr']);
   assert.ok(counts[0]!.all > 0 && counts[0]!.quick.due <= counts[0]!.all && selectCounts(w.s, w.log, 'zh-TW', at(DAY)).length === 2);
+});
+
+test('플래시카드: 뒤에는 언제나 예문이 있다. 알았음은 기록만, 몰랐음은 기한인 카드에만 반영하고, 끝나면 카드 없는 몰랐음을 복습에 넣는다', () => {
+  const w = both();
+  const sel = { lang: 'en' as const };
+  assert.equal(startFlash(w.s, w.log, sel, { size: 10, dir: 'toKo' }, [], at(DAY))!.flash.length, 10);
+  // 덱에서 알았음이라 해 카드가 없는 단어도 나온다
+  let p = startFlash(w.s, w.log, { ...sel, filter: { status: ['due', 'none'] } }, { size: 30, dir: 'toKo' }, [], at(DAY))!;
+  assert.ok(p.flash.length > 10 && p.flash.every((x) => x.sentence.text && x.sentence.ref) && flashCount(w.s, w.log, sel, at(DAY)) >= 10);
+  // 기한인 카드가 먼저 나온다
+  const first = flashOf(p)!;
+  const due = w.s.cards.find((k) => k.itemId === first.itemId && k.status === 'active' && k.dueDay !== undefined && k.dueDay <= DAY);
+  assert.ok(due, '첫 장은 기한인 단어');
+  const cardsBefore = core(w.s.cards);
+  p = answerFlash(p, true, at(DAY, 5));
+  save(w, p.changes);
+  assert.deepEqual([core(w.s.cards), w.log.at(-1)!.src, w.log.at(-1)!.drill, w.log.at(-1)!.grade], [cardsBefore, 'drill', { kind: 'flash', ok: true }, undefined]);
+  // 거두고 몰랐음: 기한인 카드에 몰랐음이 적힌다. 다시 거두면 카드가 전의 모습이다
+  p = backFlash(p, at(DAY, 6));
+  save(w, p.changes);
+  p = answerFlash(p, false, at(DAY, 9));
+  save(w, p.changes);
+  const moved = w.s.cards.find((k) => k.itemId === first.itemId && k.dir === due!.dir)!;
+  assert.ok(moved.lastDay === DAY && moved.lastGrade === 1 && moved.reps === due!.reps + 1, JSON.stringify(moved));
+  p = backFlash(p, at(DAY, 10));
+  save(w, p.changes);
+  assert.deepEqual(core(w.s.cards), cardsBefore);
+  assert.equal(flashOf(p)!.itemId, first.itemId);
+  // 방향은 도중에 바꿀 수 있다(화면이 dir만 바꾼다). 끝까지 넘긴다: 카드가 없는 단어를 몰랐음
+  p = { ...p, dir: 'fromKo' };
+  const noCard = new Set(p.flash.filter((x) => !w.s.cards.some((k) => k.itemId === x.itemId)).map((x) => x.itemId));
+  assert.ok(noCard.size > 0, '카드 없는 만난 단어가 있어야 한다');
+  for (let t = 20; flashOf(p); t += 4) { p = answerFlash(p, !noCard.has(flashOf(p)!.itemId), at(DAY, t)); save(w, p.changes); }
+  assert.deepEqual(flashMissed(p).map((x) => x.itemId).sort(), [...noCard].sort());
+  const one = [...noCard][0]!;
+  p = flashAdd(p, [one], at(DAY, 200));
+  save(w, p.changes);
+  const added = w.s.cards.find((k) => k.itemId === one)!;
+  assert.deepEqual([added.status, added.pinned, added.srcRef, flashMissed(p).some((x) => x.itemId === one)], ['candidate', true, p.flash.find((x) => x.itemId === one)!.sentence.ref, false]);
+  // 몰랐음이라 한 장만으로 다시
+  const again = flashAgain(p, at(DAY, 300))!;
+  assert.deepEqual([again.flash.map((x) => x.itemId).sort(), again.at, again.known], [[...noCard].sort(), 0, []]);
+});
+
+test('플래시카드(아직 만나지 않은 단어): 낱말 파일의 행은 판이 들고 있을 뿐이다. 알았음이면 만난 단어가 되고, 몰랐음은 복습에 넣을 때에만 올라온다', () => {
+  const w = both();
+  const rows = [enRow(500), enRow(501), enRow(502), { ...enRow(503), ex: [] }];
+  const sel = { lang: 'en' as const, fresh: true as const, group: ['word' as const] };
+  assert.deepEqual(flashWant(w.s, sel, 20), { query: { lang: 'en' }, deck: null, n: 20, group: ['word'] });
+  assert.deepEqual([flashWant(w.s, { lang: 'en' }, 10), flashWant(w.s, { ...sel, deck: w.s.decks![0]!.id }, 10)!.deck], [null, w.s.decks![0]!.id]);
+  let p = startFlash(w.s, w.log, sel, { size: 10, dir: 'toKo' }, rows, at(DAY))!;
+  assert.deepEqual([p.flash.map((x) => [x.itemId, x.fresh]), Object.keys(p.fresh).length], [[[rows[0]!.id, true], [rows[1]!.id, true], [rows[2]!.id, true]], 3]);
+  const items0 = w.s.items.length;
+  p = answerFlash(p, false, at(DAY, 4));
+  save(w, p.changes);
+  assert.equal(w.s.items.length, items0);
+  p = answerFlash(p, true, at(DAY, 8));
+  save(w, p.changes);
+  assert.deepEqual([w.s.items.some((it) => it.id === rows[1]!.id && it.met === DAY), w.s.cards.some((k) => k.itemId === rows[1]!.id), w.s.variants.some((v) => v.item === rows[1]!.id)], [true, false, true]);
+  p = backFlash(p, at(DAY, 9));
+  save(w, p.changes);
+  assert.equal(w.s.items.some((it) => it.id === rows[1]!.id), false);
+  p = answerFlash(p, false, at(DAY, 12));
+  p = answerFlash(p, false, at(DAY, 16));
+  assert.deepEqual(flashMissed(p).map((x) => x.itemId), rows.slice(0, 3).map((e) => e.id));
+  p = flashAdd(p, [rows[0]!.id], at(DAY, 20));
+  save(w, p.changes);
+  const card = w.s.cards.find((k) => k.itemId === rows[0]!.id)!;
+  assert.deepEqual([card.status, card.pinned, card.dir, w.s.items.filter((it) => rows.some((e) => e.id === it.id)).map((it) => it.id), w.s.variants.some((v) => v.id === card.srcRef)], ['candidate', true, 'read', [rows[0]!.id], true]);
+  // 밖의 변경을 접는다: 지운 단어와 뺀 단어의 장은 남은 판에서 빠진다
+  let q = startFlash(w.s, w.log, { lang: 'en' }, { size: 10, dir: 'toKo' }, [], at(DAY, 30))!;
+  const target = q.flash[3]!.itemId;
+  const held = holdItem(w.s, target, at(DAY, 31));
+  if (held.cards.length) { q = applyToPractice(q, held); assert.equal(q.flash.some((x) => x.itemId === target), false); }
+  const fixed = fixItem(w.s, q.flash[1]!.itemId, { ko: '고친 뜻' }, at(DAY, 32));
+  q = applyToPractice(q, fixed);
+  assert.equal(q.flash[1]!.ko, '고친 뜻');
 });

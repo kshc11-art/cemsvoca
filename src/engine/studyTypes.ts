@@ -150,7 +150,7 @@ export type DrillResult = { ok: boolean; wrongAt?: number; right: string; spoken
  * 성조와 빈칸, 중국어 예문의 배열은 그 단어의 것이다(itemId). 영어 글의 덩어리 배열은 단어가 없어 itemId가 ''이고 sentenceRef로 그 문장을 가리킨다.
  * 틀린 성조가 말하기 카드를 움직였으면 그 판정은 따로 한 줄(지금의 'lookup'과 같은 줄)로 적힌다
  */
-export type DrillLog = { kind: Drill['kind']; ok: boolean; said?: string };
+export type DrillLog = { kind: Drill['kind'] | 'flash'; ok: boolean; said?: string };
 
 /**
  * 진행 중인 연습. 지금의 연습(PracticeState, kind가 'recall')과 같은 자리 하나에 저장한다: 진행 중인 연습은 종류를 가리지 않고 하나다.
@@ -278,7 +278,11 @@ export type PartsEngine = {
    * 플래시카드에 쓸, 아직 만나지 않은 단어를 저장 층이 읽어 올 조건(sel.fresh일 때만. 아니면 null). 저장 층은 이 조건의 행 가운데
    * 만나지 않았고 예문이 있는 것을 덱의 순서대로 n개까지 읽어 startFlash에 준다. 읽기만 한다: 저장소에 올리지 않는다
    */
-  flashWant(s: Snapshot, sel: Select, size: Round): { query: DeckQuery; deck: string | null; n: number } | null;
+  flashWant(s: Snapshot, sel: Select, size: Round): { query: DeckQuery; deck: string | null; n: number; group?: Group[] } | null;
+  /** 그 대상이 주는 장의 수(만난 단어, 예문이 있는 것). 만나지 않은 단어의 수는 저장 층이 센다 */
+  flashCount(s: Snapshot, recent: LogEntry[], sel: Select, c: Clock): number;
+  /** 끝난 판에서 몰랐음이라 한 장만으로 새 판. 없거나 판이 끝나지 않았으면 null */
+  flashAgain(p: FlashState, c: Clock): FlashState | null;
   /** 플래시카드 한 판. 만난 단어는 sel의 조건으로 고르고, sel.fresh면 rows(flashWant로 읽은 행)에서 만든다. 만들 것이 없으면 null */
   startFlash(s: Snapshot, recent: LogEntry[], sel: Select, o: { size: Round; dir: FlashDir }, rows: LibEntry[], c: Clock): FlashState | null;
   /** 지금 장(다 넘겼으면 null), 답하기, 마지막 답 거두기(다음 답 전까지) */
