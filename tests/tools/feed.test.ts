@@ -230,6 +230,7 @@ test('고리 한 바퀴: 앱에서 고친 것을 내보내 도구에 넣고, 만
   assert.deepEqual(await seen(), before);
   const { snapshot } = await app.loadSnapshot();
   assert.deepEqual([snapshot.marks, snapshot.flags.filter((x) => x.fix)], [[], []]);
+  assert.deepEqual(await app.fixes(), [], '원본에서 뺀 문장의 제외도 다시 내보내지 않는다');
   assert.ok((await app.library.entries([taxi.id]))[0]!.tags.includes('tw:other'));
   rmSync(dir, { recursive: true });
 });
