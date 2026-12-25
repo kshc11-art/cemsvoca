@@ -203,6 +203,11 @@ export function takeAnswers(s: Snapshot, answers: Answer[], c: Clock): Changes {
       item = { id: `${a.lang}:${libKey(a.lang, a.word)}:m${(c.ms + i).toString(36)}`, rev: 1, kind: /\s/.test(a.word) ? 'expr' : 'word', lemma: a.word, ko: a.ko, by: 'user', lang: a.lang, met: day, attrs: { from: { v: 'answer', by: 'source', src: '받은 답' } }, ...(a.read ? { read: a.read } : {}) };
       ch.items = [item];
     }
+    // 문장을 기다리던 단어에 읽기가 없으면 답의 읽기를 받는다(손으로 넣은 중국어 단어는 이 길로 병음을 얻는다). 있던 읽기는 사용자의 것이다
+    if (!fresh && a.read && !item.read && item.by && isZh(a.lang)) {
+      item = { ...item, read: a.read };
+      ch.items = [item];
+    }
     if (a.ex) ch = merge(ch, addSentence(after(now, ch), item.id, a.ex, c, 'ai'));
     // 글에서 뜻 없이 표시만 했던 단어: 그 자리에 이 뜻을 걸고 표시는 거둔다. 그 줄이 이 단어의 문장이 된다
     const first: string | undefined = ch.variants?.[0]?.id;

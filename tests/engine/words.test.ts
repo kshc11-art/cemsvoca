@@ -391,10 +391,11 @@ test('이미 있던 글이 변경에 실려 와도 오늘의 새 글이 되지 �
   runDay(w, DAY - 1, ace);
   let d = startDay(w.s, at(DAY));
   const fresh = planText(STORY.replace('harbour', 'market'), '', w.s, at(DAY, 1)).packs;
-  assert.equal(applyToDay(d, { ...emptyChanges(), packs: fresh }).nextPack, fresh[0]!.id);
+  const reads = (x: typeof d) => x.stages.filter((st) => st.kind === 'READ').map((st) => st.pack);
+  assert.deepEqual(reads(applyToDay(d, { ...emptyChanges(), packs: fresh })), [fresh[0]!.id]);
   const { had: _h, ...old } = d;
   d = applyToDay(old, { ...emptyChanges(), packs: fresh });
-  assert.deepEqual([d.nextPack, d.unread ?? [], d.packLeft], [null, [], old.packLeft]);
+  assert.deepEqual([reads(d), d.unread ?? [], d.packLeft], [[], [], old.packLeft]);
 });
 
 test('손으로 넣은 중국어 단어의 읽기: 줄에 적은 병음을 받고, 문장을 기다리던 단어는 답의 읽기를 받는다(있던 읽기는 사용자의 것이다). 읽기가 없는 단어에 읽기를 넣을 수 있다', () => {

@@ -261,11 +261,12 @@ export function backDrill(p0: DrillState, c: Clock): DrillState {
 /** 하루가 끝날 때(settle) 한 번 정한다: 오늘 한 중국어 대화의 단어 가운데 오늘 뜻을 연 것부터 셋까지 */
 export function setTones(d: DayState): void {
   if (d.tones) return;
-  const pack = d.touched.map((id) => d.packs[id]).find((p) => p && p.kind === 'dialogue' && isZh(p.lang));
-  if (!pack) return;
-  const words = pack.items.filter((it) => it.kind === 'word' && !it.name).sort((a, b) => Number(d.looked.includes(b.id)) - Number(d.looked.includes(a.id)));
-  const drills = words.flatMap((it) => { const x = toneDrill(it, 'see'); return x ? [x] : []; }).slice(0, DRILL.dayTones);
-  if (drills.length) d.tones = { pack: pack.id, drills, at: 0, results: [] } satisfies DayTones;
+  // 오늘 한 중국어 대화 모두에서 고른다: 오늘 뜻을 연 단어가 먼저, 그다음은 대화에 적힌 차례. 같은 글자의 단어(뜻이 둘인 要)는 한 번만 묻는다
+  const packs = d.touched.flatMap((id) => { const p = d.packs[id]; return p && p.kind === 'dialogue' && isZh(p.lang) ? [p] : []; });
+  const words = packs.flatMap((p) => p.items.filter((it) => it.kind === 'word' && !it.name)).sort((a, b) => Number(d.looked.includes(b.id)) - Number(d.looked.includes(a.id)));
+  const seen = new Set<string>();
+  const drills = words.flatMap((it) => { const x = seen.has(it.lemma) ? null : toneDrill(it, 'see'); if (x) seen.add(it.lemma); return x ? [x] : []; }).slice(0, DRILL.dayTones);
+  if (drills.length) d.tones = { pack: packs[0]!.id, drills, at: 0, results: [] } satisfies DayTones;
 }
 
 /** 지금 누를 성조. 완료 화면 앞에 묻는다. 누르지 않아도 하루는 마친 것이다 */
@@ -297,7 +298,8 @@ export function toneEvent(d: DayState, e: Extract<DayEvent, { type: 'tones' }>, 
   d.record.secs.tryout += Math.min(STEP_MAX_SECS, stayMs / 1000);
   t.lastLog = drillLog(d, c, drill, d.items[drill.itemId], res, undefined);
   if (!res.ok && !d.elsewhere?.includes(key(drill))) {
-    const pack = d.packs[t.pack];
+    // 그 단어가 든 대화(오늘 한 대화가 둘일 수 있다)에서 말해 볼 줄을 찾는다
+    const pack = Object.values(d.packs).find((p) => p.lines.some((l) => l.spans.some((sp) => sp.item === drill.itemId && sp.cue)));
     const line = pack?.lines.find((l) => l.spans.some((sp) => sp.item === drill.itemId && sp.cue));
     if (d.cards[key(drill)] || line) act(d, c, drill.itemId, 'produce', line && pack ? lineRef(pack.id, line.id) : undefined, { ref: `tone:${t.pack}:${t.at}` });
   }

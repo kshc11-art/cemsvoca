@@ -8,6 +8,7 @@ import { cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence, speakable } from './sentences.ts';
 import { statusOf } from './notebook.ts';
 import { aliasId, lineRef, packItems, sentenceId } from './util.ts';
+import { syllables } from './answers.ts';
 
 export const WORDS_IN = { lines: 200, places: 2, speakPerDay: 2, speakReps: 3, speakDays: 7 };
 
@@ -26,7 +27,7 @@ export const placeOf = (lang: Lang, lemma: string, text: string): Range[] | null
 const HANGUL = /[\uac00-\ud7a3]/;
 const langOf = (word: string): Lang | null => (HAN.test(word) ? 'zh-TW' : /[A-Za-z]/.test(word) ? 'en' : null);
 /** 한 줄에서 단어와 뜻을 가른다. 공책에 적는 모양들: `단어: 뜻`, `단어<탭>뜻`, `단어 뜻`, `단어(뜻)`, 중국어는 사이의 병음을 뗀다 */
-function splitLine(body: string): { words: string[]; ko: string } {
+function splitLine(body: string): { words: string[]; ko: string; read?: string } {
   const cut = /\t|\s*[:：=]\s*|\s+[-–—]\s+/.exec(body);
   let word = (cut ? body.slice(0, cut.index) : body).trim();
   let ko = cut ? body.slice(cut.index + cut[0].length).trim() : '';
@@ -37,11 +38,18 @@ function splitLine(body: string): { words: string[]; ko: string } {
     word = word.slice(0, h).replace(/[([（,，]\s*$/, '').trim();
   }
   // 중국어 단어 뒤에 적은 병음은 뗀다
-  if (HAN.test(word) && !/[,，、;]/.test(word)) word = word.replace(/^([\u3400-\u9fff]+)\s+[A-Za-zāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜü\s'’]+$/, '$1');
+  // 중국어 단어 뒤에 적은 병음: 성조 부호가 있고 음절 수가 맞으면 읽기로 받고, 아니면 뗀다
+  let read: string | undefined;
+  const py = HAN.test(word) && !/[,，、;]/.test(word) ? /^([\u3400-\u9fff]+)\s+([A-Za-zāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜü\s'’]+)$/.exec(word) : null;
+  if (py) {
+    word = py[1]!;
+    const syl = syllables(word, py[2]!.trim());
+    if (syl && (syl.length === 1 || /[\u0300\u0301\u0304\u030c]/.test(py[2]!.normalize('NFD')))) read = py[2]!.trim();
+  }
   // 쉼표로 이은 단어들: 뜻이 없고 모두 같은 언어의 단어일 때만 나눈다
   const parts = ko ? [] : word.split(/\s*[,，、;]\s*/).filter(Boolean);
   if (parts.length > 1 && parts.every((x) => langOf(x) === langOf(parts[0]!) && langOf(x) !== null && !(langOf(x) === 'en' && HAN.test(x)) && x.split(/\s+/).length <= 5) && !(langOf(parts[0]!) === 'zh-TW' && parts.some((x) => /[A-Za-z]/.test(x)))) return { words: parts, ko: '' };
-  return { words: [word], ko };
+  return { words: [word], ko, ...(read ? { read } : {}) };
 }
 
 /** 붙여 넣은 글을 줄로. 번호와 글머리표는 뗀다. 글자가 없는 줄과 겹친 단어는 빼고 200줄까지. 모르겠으면 줄을 그대로 둔다(raw에 적은 그대로가 있다) */
@@ -50,14 +58,14 @@ export function parseWords(text: string): WordLine[] {
   const seen = new Set<string>();
   for (const raw0 of text.split(/\r?\n/)) {
     const raw = raw0.trim();
-    const { words, ko } = splitLine(raw.replace(/^(?:[-*•·]|\d+[.)])\s*/, ''));
+    const { words, ko, read } = splitLine(raw.replace(/^(?:[-*•·]|\d+[.)])\s*/, ''));
     for (const word of words) {
       const lang = langOf(word);
       if (!lang || word.length > 60) continue;
       const key = `${isZh(lang) ? 'zh' : 'en'}:${libKey(lang, word)}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      out.push({ lang, word, ...(ko ? { ko } : {}), raw });
+      out.push({ lang, word, ...(ko ? { ko } : {}), ...(read ? { read } : {}), raw });
       if (out.length >= WORDS_IN.lines) return out;
     }
   }
@@ -180,7 +188,7 @@ export function takeWord(s: Snapshot, hit: WordHit, choice: number, c: Clock, se
   } else {
     const key = pick.from === 'dict' ? pick.lemma : libKey(lang, hit.line.word);
     const id = pick.from === 'dict' ? pick.newId : `${lang}:${key}:m${c.ms.toString(36)}`;
-    item = s.items.find((it) => it.id === id) ?? { id, rev: 1, kind: /\s/.test(key) ? 'expr' : 'word', lemma: pick.from === 'dict' ? pick.lemma : hit.line.word, ko: pick.ko, by: pick.from === 'dict' ? 'dict' : 'user', lang, met: day, ...(pick.from === 'dict' && pick.band !== undefined ? { attrs: { level: { v: String(pick.band), by: 'source' as const, src: '사전' } } } : {}) };
+    item = s.items.find((it) => it.id === id) ?? { id, rev: 1, kind: /\s/.test(key) ? 'expr' : 'word', lemma: pick.from === 'dict' ? pick.lemma : hit.line.word, ko: pick.ko, by: pick.from === 'dict' ? 'dict' : 'user', lang, met: day, ...(pick.from === 'typed' && hit.line.read ? { read: hit.line.read } : {}), ...(pick.from === 'dict' && pick.band !== undefined ? { attrs: { level: { v: String(pick.band), by: 'source' as const, src: '사전' } } } : {}) };
     if (!s.items.some((it) => it.id === id)) ch.items = [item];
   }
   if (!item) return ch;
