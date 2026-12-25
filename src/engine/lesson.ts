@@ -216,7 +216,8 @@ function settle0(d: DayState): void {
       if (words && on(words)) {
         if (checkOpen(d)) return;
         d.record.checkDone = true;
-        fin(words);
+        // 하나도 확인하지 못하고 끝난 새 단어(덱이 비었거나 후보가 한도에 닿아 있었다)는 마친 것이 아니다: 새 자료가 오면 그날 열 수 있다
+        if (d.check!.at > 0 || (d.record.byDeck?.[d.check!.deck.id]?.checked ?? 0) > 0) fin(words);
       }
       if (P?.only && P.order[0]?.startsWith('words:')) return end();
       d.phase = 'lesson';
@@ -227,7 +228,8 @@ function settle0(d: DayState): void {
     if (i < 0) {
       if (tryStartPack(d)) continue;
       setTones(d);
-      if (d.course) fin(`text:${d.course}`);
+      // 오늘 한 단계가 있어야 마친 것이다. 글이나 대화를 지워서 할 것이 없어진 날은 마친 것이 아니다
+      if (d.course && (d.doneStages.length > 0 || d.touched.length > 0)) fin(`text:${d.course}`);
       return end();
     }
     if (i !== d.stageAt) {
