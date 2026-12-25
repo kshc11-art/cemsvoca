@@ -883,7 +883,7 @@ IndexedDB 이름 `cems`, 버전 1(`src/store/db.ts`의 `STORES`, `DB_VERSION`). 
 | `npm ci --ignore-scripts` | 설치. Node 22.18 이상. 의존성은 정확한 버전으로 고정 |
 | `npm run typecheck` | 형 검사(`strict`, 서비스 워커는 별도 설정) |
 | `npm test` | 엔진, 저장, 기기, 문구, 테마의 시험. 브라우저 없음. 모의 실행 포함. `*.test.ts`는 `tests/ui/lib/`를 불러오지 않는다(Playwright를 함께 부르며 GitHub에서는 아직 설치 전이다). 확인: `env -u NODE_PATH npm test` |
-| `npm run build` | 테마를 만들고 `app/`을 새로 만든다 |
+| `npm run build` | 테마를 만들고 `app/`을 새로 만든다. `node_modules`를 다른 폴더에 연결(symlink)해 둔 곳에서 빌드하면 내용이 같아도 파일 이름이 달라 CI가 막는다: 그 폴더에서 `npm ci` 후에 |
 | `npm run test:ui` | 빌드한 `app/`을 Playwright(Chromium, 아이폰 크기)로 누르는 시험. Playwright는 의존성에 없으므로 전역으로 설치하고 `NODE_PATH`를 준다(`.github/workflows/verify.yml`의 순서) |
 
 - 순서: 시험을 먼저 쓴다 → `npm test` → `npm run build` → `npm run test:ui` → `src/`와 `app/`을 함께 커밋. CI는 새로 빌드한 것이 커밋된 `app/`과 같은지 본다.
