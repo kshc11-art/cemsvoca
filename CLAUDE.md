@@ -52,7 +52,7 @@ npm ci --ignore-scripts
 npm run typecheck
 npm test              # 규칙과 저장, 약 15초
 npm run build         # app/ 과 src/theme/built/ 를 함께 커밋
-npm run test:ui       # 실제로 누르는 시험, 약 6분. 파일을 나누어 함께 돌리면 빠르다
+npm run test:ui       # 실제로 누르는 시험, 약 14분(GitHub). 파일을 나누어 함께 돌리면 빠르다
 ```
 
 내보내기: 시험 → `main` 위에 합쳐 다시 빌드 → PR → GitHub 검사 '확인' 통과 → 합치기(커밋을 합치지 않는 방식) → Pages 배포 확인 → ROADMAP의 '지금 상태' 고치기. 만들지 않은 사람의 세밀한 검토(실제 자료로 며칠 돌리기, 무작위 60일 실행)는 최종 버전(1.0.0)에서만 한다(2026.12.25. 사용자의 결정).
