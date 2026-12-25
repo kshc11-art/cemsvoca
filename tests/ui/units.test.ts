@@ -15,6 +15,7 @@ import { lastRead, markedPieces, openingOf, readMinutes } from '../../src/ui/rea
 import type { FeedFile, FeedState } from '../../src/engine/feedTypes.ts';
 import { StoreError, type Received } from '../../src/store/index.ts';
 import { checkStep, checkText, iosVersion, type SoundAsk, type SoundTry } from '../../src/ui/sound.ts';
+import { plainOf, retyped, syllables, withTone, type Tone } from '../../src/lang/pinyin.ts';
 import { createReceiver, keyProblem, NOT_RECEIVED, type ReceiveState, rowsOf, tokenUrl } from '../../src/ui/receive.ts';
 import { ace, runDay, save, world, type World } from '../engine/helpers.ts';
 import { everything, failAt, newDevice, openApp, plain, sorted } from '../store/device.ts';
@@ -742,3 +743,54 @@ test('소리 확인의 글: 방식, 음성, 온 신호, iOS 버전뿐이다', ()
   assert.equal(iosVersion('Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148', true), '26 이상');
   assert.equal(iosVersion('Mozilla/5.0 (X11; Linux x86_64)', true), null);
 });
+
+// ── 병음: 음절로 나누고, 성조만 바꾸고, 글자를 고친다 ──────────────
+
+const tones = (read: string, text = '') => syllables(read, text)?.map((x) => `${x.plain}${x.tone}`).join(' ') ?? null;
+
+test('병음을 음절로 나눈다: 글자 수와 성조 부호, 아포스트로피, 붙은 兒, 대문자와 빈칸', () => {
+  assert.equal(tones('wéixiǎn', '危險'), 'wei2 xian3');
+  assert.equal(tones('zhuāngshàngqù', '裝上去'), 'zhuang1 shang4 qu4');
+  assert.equal(tones('xī’ān', '西安'), 'xi1 an1');
+  assert.equal(tones("nǚ'ér", '女兒'), 'nü3 er2');
+  assert.equal(tones('xiān', '先'), 'xian1');
+  assert.deepEqual([tones("fāng'àn", '方案'), tones('jīngē', '金哥'), tones('língǎn', '靈感')], ['fang1 an4', 'jin1 ge1', 'lin2 gan3']);
+  assert.deepEqual([tones('piao', '皮襖'), tones('piao', '票')], ['pi5 ao5', 'piao5'], '글자 수와 맞는 나누기');
+  assert.equal(tones('nǎr', '哪兒'), 'nar3', '兒이 붙은 말은 한 음절');
+  assert.equal(tones('yìbǎi wǔshí', '一百五十'), 'yi4 bai3 wu3 shi2');
+  assert.equal(tones('Zhōngguó', '中國'), 'zhong1 guo2');
+  assert.equal(tones('xiānsheng', '先生'), 'xian1 sheng5');
+  assert.equal(tones('dào … yào duōjiǔ', '到…要多久'), 'dao4 yao4 duo1 jiu3');
+  assert.equal(tones('lǜsè', '綠色'), 'lü4 se4');
+  assert.equal(tones('xuányái', '懸崖'), 'xuan2 yai2', '대만의 옛 독음');
+  assert.equal(tones('', ''), null);
+  assert.equal(tones('wexq', '危'), null, '병음이 아닌 글자');
+  assert.equal(tones('shéi/shuí', '誰'), 'shei2 shui2');
+});
+
+test('성조만 바꾼다: 다른 글자, 대문자, 빈칸은 그대로다', () => {
+  const at = (read: string, text: string, i: number, tone: Tone) => withTone(read, syllables(read, text)!, i, tone);
+  assert.equal(at('wēixiǎn', '危險', 0, 2), 'wéixiǎn');
+  assert.equal(at('wéixiǎn', '危險', 1, 5), 'wéixian');
+  assert.equal(at('xiānsheng', '先生', 1, 1), 'xiānshēng');
+  assert.equal(at('Zhōngguó', '中國', 0, 4), 'Zhòngguó');
+  assert.equal(at('yìbǎi wǔshí', '一百五十', 0, 1), 'yībǎi wǔshí');
+  // 부호의 자리: a, e가 먼저, ou는 o, 나머지는 마지막 모음
+  assert.deepEqual([1, 2, 3, 4, 5].map((t) => at('liu', '六', 0, t as Tone)), ['liū', 'liú', 'liǔ', 'liù', 'liu']);
+  assert.deepEqual([at('gui', '貴', 0, 4), at('dou', '都', 0, 1), at('lüe', '略', 0, 4), at('xue', '學', 0, 2), at('nar', '哪兒', 0, 3)], ['guì', 'dōu', 'lüè', 'xué', 'nǎr']);
+  assert.equal(at('Ān', '安', 0, 4), 'Àn');
+});
+
+test('글자를 고치면 성조는 음절의 차례대로 남는다. 숫자로도 성조를 적을 수 있고 v는 ü다', () => {
+  assert.equal(plainOf('lājī'), 'laji');
+  assert.equal(plainOf('lǜsè'), 'lüse');
+  assert.equal(retyped('lese', 'lājī', '垃圾'), 'lēsē', '성조는 단추로 이어서 고친다');
+  assert.equal(retyped('le4se4', 'lājī', '垃圾'), 'lèsè');
+  assert.equal(retyped('shuifu', 'shuōfú', '說服'), 'shuīfú');
+  assert.equal(retyped('lvse', 'lùsè', '綠色'), 'lǜsè');
+  assert.equal(retyped('  Taibei ', 'táiběi', '台北'), 'Táiběi');
+  assert.equal(retyped('hàn', 'hé', '和'), 'hàn', '부호를 직접 적은 것은 그대로');
+  assert.equal(retyped('hao3jiu3', 'hǎo', '好久'), 'hǎojiǔ');
+  for (const wrong of ['', 'lesq', '垃圾', 'le se 9x', 'he6']) assert.equal(retyped(wrong, 'lājī', '垃圾'), null, wrong);
+});
+
