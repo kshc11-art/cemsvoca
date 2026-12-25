@@ -1,0 +1,334 @@
+// 단어 넣기: 적거나 붙여 넣은 단어 여럿을 찾아 뜻을 정하고 한 번에 넣는다. 못 찾은 단어와 문장이 없는 단어는 바깥 AI에 묻고 그 답을 넣는다.
+// 단어 하나는 표현장의 검색에서 넣는다. 적던 것은 앱이 닫혀도 남는다.
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { Spinner } from '@astryxdesign/core/Spinner';
+import { Switch } from '@astryxdesign/core/Switch';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import type { Answer, Changes, Clock, DictEntry, LibEntry, Row, Snapshot, WordChoice, WordHit, WordLine } from '../../engine/index.ts';
+import { askFor, askLater, findWords, notebook, parseWords, readAnswer, takeAnswers, takeWords, unknownWords, WORDS_IN } from '../../engine/index.ts';
+import { todayIn, useApp, useAppState } from '../app.ts';
+import { langTag, num, whenOf } from '../format.ts';
+import { Icon } from '../icons.tsx';
+import { AiMark } from '../parts/Attrs.tsx';
+import { Frame, Title, TopBar } from '../parts/Frame.tsx';
+import { Leader } from '../parts/Leader.tsx';
+import { ItemSheet } from '../sheets/ItemSheet.tsx';
+import { WordSheet } from '../sheets/WordSheet.tsx';
+import { type Added, addedIn, backForAnswer, countPicks, formsOf, groupsIn, isBlank, keepWordDraft, leaveForAnswer, type Picks, picksOf, textOf, togglePick, type WordDraft, wordDraft } from '../words.ts';
+
+type Go = (patch: Partial<WordDraft>) => void;
+type Put = (make: (s: Snapshot, c: Clock) => Changes, patch: Partial<WordDraft>) => void;
+
+export function AddWords() {
+  const app = useApp();
+  const { snapshot } = useAppState();
+  // 바깥 AI에 묻는 동안 앱이 닫혔다가 다시 열렸으면 답을 넣는 화면부터
+  const [draft, setDraft] = useState(() => (backForAnswer() ? { ...wordDraft(), step: 'answer' as const } : wordDraft()));
+  /** 방금 넣은 수. 있으면 넣은 후의 화면이다 */
+  const [added, setAdded] = useState<Added | null>(null);
+  const go: Go = useCallback((patch) => { setAdded(null); setDraft((old) => ({ ...old, ...patch })); }, []);
+  useEffect(() => { keepWordDraft(isBlank(draft) ? null : draft); }, [draft]);
+  useEffect(() => () => { leaveForAnswer(false); }, []);
+  const waiting = useMemo(() => unknownWords(snapshot), [snapshot]);
+  const leave = () => app.show('notebook');
+  /** 넣고, 그중 몇이 문장을 기다리는지 센다 */
+  const put: Put = (make, patch) => {
+    const before = app.get().snapshot.cards;
+    app.outside(make);
+    setDraft((old) => ({ ...old, ...patch }));
+    setAdded(addedIn(before, app.get().snapshot.cards));
+  };
+
+  if (added !== null) return <AddedScreen {...added} left={parseWords(draft.text).length} waiting={waiting} go={go} onClose={leave} />;
+  if (draft.step === 'found') return <Found draft={draft} go={go} onPut={put} />;
+  if (draft.step === 'unknown') return <Unknown lines={waiting} go={go} onClose={() => (draft.text ? go({ step: 'write' }) : leave())} />;
+  if (draft.step === 'answer') return <Answers draft={draft} asked={waiting} go={go} onPut={put} />;
+  return <Write draft={draft} waiting={waiting} go={go} onClose={leave} />;
+}
+
+// ── 적기 ──
+
+function Write({ draft, waiting, go, onClose }: { draft: WordDraft; waiting: WordLine[]; go: Go; onClose: () => void }) {
+  const text = useDeferredValue(draft.text);
+  const lines = useMemo(() => parseWords(text), [text]);
+  const isLong = lines.length >= WORDS_IN.lines && text.split('\n').filter((x) => x.trim()).length > WORDS_IN.lines;
+  const zh = lines.filter((l) => l.lang !== 'en').length;
+  const says = [lines.length - zh > 0 && `영어 ${lines.length - zh}`, zh > 0 && `중국어 ${zh}`, isLong && `앞의 ${WORDS_IN.lines}줄만`].filter(Boolean).join(' · ');
+  return (
+    <Frame
+      step="words" className="frame-add" top={<TopBar leave={{ label: '표현장으로', icon: 'back', onPress: onClose }}><Title className="step-title">단어 넣기</Title></TopBar>}
+      foot={<Button label={lines.length ? `찾기 ${lines.length}` : '찾기'} size="lg" variant="primary" width="100%" isDisabled={!lines.length || text !== draft.text} onClick={() => go({ step: 'found' })} />}
+    >
+      <div className="add-text">
+        <TextArea label="단어" placeholder={'한 줄에 하나\n危險\nlook after\npace: 속도'} value={draft.text} onChange={(value) => go({ text: value })} rows={10} width="100%" hasSpellCheck={false} data-learn />
+        <p className="note" role="status">{says || '뜻은 : 뒤에'}</p>
+      </div>
+      <Waiting lines={waiting} onOpen={() => go({ step: 'unknown' })} />
+    </Frame>
+  );
+}
+
+/** 바깥 AI에 물을 것의 수. 있을 때만 */
+export function Waiting({ lines, onOpen }: { lines: WordLine[]; onOpen: () => void }) {
+  const unknown = lines.filter((l) => !l.itemId).length;
+  const bare = lines.length - unknown;
+  return (
+    <>
+      {unknown > 0 && <Leader label="모르는 단어" note="AI에 묻기" value={num(unknown)} onPress={onOpen} />}
+      {bare > 0 && <Leader label="문장 없는 단어" note="대기 · AI에 묻기" value={num(bare)} onPress={onOpen} />}
+    </>
+  );
+}
+
+// ── 찾은 것 ──
+
+type Looked = { lib: LibEntry[]; dict: DictEntry[]; noDict?: boolean };
+
+/** 적은 단어들을 찾은 것. 넣은 뒤에도 자료를 다시 읽지 않고 지금의 기록으로 다시 맞춘다 */
+export function useFound(lines: WordLine[]): { hits: WordHit[] | null; noDict: boolean; again: () => void } {
+  const app = useApp();
+  const { snapshot } = useAppState();
+  const [looked, setLooked] = useState<{ lines: WordLine[]; got: Looked } | null>(null);
+  const [turn, setTurn] = useState(0);
+  useEffect(() => {
+    if (!lines.length) return;
+    let here = true;
+    const put = (got: Looked) => { if (here) setLooked({ lines, got }); };
+    app.lookupWords(lines).then(put, () => put({ lib: [], dict: [], noDict: true }));
+    return () => { here = false; };
+  }, [app, lines, turn, snapshot.uploads]);
+  const hits = useMemo(() => (looked?.lines === lines ? findWords(lines, snapshot, looked.got.lib, looked.got.dict) : null), [looked, lines, snapshot]);
+  return { hits, noDict: looked?.got.noDict === true, again: () => setTurn((n) => n + 1) };
+}
+
+function Found({ draft, go, onPut }: { draft: WordDraft; go: Go; onPut: Put }) {
+  const app = useApp();
+  const lines = useMemo(() => parseWords(draft.text), [draft.text]);
+  const { hits, noDict, again } = useFound(lines);
+  const [writing, setWriting] = useState<WordLine | null>(null);
+  const [item, setItem] = useState<string | null>(null);
+  const { snapshot, now } = useAppState();
+  const rows = useMemo(() => new Map(notebook(snapshot, [], {}, 'recent', now).rows.map((r) => [r.item.id, r])), [snapshot, now]);
+  const { choose, ready, have, unknown } = useMemo(() => groupsIn(hits ?? []), [hits]);
+  /** 사전을 읽지 못한 때의 영어 단어는 모르는 단어가 아니다 */
+  const blind = noDict ? unknown.filter((h) => h.line.lang === 'en') : [];
+  const lost = unknown.filter((h) => !blind.includes(h));
+  const n = countPicks(hits ?? [], draft.picks);
+  const toggle = (hit: WordHit, i: number) => go({ picks: togglePick(hit, draft.picks, i) });
+  const take = () => {
+    const picks = [...choose, ...ready].flatMap((hit) => picksOf(hit, draft.picks).map((choice) => ({ hit, choice })));
+    if (lost.length) app.outside((s) => askLater(s, lost.map((h) => h.line), true));
+    // 뜻을 정하지 않은 것과 사전 없이 찾지 못한 것은 남겨 둔다
+    const left = [...choose.filter((h) => draft.picks[h.line.word] === undefined), ...blind].map((h) => h.line);
+    onPut((s, c) => takeWords(s, picks, c), { step: 'write', text: textOf(left, lines), picks: {} });
+  };
+  const label = n ? `${n}개 넣기` : lost.length ? `모르는 단어 ${lost.length}개 모으기` : '넣기';
+  return (
+    <>
+      <Frame
+        step="words:found" className="frame-found" top={<TopBar leave={{ label: '단어 고치기', icon: 'back', onPress: () => go({ step: 'write' }) }}><Title className="step-title">{`단어 ${lines.length}`}</Title></TopBar>}
+        foot={<Button label={label} size="lg" variant="primary" width="100%" isDisabled={!hits || (!n && !lost.length)} onClick={take} />}
+      >
+        {!hits ? <p className="import-wait" role="status"><Spinner size="md" /> 찾는 중</p> : (
+          <>
+            {choose.length > 0 && <Part title="뜻 선택" n={choose.length}>{choose.map((h) => <Choose key={h.line.word} hit={h} picks={draft.picks} onToggle={toggle} />)}</Part>}
+            {ready.length > 0 && <Part title="넣을 것" n={ready.length}>{ready.map((h) => <Ready key={h.line.word} hit={h} picks={draft.picks} onToggle={toggle} />)}</Part>}
+            {lost.length > 0 && <Part title="모르는 단어" n={lost.length} note="모아서 AI에 묻기">{lost.map((h) => <Lost key={h.line.word} line={h.line} onWrite={setWriting} />)}</Part>}
+            {blind.length > 0 && <Part title="사전 없이 못 찾음" n={blind.length} note="연결 후 다시 찾기" act={<Button label="다시 찾기" variant="secondary" size="sm" onClick={again} />}>{blind.map((h) => <Lost key={h.line.word} line={h.line} onWrite={setWriting} />)}</Part>}
+            {have.length > 0 && <Part title="이미 있음" n={have.length}>{have.map((h) => <Have key={h.line.word} hit={h} rows={rows} onOpen={setItem} />)}</Part>}
+          </>
+        )}
+      </Frame>
+      <WordSheet line={writing} onClose={() => setWriting(null)} />
+      <ItemSheet itemId={item} onClose={() => setItem(null)} />
+    </>
+  );
+}
+
+function Part({ title, n, note, act, children }: { title: string; n: number; note?: string; act?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="words-part">
+      <header><h2 className="label">{title} <span className="num">{num(n)}</span></h2>{note && <p className="note">{note}</p>}{act}</header>
+      <ul className="nb-list">{children}</ul>
+    </section>
+  );
+}
+
+const FROM: Record<WordChoice['from'], string> = { typed: '적은 뜻', mine: '내 것', library: '자료실', dict: '사전' };
+const koOf = (c: WordChoice): string => (c.from === 'library' ? c.entry.ko : c.from === 'mine' ? c.item.ko : c.ko);
+const readIn = (c: WordChoice | undefined): string => (c?.from === 'library' ? c.entry.read : c?.from === 'mine' ? c.item.read : undefined) ?? '';
+
+/** 적은 꼴. 다른 꼴로 찾았으면 그것도 */
+function Word({ line, found, read }: { line: Pick<WordLine, 'lang' | 'word'>; found?: string | null; read?: string }) {
+  const tag = langTag(line.lang);
+  return <span className="nb-word" data-learn><span lang={tag}>{line.word}</span>{found && <span className="word-found"> → <span lang={tag}>{found}</span></span>} {read && <span className="nb-read">{read}</span>}</span>;
+}
+
+type RowProps = { hit: WordHit; picks: Picks; onToggle: (hit: WordHit, i: number) => void };
+
+/** 뜻이 여럿: 뜻마다 켜고 끈다. 둘을 켜도 된다 */
+function Choose({ hit, picks, onToggle }: RowProps) {
+  const on = picksOf(hit, picks);
+  const { found, groups } = formsOf(hit);
+  const reads = new Set(hit.choices.map(readIn).filter(Boolean));
+  return (
+    <li className="words-row">
+      <p className="words-head"><Word line={hit.line} found={found} read={reads.size === 1 ? [...reads][0] : undefined} /><span className="nb-from">{[...new Set(hit.choices.map((c) => FROM[c.from]))].join(' · ')}</span></p>
+      {groups.map(({ lemma, at }, n) => (
+        <div key={lemma} className="senses" role="group" aria-label={`${lemma ?? hit.line.word} 뜻`}>
+          {(lemma || n > 0) && <span className="sense-form" lang={langTag(hit.line.lang)} data-learn>{lemma ?? hit.line.word}</span>}
+          {at.map((i) => (
+            <button key={i} type="button" className="sense-pick" aria-pressed={on.includes(i)} onClick={() => onToggle(hit, i)} data-learn>
+              {reads.size > 1 && readIn(hit.choices[i]) && <span className="nb-read">{readIn(hit.choices[i])} </span>}{koOf(hit.choices[i]!)}
+            </button>
+          ))}
+        </div>
+      ))}
+    </li>
+  );
+}
+
+/** 물을 것이 없는 줄: 켜진 채로 나온다. 다른 뜻이 더 있으면 펼쳐서 바꾼다 */
+function Ready({ hit, picks, onToggle }: RowProps) {
+  const [isWide, setWide] = useState(false);
+  const on = picksOf(hit, picks);
+  const [first] = useState(() => on[0] ?? 0);
+  if (isWide) return <Choose hit={hit} picks={picks} onToggle={onToggle} />;
+  const c = hit.choices[first] ?? hit.choices[0]!;
+  return (
+    <li className="nb-row">
+      <button type="button" className="ready" aria-pressed={on.length > 0} onClick={() => onToggle(hit, on[0] ?? first)}>
+        <span className="tick" aria-hidden="true">{on.length > 0 && <Icon name="check" size={18} />}</span>
+        <Word line={hit.line} found={formsOf(hit).found} read={readIn(c)} />
+        <span className="nb-ko"><span data-learn>{koOf(c)}</span> <span className="nb-from">· {FROM[c.from]}</span></span>
+      </button>
+      {hit.choices.length > 1 && <Button label={`${hit.line.word} 다른 뜻 ${hit.choices.length - 1}`} variant="ghost" size="sm" onClick={() => setWide(true)}>{`다른 뜻 ${hit.choices.length - 1}`}</Button>}
+    </li>
+  );
+}
+
+function Lost({ line, onWrite }: { line: WordLine; onWrite: (line: WordLine) => void }) {
+  return <li className="words-row words-lost"><Word line={line} /><Button label={`${line.word} 뜻 적기`} variant="secondary" size="sm" onClick={() => onWrite(line)}>뜻 적기</Button></li>;
+}
+
+function Have({ hit, rows, onOpen }: { hit: WordHit; rows: Map<string, Row>; onOpen: (id: string) => void }) {
+  const { snapshot, now } = useAppState();
+  const mine = hit.choices.find((c) => c.from === 'mine' && c.card);
+  if (mine?.from !== 'mine') return null;
+  const { item } = mine;
+  const row = rows.get(item.id);
+  return (
+    <li className="nb-row">
+      <button type="button" onClick={() => onOpen(item.id)}>
+        <Word line={hit.line} found={formsOf(hit).found} read={item.read} />
+        <i className="dots" aria-hidden="true" />
+        <span className="nb-when" data-status="none">{row && whenOf(row, todayIn(snapshot, now))}</span>
+        <span className="nb-ko" data-learn>{item.ko}</span>
+      </button>
+    </li>
+  );
+}
+
+// ── 넣은 후 ──
+
+function AddedScreen({ ready, bare, left, waiting, go, onClose }: Added & { left: number; waiting: WordLine[]; go: Go; onClose: () => void }) {
+  return (
+    <Frame step="words:added" className="frame-added" top={<TopBar leave={{ label: '표현장으로', icon: 'back', onPress: onClose }}><p className="step-title">단어 넣기</p></TopBar>} foot={<Button label="닫기" size="lg" variant="primary" width="100%" onClick={onClose} />}>
+      <Title>{ready + bare ? `${ready + bare}개 넣음` : '모아 둠'}</Title>
+      {ready + bare > 0 && <p className="note">{[ready > 0 && `${ready}개 내일부터 차례로 복습`, bare > 0 && `${bare}개 문장 기다림`].filter(Boolean).join(' · ')}</p>}
+      <div className="added-more">
+        {left > 0 && <Leader label="뜻을 못 정한 단어" value={num(left)} onPress={() => go({ step: 'found' })} />}
+        <Waiting lines={waiting} onOpen={() => go({ step: 'unknown' })} />
+      </div>
+    </Frame>
+  );
+}
+
+// ── 바깥 AI에 묻기 ──
+
+function Unknown({ lines, go, onClose }: { lines: WordLine[]; go: Go; onClose: () => void }) {
+  const app = useApp();
+  const [isCopied, setCopied] = useState(false);
+  const [writing, setWriting] = useState<WordLine | null>(null);
+  const [item, setItem] = useState<string | null>(null);
+  const text = useMemo(() => askFor(lines), [lines]);
+  const unknown = lines.filter((l) => !l.itemId);
+  const bare = lines.filter((l) => l.itemId);
+  const copy = () => { void navigator.clipboard.writeText(text).then(() => { setCopied(true); leaveForAnswer(true); go({ step: 'unknown' }); }, () => {}); };
+  const drop = (line: WordLine) => { setCopied(false); app.outside((s) => askLater(s, [line], false)); };
+  return (
+    <>
+      <Frame
+        step="words:unknown" className="frame-ask" top={<TopBar leave={{ label: '뒤로', icon: 'back', onPress: onClose }}><Title className="step-title">AI에 묻기</Title></TopBar>}
+        foot={lines.length > 0 && (
+          <div className="foot-stack">
+            <Button label={isCopied ? '복사됨' : '복사'} size="lg" variant={isCopied ? 'secondary' : 'primary'} width="100%" onClick={copy} />
+            <Button label="답 붙여 넣기" size="lg" variant={isCopied ? 'primary' : 'ghost'} width="100%" onClick={() => go({ step: 'answer' })} />
+          </div>
+        )}
+      >
+        {!lines.length ? <div className="empty"><h2>물을 단어 없음</h2></div> : (
+          <>
+            <section className="words-part">
+              <header><h2 className="label">보낼 글</h2></header>
+              <pre className="ask-text" data-learn>{text}</pre>
+            </section>
+            {unknown.length > 0 && <Part title="모르는 단어" n={unknown.length}>{unknown.map((l) => (
+              <li key={l.word} className="words-row words-lost"><Word line={l} /><span className="words-acts"><Button label={`${l.word} 뜻 적기`} variant="secondary" size="sm" onClick={() => setWriting(l)}>뜻 적기</Button><Button label={`${l.word} 빼기`} variant="ghost" size="sm" onClick={() => drop(l)}>빼기</Button></span></li>
+            ))}</Part>}
+            {bare.length > 0 && <Part title="문장 없는 단어" n={bare.length}>{bare.map((l) => (
+              <li key={l.itemId} className="nb-row"><button type="button" onClick={() => setItem(l.itemId!)}><Word line={l} /><span className="nb-ko" data-learn>{l.ko}</span></button></li>
+            ))}</Part>}
+          </>
+        )}
+      </Frame>
+      <WordSheet line={writing} onClose={() => setWriting(null)} />
+      <ItemSheet itemId={item} onClose={() => setItem(null)} />
+    </>
+  );
+}
+
+// ── 받은 답 ──
+
+const DROPPED: Record<Answer['dropped'][number], string> = { 'read: 음절 수': '읽기 제외 · 글자 수와 다름', 'read: 성조 없음': '읽기 제외 · 성조 없음', 'ex: 그 말 없음': '예문 제외 · 단어 없음', 'ex: 간체': '예문 제외 · 간체' };
+
+function Answers({ draft, asked, go, onPut }: { draft: WordDraft; asked: WordLine[]; go: Go; onPut: Put }) {
+  const text = useDeferredValue(draft.answer);
+  const { answers, missing, extra } = useMemo(() => readAnswer(text, asked), [text, asked]);
+  const off = new Set(draft.off);
+  /** 한 단어의 두 뜻이 함께 있을 수 있다 */
+  const nameOf = ({ itemId, word }: { itemId?: string; word: string }) => itemId ?? word;
+  const on = answers.filter((a) => !off.has(nameOf(a)));
+  const flip = (name: string, isOn: boolean) => go({ off: isOn ? draft.off.filter((x) => x !== name) : [...draft.off, name] });
+  const take = () => {
+    leaveForAnswer(false);
+    onPut((s, c) => takeAnswers(s, on, c), { step: 'write', answer: '', off: [] });
+  };
+  return (
+    <Frame
+      step="words:answer" className="frame-add" top={<TopBar leave={{ label: '보낼 글로', icon: 'back', onPress: () => go({ step: 'unknown' }) }}><Title className="step-title">받은 답</Title></TopBar>}
+      foot={<Button label={on.length ? `${on.length}개 넣기` : '넣기'} size="lg" variant="primary" width="100%" isDisabled={!on.length || text !== draft.answer} onClick={take} />}
+    >
+      <div className="add-text">
+        <TextArea label="답" placeholder="AI의 답 붙여 넣기" value={draft.answer} onChange={(value) => go({ answer: value })} rows={answers.length ? 3 : 8} width="100%" hasSpellCheck={false} data-learn />
+        {text.trim() !== '' && !answers.length && <p className="note" role="status" data-trouble>넣을 수 있는 답 없음</p>}
+      </div>
+      {answers.length > 0 && (
+        <Part title="넣을 것" n={on.length}>
+          {answers.map((a) => (
+            <li key={nameOf(a)} className="words-row got" data-off={off.has(nameOf(a)) || undefined}>
+              <div className="words-head"><Word line={a} read={a.read} /><Switch label={`${a.word} 넣기`} isLabelHidden value={!off.has(nameOf(a))} onChange={(isOn) => flip(nameOf(a), isOn)} /></div>
+              <p className="got-ko" data-learn>{a.ko}</p>
+              {a.ex && <p className="use-text" lang={langTag(a.lang)} data-learn>{a.ex.text}</p>}
+              {a.ex && <p className="use-ko"><span data-learn>{a.ex.ko}</span><AiMark /></p>}
+              {a.dropped.map((d) => <p key={d} className="note" data-trouble>{DROPPED[d]}</p>)}
+            </li>
+          ))}
+        </Part>
+      )}
+      {answers.length > 0 && missing.length > 0 && <Part title="답 없음" n={missing.length}>{missing.map((l) => <li key={nameOf(l)} className="words-row words-lost"><Word line={l} />{l.ko && <span className="nb-ko" data-learn>{l.ko}</span>}</li>)}</Part>}
+      {extra.length > 0 && <Part title="못 넣는 줄" n={extra.length}>{extra.map(({ raw, why }, i) => <li key={i} className="words-row got"><p className="got-raw" data-learn>{raw}</p><p className="note" data-trouble>{why}</p></li>)}</Part>}
+    </Frame>
+  );
+}

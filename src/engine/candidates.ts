@@ -56,7 +56,9 @@ export function reviewQueue(cards: Card[], items: Record<string, Item>, today: n
   const due = cards
     .filter((c) => isDue(c, today) && items[c.itemId])
     .sort((a, b) => retrievability(a, today) - retrievability(b, today) || byKey(a, b));
-  const fresh = cards
+  // 말하기로 넘어가는 자료실의 단어(0.7.0)는 맨 뒤에 선다: 덱의 새 단어 몫을 쓰지 않고 다른 후보를 앞지르지 않는다. 그날 시간이 남을 때만 카드가 된다
+  const speak = (c: Card) => c.dir === 'produce' && c.pinned === true && items[c.itemId]?.by === 'library';
+  const all = cards
     // 후보는 다음 학습일부터 대상이다
     .filter((c) => c.status === 'candidate' && items[c.itemId] && Math.min(...c.evidenceAt) < today && !deck?.wait?.(c))
     .sort(
@@ -68,12 +70,14 @@ export function reviewQueue(cards: Card[], items: Record<string, Item>, today: n
         Math.min(...a.evidenceAt) - Math.min(...b.evidenceAt) ||
         byKey(a, b),
     );
+  const fresh = all.filter((c) => !speak(c));
+  const last = all.filter(speak);
   // 읽다가 찾아본 것(5.18)은 그들끼리만 순서를 다시 정한다: 내 자료의 말과 흔한 말이 드문 말보다 먼저.
   // 대화에서 온 후보와의 순서(먼저 찾아본 것이 먼저)는 그대로여서 한 언어가 다른 언어를 밀어내지 않는다
   const slots = fresh.flatMap((c, i) => (c.dir === 'read' ? [i] : []));
   const reads = slots.map((i) => fresh[i]!).sort((a, b) => (a.priority ?? 3) - (b.priority ?? 3) || Number(deck?.focus?.has(b.itemId) ?? false) - Number(deck?.focus?.has(a.itemId) ?? false) || readRank(items, a) - readRank(items, b) || Math.min(...a.evidenceAt) - Math.min(...b.evidenceAt) || byKey(a, b));
   slots.forEach((i, k) => (fresh[i] = reads[k]!));
-  if (!deck) return [...due, ...fresh];
+  if (!deck) return [...due, ...fresh, ...last];
   // 낱말 덱이 켜진 날(5.17): 써 보기에서 막힌 것, 낱말 덱의 오늘 몫, 나머지. 몫을 넘는 덱의 후보는 오늘 내지 않는다
   // own: 켜진 덱과 같은 언어의 자료실 낱말. ahead: 그 밖에 사람이 직접 넣은 것(앞 덱이나 다른 언어에서 모른다고 한 낱말, 복습에 넣기).
   // 직접 넣은 것은 덱의 몫에 묶이지 않고 먼저 나온다. 덱을 바꾸거나 꺼도 남지 않게 하기 위함이다
@@ -81,5 +85,5 @@ export function reviewQueue(cards: Card[], items: Record<string, Item>, today: n
   const first = others.filter((c) => c.priority === 1 || deck.ahead(c));
   const own = fresh.filter((c) => deck.own(c)).slice(0, deck.quota);
   const rest = others.filter((c) => c.priority !== 1 && !deck.ahead(c));
-  return [...due, ...first, ...own, ...rest];
+  return [...due, ...first, ...own, ...rest, ...last];
 }

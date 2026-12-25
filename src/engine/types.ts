@@ -245,6 +245,8 @@ export type Settings = {
   ai?: { provider?: string; model?: string; key?: string };
   /** 자료 바로 받기(0.5.0)에서 받은 것과 마지막 목록. 형은 feedTypes.ts */
   feed?: FeedState;
+  /** 모르는 말의 목록(0.7.0): 손으로 넣었지만 어디에서도 뜻을 찾지 못해 바깥 AI에 물을 말. 항목도 카드도 아니다. off: 글에서 표시만 한 단어를 물을 목록에서 뺀 것(글의 표시는 남는다) */
+  asked?: { lang: Lang; word: string; off?: true }[];
   /** 쓰지 않는다: 열쇠는 설정이 아니라 제 줄에 있다. 이 칸이 든 옛 모양이 와도 읽는 쪽이 뗀다 */
   secrets?: Secrets;
 };
@@ -260,7 +262,9 @@ export type LogEntry = {
   dir: Dir;
   kind: Item['kind'];
   /** undo: 잘못 선택한 뜻의 판정을 그날 되돌림(0.5.0). 그 줄은 undoes가 가리키는 줄을 없던 것으로 한다. 0.4.0까지의 앱은 이 줄을 건너뛰고 되돌린 판정을 곡선과 '최근에 틀린 것'에 그대로 보인다(카드는 맞다) */
-  src: 'review' | 'lookup' | 'tryout' | 'other' | 'practice' | 'undo';
+  src: 'review' | 'lookup' | 'tryout' | 'other' | 'practice' | 'undo' | 'drill';
+  /** 채점하는 연습의 기록(0.8.0). 이 줄에는 grade가 없다 */
+  drill?: DrillLog;
   /** 이 줄이 되돌린 기록의 id */
   undoes?: string;
   /** 연습 판정 때 기한이 된 카드였는지 */
@@ -296,5 +300,7 @@ export type * from './libraryTypes.ts';
 export type * from './readingTypes.ts';
 export type * from './feedTypes.ts';
 export type * from './fixTypes.ts';
+export type * from './studyTypes.ts';
 import type { FeedState, Secrets } from './feedTypes.ts';
 import type { Fix, LineFix } from './fixTypes.ts';
+import type { DrillLog } from './studyTypes.ts';

@@ -37,9 +37,11 @@ test('검색: 성조 없는 병음, 뜻, 결과의 수', LIMIT, async () => {
   await page.getByRole('button', { name: '연습 2' }).waitFor();
   await box.fill('버블티');
   await page.waitForFunction(() => document.querySelectorAll('.nb-row').length === 1);
-  await box.fill('zzz');
+  // 어디에도 없는 단어: 그 자리에서 넣는 길을 준다
+  await box.fill('qvostik');
   await page.getByRole('heading', { name: '해당 표현 없음' }).waitFor();
-  await press(page, '전체 보기');
+  assert.deepEqual(await page.locator('.empty button').allInnerTexts(), ['뜻 적기', '나중에 AI에 묻기']);
+  await press(page, '검색 지우기');
   assert.equal(await box.inputValue(), '');
   await allRows(page);
 });
@@ -70,7 +72,7 @@ test('필터 둘을 켜고, 이름표로 하나씩 지우고, 빈 결과에서 �
   await sheet(page).getByRole('button', { name: '지우기', exact: true }).tap();
   await sheet(page).getByRole('button', { name: '메모' }).tap();
   await closeSheet(page);
-  await page.getByRole('searchbox', { name: '검색' }).fill('zzz');
+  await page.getByRole('searchbox', { name: '검색' }).fill('qvostik');
   await press(page, '필터 지우기');
   await allRows(page);
 });

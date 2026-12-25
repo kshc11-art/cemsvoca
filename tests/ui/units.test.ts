@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { builtinPacks } from '../../src/content/index.ts';
-import { adopt, checkOf, dayOfYmd, deckStatus, fixEntry, fixRows, homeSummary, type Item, type LibEntry, type Pack, type Variant, lineSentence, makeDeck, markItem, practiceStep, type PracticeState, removeDeck, setDeck, stepOf, wordsDeck, type Clock, type LibFile, type LogEntry, type Snapshot, type Upload } from '../../src/engine/index.ts';
+import { parseWords, planText, adopt, checkOf, dayOfYmd, deckStatus, fixEntry, fixRows, homeSummary, type Item, type LibEntry, type Pack, type Variant, lineSentence, makeDeck, markItem, practiceStep, type PracticeState, removeDeck, setDeck, stepOf, wordsDeck, type Clock, type LibFile, type LogEntry, type Snapshot, type Upload } from '../../src/engine/index.ts';
 import { createApp, isUnderway, todayIn, type View } from '../../src/ui/app.ts';
 import { applyChanges, NO_CHANGES } from '../../src/ui/changes.ts';
 import { groupsOf as attrGroups, partsOf, registerParts } from '../../src/ui/attrs.ts';
@@ -16,6 +16,8 @@ import type { FeedFile, FeedState } from '../../src/engine/feedTypes.ts';
 import { StoreError, type Received } from '../../src/store/index.ts';
 import { checkStep, checkText, iosVersion, type SoundAsk, type SoundTry } from '../../src/ui/sound.ts';
 import { fixChanges, hasFix, placesOf, sentenceAt, withItemRead, withPiece, type Draft } from '../../src/ui/fix.ts';
+import { addedIn, backForAnswer, clearChoice, countPicks, formsOf, groupOf, groupsIn, keepWordDraft, leaveForAnswer, picksOf, takeEntry, textOf, togglePick, wordDraft } from '../../src/ui/words.ts';
+import type { Card, WordChoice, WordHit } from '../../src/engine/index.ts';
 import { plainOf, retyped, syllables, withTone, type Tone } from '../../src/lang/pinyin.ts';
 import { createReceiver, keyProblem, NOT_RECEIVED, type ReceiveState, rowsOf, tokenUrl } from '../../src/ui/receive.ts';
 import { ace, runDay, save, world, type World } from '../engine/helpers.ts';
@@ -355,7 +357,7 @@ function clockAt(iso: string): { go: (iso: string) => void; back: () => void } {
 }
 
 test('볼 것이 없어진 화면은 비지 않고 홈으로 간다: 하루 없는 하루 화면, 연습 없는 연습 화면', async () => {
-  const views: Record<View, true> = { home: true, day: true, notebook: true, practice: true, settings: true, texts: true, key: true };
+  const views: Record<View, true> = { home: true, day: true, notebook: true, words: true, practice: true, settings: true, texts: true, key: true };
   const { app, store, midway } = openMidway();
   await app.load();
   app.saveSettings({ courses: ['zh-TW.dialogue'], minutes: 20, levels: {} });
@@ -894,3 +896,100 @@ test('뜻, 번역, 글, 대만에서 쓰지 않는 말을 한 번에. 그 말이
   assert.deepEqual([hasFix(s, off), fixChanges(s, off, fixClock), hasFix(next, off), hasFix(next, { items: { 'zh:危險:uw1': { tw: true } } })], [false, NO_CHANGES, true, false]);
   assert.equal(fixChanges(s, { ref, text: ' We will not give up now. ', ko: '우리는 포기하지 않는다.', items: { 'en:give up:up1': { ko: '포기하다' } } }, fixClock), NO_CHANGES);
 });
+
+// ── 단어 넣기: 무엇이 저절로 선택되고, 무엇을 물어야 하는지 ──────────────
+
+const hitOf = (word: string, choices: WordChoice[], ko?: string): WordHit => ({ line: { lang: /\p{Script=Han}/u.test(word) ? 'zh-TW' : 'en', word, ...(ko && { ko }) }, choices, places: [] });
+const inLib = (id: string, ko: string, usable = true): WordChoice => ({ from: 'library', entry: { id, ko, lemma: id } as LibEntry, usable });
+const inDict = (ko: string, lemma = 'x'): WordChoice => ({ from: 'dict', newId: `en:x:${ko}`, lemma, ko });
+const inMine = (card: boolean, ko = '내 뜻'): WordChoice => ({ from: 'mine', item: { id: 'en:mine:uw1', lemma: 'mine', ko } as Item, card });
+
+test('물을 것이 없는 줄은 저절로 선택된다: 쓸 예문이 있는 뜻 하나, 사전의 뜻 하나, 적어 온 뜻', () => {
+  const of = (...choices: WordChoice[]) => { const h = hitOf('x', choices); return [groupOf(h), clearChoice(h)]; };
+  assert.deepEqual(of(inLib('a', '사다리')), ['ready', 0]);
+  assert.deepEqual(of(inLib('a', '항구', false), inLib('b', '마음에 품다'), inDict('항만')), ['ready', 1], '쓸 예문이 있는 것이 하나뿐');
+  assert.deepEqual(of(inLib('a', '할 줄 알다'), inLib('b', '회의')), ['choose', null]);
+  assert.deepEqual(of(inLib('a', '뜻', false)), ['ready', 0], '예문이 없어도 하나뿐이면 그것이다');
+  assert.deepEqual(of(inDict('독감')), ['ready', 0]);
+  assert.deepEqual(of(inDict('보조'), inDict('속도')), ['choose', null]);
+  assert.deepEqual(of(inMine(true), inDict('다른 뜻')), ['have', null]);
+  assert.deepEqual(of(inMine(false), inLib('a', '사다리')), ['ready', 0], '만났지만 복습에 없는 내 것');
+  assert.deepEqual(of(), ['unknown', null]);
+  // 적어 온 뜻: 낱말 파일에 같은 뜻이 있으면 예문이 있는 그 행, 없으면 적어 온 것
+  const typed: WordChoice = { from: 'typed', ko: '위험하다, 위태롭다' };
+  assert.deepEqual([clearChoice(hitOf('危險', [typed, inLib('a', '위험하다')], typed.ko)), clearChoice(hitOf('危險', [typed, inLib('a', '위험성')], typed.ko)), clearChoice(hitOf('危險', [typed], typed.ko))], [1, 0, 0]);
+  assert.equal(groupOf(hitOf('x', [typed, inMine(true)], typed.ko)), 'have', '이미 복습에 있는 말은 뜻을 적어 왔어도 있음이다');
+});
+
+test('할 일의 차례로 묶는다. 한 단어의 뜻을 둘 넣을 수 있고, 선택은 자료가 바뀌어도 그 뜻을 가리킨다', () => {
+  const hits = [hitOf('ladder', [inLib('ladder', '사다리')]), hitOf('pace', [inDict('보조'), inDict('속도'), inDict('행보')]), hitOf('mine', [inMine(true)]), hitOf('zzz', []), hitOf('會', [inLib('hui1', '할 줄 알다'), inLib('hui2', '회의')])];
+  const g = groupsIn(hits);
+  assert.deepEqual([g.choose, g.ready, g.have, g.unknown].map((l) => l.map((h) => h.line.word)), [['pace', '會'], ['ladder'], ['mine'], ['zzz']]);
+  assert.deepEqual(hits.map((h) => picksOf(h, {})), [[0], [], [], [], []], '처음에는 저절로 선택된 것만');
+  let picks = togglePick(hits[1]!, {}, 1);
+  picks = togglePick(hits[1]!, picks, 0);
+  assert.deepEqual(picksOf(hits[1]!, picks), [0, 1]);
+  picks = togglePick(hits[0]!, picks, 0);
+  assert.deepEqual([picksOf(hits[0]!, picks), countPicks(hits, picks)], [[], 2], '저절로 선택된 것도 끌 수 있다');
+  assert.deepEqual(picksOf(hitOf('pace', [inDict('행보'), inDict('속도'), inDict('보조')]), picks), [1, 2]);
+  assert.deepEqual(picksOf(hitOf('ladder', [inLib('other', '사다리꼴')]), { ladder: ['library:ladder'] }), [], '없어진 뜻은 다른 뜻으로 바뀌지 않는다');
+});
+
+test('뜻은 찾은 꼴마다 엔진이 준 차례로 묶인다. 다른 꼴로만 찾았으면 그 꼴을 단어 곁에 쓴다', () => {
+  const of = (word: string, ...choices: WordChoice[]) => { const f = formsOf(hitOf(word, choices)); return [f.found, f.groups.map((g) => [g.lemma, g.at])]; };
+  assert.deepEqual(of('ran', inDict('달리다', 'run'), inDict('뛰다', 'run'), inDict('란', 'ran')), [null, [['run', [0, 1]], [null, [2]]]]);
+  assert.deepEqual(of('paces', inDict('보조', 'pace'), inDict('속도', 'pace')), ['pace', [[null, [0, 1]]]]);
+  assert.deepEqual(of('Ladder', inLib('ladder', '사다리')), [null, [[null, [0]]]], '대문자만 다른 것은 같은 꼴이다');
+  assert.deepEqual(of('ran', { from: 'typed', ko: '뛰었다' }, inDict('달리다', 'run'), inDict('뛰다', 'run')), [null, [[null, [0]], ['run', [1, 2]]]]);
+  assert.deepEqual(of('會', inLib('會', '할 줄 알다'), inLib('會', '회의')), [null, [[null, [0, 1]]]]);
+  assert.deepEqual(of('zzz'), [null, []]);
+});
+
+test('넣은 것 가운데 문장이 있어 복습에 나올 것과 기다리는 것을 나누어 센다', () => {
+  const card = (itemId: string, srcRef?: string) => ({ itemId, dir: 'read', status: 'candidate', ...(srcRef && { srcRef }) }) as Card;
+  assert.deepEqual(addedIn([card('old')], [card('old'), card('a', 'v:a:1'), card('b'), card('c', 'v:c:1')]), { ready: 2, bare: 1 });
+});
+
+test('남은 줄은 적은 그대로 돌아온다. 한 줄에 여럿 적힌 것은 하나만 남아도 다른 것을 다시 부르지 않는다', () => {
+  const lines = parseWords('1. pace\n捷運, 公車、火車\nharbour: 항구');
+  assert.deepEqual(lines.map((l) => l.word), ['pace', '捷運', '公車', '火車', 'harbour']);
+  assert.equal(textOf([lines[0]!, lines[2]!, lines[4]!], lines), '1. pace\n公車\nharbour: 항구');
+});
+
+test('자료실의 행을 검색에서 넣기: 예문이 있으면 그 예문, 없으면 내 글의 줄, 그것도 없으면 문장을 기다린다', () => {
+  const c = { ms: Date.parse('2026-12-24T09:00:00+09:00'), tz: 540 };
+  const s: Snapshot = { ...fixWorld(), items: [], variants: [], cards: [], marks: [], flags: [] };
+  s.packs = planText('Nobody had mended the trellis behind the school since the storm. By spring the trellis was covered in leaves again and the children climbed it every day.', '', s, c).packs;
+  s.progress = [{ packId: s.packs[0]!.id, status: 'active', phaseDone: 0 } as unknown as Snapshot['progress'][number]];
+  const row = (lemma: string, ex: LibEntry['ex']) => ({ id: `en:${lemma}:uw1`, rev: 1, lang: 'en', kind: 'word', lemma, key: lemma, ko: '뜻', attrs: {}, ex, tags: [], upload: 'u', n: 0 }) as LibEntry;
+  const first = (e: LibEntry) => takeEntry(s, e, c).cards.map((k) => [k.status, k.srcRef]);
+  assert.deepEqual(first(row('kettle', [{ text: 'The kettle is on.' }])), [['candidate', 'v:en:kettle:uw1:1']]);
+  assert.deepEqual(first(row('trellis', [])), [['candidate', `${s.packs[0]!.id}/L1`]]);
+  assert.deepEqual(first(row('gravel', [])), [['candidate', undefined]]);
+});
+
+test('적던 글과 답은 앱이 닫혀도 남고, 다 넣으면 없어진다. 저장이 막힌 기기에서도 멈추지 않는다', () => {
+  const notes = new Map<string, string>();
+  const real = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const put = (value: unknown) => Object.defineProperty(globalThis, 'localStorage', { value, configurable: true, writable: true });
+  try {
+    put({ getItem: (k: string) => notes.get(k) ?? null, setItem: (k: string, v: string) => { notes.set(k, v); }, removeItem: (k: string) => { notes.delete(k); } });
+    assert.deepEqual(wordDraft(), { step: 'write', text: '', picks: {}, answer: '', off: [] });
+    keepWordDraft({ step: 'found', text: '危險\npace', picks: { pace: ['dict:속도'] }, answer: '', off: [] });
+    assert.deepEqual([wordDraft().step, wordDraft().text, wordDraft().picks], ['found', '危險\npace', { pace: ['dict:속도'] }]);
+    keepWordDraft(null);
+    assert.equal(notes.size, 0);
+    notes.set('cems.words', '{');
+    assert.equal(wordDraft().text, '');
+    // 바깥 AI에 다녀오는 한 시간
+    leaveForAnswer(true, 1000);
+    assert.deepEqual([backForAnswer(1000 + 3_500_000), backForAnswer(1000 + 3_700_000)], [true, false]);
+    leaveForAnswer(false);
+    assert.equal(backForAnswer(2000), false);
+    put(undefined);
+    keepWordDraft({ step: 'write', text: 'a', picks: {}, answer: '', off: [] });
+    leaveForAnswer(true);
+    assert.deepEqual([wordDraft().text, backForAnswer()], ['', false]);
+  } finally { if (real) Object.defineProperty(globalThis, 'localStorage', real); else delete (globalThis as { localStorage?: unknown }).localStorage; }
+});
+

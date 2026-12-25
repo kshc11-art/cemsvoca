@@ -9,12 +9,13 @@ import { build } from 'vite';
 import { gzipSync } from 'node:zlib';
 import { dump, fill, recorded } from '../store/device.ts';
 import { startGithub } from '../store/github.ts';
+import { sentenceId } from '../../src/engine/index.ts';
 import { DB_VERSION } from '../../src/store/db.ts';
 import { reopen, use, wake } from './lib/day.mjs';
 import { APP, ROOT, rowsIn, setTime, waitForOffline } from './lib/harness.mjs';
 import { finishDay, press, settled, step, where } from './lib/learner.mjs';
 import { toGithub } from './lib/library.mjs';
-import { closeSheet, notebook, openFix, saveFix, sheet } from './lib/notebook.mjs';
+import { closeSheet, notebook, sheet, topSheet } from './lib/notebook.mjs';
 
 const LIMIT = { timeout: 90_000 };
 const VERSION = '0.3.0';
@@ -48,8 +49,8 @@ beforeEach(() => {
 });
 
 /** 앞 버전의 기록이 든 전화기. 앱을 열기 전에 넣는다 */
-async function phoneWith(version) {
-  const phone = await kit.phone({ time: LEFT_AT });
+async function phoneWith(version, time = LEFT_AT) {
+  const phone = await kit.phone({ time });
   const page = await phone.open(`${kit.site.url}icon-180.png`);
   await page.evaluate(fill, recorded(version));
   await page.close();
@@ -62,64 +63,95 @@ async function phoneWith(version) {
 
 /**
  * 앞 버전의 기록을 지금 앱으로 이어 하며 새 기능을 쓴다. 이렇게 이어진 것이 다음 버전이 열어야 할 기록이라, 내보내기 직전에 한 번 적어 두고 다시 고치지 않는다.
- * RECORD=0.6.0 node --test --test-name-pattern=이어 tests/ui/upgrade.mjs
- * (0.5.0까지의 기록을 만든 방법은 7a7f020의 이 파일에 있다)
+ * RECORD=0.7.0 node --test --test-name-pattern=이어 tests/ui/upgrade.mjs
+ * (0.6.0의 기록을 만든 방법은 82405e4의 이 파일에, 0.5.0까지는 7a7f020의 이 파일에 있다)
  */
-test('0.5.0의 기록을 이어 하며 고치고 제외한다. 글이 들던 항목은 옮겨지고 기록은 그대로다', LIMIT, async () => {
+test('0.6.0의 기록을 이어 하며 단어를 넣고, 묻고, 문장을 더한다. 익은 단어는 말하기로 넘어가고 기록은 그대로다', LIMIT, async () => {
   kit.site.appDir = APP;
-  const before = recorded('0.5.0');
-  const phone = await phoneWith('0.5.0');
+  const before = recorded('0.6.0');
+  const phone = await phoneWith('0.6.0', '2026-12-27T09:30');
   let page = await phone.open();
   await home(page);
-  const texts = (list) => list.filter((p) => p.source.type === 'pasted');
-  assert.ok(texts(before.stores.packs.rows).some((p) => p.items.length), '앞 버전의 글은 항목의 사본을 들고 있다');
-  assert.ok(texts(await rowsIn(page, 'packs')).every((p) => p.items.length === 0));
-  // 하던 대화의 줄에서 읽기와 번역을 고친다
   await press(page, '이어 하기');
-  assert.equal(await where(page), 'lines');
-  let form = await openFix(page);
-  await form.locator('button.word').first().tap();
-  await form.locator('.tone[aria-checked="false"]').first().tap();
-  await form.getByLabel('번역').fill('고친 번역');
-  await saveFix(page);
   await finishDay(page);
   await press(page, '닫기');
-  // 다음 날: 한 문장은 제외하고, 다음 답에서 뜻을 고친다
-  await setTime(phone, '2026-12-27T09:00');
-  page = await reopen(phone, page);
-  await press(page, '오늘 시작');
-  const toAnswer = async () => { while ((await where(page)) !== 'review') await step(page); await settled(page); };
-  await toAnswer();
-  await press(page, '문장 제외');
-  await page.getByRole('alertdialog').getByRole('button', { name: '제외' }).tap();
-  await page.waitForFunction(() => !document.querySelector('dialog[open]'));
-  await toAnswer();
-  form = await openFix(page);
-  if (await form.locator('.fix-word').count()) await form.locator('.fix-word').first().tap();
-  await form.getByLabel('뜻').first().fill('고친 뜻');
-  await saveFix(page);
-  await press(page, '홈으로');
-  // 아직 만나지 않은 단어의 뜻과 예문
-  await notebook(page);
-  await page.getByRole('searchbox', { name: '검색' }).fill('meadow');
-  await page.locator('.nb-lib .nb-row > button', { hasText: 'meadow' }).tap();
-  form = await openFix(page, sheet(page));
-  await form.getByLabel('뜻').fill('초원');
-  await saveFix(page);
-  form = await openFix(page, sheet(page).locator('.uses'));
-  await form.getByLabel('문장', { exact: true }).fill('Three horses crossed the meadow at noon.');
-  await saveFix(page);
-  await closeSheet(page);
-  await press(page, '홈으로');
   await settled(page);
-  await press(page, '이어 하기');
-  await setTime(phone, '2026-12-27T09:30');
+  // 검색에서 하나씩, 두 언어
+  await notebook(page);
+  const search = page.getByRole('searchbox', { name: '검색' });
+  for (const [typed, word] of [['lantern', 'lantern'], ['yusan', '雨傘'], ['kettle', 'kettle']]) {
+    await search.fill(typed);
+    await page.locator('.nb-lib').getByRole('button', { name: `${word} 넣기`, exact: true }).tap();
+    await page.locator('.nb-lib').getByText('내일부터').waitFor();
+  }
+  // 목록으로: 물을 것이 없는 둘, 뜻을 둘 켠 하나, 모르는 하나
+  await press(page, '단어 넣기');
+  await settled(page);
+  await page.getByLabel('단어', { exact: true }).fill('蛋糕\nladder\npace\nqvostik');
+  await press(page, '찾기 4');
+  for (const name of ['보조', '행보']) await page.getByRole('group', { name: 'pace 뜻' }).getByRole('button', { name }).tap();
+  await press(page, '4개 넣기');
+  await page.getByRole('heading', { name: '4개 넣음' }).waitFor();
+  // 글에서 표시만 해 둔 단어(skerrils)는 목록에서 빼고, 모르는 단어의 답을 넣는다
+  await settled(page);
+  await page.getByRole('button', { name: /^모르는 단어/ }).tap();
+  await settled(page);
+  await press(page, 'skerrils 빼기');
+  await press(page, '답 붙여 넣기');
+  await settled(page);
+  await page.getByLabel('답', { exact: true }).fill('qvostik | | 작은 꼬리 | The kite has a long blue qvostik. | 연에 길고 파란 꼬리가 있다.');
+  await press(page, '1개 넣기');
+  await page.getByRole('heading', { name: '1개 넣음' }).waitFor();
+  await settled(page);
+  await press(page, '닫기');
+  await settled(page);
+  // 기다리는 두 뜻 가운데 하나에 문장을 더한다. 다른 하나는 계속 기다린다
+  await page.locator('.nb-row', { hasText: '보조' }).locator('button').first().tap();
+  await sheet(page).getByRole('button', { name: '문장 더하기' }).tap();
+  await topSheet(page).getByLabel('문장', { exact: true }).fill('She kept pace with the dog.');
+  await topSheet(page).getByRole('button', { name: '넣기' }).tap();
+  await sheet(page).getByText('더한 문장').waitFor();
+  await page.waitForFunction(() => document.querySelectorAll('dialog[open]').length === 1);
+  await closeSheet(page);
+  // 듣기로 익은 단어: 며칠의 복습을 건너뛰어 카드만 그 모습으로 둔다. 말하기 후보는 다음 날을 시작할 때 앱이 만든다
+  await page.waitForTimeout(100);
+  await page.close();
+  page = await phone.open(`${kit.site.url}icon-180.png`);
+  await page.evaluate((id) => new Promise((done, fail) => {
+    const request = indexedDB.open('cems');
+    request.onsuccess = () => {
+      const tx = request.result.transaction('cards', 'readwrite');
+      const cards = tx.objectStore('cards');
+      cards.openCursor().onsuccess = ({ target: { result: at } }) => {
+        if (!at) return;
+        if (at.value.itemId === id && at.value.dir === 'listen') { const day = at.value.evidenceAt[0]; at.update({ ...at.value, status: 'active', s: 20, d: 5, reps: 3, lastGrade: 3, lastDay: day, dueDay: day + 12 }); }
+        at.continue();
+      };
+      tx.oncomplete = () => { request.result.close(); done(); };
+      tx.onerror = () => fail(tx.error);
+    };
+  }), 'zh:雨傘:up1');
+  await page.close();
+  await setTime(phone, '2026-12-28T09:00');
+  page = await phone.open();
+  await home(page);
+  await press(page, '오늘 시작');
+  while ((await where(page)) !== 'review') await step(page);
+  await step(page);
+  await setTime(phone, '2026-12-28T09:30');
   await page.waitForTimeout(100);
   const made = await page.evaluate(dump);
-  const { marks, flags, log, cards } = Object.fromEntries(Object.entries(made.stores).map(([name, { rows: list }]) => [name, list]));
+  const { log, cards, variants, items, settings, progress } = Object.fromEntries(Object.entries(made.stores).map(([name, { rows: list }]) => [name, list]));
   assert.deepEqual(log.slice(0, before.stores.log.rows.length), before.stores.log.rows);
-  assert.ok(cards.length >= before.stores.cards.rows.length);
-  assert.deepEqual([marks.filter((m) => m.fix).length, flags.filter((f) => !f.resolved).length, flags.filter((f) => f.fix).length], [3, 1, 2], '줄의 읽기를 고치면 그 말의 표현도 따라간다');
+  assert.ok(log.length > before.stores.log.rows.length);
+  const cardOf = (id, dir) => cards.find((c) => c.itemId === id && c.dir === dir);
+  for (const [id, dir] of [['en:lantern:uw1', 'read'], ['en:kettle:uw1', 'read'], ['en:ladder:uw1', 'read'], ['zh:蛋糕:up1', 'listen'], ['en:pace:d1', 'read']]) assert.ok(cardOf(id, dir)?.srcRef, id);
+  assert.deepEqual([cardOf('en:pace:d4', 'read').status, cardOf('en:pace:d4', 'read').srcRef], ['candidate', undefined], '문장을 기다리는 뜻');
+  assert.equal(cardOf('zh:雨傘:up1', 'produce')?.srcRef, 'v:zh:雨傘:up1:1', '말하기로 넘어간 단어');
+  assert.deepEqual(variants.filter((v) => sentenceId(v.id).kind === 'own').map((v) => [v.text, v.origin]).sort(), [['She kept pace with the dog.', 'user'], ['The kite has a long blue qvostik.', 'ai']]);
+  assert.ok(items.some((it) => it.lemma === 'qvostik' && it.attrs.from));
+  assert.deepEqual(settings.find((x) => x.name === 'main').asked, [{ lang: 'en', word: 'skerrils', off: true }], '목록에서 뺀 단어');
+  assert.deepEqual(progress.flatMap((p) => p.unknown ?? []).map((u) => u.word), ['skerrils'], '글의 표시는 남는다');
   if (process.env.RECORD) await writeFile(path.join(ROOT, `tests/store/fixtures/db-${process.env.RECORD}.json.gz`), gzipSync(JSON.stringify(made), { level: 9 }));
 });
 

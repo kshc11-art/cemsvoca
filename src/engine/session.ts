@@ -9,6 +9,7 @@ import { readEvent } from './readday.ts';
 import { emptyChanges } from './plan.ts';
 import { checkEvent } from './deckday.ts';
 import { isLib } from './decks.ts';
+import { toneEvent } from './drills.ts';
 
 type Ev<T extends DayEvent['type']> = Extract<DayEvent, { type: T }>;
 
@@ -51,6 +52,7 @@ function advance(d: DayState): true {
 }
 
 function apply(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
+  if (e.type === 'tones') return toneEvent(d, e, c, stayMs);
   if (e.type === 'more') return more(d);
   if (d.phase === 'done') return false;
   if (e.type === 'stop') {

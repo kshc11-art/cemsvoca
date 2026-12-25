@@ -5,7 +5,8 @@ import test from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { builtinPacks } from '../../src/content/index.ts';
 import { githubFeed } from '../../src/device/feed.ts';
-import { adopt, applyToDay, checkOf, dispatch, fixItem, fixLine, makeDeck, markItem, readJoin, startDay, unfix } from '../../src/engine/index.ts';
+import { addSentence, adopt, applyToDay, checkOf, dispatch, fixItem, fixLine, makeDeck, markItem, promote, readJoin, removeSentence, sentenceId, startDay, unfix } from '../../src/engine/index.ts';
+import { buildIndex, hasSentence } from '../../src/engine/sentences.ts';
 import type { Changes, DayEvent, DayState, FixPatch, LibEntry, LinePatch, Pack, Snapshot } from '../../src/engine/index.ts';
 import { createFeed } from '../../src/store/feed.ts';
 import { changedSince, type Store } from '../../src/store/store.ts';
@@ -365,6 +366,101 @@ test('제외한 문장이 자료에서 빠지면 고친 것의 목록에서도 �
   await app.library.removeUpload('lib:en:시험 자료');
   assert.deepEqual((await app.fixes()).filter((r) => r.field === 'ko').map((r) => [r.now, r.gone]), [['사다리', true]]);
   assert.ok(!(await app.exportFixes()).text.includes(',ko,'));
+});
+
+// ── 사용자가 더한 문장(0.7.0) ───────────────────
+
+/** 사다리의 문장 둘: 사용자가 적은 것과 받은 답의 것 */
+const MINE = ['Hold the ladder for me.', 'My ladder has nine steps.'];
+async function withOwn(): Promise<{ idb: IDBFactory; app: Store }> {
+  const made = await device();
+  await change(made.app, (s) => addSentence(s, LADDER, { text: MINE[0]!, ko: '사다리 좀 잡아 줘.' }, at(DAY)));
+  await change(made.app, (s) => addSentence(s, LADDER, { text: MINE[1]! }, at(DAY), 'ai'));
+  return made;
+}
+const own = async (app: Store) => (await snap(app)).variants.filter((v) => sentenceId(v.id).kind === 'own');
+
+for (const [way, bring] of Object.entries(ways)) test(`더한 문장은 사용자의 것이다: 새 자료도, 예문이 없어진 자료도, 자료를 지워도 그대로다(${way})`, async () => {
+  const { idb, app } = await withOwn();
+  const before = await own(app);
+  assert.deepEqual(before.map((v) => [v.text, v.ko, v.origin]), [[MINE[0], '사다리 좀 잡아 줘.', 'user'], [MINE[1], '', 'ai']]);
+  // 카드의 처음 문장이 더한 문장이어도, 더한 문장을 제외했어도
+  await change(app, (s) => ({ ...NOTHING, cards: s.cards.filter((c) => c.itemId === LADDER).map((c) => ({ ...c, srcRef: before[0]!.id })) }));
+  await exclude(app, before[1]!.id);
+  const same = async (where: string) => {
+    const s = await snap(app);
+    assert.deepEqual(await own(app), before, where);
+    assert.deepEqual([s.cards.find((c) => c.itemId === LADDER)!.srcRef, s.flags.filter((f) => !f.resolved).map((f) => f.sentenceRef)], [before[0]!.id, [before[1]!.id]], where);
+  };
+  await bring(app, ...books([ladder(), entry('badoki')], [rubbish()]));
+  await same('같은 자료');
+  await bring(app, ...books([ladder({ ko: '접사다리', ex: ladder().ex.slice(1).reverse() })], [rubbish()]));
+  await same('새 자료');
+  // 자료에 같은 문장이 생겨도 두 문장이다
+  await bring(app, ...books([ladder({ ex: [{ text: MINE[0]!, ko: '자료의 번역' }] })], [rubbish()]));
+  await same('같은 문장');
+  await bring(app, ...books([ladder({ ex: [] })], [rubbish()]));
+  await same('예문이 없는 새 자료');
+  assert.deepEqual(await usable(app, LADDER), [MINE[0]], '더한 문장이 있으면 전의 예문을 남기지 않는다');
+  await bring(app, ...books([entry('badoki')], [rubbish()]));
+  await same('없어진 행');
+  for (const u of await app.library.uploads()) await app.library.removeUpload(u.id);
+  await same('지운 자료');
+  assert.deepEqual((await openApp(idb, { builtins: [] }).loadSnapshot()).snapshot.variants.filter((v) => sentenceId(v.id).kind === 'own'), before, '앱을 다시 열어도');
+});
+
+test('더한 문장의 ID는 0.5.1이 자료를 받을 때 지우는 것에 들지 않는다: 같은 자료와 바뀐 자료', async () => {
+  const { app } = await withOwn();
+  // 0.5.1의 규칙: 그 행의 예문(`v:<행>:…`)을 모두 지우고 자료의 예문을 쓴다. 되돌린 앱이나 옛 앱에 넣은 백업에서 돈다
+  const kept = (row: LibEntry) => async () => [...(await snap(app)).variants.filter((v) => v.item === LADDER && !v.id.startsWith(`v:${LADDER}:`)), ...promote(row, '').variants].map((v) => v.text);
+  const e = (await row(app, LADDER))!;
+  for (const now of [e, { ...e, ex: [e.ex[2]!] }]) assert.deepEqual((await kept(now)()).filter((text) => MINE.includes(text)), MINE);
+});
+
+for (const [name, out] of [
+  ['더한 문장을 제외', async (app: Store) => {
+    await change(app, (s) => addSentence(s, LADDER, { text: MINE[0]! }, at(DAY)));
+    await exclude(app, (await own(app))[0]!.id);
+  }],
+  ['지운 글에서 남긴 문장을 제외', async (app: Store) => {
+    await app.saveChanges({ ...NOTHING, variants: [{ id: `v:en.r.pasted-1/L2:${LADDER}`, item: LADDER, text: MINE[1]!, ko: '', r: [[3, 9]], origin: 'user' }] });
+    await exclude(app, `v:en.r.pasted-1/L2:${LADDER}`);
+  }],
+  ['지운 글의 그 줄을 제외', async (app: Store) => {
+    await app.saveChanges({ ...NOTHING, variants: [{ id: `v:en.r.pasted-1/L2:${LADDER}`, item: LADDER, text: MINE[1]!, ko: '', r: [[3, 9]], origin: 'user' }] });
+    await exclude(app, 'en.r.pasted-1/L2');
+  }],
+] as const) test(`${name}한 것은 쓸 문장이 아니다: 새 자료에 예문이 없으면 전의 예문을 남긴다`, {}, async () => {
+  const { app } = await device();
+  await change(app, (s) => ({ ...NOTHING, cards: s.cards.filter((c) => c.itemId === LADDER).map(({ srcRef: _s, ...c }) => c) }));
+  await out(app);
+  await ways.파일!(app, file([ladder({ ex: [] })]));
+  const s = await snap(app);
+  const index = buildIndex(s.packs, s.variants, new Set(), s.flags, s.items);
+  assert.ok(hasSentence(s.cards.find((c) => c.itemId === LADDER)!, index), JSON.stringify(s.variants.filter((v) => v.item === LADDER).map((v) => v.id)));
+});
+
+test('더한 문장의 고침과 제외는 고친 것의 목록과 표에 나가지 않는다. 고치면 문장이 바로 바뀌고, 지우면 없어진다. 백업에는 있다', async () => {
+  const { app } = await withOwn();
+  const [a, b] = (await own(app)).map((v) => v.id);
+  await fixingLine(app, a!, { ko: '사다리를 잡아 주세요.' });
+  await exclude(app, b!);
+  assert.deepEqual([await app.fixes(), (await app.exportFixes()).text.split('\n').length], [[], 1]);
+  assert.deepEqual((await own(app)).map((v) => v.ko), ['사다리를 잡아 주세요.', '']);
+  const next = openApp(newDevice(), { builtins: [] });
+  assert.ok((await next.restoreBackup((await app.exportBackup()).text)).ok);
+  assert.deepEqual(await own(next), await own(app));
+  await change(app, (s) => removeSentence(s, a!, at(DAY)));
+  assert.deepEqual((await own(app)).map((v) => v.id), [b]);
+});
+
+test('제외한 문장을 지운 뒤 새로 더한 문장은 제외된 채로 시작하지 않는다', async () => {
+  const { app } = await withOwn();
+  const [a] = await own(app);
+  await exclude(app, a!.id);
+  await change(app, (s) => removeSentence(s, a!.id, at(DAY)));
+  await change(app, (s) => addSentence(s, LADDER, { text: 'The ladder is red.' }, at(DAY)));
+  assert.ok((await usable(app, LADDER)).includes('The ladder is red.'));
 });
 
 // ── 쓰던 기록 ─────────────────────────────────

@@ -125,17 +125,18 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     const [items, variants, cards] = [tx.objectStore('items'), tx.objectStore('variants'), tx.objectStore('cards')];
     // 한 번에 읽는다. 만난 말마다 물으면 1,500개에 0.6초가 걸리고 그동안 답을 저장하지 못한다
     const met = new Map((await ask<Item[]>(items.getAll())).filter((it) => it.by === 'library').map((it) => [it.id, it]));
-    const sentences = grouped((await ask<Variant[]>(variants.getAll())).filter((v) => met.has(v.item)), (v) => v.item);
+    const mine = (await ask<Variant[]>(variants.getAll())).filter((v) => met.has(v.item));
+    const sentences = grouped(mine, (v) => v.item);
     // 대화의 항목으로 합쳐진 말의 카드도 이 행의 예문을 처음 문장으로 가리킨다
     const learning = grouped((await ask<Card[]>(cards.getAll())), (c) => exampleOf(c.srcRef) ?? c.itemId);
     await dropEmpty(tx);
-    const owns = await ownsIn(tx);
+    const owns = await ownsIn(tx, undefined, mine);
     const settle = (id: string, now: LibEntry | undefined) => {
       const [old, own, stored] = [met.get(id), owns.get(id) ?? { flags: [] }, sentences.get(id) ?? []];
       if (!old && !owns.has(id)) return;
       // of가 없는 옛 제외 표시: 자리로만 적혀 있다. 그 자리의 글은 바뀌기 전의 행에 있다
       const text = (ref: string) => before.get(id)?.ex[Number(ref.slice(ref.lastIndexOf(':') + 1)) - 1]?.text ?? stored.find((v) => v.id === ref)?.text;
-      const flags = own.flags.map((f) => { const of = f.of ?? text(f.sentenceRef); return of === undefined || of === f.of ? f : { ...f, of }; });
+      const flags = own.flags.map((f) => { const of = f.of ?? (exampleOf(f.sentenceRef) && text(f.sentenceRef)); return of === undefined || of === f.of ? f : { ...f, of }; });
       const next = refix(id, now, { ...own, flags }, stored, learning.get(id) ?? []);
       putOwn(tx, next);
       if (!old || !next.entry) return;
@@ -212,15 +213,18 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
 
     lookup: (lang, keys) => run('readonly', FIXED, async (tx) => {
       const store = tx.objectStore('library');
-      // 글 한 편에서 나올 수 있는 표현의 열쇠는 5천 개쯤이다. 그때는 여러 단어 표현을 한 번에 읽어 고른다(표현은 2천 행 남짓)
-      if (keys.length > MANY_KEYS) {
-        const want = new Set(keys);
-        const rows = await ask<LibEntry[]>(store.index('tags').getAll(IDBKeyRange.only('kind:expr')));
-        return withFixes(tx, rows.filter((row) => row.lang === lang && want.has(row.key)).sort((a, b) => a.n - b.n));
-      }
       const index = store.index('lang+key');
-      const found = await Promise.all([...new Set(keys)].map((key) => ask<LibEntry[]>(index.getAll(IDBKeyRange.only([lang, key])))));
-      return withFixes(tx, found.flatMap((rows) => rows.sort((a, b) => (a.sense ?? 1) - (b.sense ?? 1) || a.n - b.n)));
+      // 글 한 편에서 나올 수 있는 표현의 열쇠는 5천 개쯤이다. 그때는 여러 단어 표현을 한 번에 읽어 고른다(표현은 2천 행 남짓)
+      const phrases = new Set(keys.filter((key) => key.includes(' ')));
+      const isMany = phrases.size > MANY_KEYS;
+      const [exprs, found] = await Promise.all([
+        isMany ? ask<LibEntry[]>(store.index('tags').getAll(IDBKeyRange.only('kind:expr'))) : [],
+        Promise.all([...new Set(keys)].filter((key) => !isMany || !phrases.has(key)).map((key) => ask<LibEntry[]>(index.getAll(IDBKeyRange.only([lang, key]))))),
+      ]);
+      return withFixes(tx, [
+        ...exprs.filter((row) => row.lang === lang && phrases.has(row.key)).sort((a, b) => a.n - b.n),
+        ...found.flatMap((rows) => rows.sort((a, b) => (a.sense ?? 1) - (b.sense ?? 1) || a.n - b.n)),
+      ]);
     }),
 
     async search(lang, q, limit) {
@@ -245,13 +249,15 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     },
 
     members: (deck) => reading(async (tx, held, uploads) => {
-      if (!deck.query) return { ids: [], keys: [], noExample: 0 };
+      if (!deck.query) return { ids: [], keys: [], levels: [], noExample: 0 };
       const all = await matching(tx, held, deck.query);
       const usable = await having(tx, held, USABLE);
       const ids = all.filter((id) => usable.has(id));
       const light = await lightOf(tx, held, ids);
       ids.sort(sorter(deck, light, uploads));
-      return { ids, keys: ids.map((id) => light.get(id)!.key), noExample: all.length - ids.length };
+      const rows = ids.map((id) => light.get(id)!);
+      const name = levelOf(deck.query, rows);
+      return { ids, keys: rows.map((e) => e.key), levels: rows.map((e) => (e.attrs[name] ? `${name}:${e.attrs[name].split('|')[0]}` : '')), noExample: all.length - ids.length };
     }),
 
     entries,
@@ -297,6 +303,12 @@ function grouped<T>(list: T[], keyOf: (x: T) => string): Map<string, T[]> {
     else out.set(keyOf(x), [x]);
   }
   return out;
+}
+
+/** 덱의 낱말을 어느 급수로 세는가: 덱의 조건에 쓴 것, 없으면 그 언어의 첫 급수. 중국어는 TOCFL이 하나도 없는 덱이면 HSK */
+function levelOf(q: DeckQuery, rows: Light[]): string {
+  const names = q.lang === 'en' ? ['cefr'] : ['tocfl', 'hsk'];
+  return names.find((name) => q.attrs?.[name]?.length) ?? names.find((name) => rows.some((e) => e.attrs[name])) ?? names[0]!;
 }
 
 /** 찾기에 쓰는 모양 */

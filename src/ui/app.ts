@@ -2,24 +2,25 @@
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import type {
   Changes, CheckStep, Clock, DayEvent, DayState, Deck, DictStore, Filter, FixRow, LibEntry, LibFile, LogEntry, Lookup, Pack, PracticeEvent, PracticeState, ReadStep, ReviewScreen, Settings, Snapshot, Step,
-  UploadPlan,
+  UploadPlan, WordLine,
 } from '../engine/index.ts';
 import {
   addToReview, applyFound, applyToDay, applyToPractice, checkOf, dispatch, findInText, fixItem, fixLine, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, readOf,
-  readSplit, removeText, resumeItem, startDay, startPractice, stepOf, studyDay, unfix, unflag, wordDecks,
+  readSplit, removeText, resumeItem, startDay, startPractice, stepOf, studyDay, unfix, unflag, wordDecks, wordKeys,
 } from '../engine/index.ts';
 import { requestPersistence } from '../device/index.ts';
 import type { ImportResult, RestoreResult, StoreErrorCode } from '../store/index.ts';
 import type { Store } from '../store/store.ts';
-import { changedSince, StoreError } from '../store/index.ts';
+import { changedSince, StoreError, type store as wholeStore } from '../store/index.ts';
 import { allowReload } from '../pwa.ts';
 import { addLog, applyChanges, NO_CHANGES } from './changes.ts';
 import { createFeeder, type Feed } from './feed.ts';
 import { fixChanges, type Draft } from './fix.ts';
+import { backForAnswer } from './words.ts';
 import { backForKey, createReceiver, NOT_RECEIVED, type ReceiveState } from './receive.ts';
 import { sound } from './sound.ts';
 
-export type View = 'home' | 'day' | 'notebook' | 'practice' | 'settings' | 'texts' | 'key';
+export type View = 'home' | 'day' | 'notebook' | 'words' | 'practice' | 'settings' | 'texts' | 'key';
 
 /** 영어 글 읽기의 과정. 묶음이 없어도 켤 수 있는 과정은 이것뿐이다 */
 export const READING = 'en.reading';
@@ -193,6 +194,8 @@ export function createApp(store: Store) {
       });
       const c = clock();
       const errand = backForKey();
+      // 바깥 AI에 묻는 동안 앱이 닫혔다
+      if (!errand && backForAnswer()) show('words');
       void receiver.start().then(() => {
         // GitHub에서 열쇠를 만들거나 고치는 동안 앱이 닫혔다
         if (errand && state.view === 'home') show('key');
@@ -450,6 +453,10 @@ export function createApp(store: Store) {
       await store.library.removeUpload(id);
       await reread();
     },
+
+    // ── 단어 넣기 ──
+    /** 적은 단어들을 자료실과 사전에서 찾는다. noDict: 사전을 읽지 못했다 */
+    lookupWords: (lines: WordLine[]) => (store as typeof wholeStore).lookupWords(wordKeys(lines)),
 
     // ── 읽을 글 ──
     /** 글에서 누른 자리의 뜻. 자료실이나 사전을 읽지 못하면 찾은 것만 보인다 */

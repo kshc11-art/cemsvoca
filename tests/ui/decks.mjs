@@ -5,7 +5,7 @@ import { LIMIT, reopen, use } from './lib/day.mjs';
 import { rowsIn, setTime } from './lib/harness.mjs';
 import { finishDay, press, settled, step, where } from './lib/learner.mjs';
 import { begin, chinese, deckSheet, english, inSheet, newDeck } from './lib/library.mjs';
-import { closeSheet, sheet } from './lib/notebook.mjs';
+import { closeSheet, notebook, sheet, sheetGone } from './lib/notebook.mjs';
 
 const kit = use();
 const count = (page) => sheet(page).locator('.deck-count');
@@ -63,7 +63,7 @@ test('새 덱: 첫 제안, 조건과 수, 확인된 값만, 만든 후 홈의 �
   await sheet(page).getByLabel('이름').fill('여행 표현');
   await inSheet(page, '만들기').tap();
   await sheet(page).getByRole('switch', { name: '여행 표현' }).waitFor();
-  await sheet(page).getByText('0 / 10').waitFor();
+  await sheet(page).getByText('0 / 10').first().waitFor();
   await sheet(page).getByText('표현 · 파일순').waitFor();
   await closeSheet(page);
   await page.getByRole('button', { name: /여행 표현.*0 \/ 10/ }).waitFor();
@@ -165,4 +165,47 @@ test('AI가 쓴 예문, 확인이 필요한 뜻, 중립이 아닌 격식은 답 
   for (let i = 0; i < 9 && !(await page.locator('.due', { hasText: 'harbour' }).count()); i++) await step(page);
   await page.locator('.due', { hasText: 'harbour' }).getByText('뜻 확인 필요').waitFor();
   assert.equal(await page.locator('.answer .ai-mark').count(), 1);
+});
+
+test('급수의 줄: 덱의 단어가 급수마다 어디까지 왔는지 보이고, 누르면 그 덱의 그 급수만 표현장에 나온다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await begin(page, english(), chinese());
+  // 만난 단어: TOCFL의 급수가 있는 둘과 없는 하나, 영어 하나
+  await notebook(page);
+  for (const word of ['雨傘', '蛋糕', '亂', 'ladder']) {
+    await page.getByRole('searchbox').fill(word);
+    await press(page, `${word} 넣기`);
+  }
+  await press(page, '홈으로');
+  await settled(page);
+  await newDeck(page, { preset: '전체', lang: '중국어' });
+  const levels = sheet(page).locator('.levels li');
+  await levels.first().waitFor();
+  assert.equal(await sheet(page).locator('.levels h4').textContent(), 'TOCFL');
+  assert.deepEqual((await levels.allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim()), ['準備二 0 / 2', '入門 0 / 3', '基礎 0 / 1', '급수 없음 0 / 1']);
+  assert.equal(await levels.locator('button').count(), 2, '만난 단어가 없는 급수는 열 것이 없다');
+  await inSheet(page, '準備二, 전체 2, 대기 2').tap();
+  await sheetGone(page);
+  await settled(page);
+  const words = async () => (await page.locator('.nb-word [lang]').allTextContents()).sort();
+  assert.deepEqual(await words(), ['蛋糕', '雨傘'].sort());
+  assert.deepEqual(await page.locator('.nb-chips button').allInnerTexts(), ['중국어 전체', 'TOCFL 準備二']);
+  // 켠 조건은 하나씩 지울 수 있다. 덱만 남기면 덱의 단어 모두다
+  await press(page, 'TOCFL 準備二 지우기');
+  assert.deepEqual(await words(), ['亂', '蛋糕', '雨傘'].sort());
+  await press(page, '홈으로');
+  await settled(page);
+  await deckSheet(page);
+  await inSheet(page, '급수 없음, 전체 1, 대기 1').tap();
+  await sheetGone(page);
+  assert.deepEqual(await words(), ['亂']);
+  // 영어 덱은 CEFR로
+  await press(page, '홈으로');
+  await settled(page);
+  await newDeck(page, { preset: '자주 쓰는 단어', lang: '영어' });
+  await sheet(page).locator('.levels h4', { hasText: 'CEFR' }).waitFor();
+  await inSheet(page, 'A2, 전체 3, 대기 1').tap();
+  await sheetGone(page);
+  assert.deepEqual(await words(), ['ladder']);
 });

@@ -126,7 +126,8 @@ export function refix(id: string, e: LibEntry | undefined, own: Own, stored: Var
     if (at >= 0) moved.set(v.id, exRef(id, at));
     else lost.push(v);
   }
-  const off = (ref: string, list: Iterable<Flag>) => [...list].some((f) => f.sentenceRef === ref && !f.resolved);
+  // 지운 글에서 남긴 문장은 그 줄의 제외도 따른다(buildIndex와 같다)
+  const off = (ref: string, list: Iterable<Flag>) => { const k = sentenceId(ref); return [...list].some((f) => !f.resolved && (f.sentenceRef === ref || (k.kind === 'kept' && f.sentenceRef === k.line))); };
   const usable = next.some((v) => !off(v.id, final.values())) || stored.some((v) => !isMine(v.id) && !off(v.id, own.flags));
   const needed = new Set(cards.map((c) => c.srcRef));
   const taken = new Set([...stored.map((v) => v.id), ...ids, ...flags.map((f) => f.sentenceRef)]);
@@ -278,6 +279,8 @@ export function fixLine(s: Snapshot, sentenceRef: string, patch: LinePatch, c: C
     const read = put(old.fix?.read, joined(variant.read), patch.read ? joined(patch.read) : undefined, c.ms);
     if (next.read && read.value !== joined(next.read)) next = { ...next, read: parts(read.value) };
     const fix = bare<LineFix>({ text: text.fix, ko: ko.fix, read: read.fix });
+    // 사용자가 더한 문장에는 원본이 없다: 문장을 바로 바꾸고 고침은 적지 않는다
+    if (sentenceId(sentenceRef).kind === 'own') return next === variant ? ch : { ...ch, variants: [next] };
     if (next === variant && same(fix, old.fix)) return ch;
     if (next !== variant) ch.variants = [next];
     done(fix, sentenceId(sentenceRef).kind === 'example' ? old.fix?.text?.old ?? variant.text : undefined);

@@ -1,10 +1,11 @@
 // 표현 자세히: 뜻, 다음 기한과 기억 곡선, 쓰인 문장, 메모, 복습에 넣고 빼기.
 import { useEffect, useMemo, useState } from 'react';
+import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import type { Card, Dir, Item, LibEntry, LogEntry, Sentence, Snapshot, Status, Variant } from '../../engine/index.ts';
-import { addToReview, adopt, attrsOf, fixEntry, holdItem, idsOf, libKey, lineSentence, markItem, memoryOf, promote, resumeItem, returnDay, unflag } from '../../engine/index.ts';
+import { addToReview, attrsOf, fixEntry, holdItem, idsOf, libKey, lineSentence, markItem, memoryOf, promote, removeSentence, resumeItem, returnDay, sentenceId, unflag } from '../../engine/index.ts';
 import { todayIn, useApp, useAppState } from '../app.ts';
 import { partsOf } from '../attrs.ts';
 import { dateText, DIR, farText, itemLang, langName, langTag, posName, STATUS } from '../format.ts';
@@ -12,11 +13,14 @@ import { Icon } from '../icons.tsx';
 import { AiMark, AttrButtons, Cautions } from '../parts/Attrs.tsx';
 import { Curve, Intervals } from '../parts/Curve.tsx';
 import { Fact, Facts } from '../parts/Facts.tsx';
+import { Put } from '../parts/Put.tsx';
 import { Slow } from '../parts/Turns.tsx';
 import { Words } from '../parts/Words.tsx';
 import { sound, soundTrouble, useSound } from '../sound.ts';
+import { addedWhen, takeEntry } from '../words.ts';
 import { FixButton } from './FixSheet.tsx';
 import { Sheet } from './Sheet.tsx';
+import { SentenceButton } from './WordSheet.tsx';
 
 const NOTE_MAX = 200;
 
@@ -170,13 +174,14 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
       {others.length > 0 && (
         <section className="item-part">
           <h3>다른 뜻</h3>
-          <ul className="item-others" data-learn>{others.map((r) => <li key={r.id}>{r.read && r.read !== item.read && <span className="item-read">{r.read} </span>}{r.ko}</li>)}</ul>
+          <ul className="item-others" data-learn>{others.map((r) => <li key={r.id}><span>{r.read && r.read !== item.read && <span className="nb-read">{r.read} </span>}{r.ko}</span><Put name={`${r.lemma} ${r.ko}`} added={addedWhen(snapshot, r.id)} onPress={() => app.outside((s, c) => takeEntry(s, r, c))} /></li>)}</ul>
         </section>
       )}
-      {sentences.length > 0 && (
+      {(sentences.length > 0 || !entry) && (
         <section className="item-part">
           <h3>{entry ? '예문' : '쓰인 문장'}</h3>
-          <ul className="uses">{sentences.map((s) => <Use key={s.ref} sentence={s} from={packs.find((p) => s.ref.startsWith(`${p.id}/`))?.title ?? null} isExample={item.by === 'library'} isAi={variants.find((v) => v.id === s.ref)?.origin === 'ai'} entry={entry} />)}</ul>
+          <ul className="uses">{sentences.map((s) => <Use key={s.ref} sentence={s} from={packs.find((p) => s.ref.startsWith(`${p.id}/`))?.title ?? null} isExample={item.by === 'library'} isAi={variants.find((v) => v.id === s.ref)?.origin === 'ai'} isLast={sentences.length === 1} entry={entry} />)}</ul>
+          {!entry && item.kind !== 'pattern' && <SentenceButton item={item} lang={lang} />}
         </section>
       )}
       {excluded.length > 0 && (
@@ -204,9 +209,9 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
       )}
 
       <div className="item-acts">
-        {!cards.length && (sentences.length > 0 || item.by !== 'library') && <Button label="복습에 넣기" variant={entry ? 'primary' : 'secondary'} size="lg" width="100%" onClick={() => { app.outside((s, c) => (entry ? adopt(s, entry, c) : addToReview(s, [item.id], c))); setAdded(true); }} />}
-        {!cards.length && !all.length && item.by === 'library' && <p className="note">예문 없어 복습 제외</p>}
-        {isAdded && cards.some((c) => c.status === 'candidate') && <p className="note" role="status">내일부터 복습</p>}
+        {!cards.length && (sentences.length > 0 || item.by !== 'library' || entry) && <Button label="복습에 넣기" variant={entry ? 'primary' : 'secondary'} size="lg" width="100%" onClick={() => { app.outside((s, c) => (entry ? takeEntry(s, entry, c) : addToReview(s, [item.id], c))); setAdded(true); }} />}
+        {!cards.length && !all.length && item.by === 'library' && !entry && <p className="note">예문 없어 복습 제외</p>}
+        {isAdded && cards.some((c) => c.status === 'candidate' && c.srcRef !== undefined) && <p className="note" role="status">내일부터 복습</p>}
         {hasActive && <Button label="복습에서 빼기" variant="ghost" size="lg" width="100%" onClick={() => app.outside((s, c) => holdItem(s, item.id, c))} />}
       </div>
     </Sheet>
@@ -224,7 +229,10 @@ function headline(status: Status, day: number | undefined, today: number): strin
   return day === undefined || day <= today ? '오늘 다시 확인' : `${farText(day, today)} 다시 확인`;
 }
 
-function Use({ sentence, from, isExample, isAi, entry }: { sentence: Sentence; from: string | null; /** 자료실의 예문 */ isExample: boolean; isAi: boolean; entry?: LibEntry }) {
+function Use({ sentence, from, isExample, isAi, isLast, entry }: { sentence: Sentence; from: string | null; /** 자료실의 예문 */ isExample: boolean; isAi: boolean; isLast: boolean; entry?: LibEntry }) {
+  /** 사용자가 더했거나 받은 답에서 온 문장: 원본이 없어 지울 수 있다 */
+  const isOwn = sentenceId(sentence.ref).kind === 'own';
+  const where = from ? <span lang={langTag(sentence.lang)} data-learn>{from}</span> : isOwn ? (isAi ? '받은 답' : '더한 문장') : !isExample && '바꾼 문장';
   const key = `use:${sentence.ref}`;
   const now = useSound(key);
   const trouble = soundTrouble(now, langName(sentence.lang));
@@ -233,13 +241,28 @@ function Use({ sentence, from, isExample, isAi, entry }: { sentence: Sentence; f
       <div>
         {sentence.read ? <Words sentence={sentence} size="row" /> : <p className="use-text" lang={langTag(sentence.lang)} data-learn>{sentence.text}</p>}
         {(sentence.ko || isAi) && <p className="use-ko"><span data-learn>{sentence.ko}</span>{isAi && <AiMark />}</p>}
-        {(!isExample || trouble) && <p className="use-from">{from ? <span lang={langTag(sentence.lang)} data-learn>{from}</span> : !isExample && '바꾼 문장'}{trouble && ` · ${trouble}`}</p>}
+        {(where || trouble) && <p className="use-from">{where}{trouble && ` · ${trouble}`}</p>}
       </div>
       <div className="speak" data-down>
         <IconButton label={now.playing ? '멈춤' : '문장 듣기'} icon={<Icon name={now.playing ? 'stop' : 'sound'} />} variant="ghost" size="sm" onClick={() => sound.toggle(key, sentence.text, sentence.lang)} />
         <Slow onPlay={() => sound.slow(key, sentence.text, sentence.lang)} />
         <FixButton target={{ ref: sentence.ref, itemIds: [], entry }} />
+        {isOwn && <EraseButton sentence={sentence} isLast={isLast} />}
       </div>
     </li>
+  );
+}
+
+function EraseButton({ sentence, isLast }: { sentence: Sentence; isLast: boolean }) {
+  const app = useApp();
+  const [isAsking, setAsking] = useState(false);
+  return (
+    <>
+      <Button className="fix-open erase" label="지우기" variant="ghost" size="sm" onClick={() => setAsking(true)} />
+      <AlertDialog
+        isOpen={isAsking} onOpenChange={(open) => { setAsking(open); }} title="문장 지우기" description={isLast ? '남는 문장 없음 · 복습 대기' : '되돌리기 없음'} actionLabel="지우기" cancelLabel="취소"
+        onAction={() => { setAsking(false); sound.stop(); app.outside((s, c) => removeSentence(s, sentence.ref, c)); }}
+      />
+    </>
   );
 }
