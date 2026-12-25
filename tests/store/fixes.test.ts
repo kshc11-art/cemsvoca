@@ -5,7 +5,7 @@ import test from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { builtinPacks } from '../../src/content/index.ts';
 import { githubFeed } from '../../src/device/feed.ts';
-import { adopt, applyToDay, dispatch, fixItem, fixLine, markItem, readJoin, startDay, unfix } from '../../src/engine/index.ts';
+import { adopt, applyToDay, checkOf, dispatch, fixItem, fixLine, makeDeck, markItem, readJoin, startDay, unfix } from '../../src/engine/index.ts';
 import type { Changes, DayEvent, DayState, FixPatch, LibEntry, LinePatch, Pack, Snapshot } from '../../src/engine/index.ts';
 import { createFeed } from '../../src/store/feed.ts';
 import { changedSince, type Store } from '../../src/store/store.ts';
@@ -543,6 +543,33 @@ test('아직 만나지 않은 말의 예문을 고치면 고침만 적힌다: �
   assert.equal((await snap(app)).variants.find((v) => v.text === EX[1])!.ko, '고친 번역');
   await ways.파일!(app, file([ladder({ ex: [{ ...x2!, ko: '고친 번역' }, x3!, x1!] })]));
   assert.deepEqual([await app.fixes(), (await snap(app)).flags], [[], []]);
+});
+
+test('낱말 확인이 열려 있는 동안 원본이 고친 값을 따라오면 하루가 적어 둔 고침도 없어진다: 뒤에 북마크를 해도 옛 뜻으로 돌아가지 않는다', async () => {
+  const app = openApp(newDevice(), { builtins: [] });
+  await app.loadSnapshot();
+  await ways.파일!(app, file([ladder(), entry('badoki')]));
+  await change(app, (s) => makeDeck(s, { name: '영어', kind: 'words', on: true, query: { lang: 'en' } }, at(DAY)));
+  await change(app, () => ({ ...NOTHING, settings: { courses: [] } }));
+  await fixing(app, LADDER, { ko: '사다리' }, (await row(app, LADDER))!);
+  await app.saveChanges(fixLine(await snap(app), ref(LADDER, 1), { ko: '고친 번역' }, at(DAY), (await row(app, LADDER))!));
+  const old = await snap(app);
+  const deck = old.decks![0]!;
+  const feed = await app.library.entries([LADDER, 'en:badoki:uw1']);
+  let day = startDay({ ...old, feed: { [deck.id]: feed }, counts: { [deck.id]: { total: 2, unseen: 2 } } }, at(DAY));
+  const shown = () => { const e = checkOf(day)!.entry; return [e.id, e.ko, e.ex[0]!.ko]; };
+  assert.deepEqual(shown(), [LADDER, '사다리', '고친 번역']);
+  await ways.파일!(app, file([ladder({ ko: '사다리', ex: [{ ...ladder().ex[0]!, ko: '고친 번역' }] }), entry('badoki')]));
+  const now = await snap(app);
+  assert.deepEqual([now.marks, now.flags], [[], []]);
+  // 화면이 하는 차례: 달라진 것을 접은 다음, 남은 단어의 행을 자료실의 새 것으로
+  day = applyToDay(day, changedSince(old, now));
+  const rows = await app.library.entries([LADDER, 'en:badoki:uw1']);
+  day = { ...day, check: { ...day.check!, feed: rows } };
+  const mark = markItem(now, LADDER, { star: true }, at(DAY, 1));
+  await app.saveChanges(mark);
+  day = applyToDay(day, mark);
+  assert.deepEqual(shown(), [LADDER, '사다리', '고친 번역']);
 });
 
 // ── 무작위 ──────────────────────────────────────

@@ -95,7 +95,9 @@ function putRunning(tx: IDBTransaction, running: Partial<Running>, rev: number):
 
 /**
  * 저장소에서 바뀐 것을 앞에 읽은 것과 견줘 변경으로 만든다. 자료나 대화를 넣은 뒤 다시 읽었을 때, 화면이 들고 있던 하루와 연습에
- * applyToDay와 applyToPractice로 접는 데 쓴다: 접지 않으면 하루가 들고 있던 옛 사본이 다음 저장에 새 값(옮겨 간 처음 문장 등)을 덮는다
+ * applyToDay와 applyToPractice로 접는 데 쓴다: 접지 않으면 하루가 들고 있던 옛 사본이 다음 저장에 새 값(옮겨 간 처음 문장 등)을 덮는다.
+ * 없어진 표시와 제외(원본이 고친 값을 따라왔다)는 '남은 말이 없음'으로 준다: 하루가 적어 둔 고침(DayCheck.fixes)도 없어져야 한다.
+ * 하루가 든 단어의 행을 자료실에서 다시 읽는 일은 접은 뒤에 한다: 접을 때 없어진 고침은 전의 자료 값으로 돌아간다
  */
 export function changedSince(before: Snapshot, after: Snapshot): Changes {
   const diff = <T>(old: T[], now: T[], keyOf: (x: T) => string) => {
@@ -103,10 +105,12 @@ export function changedSince(before: Snapshot, after: Snapshot): Changes {
     return { put: now.filter((x) => had.get(keyOf(x)) !== JSON.stringify(x)), gone: old.filter((x) => !have.has(keyOf(x))) };
   };
   const [cards, items, variants, packs] = [diff(before.cards, after.cards, cardKey), diff(before.items, after.items, (x) => x.id), diff(before.variants, after.variants, (x) => x.id), diff(before.packs, after.packs, (x) => x.id)];
+  const [marks, flags] = [diff(before.marks, after.marks, (x) => x.itemId), diff(before.flags, after.flags, (x) => x.sentenceRef)];
   return {
     ...NOTHING, cards: cards.put, removedCards: cards.gone.map(({ itemId, dir }) => ({ itemId, dir })), items: items.put, removedItems: items.gone.map((x) => x.id),
     variants: variants.put, removedVariants: variants.gone.map((x) => x.id), packs: packs.put, removedPacks: packs.gone.map((x) => x.id),
-    marks: diff(before.marks, after.marks, (x) => x.itemId).put, flags: diff(before.flags, after.flags, (x) => x.sentenceRef).put,
+    marks: [...marks.put, ...marks.gone.map(({ itemId, at }) => ({ itemId, at }))],
+    flags: [...flags.put, ...flags.gone.map(({ sentenceRef, at, kind }) => ({ sentenceRef, at, kind, resolved: true }))],
   };
 }
 
