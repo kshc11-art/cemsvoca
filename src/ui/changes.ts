@@ -17,7 +17,7 @@ function put<T>(list: T[], rows: T[], key: (row: T) => string | number): T[] {
 
 export function applyChanges(s: Snapshot, ch: Changes): Snapshot {
   const byKey = new Map(s.cards.map((card) => [cardKey(card), card]));
-  const safe = { cards: ch.cards, removedCards: ch.removedCards, carried: ch.carried };
+  const safe = { cards: ch.cards, removedCards: ch.removedCards, carried: ch.carried, erased: ch.erased, removedItems: ch.removedItems };
   guardRemovals((key) => byKey.get(key), safe);
   const gone = new Set(safe.removedCards.map(cardKey));
   return {

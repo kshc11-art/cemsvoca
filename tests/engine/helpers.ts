@@ -54,6 +54,8 @@ export function save(w: World, ch: Changes): void {
   for (const k of ch.removedCards) {
     const old = cards.get(cardKey(k));
     if (old?.s === undefined) continue;
+    // 사용자가 이름으로 지운, 직접 만든 단어
+    if (ch.erased?.includes(k.itemId) && ch.removedItems?.includes(k.itemId) && s.items.find((it) => it.id === k.itemId)?.by === 'user') continue;
     const to = ch.carried?.find((x) => cardKey(x.from) === cardKey(k))?.to;
     const heir = to && (ch.cards.find((c) => cardKey(c) === cardKey(to)) ?? cards.get(cardKey(to)));
     if (!heir || heir.s === undefined || heir.reps < old.reps || ch.cards.some((c) => cardKey(c) === cardKey(k))) throw new Error(`복습한 카드를 잃는 변경: ${cardKey(k)}`);

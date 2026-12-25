@@ -60,7 +60,10 @@ export const fromText = (card: Pick<Card, 'pinned' | 'srcRef'>): boolean => card
  * carried에 적혀 있고, 옮겨 갈 카드가 이 변경에 기억과 함께 들어 있거나 이미 기억을 가진 채 저장되어 있으며, 그 복습 횟수가 지우는 카드보다 적지 않다.
  * 그렇지 않은 지움은 removedCards에서 빼고, 기억 있는 카드를 기억 없는 카드로 덮는 것은 cards에서 빼고(카드는 남는다) 그 열쇠를 돌려준다. 저장 층과 화면의 사본, 엔진이 모두 이것을 거친다
  */
-export function guardRemovals(stored: (key: string) => Card | undefined, ch: Pick<Changes, 'cards' | 'removedCards' | 'carried'>): string[] {
+/** 사용자가 직접 만든 항목의 id(뜻을 적어 넣은 단어, 받은 답으로 만든 단어): `<언어>:<열쇠>:m<시각>` */
+export const OWN_ID = /:m[0-9a-z]+$/;
+
+export function guardRemovals(stored: (key: string) => Card | undefined, ch: Pick<Changes, 'cards' | 'removedCards' | 'carried' | 'erased' | 'removedItems'>): string[] {
   const struck: string[] = [];
   const gone = new Set(ch.removedCards.map(cardKey));
   const coming = new Map(ch.cards.map((c) => [cardKey(c), c]));
@@ -68,6 +71,8 @@ export function guardRemovals(stored: (key: string) => Card | undefined, ch: Pic
     if (stored(cardKey(k))?.s === undefined && coming.get(cardKey(k))?.s === undefined) return true;
     // 같은 열쇠를 넣으면서 지우는 변경은 저장 순서에 따라 카드를 잃는다
     if (coming.has(cardKey(k))) return false;
+    // 사용자가 이름으로 지운, 직접 만든 단어(removeWord): 같은 변경이 그 항목도 지우고, id가 직접 만든 것의 모양(`:m…`)일 때만. 다른 길은 이 표시를 쓰지 않는다
+    if (ch.erased?.includes(k.itemId) && ch.removedItems?.includes(k.itemId) && OWN_ID.test(k.itemId)) return true;
     const to = ch.carried?.find((x) => cardKey(x.from) === cardKey(k))?.to;
     if (!to) return false;
     const target = coming.get(cardKey(to)) ?? (gone.has(cardKey(to)) ? undefined : stored(cardKey(to)));

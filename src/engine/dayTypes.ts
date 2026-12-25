@@ -164,8 +164,8 @@ export type Changes = {
   /** 거둔 뜻(0.4.0): 오늘 읽다가 올라온 자료실의 행을 거두면 그 항목과 예문을 지운다 */
   removedItems?: string[];
   removedVariants?: string[];
-  /** 지운 덱의 id. 그 덱에서 온 항목, 카드, 기록은 그대로다 */
-  removedDecks?: string[];
+  /** 지운 덱의 id(항목, 카드, 기록은 그대로다). erased: 사용자가 이름으로 지운, 직접 만든 단어(removeWord). 복습한 카드도 지워진다(guardRemovals) */
+  removedDecks?: string[]; erased?: string[];
 };
 
 export type PlannedScreen = {

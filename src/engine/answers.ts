@@ -168,6 +168,7 @@ export function readAnswer(text: string, asked: WordLine[], mainland?: MainlandR
     done.add(line);
     const dropped: Answer['dropped'] = [];
     const a: Answer = { word: line.word, lang: line.lang, ko: line.ko ?? ko, dropped, ...(line.itemId !== undefined ? { itemId: line.itemId } : {}) };
+    if (line.ko && ko && !sameMeaning(line.ko, ko)) { dropped.push('ko: 다른 뜻'); a.said = ko; }
     const read = numberTones(read0);
     if (isZh(line.lang) && read) {
       const syl = syllables(line.word, read);

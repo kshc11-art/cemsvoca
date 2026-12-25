@@ -320,7 +320,7 @@ function Unknown({ lines, hasAnswer, go, onClose }: { lines: WordLine[]; /** 붙
 
 // ── 받은 답 ──
 
-const DROPPED: Record<Answer['dropped'][number], string> = { 'read: 음절 수': '읽기 제외 · 글자 수와 다름', 'read: 성조 없음': '읽기 제외 · 성조 없음', 'ex: 그 말 없음': '예문 제외 · 단어 없음', 'ex: 간체': '예문 제외 · 간체' };
+const DROPPED: Record<Answer['dropped'][number], string> = { 'ko: 다른 뜻': '다른 뜻', 'read: 음절 수': '읽기 제외 · 글자 수와 다름', 'read: 성조 없음': '읽기 제외 · 성조 없음', 'ex: 그 말 없음': '예문 제외 · 단어 없음', 'ex: 간체': '예문 제외 · 간체' };
 
 function Answers({ draft, asked, isBusy, go, onPut }: { draft: WordDraft; asked: WordLine[]; isBusy: boolean; go: Go; onPut: Put }) {
   const text = useDeferredValue(draft.answer);

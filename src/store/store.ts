@@ -52,7 +52,7 @@ async function putChanges(tx: IDBTransaction, changes: Changes): Promise<void> {
   for (const k of changes.removedCards) stored.set(cardKey(k), await ask<Card | undefined>(tx.objectStore('cards').get([k.itemId, k.dir])));
   for (const k of changes.cards) if (k.s === undefined) stored.set(cardKey(k), await ask<Card | undefined>(tx.objectStore('cards').get([k.itemId, k.dir])));
   for (const k of changes.carried ?? []) if (!stored.has(cardKey(k.to))) stored.set(cardKey(k.to), await ask<Card | undefined>(tx.objectStore('cards').get([k.to.itemId, k.to.dir])));
-  const safe = { cards: changes.cards, removedCards: changes.removedCards, carried: changes.carried };
+  const safe = { cards: changes.cards, removedCards: changes.removedCards, carried: changes.carried, erased: changes.erased, removedItems: changes.removedItems };
   const struck = guardRemovals((key) => stored.get(key), safe);
   if (struck.length) console.error('복습한 카드를 지우려는 변경을 막음', struck);
   put('cards', safe.cards);
