@@ -377,3 +377,15 @@ test('복습에서 뺀 단어와 대만에서 쓰지 않는 말로 적은 단어
   save(w, fixItem(w.s, ROWS[1]!.id, { tw: true }, at(DAY, 2)));
   assert.deepEqual([drillCount(w.s, [], {}, 'tone', at(DAY)), drillCount(w.s, [], {}, 'order', at(DAY)), startDrill(w.s, [], {}, 'tone', at(DAY))!.drills.map((d) => d.kind === 'tone' && d.word)], [1, 0, ['不要']]);
 });
+
+test('한 판에 같은 글자의 단어는 한 번만 묻는다. 연습에 쓴 시간은 하루와 같이 센다(오래 쉰 사이는 한도까지만)', () => {
+  const w = deckWorld();
+  const twin = promote(zh('垃圾', 'lèsè', '쓰레기 같은 것', { seg: ['這', '是', '垃圾', '。'], ko: '' }), '', DAY - 30);
+  w.s.items.push({ ...twin.item, id: 'zh:垃圾:uw2' });
+  let p = startDrill(w.s, [], {}, 'tone', at(DAY))!;
+  assert.deepEqual(p.drills.map((d) => (d.kind === 'tone' ? d.word : '')).sort(), ['不要', '你好', '垃圾']);
+  assert.equal(p.secs, 0);
+  p = answerDrill(p, { kind: 'tone', tones: [1, 1] }, at(DAY, 8));
+  p = answerDrill(p, { kind: 'tone', tones: [1, 1] }, at(DAY, 8 + 3 * 3600));
+  assert.equal(p.secs, 8 + 60);
+});

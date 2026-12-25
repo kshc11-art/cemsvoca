@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, Deck, DictEntry, LibEntry, WordsEngine } from '../../src/engine/index.ts';
 import {
-  addSentence, applyToDay, askFor, askLater, drillCount, fixItem, lookup, mainlandReads, dispatch, findWords, fixLine, fixRows, levelTable, notebook, parseWords, planText, promote, readAnswer, readOf, removeSentence, sentenceId, startDay,
+  addSentence, applyToDay, askFor, askLater, drillCount, fixItem, lookup, mainlandReads, skippedWords, dispatch, findWords, fixLine, fixRows, levelTable, notebook, parseWords, planText, promote, readAnswer, readOf, removeSentence, sentenceId, startDay,
   stepOf, syllables, tagsOf, takeAnswers, takeWord, takeWords, toSpeak, unknownWords, wordKeys,
 } from '../../src/engine/index.ts';
 import { emptyChanges } from '../../src/engine/plan.ts';
@@ -508,4 +508,56 @@ test('뜻이 생긴 단어는 물을 목록에서 빠진다(어느 길로 생겼
   save(w, takeWord(w.s, again, 0, at(DAY, 9)));
   assert.deepEqual(w.s.items.filter((it) => it.lemma === 'harbour').map((it) => it.ko).sort(), ['은신처', '항구']);
   assert.equal(w.s.cards.filter((c) => w.s.items.find((it) => it.id === c.itemId)?.lemma === 'harbour').length, 2);
+});
+
+test('읽지 못한 줄을 돌려준다(화면이 이름을 댈 수 있게): 200줄 뒤, 너무 긴 줄, 글자가 없는 줄, 같은 단어의 둘째 줄. 뜻이 앞에 온 줄(위험: 危險)은 읽는다', () => {
+  assert.deepEqual(parseWords('위험: 危險\n지하철\t捷運').map((x) => [x.lang, x.word, x.ko]), [['zh-TW', '危險', '위험'], ['zh-TW', '捷運', '지하철']]);
+  const text = ['harbour: 항구', 'harbour: 피난처', '24/7', '…', `${'long '.repeat(20)}word`, ...Array.from({ length: 200 }, (_, i) => `mot${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`)].join('\n');
+  assert.equal(parseWords(text).length, 200);
+  const skipped = skippedWords(text);
+  assert.deepEqual(skipped.slice(0, 4), [{ raw: 'harbour: 피난처', why: '같은 단어가 위에 있음' }, { raw: '24/7', why: '글자 없음' }, { raw: `${'long '.repeat(20)}word`, why: '너무 긺' }, { raw: 'mothh', why: '200줄을 넘음' }]);
+  assert.deepEqual([skipped.length, skippedWords('harbour\nquay')], [4, []]);
+});
+
+test('사전의 뜻을 고친 뒤 선택을 거두고 다시 선택해도 고친 뜻이다. 손으로 넣은 단어를 고치면 그대로 바뀌고 고친 것으로 적지 않는다(원본이 없다)', () => {
+  const w = reading();
+  let d = startDay(w.s, at(DAY));
+  save(w, d.changes);
+  const send = (e: object) => { const next = dispatch(d, { ...e, at: d.seq } as never, at(DAY, d.seq * 7 + 7)); if (next !== d) save(w, next.changes); d = next; };
+  const r = readOf(d)!;
+  const a = r.pack.lines[0]!.text.indexOf('harbour');
+  const look = () => lookup(d.packs[r.pack.id]!, 0, a, w.s, [], DICT).senses.find((x) => x.newId === 'en:harbour:d1' || x.itemId === 'en:harbour:d1')!;
+  send({ type: 'pick', line: 0, rank: 0, sense: look() });
+  const fix = fixItem(w.s, 'en:harbour:d1', { ko: '항구, 포구' }, at(DAY, 50));
+  save(w, fix);
+  d = applyToDay(d, fix);
+  send({ type: 'unpick', line: 0, word: [a, a + 7] });
+  assert.deepEqual([w.s.items, look().ko], [[], '항구, 포구']);
+  send({ type: 'pick', line: 0, rank: 0, sense: look() });
+  assert.equal(w.s.items[0]!.ko, '항구, 포구');
+  assert.equal(findWords(parseWords('zebra'), { ...w.s, items: [] }, [], [{ key: 'zebra', ko: ['얼룩말'] }])[0]!.choices.length, 1);
+  // 손으로 넣은 단어
+  save(w, takeWord(w.s, findWords(parseWords('quay: 선창'), w.s, [], [])[0]!, 0, at(DAY, 60)));
+  const own = w.s.items.find((it) => it.by === 'user')!;
+  const ch = fixItem(w.s, own.id, { ko: '부두, 선창' }, at(DAY, 61));
+  save(w, ch);
+  assert.deepEqual([w.s.items.find((it) => it.id === own.id)!.ko, ch.marks, fixRows(w.s).filter((x) => x.id === own.id)], ['부두, 선창', [], []]);
+});
+
+test('답 읽기의 작은 것들: 뜻이 글자 그대로 같은 쪽이 먼저다. 숫자 성조의 ü(lve4 → lüè)', () => {
+  const a = { lang: 'en' as const, word: 'smoke', ko: '연기', itemId: 'A' };
+  const b = { lang: 'en' as const, word: 'smoke', ko: '훈제하다; 연기로 보존하다', itemId: 'B' };
+  assert.deepEqual(readAnswer('smoke | | 연기 | Smoke rose. | 번역\nsmoke | | 훈제하다; 연기로 보존하다 | They smoke fish. | 번역', [a, b]).answers.map((x) => x.itemId), ['A', 'B']);
+  assert.deepEqual(readAnswer('侵略 | qin1lve4 | 침략 | |\n女 | nv3 | 여자 | |', [{ lang: 'zh-TW', word: '侵略' }, { lang: 'zh-TW', word: '女' }]).answers.map((x) => x.read), ['qīnlüè', 'nǚ']);
+});
+
+test('말하기로 넘어갈 때의 문장은 쓸 수 있는 첫 예문이다(첫 예문을 제외했어도 둘째가 있으면 넘어간다)', () => {
+  const w = world([]);
+  const e = zh('甲子', 'jiǎzǐ', '뜻');
+  const up = promote({ ...e, ex: [e.ex[0]!, { ...e.ex[0]!, text: '那個甲子很好。', seg: ['那個', '甲子', '很', '好', '。'] }] }, '', DAY - 30);
+  w.s.items.push(up.item);
+  w.s.variants.push(...up.variants);
+  w.s.cards.push({ itemId: e.id, dir: 'listen', status: 'active', pinned: true, evidenceAt: [DAY - 30], srcRef: `v:${e.id}:1`, s: 20, d: 5, dueDay: DAY + 9, lastDay: DAY - 3, lastGrade: 3, reps: 3, lapses: 0, shown: {} });
+  w.s.flags.push({ sentenceRef: `v:${e.id}:1`, at: 1, kind: 'odd', resolved: false });
+  assert.deepEqual(toSpeak(w.s, DAY, 2).map((c) => c.srcRef), [`v:${e.id}:2`]);
 });
