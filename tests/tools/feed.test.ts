@@ -161,7 +161,7 @@ test('앱에서 고친 것(CSV)을 엑셀에 넣는다: 고친 칸, 전의 값, 
   assert.match(done.said, /엑셀에 넣음 10, 이미 있음 0, 넣지 않음 3/);
   assert.match(done.said, /en:spoon:uw1 뜻: 엑셀은 '숟가락', 앱이 본 것은 '국자'/);
   assert.match(done.said, /en:spoon:uw1 예문 1: 'A fork is here\.'에서 단어를 찾지 못함/);
-  assert.match(done.said, /en:fork:uw1 뜻: 없앤 줄/);
+  assert.match(done.said, /en:fork:uw1 뜻: 지운 말\('Gone' 시트에 있음\)/);
   assert.match(done.said, /사전에서 선택하거나 직접 넣은 뜻 1/);
   assert.match(done.said, /판단\.txt에 넣을 것 2\n.*\[단어\] 對:t1 \| duì \| 그렇다 \| Vs\n.*\[BOK1-L01-D1\] 고침 \| 3 \| 번역 \| 밖에 비 와요\? \| 지금 밖에 비 와요\?/);
   assert.match(done.said, /앱에 든 대화 .*1\n.*zh:喝:o1/);

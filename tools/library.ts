@@ -280,7 +280,7 @@ function fixesInto(tables: Table[], lang: Lang): CellEdit[] {
   const label: Record<string, string> = { ko: '뜻', read: '병음', tw: '대만에서 쓰지 않음' };
   for (const line of lines) {
     const row = rows.get(line.id);
-    const why = row ? putFix(row, line, lang, lines) : removed.has(line.id) ? '없앤 줄' : '엑셀에 없는 ID';
+    const why = row ? putFix(row, line, lang, lines) : removed.has(line.id) ? `지운 말('${REMOVED}' 시트에 있음)` : '엑셀에 없는 ID';
     if (why === null) done.put += 1;
     else if (why === 'already') done.already += 1;
     else done.refused.push(`${line.id} ${label[line.field] ?? `예문 ${/:(\d+)$/.exec(line.ref)?.[1] ?? ''}`.trim()}: ${why}`);
