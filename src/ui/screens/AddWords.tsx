@@ -346,8 +346,10 @@ function Answers({ draft, asked, isBusy, go, onPut }: { draft: WordDraft; asked:
   };
   const empty = answers.filter(isEmpty);
   const real = answers.filter((a) => !empty.includes(a));
-  const on = real.filter((a) => !off.has(nameOf(a)));
-  const flip = (name: string, isOn: boolean) => go({ off: isOn ? draft.off.filter((x) => x !== name) : [...draft.off, name] });
+  /** 다른 뜻으로 온 답은 꺼진 채 나온다: 그 문장이 사용자의 뜻에 붙지 않게 */
+  const isOn = (a: Answer) => off.has(nameOf(a)) === (a.said !== undefined);
+  const on = real.filter(isOn);
+  const flip = (name: string) => go({ off: off.has(name) ? draft.off.filter((x) => x !== name) : [...draft.off, name] });
   const take = () => {
     leaveForAnswer(false);
     onPut(on.length, (s, c) => takeAnswers(s, on, c), { step: 'write', answer: '', off: [] });
@@ -364,13 +366,13 @@ function Answers({ draft, asked, isBusy, go, onPut }: { draft: WordDraft; asked:
       {real.length > 0 && (
         <Part title="넣을 것" n={on.length}>
           {real.map((a) => (
-            <li key={nameOf(a)} className="words-row got" data-off={off.has(nameOf(a)) || undefined}>
-              <div className="words-head"><Word line={a} read={a.read} /><Switch label={`${a.word} 넣기`} isLabelHidden value={!off.has(nameOf(a))} onChange={(isOn) => flip(nameOf(a), isOn)} /></div>
+            <li key={nameOf(a)} className="words-row got" data-off={!isOn(a) || undefined}>
+              <div className="words-head"><Word line={a} read={a.read} /><Switch label={`${a.word} 넣기`} isLabelHidden value={isOn(a)} onChange={() => flip(nameOf(a))} /></div>
               <p className="got-ko" data-learn>{a.ko}</p>
               {a.twCheck && <p className="note">대만 읽기 확인 <span lang={langTag(a.lang)} data-learn>{a.twCheck}</span></p>}
               {a.ex && <p className="use-text" lang={langTag(a.lang)} data-learn>{a.ex.text}</p>}
               {a.ex && <p className="use-ko"><span data-learn>{a.ex.ko}</span><AiMark /></p>}
-              {a.dropped.map((d) => <p key={d} className="note" data-trouble>{DROPPED[d]}</p>)}
+              {a.dropped.map((d) => <p key={d} className="note" data-trouble>{DROPPED[d]}{d === 'ko: 다른 뜻' && <> <span data-learn>{a.said}</span></>}</p>)}
             </li>
           ))}
         </Part>

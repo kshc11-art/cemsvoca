@@ -370,6 +370,43 @@ test('받은 답을 넣은 수는 단추의 수와 같다: 새 단어, 문장만
   assert.deepEqual(await leaders(page), ['문장 없는 단어 대기 · AI에 묻기 2']);
 });
 
+test('다른 뜻으로 온 답은 그 뜻을 보이고 꺼져 있다. 직접 만든 단어는 한 번 묻고 지우며, 자료의 단어에는 지우는 단추가 없다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await open(phone);
+  await find(page, 'qvostik: 작은 꼬리\nladder\n量販店: 대형 마트');
+  await take(page);
+  await page.getByRole('button', { name: /^문장 없는 단어/ }).tap();
+  await settled(page);
+  await press(page, '답 붙여 넣기');
+  await settled(page);
+  await answerBox(page).fill('qvostik | | 혜성 | The qvostik crossed the night sky. | 혜성이 밤하늘을 가로질렀다.\n量販店 | liàngfàndiàn | 대형 마트 | 那家量販店十點半關門。 | 그 마트는 10시 반에 닫는다.');
+  await page.getByRole('button', { name: '1개 넣기' }).waitFor();
+  await page.locator('.got', { hasText: 'qvostik' }).getByText('다른 뜻 혜성').waitFor();
+  const wrong = page.getByRole('switch', { name: 'qvostik 넣기' });
+  await wrong.tap();
+  await page.getByRole('button', { name: '2개 넣기' }).waitFor();
+  await wrong.tap();
+  await page.getByRole('button', { name: '1개 넣기' }).tap();
+  await heading(page, '1개 넣음').waitFor();
+  await press(page, '닫기');
+  await settled(page);
+  const erase = () => sheet(page).getByRole('button', { name: '단어 지우기' });
+  const openRow = async (word) => { await search(page).fill(word); await page.locator('.nb-row', { hasText: word }).locator('button').first().tap(); await sheet(page).getByLabel('메모').waitFor(); };
+  await openRow('ladder');
+  assert.equal(await erase().count(), 0);
+  await closeSheet(page);
+  for (const word of ['量販店', 'qvostik']) {
+    await openRow(word);
+    await erase().tap();
+    await page.getByRole('alertdialog').getByRole('button', { name: '취소' }).tap();
+    await erase().tap();
+    await audit(page, '단어 지우기');
+    await page.getByRole('alertdialog').getByRole('button', { name: '지우기' }).tap();
+    await sheetGone(page);
+  }
+  await soon(async () => assert.deepEqual([(await rowsIn(page, 'items')).map((it) => it.lemma), await cardsOf(page), (await rowsIn(page, 'variants')).filter((v) => v.id.startsWith('own:'))].map((x) => x.length), [1, 1, 0]));
+});
+
 test('다른 창이 먼저 저장해 저장하지 못한 것은 남아 있다: 단어 목록, 받은 답, 뜻 적기, 메모', { timeout: 90_000 }, async () => {
   const phone = await kit.phone();
   const page = await open(phone);

@@ -124,7 +124,7 @@ export function textOf(lines: WordLine[], all: WordLine[], rest: string[] = []):
 
 // ── 적던 글: 이 기기에만, 다 넣을 때까지 ──
 
-/** step: 보던 화면. 앱을 닫아도 돌아갈 곳은 적기와 찾은 것뿐이다: [단어 넣기]는 언제나 적는 쪽을 연다. answer: 붙여 넣은 답. off: 답에서 넣지 않기로 한 단어 */
+/** step: 보던 화면. 앱을 닫아도 돌아갈 곳은 적기와 찾은 것뿐이다: [단어 넣기]는 언제나 적는 쪽을 연다. answer: 붙여 넣은 답. off: 답에서 처음과 다르게 끄거나 켠 단어 */
 export type WordDraft = { step: 'write' | 'found' | 'unknown' | 'answer'; text: string; picks: Picks; answer: string; off: string[] };
 const DRAFT = 'cems.words';
 const textIn = (x: unknown): string => (typeof x === 'string' ? x : '');

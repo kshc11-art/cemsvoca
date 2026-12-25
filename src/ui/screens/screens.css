@@ -590,6 +590,8 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .item-mean { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .item-mean > button { flex: none; margin-inline-end: -10px; }
 .fix-kept { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; }
+.item-erase { margin-block-start: 24px; padding-block-start: 12px; border-block-start: 1.5px dashed var(--color-border-emphasized); text-align: center; }
+.item-erase button { color: var(--color-text-secondary); }
 .fix-open.fix-open.fix-open { color: var(--color-text-secondary); font-weight: 500; }
 [data-text='large'] .tone-row { grid-template-columns: repeat(auto-fit, minmax(4.2em, 1fr)); }
 [data-text='large'] .tone-char { grid-column: 1 / -1; }

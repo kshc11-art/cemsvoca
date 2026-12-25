@@ -5,8 +5,8 @@ import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import type { Card, Dir, Item, LibEntry, LogEntry, Sentence, Snapshot, Status, Variant } from '../../engine/index.ts';
-import { addToReview, attrsOf, fixEntry, holdItem, idsOf, libKey, lineSentence, markItem, memoryOf, promote, removeSentence, resumeItem, returnDay, sentenceId, unflag } from '../../engine/index.ts';
-import { todayIn, useApp, useAppState } from '../app.ts';
+import { addToReview, attrsOf, fixEntry, holdItem, idsOf, libKey, lineSentence, markItem, memoryOf, promote, removeSentence, removeWord, resumeItem, returnDay, sentenceId, unflag } from '../../engine/index.ts';
+import { clock, todayIn, useApp, useAppState } from '../app.ts';
 import { partsOf } from '../attrs.ts';
 import { isOut } from '../fix.ts';
 import { dateText, DIR, farText, itemLang, langName, langTag, posName, STATUS } from '../format.ts';
@@ -227,6 +227,7 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
         {isAdded && cards.some((c) => c.status === 'candidate' && c.srcRef !== undefined) && <p className="note" role="status">내일부터 복습</p>}
         {hasActive && <Button label="복습에서 빼기" variant="ghost" size="lg" width="100%" onClick={() => app.outside((s, c) => holdItem(s, item.id, c))} />}
       </div>
+      {removeWord(snapshot, item.id, clock()).erased && <EraseWord item={item} onErased={onClose} />}
     </Sheet>
   );
 }
@@ -263,6 +264,21 @@ function Use({ sentence, from, isExample, isAi, isLast, entry }: { sentence: Sen
         {isOwn && <EraseButton sentence={sentence} isLast={isLast} />}
       </div>
     </li>
+  );
+}
+
+/** 직접 만든 단어(적어 넣은 뜻, 받은 답)에만. 자주 누르는 단추와 떨어져 맨 아래에 있고 한 번 묻는다 */
+function EraseWord({ item, onErased }: { item: Item; onErased: () => void }) {
+  const app = useApp();
+  const [isAsking, setAsking] = useState(false);
+  return (
+    <div className="item-erase">
+      <Button label="단어 지우기" variant="ghost" size="sm" onClick={() => setAsking(true)} />
+      <AlertDialog
+        isOpen={isAsking} onOpenChange={(open) => { setAsking(open); }} title="단어 지우기" description="문장과 복습도 지움 · 되돌리기 없음" actionLabel="지우기" cancelLabel="취소"
+        onAction={() => { setAsking(false); sound.stop(); if (app.outside((s, c) => removeWord(s, item.id, c))) onErased(); }}
+      />
+    </div>
   );
 }
 
