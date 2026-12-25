@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import type { Card, Drill, DrillEngine, LibEntry } from '../../src/engine/index.ts';
 import { answerDrill, applyToPractice, backDrill, dispatch, fixItem, fixLine, holdItem, markItem, removeText, drillCount, drillOf, finished, markDrill, planText, promote, startDay, startDrill, stepOf, tagsOf, toneOf, tonesOf } from '../../src/engine/index.ts';
 import { ace, at, builtin, runDay, save, world } from './helpers.ts';
+import { setTones } from '../../src/engine/drills.ts';
 
 const DAY = 24_000;
 const zh = (lemma: string, read: string, ko: string, ex: { seg: string[]; ko: string }): LibEntry => { const e: LibEntry = { id: `zh:${lemma}:uw1`, rev: 1, lang: 'zh-TW', kind: 'word', lemma, key: lemma, read, ko, attrs: {}, ex: [{ text: ex.seg.join(''), ko: ex.ko, seg: ex.seg, read: ex.seg.map(() => 'x') }], tags: [], upload: 'u', n: 0 }; return { ...e, tags: tagsOf(e) }; };
@@ -354,4 +355,17 @@ test('배열과 빈칸 도중: 그 문장을 제외하거나 고치거나 글을
   save(t, gone);
   q = applyToPractice(q, gone) as typeof q;
   assert.deepEqual([q.drills, drillOf(q)], [[], null]);
+});
+
+test('하루의 끝의 성조: 오늘 한 중국어 대화 모두에서, 오늘 뜻을 연 단어가 먼저이고, 같은 글자의 단어는 한 번만 묻는다', () => {
+  const [a, b] = builtin().slice(0, 2) as [ReturnType<typeof builtin>[number], ReturnType<typeof builtin>[number]];
+  const w = world([a, b]);
+  let d = startDay(w.s, at(DAY));
+  // 오늘 두 대화를 했고, 둘째 대화에서 한 단어의 뜻을 열었다. 첫 대화에는 같은 글자의 단어가 두 뜻으로 있다
+  const twin = a.items.find((it) => it.kind === 'word' && !it.name && it.read)!;
+  const opened = b.items.find((it) => it.kind === 'word' && !it.name && it.read && !a.items.some((x) => x.lemma === it.lemma))!;
+  d = { ...d, packs: { [a.id]: { ...a, items: [{ ...twin, id: `${twin.id}-2`, ko: '다른 뜻' }, ...a.items] }, [b.id]: b }, touched: [a.id, b.id], looked: [opened.id], phase: 'lesson' };
+  setTones(d);
+  const words = d.tones!.drills.map((x) => (x.kind === 'tone' ? x.word : ''));
+  assert.deepEqual([words[0], new Set(words).size, words.length, words.filter((x) => x === twin.lemma).length <= 1], [opened.lemma, 3, 3, true]);
 });

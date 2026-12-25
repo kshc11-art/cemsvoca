@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, Deck, DictEntry, LibEntry, WordsEngine } from '../../src/engine/index.ts';
 import {
-  addSentence, applyToDay, askFor, askLater, mainlandReads, dispatch, findWords, fixLine, fixRows, levelTable, notebook, parseWords, planText, promote, readAnswer, readOf, removeSentence, sentenceId, startDay,
+  addSentence, applyToDay, askFor, askLater, drillCount, fixItem, mainlandReads, dispatch, findWords, fixLine, fixRows, levelTable, notebook, parseWords, planText, promote, readAnswer, readOf, removeSentence, sentenceId, startDay,
   stepOf, syllables, tagsOf, takeAnswers, takeWord, takeWords, toSpeak, unknownWords, wordKeys,
 } from '../../src/engine/index.ts';
 import { emptyChanges } from '../../src/engine/plan.ts';
@@ -351,4 +351,66 @@ test('대륙의 읽기로 돌아온 답은 받되 표시한다: 낱말 파일이
   assert.deepEqual(got.map((a) => [a.word, a.read, a.twCheck, a.dropped]), [['垃圾', 'lājī', '垃圾', []], ['期待', 'qídài', undefined, []], ['說明', 'shuōmíng', undefined, []], ['捷運', 'jiéyùn', undefined, []]]);
   // 표가 없으면 전과 같다
   assert.equal(readAnswer('垃圾 | lājī | 쓰레기 | |', asked).answers[0]!.twCheck, undefined);
+});
+
+test('이미 있던 글이 변경에 실려 와도 오늘의 새 글이 되지 않는다(단어 넣기, 앱을 열 때의 손질). 다 읽은 글의 진행은 그대로다', () => {
+  for (const when of ['복습 중', '다시 읽기 앞', '하루를 마친 뒤'] as const) {
+    const w = reading();
+    const id = w.s.packs[0]!.id;
+    // 덱에서 배운 단어 하나가 오늘 기한이다(복습이 있다)
+    const up = promote(en('quay', '부두'), '', DAY - 9);
+    w.s.items.push(up.item);
+    w.s.variants.push(...up.variants);
+    w.s.cards.push({ itemId: up.item.id, dir: 'read', status: 'active', pinned: true, evidenceAt: [DAY - 9], srcRef: up.variants[0]!.id, s: 3, d: 5, dueDay: DAY, lastDay: DAY - 3, reps: 2, lapses: 0, shown: {} });
+    runDay(w, DAY - 1, ace);
+    const before = structuredClone(w.s.progress.find((p) => p.packId === id)!);
+    assert.equal(before.status, 'done');
+    let d = startDay(w.s, at(DAY));
+    save(w, d.changes);
+    const send = (e: object) => { d = dispatch(d, { ...e, at: d.seq } as never, at(DAY, d.seq * 9 + 9)); save(w, d.changes); };
+    if (when !== '복습 중') while (d.phase === 'review') send(ace(stepOf(d), d).e);
+    if (when === '하루를 마친 뒤') for (let guard = 0; guard < 50 && !(readOf(d) === null && stepOf(d).kind === 'done'); guard++) { const r = readOf(d); send(r ? (r.kind === 'chunk' ? { type: 'next' } : { type: 'read', activeMs: 60_000 }) : ace(stepOf(d), d).e); }
+    const mine = structuredClone(w.s.progress.find((p) => p.packId === id)!);
+    const state = () => [d.phase, d.record.done, d.nextPack, d.unread, d.packLeft, Object.keys(d.packs).sort()];
+    const was = state();
+    // 그 글의 줄에 단어를 건 변경(단어 넣기)과, 글을 그대로 실은 변경(앱을 열 때의 손질)
+    const hits = findWords(parseWords('harbour'), w.s, [], DICT);
+    for (const ch of [takeWord(w.s, hits[0]!, hits[0]!.choices.findIndex((x) => x.from === 'dict'), at(DAY, 500)), { ...emptyChanges(), packs: [structuredClone(w.s.packs[0]!)] }]) {
+      assert.ok(ch.packs?.some((p) => p.id === id), when);
+      save(w, ch);
+      d = applyToDay(d, ch);
+    }
+    assert.deepEqual(state(), was, when);
+    // 하루를 끝까지 가도 그 글의 진행은 다시 읽은 것만 달라진다
+    for (let guard = 0; guard < 60 && !(readOf(d) === null && d.phase === 'done'); guard++) { const r = readOf(d); send(r ? (r.kind === 'chunk' ? { type: 'next' } : { type: 'read', activeMs: 60_000 }) : ace(stepOf(d), d).e); }
+    const after = w.s.progress.find((p) => p.packId === id)!;
+    assert.deepEqual([after.status, after.startedDay, after.endedDay, after.lookups, after.wpm.slice(0, before.wpm.length)], [before.status, before.startedDay, before.endedDay, mine.lookups, before.wpm], when);
+  }
+  // 정말 새 글은 전처럼 오늘의 글이 된다. 옛 버전에서 시작한 하루(가진 글의 목록이 없다)는 새 글을 다음 학습일로 둔다
+  const w = reading();
+  runDay(w, DAY - 1, ace);
+  let d = startDay(w.s, at(DAY));
+  const fresh = planText(STORY.replace('harbour', 'market'), '', w.s, at(DAY, 1)).packs;
+  assert.equal(applyToDay(d, { ...emptyChanges(), packs: fresh }).nextPack, fresh[0]!.id);
+  const { had: _h, ...old } = d;
+  d = applyToDay(old, { ...emptyChanges(), packs: fresh });
+  assert.deepEqual([d.nextPack, d.unread ?? [], d.packLeft], [null, [], old.packLeft]);
+});
+
+test('손으로 넣은 중국어 단어의 읽기: 줄에 적은 병음을 받고, 문장을 기다리던 단어는 답의 읽기를 받는다(있던 읽기는 사용자의 것이다). 읽기가 없는 단어에 읽기를 넣을 수 있다', () => {
+  const w = world([]);
+  const lines = parseWords('危險 wéixiǎn 위험하다\n公車 gōngchē\n包裹: 소포\n垃圾 lese 쓰레기');
+  assert.deepEqual(lines.map((x) => [x.word, x.read, x.ko]), [['危險', 'wéixiǎn', '위험하다'], ['公車', 'gōngchē', undefined], ['包裹', undefined, '소포'], ['垃圾', undefined, '쓰레기']]);
+  save(w, takeWords(w.s, findWords(lines, w.s, [], []).filter((h) => h.choices.length).map((hit) => ({ hit, choice: 0 })), at(DAY)));
+  assert.deepEqual(w.s.items.map((it) => [it.lemma, it.read, it.ko]), [['危險', 'wéixiǎn', '위험하다'], ['包裹', undefined, '소포'], ['垃圾', undefined, '쓰레기']]);
+  // 답: 읽기가 없던 단어는 받고, 있던 단어의 읽기는 그대로다
+  const asked = unknownWords(w.s);
+  const sheet = readAnswer('包裹 | bāoguǒ | 소포 | 我收到包裹了。 | 소포를 받았다.\n危險 | wēixiǎn | 위험하다 | 這裡很危險。 | 여기는 위험하다.', asked);
+  save(w, takeAnswers(w.s, sheet.answers, at(DAY, 5)));
+  assert.deepEqual(w.s.items.map((it) => [it.lemma, it.read]), [['危險', 'wéixiǎn'], ['包裹', 'bāoguǒ'], ['垃圾', undefined]]);
+  // 읽기가 없는 단어에 읽기를 넣는다(고치기의 길). 그 뒤로 성조를 물을 수 있다
+  const item = w.s.items.find((it) => it.lemma === '垃圾')!;
+  save(w, fixItem(w.s, item.id, { read: 'lèsè' }, at(DAY, 9)));
+  assert.equal(w.s.items.find((it) => it.id === item.id)!.read, 'lèsè');
+  assert.equal(drillCount(w.s, [], {}, 'tone', at(DAY, 10)), 3);
 });
