@@ -313,14 +313,16 @@ test('글에서 뜻 없이 표시만 한 단어: 답을 넣으면 목록에서 �
   save(w, askLater(w.s, [{ lang: 'en', word: 'weather' }], true));
   assert.deepEqual(unknownWords(w.s).map((x) => x.word), ['weather', 'grey']);
   save(w, askLater(w.s, [{ lang: 'en', word: 'weather' }], false));
-  // 답을 넣음: 예문이 없어도 글의 그 줄이 문장이다
+  // 답을 넣음: 카드는 사용자가 그 단어를 만난 글의 줄에서 시작한다(글에서 찾아본 단어와 같은 카드). 받은 예문은 나중에 바뀌어 나올 문장이다
   let d = startDay(w.s, at(DAY));
   save(w, d.changes);
-  const ch = takeAnswers(w.s, readAnswer('grey | | 회색의 | |', unknownWords(w.s)).answers, at(DAY, 3));
+  const ch = takeAnswers(w.s, readAnswer('grey | | 회색의 | The sky was grey all day. | 하늘은 종일 잿빛이었다.', unknownWords(w.s)).answers, at(DAY, 3));
   save(w, ch);
   d = applyToDay(d, ch);
   const item = w.s.items.find((it) => it.lemma === 'grey')!;
-  assert.deepEqual([unknownWords(w.s), w.s.progress[0]!.unknown!.map((u) => u.word), w.s.packs[0]!.lines[0]!.spans.map((sp) => sp.item), w.s.cards.map((c) => [c.itemId, c.srcRef])], [[], ['weather'], [item.id], [[item.id, `${id}/L1`]]]);
+  assert.deepEqual([unknownWords(w.s), w.s.progress[0]!.unknown!.map((u) => u.word), w.s.packs[0]!.lines[0]!.spans.map((sp) => sp.item), w.s.cards.map((c) => [c.itemId, c.srcRef, c.pinned, c.priority]), w.s.variants.map((v) => [v.id, v.origin])], [[], ['weather'], [item.id], [[item.id, `${id}/L1`, undefined, 3]], [[`own:${item.id}:1`, 'ai']]]);
+  const asked = runDay({ s: structuredClone(w.s), log: [] }, DAY + 1, ace).steps.flatMap((x) => (x.kind === 'review' ? [x.screen.sentence.ref] : []));
+  assert.deepEqual(asked, [`${id}/L1`], '처음 묻는 문장은 글의 그 줄이다');
   // 하루가 그 글을 들고 있어도 표시가 되살아나지 않는다
   if (d.packs[id]) assert.deepEqual([d.progress[id]?.unknown?.map((u) => u.word), d.packs[id]!.lines[0]!.spans.map((sp) => sp.item)], [['weather'], [item.id]]);
   // 그 열쇠의 항목이 생기면(다른 길로 뜻이 생겨도) 물을 목록에 다시 나오지 않는다

@@ -430,7 +430,7 @@ for (const [name, out] of [
     await app.saveChanges({ ...NOTHING, variants: [{ id: `v:en.r.pasted-1/L2:${LADDER}`, item: LADDER, text: MINE[1]!, ko: '', r: [[3, 9]], origin: 'user' }] });
     await exclude(app, 'en.r.pasted-1/L2');
   }],
-] as const) test(`${name}한 것은 쓸 문장이 아니다: 새 자료에 예문이 없으면 전의 예문을 남긴다`, name === '지운 글의 그 줄을 제외' ? { todo: '엔진의 refix' } : {}, async () => {
+] as const) test(`${name}한 것은 쓸 문장이 아니다: 새 자료에 예문이 없으면 전의 예문을 남긴다`, {}, async () => {
   const { app } = await device();
   await change(app, (s) => ({ ...NOTHING, cards: s.cards.filter((c) => c.itemId === LADDER).map(({ srcRef: _s, ...c }) => c) }));
   await out(app);
