@@ -60,7 +60,7 @@ test('넣기: 낱말 파일의 뜻은 그 예문과 함께, 사전의 뜻은 내
   save(w, takeWord(w.s, hits[3]!, 0, at(DAY)));
   const quay = w.s.items.find((it) => it.lemma === 'quay')!;
   const own = w.s.variants.find((v) => v.item === quay.id)!;
-  assert.deepEqual([quay.by, quay.ko, own.id, sentenceId(own.id), own.text.slice(own.r[0]![0], own.r[0]![1])], ['user', '선창', `v:${quay.id}:own-1`, { kind: 'own', item: quay.id }, 'quay']);
+  assert.deepEqual([quay.by, quay.ko, own.id, sentenceId(own.id), own.text.slice(own.r[0]![0], own.r[0]![1])], ['user', '선창', `own:${quay.id}:1`, { kind: 'own', item: quay.id }, 'quay']);
   const id = w.s.packs[0]!.id;
   assert.deepEqual(w.s.cards.map((c) => [c.itemId, c.dir, c.status, c.pinned, c.srcRef]), [
     ['en:weather:uw1', 'read', 'candidate', true, 'v:en:weather:uw1:1'], ['en:harbour:d1', 'read', 'candidate', true, `${id}/L1`], [quay.id, 'read', 'candidate', true, own.id], ['zh:垃圾:uw1', 'listen', 'candidate', true, 'v:zh:垃圾:uw1:1'],
@@ -121,7 +121,7 @@ test('문장이 없는 단어는 묻지 않고 빠지지도 않으며 문장을 
   const item = w.s.items.find((it) => it.lemma === 'lantern')!;
   assert.deepEqual(addSentence(w.s, item.id, { text: 'The lamp was lit.' }, at(DAY + 21)), emptyChanges());
   save(w, addSentence(w.s, item.id, { text: 'She carried two lanterns down the hill.', ko: '그녀는 등불 둘을 들고 언덕을 내려갔다.' }, at(DAY + 21)));
-  const ref = `v:${item.id}:own-1`;
+  const ref = `own:${item.id}:1`;
   assert.deepEqual([w.s.variants.map((v) => v.id), w.s.cards.find((c) => c.itemId === item.id)!.srcRef, unknownWords(w.s).map((x) => x.word)], [[ref], ref, ['zebrafish', '包裹']]);
   assert.deepEqual(runDay(w, DAY + 22, ace).steps.flatMap((s) => (s.kind === 'review' ? [s.screen.targets[0]!.item.lemma] : [])), ['lantern']);
   // 더한 문장을 고친다: 문장이 바로 바뀌고 고침은 적지 않는다(원본이 없다). 표에도 나가지 않는다
@@ -242,10 +242,10 @@ test('더한 문장을 제외한 뒤 지워도, 다음에 더한 문장은 그 �
   save(w, takeWord(w.s, findWords(parseWords('lantern: 등불'), w.s, [], [])[0]!, 0, at(DAY)));
   const item = w.s.items.find((it) => it.lemma === 'lantern')!;
   save(w, addSentence(w.s, item.id, { text: 'The lantern went out.' }, at(DAY)));
-  w.s.flags.push({ sentenceRef: `v:${item.id}:own-1`, at: 1, kind: 'odd', resolved: false });
-  save(w, removeSentence(w.s, `v:${item.id}:own-1`, at(DAY)));
+  w.s.flags.push({ sentenceRef: `own:${item.id}:1`, at: 1, kind: 'odd', resolved: false });
+  save(w, removeSentence(w.s, `own:${item.id}:1`, at(DAY)));
   save(w, addSentence(w.s, item.id, { text: 'A lantern hung by the door.' }, at(DAY)));
-  assert.deepEqual([w.s.variants.map((v) => v.id), unknownWords(w.s)], [[`v:${item.id}:own-2`], []]);
+  assert.deepEqual([w.s.variants.map((v) => v.id), unknownWords(w.s)], [[`own:${item.id}:2`], []]);
 });
 
 test('답 읽기: 바깥 AI가 실제로 주는 모양들을 읽는다(굵은 글씨, 글머리표와 번호, 전각 세로줄, 탭, 읽기 칸이 빠진 줄, 숫자 성조)', () => {

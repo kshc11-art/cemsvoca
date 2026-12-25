@@ -21,7 +21,8 @@ export function sentenceId(ref: string): { kind: 'example'; item: string; n: str
   const ex = /^v:((?:en|zh):.+:u[wpg]\d+):(\d+|(?:gone|kept)-\d+)$/.exec(ref);
   if (ex) return { kind: 'example', item: ex[1]!, n: ex[2]! };
   // 사용자가 더했거나 받은 답에서 온 문장(0.7.0): 원본이 없다. 새 자료가 건드리지 않고 고친 것의 표에 나가지 않는다
-  const own = /^v:(.+):own-\d+$/.exec(ref);
+  // ID는 `own:<항목>:<n>`이다. `v:`로 시작하면 안 된다: 0.5.1은 낱말 파일을 받을 때 `v:<행>:…` 가운데 파일에 없는 것을 지운다(되돌린 앱이나 옛 앱에 넣은 백업에서 사용자의 문장이 사라진다)
+  const own = /^own:(.+):\d+$/.exec(ref);
   if (own) return { kind: 'own', item: own[1]! };
   const kept = /^v:([^:/]+\/[^:/]+):(.+)$/.exec(ref);
   return kept ? { kind: 'kept', line: kept[1]!, item: kept[2]! } : { kind: 'other' };
@@ -52,7 +53,7 @@ export const metIds = (p: Pack): string[] => (p.source.type === 'pasted' ? [...n
 export const aliasId = (it: Pick<Item, 'id' | 'aliasOf'> | undefined): string | undefined => (it?.aliasOf && it.aliasOf !== it.id ? it.aliasOf : undefined);
 
 /** 글이나 대화의 줄에서 뜻을 찾아봐 생긴 카드인지. 덱의 낱말 확인과 '복습에 넣기'가 만든 것(pinned, 문장이 예문 `v:`)은 아니다 */
-export const fromText = (card: Pick<Card, 'pinned' | 'srcRef'>): boolean => card.pinned !== true && card.srcRef !== undefined && !card.srcRef.startsWith('v:');
+export const fromText = (card: Pick<Card, 'pinned' | 'srcRef'>): boolean => card.pinned !== true && card.srcRef !== undefined && !card.srcRef.startsWith('v:') && !card.srcRef.startsWith('own:');
 
 /**
  * 복습한 카드(s가 있음)는 되살릴 수 없는 기록이다(10장). 지워도 되는 때는 같은 변경이 그 기억을 다른 카드로 옮길 때뿐이다:

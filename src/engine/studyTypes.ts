@@ -74,7 +74,7 @@ export type WordsEngine = {
   /** 표현 자세히의 [문장 더하기]: 그 말이 든 문장을 교체 문장으로. 그 말이 없으면 빈 변경 */
   addSentence(s: Snapshot, itemId: string, sentence: { text: string; ko?: string }, c: Clock): Changes;
   /**
-   * 사용자가 더했거나 바깥 AI의 답에서 받은 문장을 지운다(ID가 `v:<항목>:own-<n>`인 것만. sentenceId의 종류 'own').
+   * 사용자가 더했거나 바깥 AI의 답에서 받은 문장을 지운다(ID가 `own:<항목>:<n>`인 것만. sentenceId의 종류 'own').
    * 이 문장들은 앱과 백업에만 있다: 새 자료(refix)가 건드리지 않고, 고친 것의 표에 나가지 않으며, 고치면 문장을 바로 바꾸고 고침을 적지 않는다(원본이 없다)
    */
   removeSentence(s: Snapshot, sentenceRef: string, c: Clock): Changes;
