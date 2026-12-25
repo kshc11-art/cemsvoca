@@ -10,7 +10,6 @@ test('멈추면 들을 수 있는 소리를 돌려주고 마이크를 끈다', a
   const p = phone();
   let started = 0;
   const recording = record({ onStart: () => { started += 1; } });
-  assert.equal(p.session.type, 'play-and-record', '마이크를 열기 전에 재생 방식을 바꾼다');
   await pass(1500);
   assert.equal(started, 1);
   assert.equal(p.log.liveMic, 1);
@@ -127,7 +126,7 @@ test('소리는 한 번에 하나: 읽기와 녹음과 다시 듣기가 겹치�
   assert.equal(p.log.spoken.at(-1)!.mic, 0, '읽을 때 마이크는 꺼져 있음');
 });
 
-test('녹음한 뒤의 듣기는 다시 기본 방식이다: 마이크를 모두 끄고, 재생 방식을 되돌리고, 그다음에 speak()', async () => {
+test('녹음한 뒤의 듣기도 speak()뿐이다: 재생 방식은 건드리지 않고, 마이크를 모두 끈 다음에 읽는다', async () => {
   const p = phone();
   const listen = async () => {
     p.log.calls.length = 0;
@@ -146,7 +145,7 @@ test('녹음한 뒤의 듣기는 다시 기본 방식이다: 마이크를 모두
   await pass(100);
   const result = await recording.done;
   assert.ok(result.ok);
-  assert.deepEqual(p.log.calls, ['type play-and-record', 'mic', 'mic off', 'type auto']);
+  assert.deepEqual(p.log.calls, ['mic', 'mic off']);
   await listen();
   // 내 소리를 끝까지 듣거나 도중에 멈춘 뒤
   p.log.calls.length = 0;
@@ -167,9 +166,23 @@ test('녹음한 뒤의 듣기는 다시 기본 방식이다: 마이크를 모두
   const second = record();
   await pass(300);
   const over = speak('三', 'zh-TW');
-  assert.deepEqual(p.log.calls, ['type play-and-record', 'mic', 'mic off', 'type auto', 'speak']);
+  assert.deepEqual(p.log.calls, ['mic', 'mic off', 'speak']);
   await pass(1000);
   assert.equal((await over).end, 'done');
   assert.deepEqual(await second.done, { ok: false, error: 'cancelled' });
-  assert.equal(p.session.type, 'auto');
+  assert.ok(p.log.spoken.every((l) => l.heard), '페이지의 소리나 마이크와 겹치지 않는다');
+});
+
+test('다른 방식을 쓰는 기기에서는 마이크를 열기 전에 재생 방식을 되돌린다. 다음 듣기는 다시 그 방식이다', async () => {
+  const p = phone({ kept: { 'cems.sound': JSON.stringify({ way: 'session', isHeard: true, at: 1 }) } });
+  void speak('一', 'zh-TW');
+  await pass(1000);
+  const recording = record();
+  await pass(300);
+  recording.stop();
+  await pass(100);
+  assert.ok((await recording.done).ok);
+  void speak('二', 'zh-TW');
+  await pass(1000);
+  assert.deepEqual(p.log.calls, ['type playback', 'speak', 'type auto', 'mic', 'mic off', 'type playback', 'speak']);
 });

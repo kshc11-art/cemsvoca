@@ -1,8 +1,8 @@
 // 기기 기능의 창구. 실패는 모두 값으로 알린다.
-export { keepSoundCheck, soundCheck, WAYS } from './audio.ts';
+export { keepSoundCheck, playTone, soundCheck } from './audio.ts';
 export type { SoundCheck, SoundWay } from './audio.ts';
 export { findVoice, speak } from './speech.ts';
-export type { SpeakEnd, SpeakOptions, SpeakResult } from './speech.ts';
+export type { Said, SpeakEnd, SpeakOptions, SpeakResult } from './speech.ts';
 export { record } from './recorder.ts';
 export type { Clip, RecordError, RecordOptions, RecordResult, Recording } from './recorder.ts';
 export { keepAwake, requestPersistence } from './keep.ts';
