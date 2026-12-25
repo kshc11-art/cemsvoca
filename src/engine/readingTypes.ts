@@ -1,6 +1,6 @@
 // 내 글 읽기와 사전(0.4.0), 고치기와 모르는 단어(0.5.0)의 창구(로드맵 6장).
 // 엔진, 저장과 자료, 화면이 이 형만 보고 서로 기다리지 않고 만든다. 만들어지면 규칙은 DESIGN으로 옮긴다
-import type { Card, Changes, Clock, Item, Lang, Mark, Pack, Range, Snapshot, Variant } from './types.ts';
+import type { Card, Changes, Clock, Item, Lang, Pack, Range, Snapshot } from './types.ts';
 import type { LibEntry } from './libraryTypes.ts';
 
 // ── 글 넣기 ────────────────────────────────────────────────
@@ -67,19 +67,6 @@ export type ReadStep =
 export type Act = { key: string; ref: string; r?: string; hung?: true };
 
 
-// ── 고치기 ────────────────────────────────────────────────
-
-/** 고친 값 하나. old는 고치기 전의 값(원본 엑셀로 돌려보낼 때 쓴다) */
-export type Fixed = { v: string; old: string; at: number; /** 새로 받은 원본이 고치기 전과도 고친 값과도 다르게 바뀌었다: 고친 값이 이기고 old는 새 원본 값이다 */ changed?: true; /** 그 항목이나 예문이 지금 자료에 없다 */ gone?: true };
-
-/** Mark.fix: 뜻, 읽기, 예문(교체 문장 id → 글, 번역, 읽기). 자료를 다시 가져와도 남는다 */
-export type Fix = { ko?: Fixed; read?: Fixed; ex?: Record<string, { text?: Fixed; ko?: Fixed; read?: Fixed }> };
-
-export type FixPatch = { ko?: string; read?: string; ex?: { ref: string; text?: string; ko?: string; read?: string } };
-
-/** 고친 것을 모은 한 줄. 원본을 고치는 쪽(비공개 저장소의 library/README.md)에 넘긴다 */
-export type FixRow = { id: string; lang: Lang; lemma: string; field: 'ko' | 'read' | 'ex.text' | 'ex.ko' | 'ex.read' | 'ex.removed'; ref?: string; old: string; now: string; at: number };
-
 // ── 모르는 단어 ────────────────────────────────────────────
 
 /** 뜻을 찾지 못해 표시만 한 곳 */
@@ -87,7 +74,7 @@ export type Unknown = { lang: Lang; word: string; key: string; packId: string; l
 
 export type AnswerPlan = { found: { key: string; word: string; ko: string }[]; missing: string[]; extra: string[] };
 
-// ── 엔진이 내보낼 함수(planText~removeText는 0.4.0, fixItem부터는 0.5.0) ──
+// ── 엔진이 내보낼 함수(planText~removeText는 0.4.0, unknowns부터는 0.8.0의 앞 조각. 고치기는 fixTypes.ts) ──
 
 export type ReadingEngine = {
   /** 글을 문단, 문장으로 나누고 600단어 이하의 초안 묶음으로 */
@@ -104,12 +91,6 @@ export type ReadingEngine = {
   cutsOf(lang: Lang, text: string): number[];
   /** 글을 지움: 카드가 처음 만난 문장은 교체 문장으로 남긴다 */
   removeText(s: Snapshot, packId: string, c: Clock): Changes;
-  /** 뜻, 읽기, 예문을 고침. 항목과 교체 문장을 고치고 Mark.fix에 적는다 */
-  fixItem(s: Snapshot, itemId: string, patch: FixPatch, c: Clock): Changes;
-  /** 자료를 다시 가져온 후: 적어 둔 고침을 다시 입힌다. 원본이 같은 값이 되었으면 그 고침을 지운다 */
-  reapplyFixes(items: Item[], variants: Variant[], marks: Mark[]): { items: Item[]; variants: Variant[]; marks: Mark[] };
-  /** 고친 것과 제외한 문장을 모은 줄 */
-  fixRows(s: Snapshot): FixRow[];
   /** 모르는 단어의 목록과 바깥 AI에 붙여 넣을 글 */
   unknowns(s: Snapshot): Unknown[];
   askText(list: Unknown[], withSentences: boolean): string;

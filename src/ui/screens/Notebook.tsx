@@ -214,7 +214,7 @@ function useLibrary(q: string): { list: LibEntry[] | null; text: string; isSlow:
     };
     app.library.search(null, q, LIB_SHOWN * 2 + 1).then(done, () => done([]));
     return () => { here = false; clearTimeout(timer); setSlow(false); };
-  }, [app, q, snapshot.uploads]);
+  }, [app, q, snapshot.uploads, snapshot.marks]);
   return useMemo(() => {
     if (!found) return { list: null, text: '', isSlow };
     const ids = new Set(snapshot.items.map((it) => it.id));

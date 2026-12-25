@@ -136,7 +136,7 @@ export function practiceDispatch(p0: PracticeState, e: PracticeEvent, c: Clock):
     extra.secs += Math.min(REVIEW_STEP_MAX_SECS, stay / 1000);
     extra.screens++;
     p.record.usedRefs = [...new Set([...(p.record.usedRefs ?? []), screen.sentence.ref])];
-    if (e.type === 'flag') p.changes.flags.push({ sentenceRef: screen.sentence.ref, at: c.ms, kind: 'odd', resolved: false });
+    if (e.type === 'flag') p.changes.flags.push({ ...screen.sentence.own, sentenceRef: screen.sentence.ref, at: c.ms, kind: 'odd', resolved: false });
     else for (const key of live(p, screen)) judge(p, e, c, key, screen, stay);
     p.at++;
   }

@@ -7,16 +7,14 @@ import path from 'node:path';
 import test, { after, before, beforeEach } from 'node:test';
 import { build } from 'vite';
 import { gzipSync } from 'node:zlib';
-import { builtinPacks } from '../../src/content/index.ts';
 import { dump, fill, recorded } from '../store/device.ts';
-import { KEY, startGithub } from '../store/github.ts';
+import { startGithub } from '../store/github.ts';
 import { DB_VERSION } from '../../src/store/db.ts';
 import { reopen, use, wake } from './lib/day.mjs';
 import { APP, ROOT, rowsIn, setTime, waitForOffline } from './lib/harness.mjs';
 import { finishDay, press, settled, step, where } from './lib/learner.mjs';
-import { begin, chinese, english, keyScreen, newDeck, packed, paste, toGithub } from './lib/library.mjs';
-import { closeSheet, notebook, rows, sheet } from './lib/notebook.mjs';
-import { addText, ARTICLE, tapWord } from './lib/reading.mjs';
+import { toGithub } from './lib/library.mjs';
+import { closeSheet, notebook, openFix, saveFix, sheet } from './lib/notebook.mjs';
 
 const LIMIT = { timeout: 90_000 };
 const VERSION = '0.3.0';
@@ -49,93 +47,83 @@ beforeEach(() => {
   kit.site.cache = 'no-store';
 });
 
-/** 자료 하나를 바로 받고 하나는 받지 않은 채로 둔다 */
-async function receiveOne(phone, page) {
-  const talk = { ...builtinPacks[0], id: 'zh.d.made-up-1', title: '買雨傘', titleKo: '우산 사기', order: 99, source: { type: 'textbook', name: '시험 책 1과', private: true } };
-  const files = [
-    { name: 'talks.packs.json', kind: 'packs', lang: 'zh-TW', title: '교재 대화', count: 1, madeAt: '2026-12-24' },
-    { name: 'en.cemslib', kind: 'lib', lang: 'en', title: '영어 단어', count: 24, madeAt: '2026-12-24' },
-  ];
-  const github = await startGithub({
-    'talks.packs.json': JSON.stringify({ format: 'cems-bundle-1', packs: [talk] }), 'en.cemslib': packed(english()),
-    'index.json': JSON.stringify({ format: 'cems-feed-1', madeAt: '2026-12-24', files }),
-  });
-  github.expires = '2027-12-24 05:12:34 UTC';
-  await toGithub(phone, github);
-  await press(page, '설정');
-  await settled(page);
-  await keyScreen(page);
-  await paste(page, KEY);
-  await page.getByRole('heading', { name: '열쇠 맞음' }).waitFor();
-  await settled(page);
-  await press(page, '교재 대화 받기');
-  await page.getByText('새로 1편').waitFor();
-  await press(page, '닫기');
-  await settled(page);
-  await press(page, '홈으로');
-  await settled(page);
+/** 앞 버전의 기록이 든 전화기. 앱을 열기 전에 넣는다 */
+async function phoneWith(version) {
+  const phone = await kit.phone({ time: LEFT_AT });
+  const page = await phone.open(`${kit.site.url}icon-180.png`);
+  await page.evaluate(fill, recorded(version));
+  await page.close();
+  // 기록에 든 지은 열쇠로 진짜 GitHub에 묻지 않게, 닫힌 대역으로 돌린다: 앱에는 통신이 없는 것과 같다
+  const github = await startGithub({});
   await github.close();
+  await toGithub(phone, github);
+  return phone;
 }
 
 /**
- * 저장소의 기록을 만든다. 내보내기 직전에 그 버전의 화면과 손짓으로 한 번 만들고 다시 고치지 않는다.
- * RECORD=0.5.0 node --test --test-name-pattern=기록 tests/ui/upgrade.mjs
+ * 앞 버전의 기록을 지금 앱으로 이어 하며 새 기능을 쓴다. 이렇게 이어진 것이 다음 버전이 열어야 할 기록이라, 내보내기 직전에 한 번 적어 두고 다시 고치지 않는다.
+ * RECORD=0.6.0 node --test --test-name-pattern=이어 tests/ui/upgrade.mjs
+ * (0.5.0까지의 기록을 만든 방법은 7a7f020의 이 파일에 있다)
  */
-test('기록 만들기', { ...LIMIT, skip: !process.env.RECORD }, async () => {
-  kit.site.appDir = process.env.RECORD === VERSION ? path.join(released, 'app') : APP;
-  const phone = await kit.phone({ time: '2026-12-24T09:00' });
+test('0.5.0의 기록을 이어 하며 고치고 제외한다. 글이 들던 항목은 옮겨지고 기록은 그대로다', LIMIT, async () => {
+  kit.site.appDir = APP;
+  const before = recorded('0.5.0');
+  const phone = await phoneWith('0.5.0');
   let page = await phone.open();
-  // 'run out of'의 예문은 ran out of이고 자리(at)가 없어, 답을 열면 0.3.0의 화면이 멈춘다. 실제 자료에는 없는 줄이라 뺀다.
-  await begin(page, english((list) => list.filter((e) => e.lemma !== 'run out of')), chinese());
-  await newDeck(page, {});
-  await closeSheet(page);
-  if (process.env.RECORD !== VERSION) {
-    await addText(page, ARTICLE); // 0.4.0부터: 글 하나, 뜻을 선택한 곳과 표시만 한 곳
-    await receiveOne(phone, page); // 0.5.0부터: 지은 열쇠와 받은 자료의 목록, 되돌린 선택
-  }
-  const read = async (p) => {
-    for (const isUndone of [true, false]) {
-      await tapWord(p, 'gave');
-      await p.locator('.slip').getByRole('button', { name: /포기하다/ }).tap();
-      if (isUndone) { await tapWord(p, 'gave'); await press(p, '선택 취소'); }
-    }
-    await tapWord(p, 'skerrils');
-    await press(p, '표시만');
-  };
-  const plan = { wrong: true, read, look: async (p) => { await p.locator('.turn-now button.word').first().tap(); }, judge: 0, miss: async (p) => { await p.locator('.pick').first().tap(); } };
-  for (const day of ['24', '25']) {
-    await setTime(phone, `2026-12-${day}T09:00`);
-    page = await reopen(phone, page);
-    await press(page, '오늘 시작');
-    await finishDay(page, plan);
-    await press(page, '닫기');
-    await settled(page);
-  }
-  await notebook(page);
-  await rows(page).first().tap();
-  await sheet(page).getByRole('button', { name: '북마크' }).tap();
-  await sheet(page).getByRole('textbox', { name: '메모' }).fill('시험 메모');
-  await closeSheet(page);
-  await setTime(phone, '2026-12-26T09:00');
+  await home(page);
+  const texts = (list) => list.filter((p) => p.source.type === 'pasted');
+  assert.ok(texts(before.stores.packs.rows).some((p) => p.items.length), '앞 버전의 글은 항목의 사본을 들고 있다');
+  assert.ok(texts(await rowsIn(page, 'packs')).every((p) => p.items.length === 0));
+  // 하던 대화의 줄에서 읽기와 번역을 고친다
+  await press(page, '이어 하기');
+  assert.equal(await where(page), 'lines');
+  let form = await openFix(page);
+  await form.locator('button.word').first().tap();
+  await form.locator('.tone[aria-checked="false"]').first().tap();
+  await form.getByLabel('번역').fill('고친 번역');
+  await saveFix(page);
+  await finishDay(page);
+  await press(page, '닫기');
+  // 다음 날: 한 문장은 제외하고, 다음 답에서 뜻을 고친다
+  await setTime(phone, '2026-12-27T09:00');
   page = await reopen(phone, page);
   await press(page, '오늘 시작');
-  const seen = [];
-  while (!(seen.at(-1) === 'lines' && seen.at(-2) === 'lines')) { seen.push(await where(page)); await step(page, plan); }
-  await setTime(phone, LEFT_AT);
+  const toAnswer = async () => { while ((await where(page)) !== 'review') await step(page); await settled(page); };
+  await toAnswer();
+  await press(page, '문장 제외');
+  await page.getByRole('alertdialog').getByRole('button', { name: '제외' }).tap();
+  await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+  await toAnswer();
+  form = await openFix(page);
+  if (await form.locator('.fix-word').count()) await form.locator('.fix-word').first().tap();
+  await form.getByLabel('뜻').first().fill('고친 뜻');
+  await saveFix(page);
+  await press(page, '홈으로');
+  // 아직 만나지 않은 단어의 뜻과 예문
+  await notebook(page);
+  await page.getByRole('searchbox', { name: '검색' }).fill('meadow');
+  await page.locator('.nb-lib .nb-row > button', { hasText: 'meadow' }).tap();
+  form = await openFix(page, sheet(page));
+  await form.getByLabel('뜻').fill('초원');
+  await saveFix(page);
+  form = await openFix(page, sheet(page).locator('.uses'));
+  await form.getByLabel('문장', { exact: true }).fill('Three horses crossed the meadow at noon.');
+  await saveFix(page);
+  await closeSheet(page);
+  await press(page, '홈으로');
+  await settled(page);
+  await press(page, '이어 하기');
+  await setTime(phone, '2026-12-27T09:30');
   await page.waitForTimeout(100);
   const made = await page.evaluate(dump);
-  await writeFile(path.join(ROOT, `tests/store/fixtures/db-${process.env.RECORD}.json.gz`), gzipSync(JSON.stringify(made), { level: 9 }));
-  console.log(seen.join(' '), Object.entries(made.stores).map(([name, s]) => `${name} ${s.rows.length}`).join(', '));
+  const { marks, flags, log, cards } = Object.fromEntries(Object.entries(made.stores).map(([name, { rows: list }]) => [name, list]));
+  assert.deepEqual(log.slice(0, before.stores.log.rows.length), before.stores.log.rows);
+  assert.ok(cards.length >= before.stores.cards.rows.length);
+  assert.deepEqual([marks.filter((m) => m.fix).length, flags.filter((f) => !f.resolved).length, flags.filter((f) => f.fix).length], [3, 1, 2], '줄의 읽기를 고치면 그 말의 표현도 따라간다');
+  if (process.env.RECORD) await writeFile(path.join(ROOT, `tests/store/fixtures/db-${process.env.RECORD}.json.gz`), gzipSync(JSON.stringify(made), { level: 9 }));
 });
 
-/** 0.3.0의 저장소가 든 전화기. 앱을 열기 전에 넣는다 */
-async function oldPhone() {
-  const phone = await kit.phone({ time: LEFT_AT });
-  const page = await phone.open(`${kit.site.url}icon-180.png`);
-  await page.evaluate(fill, recorded(VERSION));
-  await page.close();
-  return phone;
-}
+const oldPhone = () => phoneWith(VERSION);
 const home = (page) => page.locator('.home-date').waitFor();
 const state = async (page) => {
   const { version, stores } = await page.evaluate(dump);

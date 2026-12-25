@@ -1,5 +1,5 @@
 // 시험용 xlsx: 넣은 파일들을 zip으로 묶는다.
-import { crc32, deflateRawSync } from 'node:zlib';
+import { crc32, deflateRawSync, inflateRawSync } from 'node:zlib';
 
 export type ZipFile = { name: string; text: string; /** 누르지 않고 넣음 */ stored?: boolean; flags?: number; size?: number };
 
@@ -67,3 +67,19 @@ export const workbook = (sheets: Record<string, string[][]>): Buffer => {
     })),
   ]));
 };
+
+/** zip 안의 파일들을 글로 */
+export function unzipped(bytes: Uint8Array): Record<string, string> {
+  const b = Buffer.from(bytes);
+  const out: Record<string, string> = {};
+  const end = b.lastIndexOf('PK\u0005\u0006');
+  for (let at = b.readUInt32LE(end + 16), n = b.readUInt16LE(end + 10); n > 0; n -= 1) {
+    const name = b.toString('utf8', at + 46, at + 46 + b.readUInt16LE(at + 28));
+    const local = b.readUInt32LE(at + 42);
+    const start = local + 30 + b.readUInt16LE(local + 26) + b.readUInt16LE(local + 28);
+    const packed = b.subarray(start, start + b.readUInt32LE(at + 20));
+    out[name] = (b.readUInt16LE(at + 10) === 8 ? inflateRawSync(packed) : packed).toString();
+    at += 46 + b.readUInt16LE(at + 28) + b.readUInt16LE(at + 30) + b.readUInt16LE(at + 32);
+  }
+  return out;
+}

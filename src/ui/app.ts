@@ -1,20 +1,21 @@
 // 화면이 읽는 상태와 사건. 규칙은 엔진, 저장은 store가 맡고 여기서는 둘을 잇기만 한다.
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import type {
-  Changes, CheckStep, Clock, DayEvent, DayState, Deck, DictStore, Filter, LibFile, LogEntry, Lookup, Pack, PracticeEvent, PracticeState, ReadStep, ReviewScreen, Settings, Snapshot, Step,
+  Changes, CheckStep, Clock, DayEvent, DayState, Deck, DictStore, Filter, FixRow, LibEntry, LibFile, LogEntry, Lookup, Pack, PracticeEvent, PracticeState, ReadStep, ReviewScreen, Settings, Snapshot, Step,
   UploadPlan,
 } from '../engine/index.ts';
 import {
-  addToReview, applyFound, applyToDay, applyToPractice, checkOf, dispatch, findInText, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, readOf,
-  removeText, resumeItem, startDay, startPractice, stepOf, studyDay, wordDecks,
+  addToReview, applyFound, applyToDay, applyToPractice, checkOf, dispatch, findInText, fixItem, fixLine, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, readOf,
+  readSplit, removeText, resumeItem, startDay, startPractice, stepOf, studyDay, unfix, unflag, wordDecks,
 } from '../engine/index.ts';
 import { requestPersistence } from '../device/index.ts';
 import type { ImportResult, RestoreResult, StoreErrorCode } from '../store/index.ts';
 import type { Store } from '../store/store.ts';
-import { StoreError } from '../store/index.ts';
+import { changedSince, StoreError } from '../store/index.ts';
 import { allowReload } from '../pwa.ts';
 import { addLog, applyChanges, NO_CHANGES } from './changes.ts';
 import { createFeeder, type Feed } from './feed.ts';
+import { fixChanges, type Draft } from './fix.ts';
 import { backForKey, createReceiver, NOT_RECEIVED, type ReceiveState } from './receive.ts';
 import { sound } from './sound.ts';
 
@@ -22,6 +23,9 @@ export type View = 'home' | 'day' | 'notebook' | 'practice' | 'settings' | 'text
 
 /** 영어 글 읽기의 과정. 묶음이 없어도 켤 수 있는 과정은 이것뿐이다 */
 export const READING = 'en.reading';
+
+/** 고친 것의 줄에서 문장의 칸 */
+const lineField = (field: FixRow['field']) => field.slice(3) as 'text' | 'ko' | 'read';
 
 export type AppState = {
   /** loading: 처음 읽는 중. blocked: 읽지 못함 */
@@ -386,6 +390,34 @@ export function createApp(store: Store) {
       commit(changes, { ...(day && { day: applyToDay(day, changes) }), ...(practice && { practice: applyToPractice(practice, changes) }) });
       void freshen();
     },
+    /** 고치기: 모아 둔 것을 한 번에 저장한다. word: 고친 글에 그 말이 없음. busy: 다시 읽는 중이라 받지 않음 */
+    fix(draft: Draft): 'done' | 'word' | 'busy' {
+      if (state.isOutdated) return 'busy';
+      const changes = fixChanges(state.snapshot, draft, clock());
+      if (!changes) return 'word';
+      if (changes !== NO_CHANGES) this.outside(() => changes);
+      return 'done';
+    },
+    /** 고친 것과 제외한 문장의 목록, 그것을 엑셀 원본에 넣을 표 */
+    fixes: store.fixes,
+    exportFixes: store.exportFixes,
+    /** 고친 것 하나를 버린다: 자료의 값으로 돌아간다 */
+    dropFix({ id, ref, field }: FixRow): void {
+      this.outside((s, c) => {
+        if (field === 'tw') return fixItem(s, id, { tw: false }, c);
+        if (field === 'ex.removed') return unflag(s, ref!);
+        return field === 'ko' || field === 'read' ? unfix(s, { itemId: id, field }, c) : unfix(s, { sentenceRef: ref!, field: lineField(field) }, c);
+      });
+    },
+    /** 고친 값을 다시 적는다: 방금 버린 것을 되돌리거나, 원본이 바뀌었어도 내 것을 그대로 둔다. 만나지 않은 단어는 그 행이 있어야 한다 */
+    async redoFix({ id, ref, field, now }: FixRow): Promise<void> {
+      const [entry] = await store.library.entries([id]).catch(() => []);
+      this.outside((s, c) => {
+        if (field === 'tw') return fixItem(s, id, { tw: true }, c, entry);
+        if (field === 'ko' || field === 'read') return fixItem(s, id, { [field]: now }, c, entry);
+        return field === 'ex.removed' ? NO_CHANGES : fixLine(s, ref!, field === 'ex.read' ? { read: readSplit(now) } : { [lineField(field)]: now }, c, entry);
+      });
+    },
     saveSettings(settings: Partial<Settings>): void {
       commit({ ...NO_CHANGES, settings });
       if (settings.minutes || settings.courses) void freshen();
@@ -515,14 +547,22 @@ export function createApp(store: Store) {
     if (first) sound.play(first.key, first.lines, first.lang);
   }
 
-  /** 하루 도중에 고친 자료를 가져왔을 때: 아직 묻지 않은 단어와 오늘 복습의 뜻을 새 것으로. 쓸 예문이 없어진 단어는 있던 것으로 묻는다 */
-  async function withNewRows(day: DayState, s: Snapshot): Promise<DayState> {
-    const { check } = day;
-    const rows = new Map((check ? await store.library.entries(check.feed.slice(check.at).map((e) => e.id)) : []).filter((e) => e.ex.some((x) => !x.bad)).map((e) => [e.id, e]));
-    const items = new Map(s.items.filter((it) => it.by === 'library').map((it) => [it.id, it]));
+  /** 진행 중인 하루가 아직 묻지 않은 단어의 새 행. 쓸 예문이 없어진 단어는 넣지 않는다(있던 것으로 묻는다) */
+  async function newRows(check: DayState['check']): Promise<Map<string, LibEntry>> {
+    const rows = check ? await store.library.entries(check.feed.slice(check.at).map((e) => e.id)) : [];
+    return new Map(rows.filter((e) => e.ex.some((x) => !x.bad)).map((e) => [e.id, e]));
+  }
+  /**
+   * 하루 도중에 자료를 가져왔을 때. 차례가 있다: 다시 읽은 것과의 차이를 먼저 접고(하루가 든 옛 사본이 다음 저장에 새 값을 덮지 않게),
+   * 그다음에 아직 묻지 않은 단어를 새 행으로 바꾼다. 거꾸로 하면 원본이 따라와 걷힌 고침이 앞의 값을 새 행에 도로 입힌다
+   */
+  function withNewData(day: DayState, before: Snapshot, after: Snapshot, rows: Map<string, LibEntry>): DayState {
+    const next = applyToDay(day, changedSince(before, after));
+    const { check } = next;
+    const items = new Map(after.items.filter((it) => it.by === 'library').map((it) => [it.id, it]));
     return {
-      ...day,
-      items: Object.fromEntries(Object.entries(day.items).map(([id, it]) => [id, items.get(id) ?? it])),
+      ...next,
+      items: Object.fromEntries(Object.entries(next.items).map(([id, it]) => [id, items.get(id) ?? it])),
       ...(check && { check: { ...check, feed: check.feed.map((e, i) => (i < check.at ? e : rows.get(e.id) ?? e)) } }),
     };
   }
@@ -535,10 +575,13 @@ export function createApp(store: Store) {
     feeder.forget();
     await renew(async () => {
       const next = await read();
-      return isOpen(next.day) ? { ...next, day: await withNewRows(next.day, next.snapshot) } : next;
-    }, (next) => {
-      fill(next);
-      if (isOpen(state.day)) commit(NO_CHANGES, { day: state.day });
+      return { next, rows: await newRows(next.day?.check) };
+    }, ({ next, rows }) => {
+      // 마친 하루도 [더 하기]로 이어질 수 있어 함께 접는다
+      const day = next.day && withNewData(next.day, state.snapshot, next.snapshot, rows);
+      const practice = next.practice && applyToPractice(next.practice, changedSince(state.snapshot, next.snapshot));
+      fill({ ...next, day, practice });
+      if (state.day || state.practice) commit(NO_CHANGES, { ...(state.day && { day: state.day }), ...(state.practice && { practice: state.practice }) });
     });
   }
 }

@@ -76,6 +76,6 @@ export type FeedSource = {
 /**
  * 열쇠의 이름. 열쇠는 설정의 줄이 아니라 제 줄에 있다(저장 층의 secrets: 0.4.0의 백업은 설정의 줄을 그대로 베끼기 때문이다).
  * 지키는 것(저장 시험이 고정): 백업에 넣지 않고 복원은 이 기기의 것을 남긴다, 기록과 오류의 글에 넣지 않는다, 화면에는 끝 네 글자만.
- * 0.7.0의 AI 열쇠(지금의 settings.ai.key)도 이리로 옮긴다
+ * 0.8.0의 AI 열쇠(지금의 settings.ai.key)도 이리로 옮긴다
  */
 export type Secrets = { github?: string; ai?: string };

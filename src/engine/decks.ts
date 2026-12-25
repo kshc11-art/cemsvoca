@@ -4,7 +4,7 @@ import { NEW_CARDS_PER_DAY } from './constants.ts';
 import { cardsOn, emptyChanges, startedPacks, textChoice, todayOf } from './plan.ts';
 import { findForm, isZh, libKey, tonelessRead } from './libkeys.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
-import { aliasId, cardKey } from './util.ts';
+import { aliasId, cardKey, ownItems, packItems } from './util.ts';
 import { findInflected } from './forms.ts';
 
 /** 낱말 덱이 켜진 날의 배분과 어림값(계획 1.9) */
@@ -73,22 +73,30 @@ export function promote(e: LibEntry, src: string, day?: number): { item: Item; v
   return { item, variants };
 }
 
-/** 시작한 묶음에서 만난 낱말과 표현의 열쇠. 같은 열쇠의 자료실 행은 덱에서 '만남'으로 센다(계획 1.8) */
+/**
+ * 이미 만난 낱말과 표현의 열쇠: 시작한 대화 묶음의 항목, 그리고 읽다가 사전에서 선택했거나 직접 넣은 뜻.
+ * 같은 열쇠의 자료실 행은 덱에서 '만남'으로 센다(계획 1.8). 글에 밑줄만 그어지고 누르지 않은 표현은 만난 것이 아니다(0.6.0): 덱이 나중에 묻는다
+ */
 export function coveredKeys(s: Snapshot, lang: Lang): Set<string> {
   const started = startedPacks(s);
   const out = new Set<string>();
   for (const p of s.packs) {
     if (!started.has(p.id) || p.heldOut || isZh(p.lang) !== isZh(lang)) continue;
-    for (const it of p.items) if (it.kind !== 'pattern' && !it.name) out.add(libKey(p.lang, it.lemma));
+    for (const it of ownItems(p)) if (it.kind !== 'pattern' && !it.name) out.add(libKey(p.lang, it.lemma));
   }
+  for (const it of s.items) if ((it.by === 'dict' || it.by === 'user') && it.lang && isZh(it.lang) === isZh(lang) && it.kind !== 'pattern') out.add(libKey(it.lang, it.lemma));
   return out;
 }
 
 type Members = { ids: string[]; keys: string[] };
 
+/** 사용자가 '대만에서 쓰지 않는 말'로 적은 항목의 ID */
+const notUsed = (s: Snapshot): string[] => s.marks.filter((m) => m.attrs?.tw?.by === 'user' && m.attrs.tw.v === 'other').map((m) => m.itemId);
+
 /** 덱에서 아직 만나지 않은 행의 id(덱의 순서대로 n개). 저장 층이 이 id의 행을 Snapshot.feed에 싣는다 */
 export function nextUnseen(s: Snapshot, deck: Deck, m: Members, n: number): string[] {
-  const have = new Set(s.items.map((it) => it.id));
+  // 만나기 전에 '대만에서 쓰지 않는 말'로 적은 행은 묻지 않는다(덱의 members는 자료 그대로다)
+  const have = new Set([...s.items.map((it) => it.id), ...notUsed(s)]);
   const covered = deck.query ? coveredKeys(s, deck.query.lang) : new Set<string>();
   const out: string[] = [];
   for (let i = 0; i < m.ids.length && out.length < n; i++) {
@@ -176,12 +184,13 @@ export function deckStatus(s: Snapshot, deck: Deck, m: Members & { noExample: nu
   const byId = new Map(s.items.map((it) => [it.id, it]));
   const covered = deck.query ? coveredKeys(s, deck.query.lang) : new Set<string>();
   const own: Item[] = [];
+  const off = new Set(notUsed(s));
   let unseen = 0;
   let met = 0;
   m.ids.forEach((id, i) => {
     const it = byId.get(id);
     if (it) own.push(it);
-    else if (covered.has(m.keys[i]!)) met++;
+    else if (covered.has(m.keys[i]!) || off.has(id)) met++;
     else unseen++;
   });
   // 쉬어 가던 카드가 돌아올 날이 되었으면 복습 중으로 센다(5.9)
@@ -285,7 +294,7 @@ export function undoMerges(s: Snapshot, day: number): { items: Item[]; cards: Ca
   if (!merged.length) return { items: [], cards: [] };
   const libIds = new Set(s.items.filter((it) => isLib(it)).map((it) => it.id));
   const packItem = new Map<string, Item>();
-  for (const p of s.packs) for (const it of p.items) if (!libIds.has(it.id) && !isLib(it)) packItem.set(it.id, it);
+  for (const [id, it] of packItems(s.packs)) if (!libIds.has(id) && !isLib(it)) packItem.set(id, it);
   const out = { items: [] as Item[], cards: [] as Card[] };
   const rootOf = new Map<string, string>();
   for (const it of [...merged].sort((a, b) => (a.id < b.id ? -1 : 1))) {
@@ -315,7 +324,7 @@ export function mergeAliases(s: Snapshot): { items: Item[]; cards: Card[]; remov
   const packSide = new Map<string, Item[]>();
   for (const p of s.packs) {
     if (!started.has(p.id) || p.heldOut) continue;
-    for (const it of p.items) {
+    for (const it of ownItems(p)) {
       // 합칠 곳은 묶음이 스스로 정의한 항목뿐이다. 자료실의 ID를 그대로 쓴 항목(글에 걸린 자료실의 말, 자료실의 ID로 만든 대화)은 같은 항목이지 다른 항목이 아니고,
       // 읽다가 사전에서 선택하거나 직접 넣은 뜻은 다른 뜻이다
       if (it.kind === 'pattern' || it.name || own.has(it.id) || isLib(it) || it.by === 'dict' || it.by === 'user') continue;
@@ -367,7 +376,8 @@ export function mergeAliases(s: Snapshot): { items: Item[]; cards: Card[]; remov
     if (from) {
       const to = s.marks.find((m) => m.itemId === target.id);
       const note = [to?.note, from.note].filter((x): x is string => !!x).join(' / ');
-      const mark: Mark = { itemId: target.id, at: Math.max(from.at, to?.at ?? 0) };
+      // 대화의 말에 적어 둔 것(고침, 빠진 기록)은 남긴다
+      const mark: Mark = { ...to, itemId: target.id, at: Math.max(from.at, to?.at ?? 0) };
       if (from.star || to?.star) mark.star = true;
       if (note) mark.note = [...note].slice(0, 200).join('');
       if (from.attrs || to?.attrs) mark.attrs = { ...from.attrs, ...to?.attrs };

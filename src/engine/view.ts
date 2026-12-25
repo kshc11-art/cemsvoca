@@ -97,7 +97,8 @@ function summaryOf(d: DayState): DaySummary {
     secs: d.record.secs,
     tryouts: { ok: d.tally.ok, other: d.tally.other, stuck: d.tally.stuck },
     forecast: counts.map((count, i) => ({ day: d.day + i + 1, count })),
-    held: (d.heldToday ?? []).flatMap((id) => (d.items[id] ? [d.items[id]] : [])),
+    // 보류했다가 같은 날 다시 찾아봐 풀린 말은 뺀다
+    held: (d.heldToday ?? []).flatMap((id) => (d.items[id] && Object.values(d.cards).some((k) => k.itemId === id && k.status === 'suspended') ? [d.items[id]] : [])),
     tomorrowStep: active ? stepLabel(active.step === 'R2' && !active.short ? 'D4' : active.step) : d.packLeft > 0 ? (d.course?.endsWith('.reading') ? '새 글' : '새 대화') : null,
     noNewPack: d.course !== null && !active && d.packLeft === 0,
     canMore: canMore(d),

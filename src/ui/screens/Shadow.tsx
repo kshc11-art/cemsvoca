@@ -11,6 +11,7 @@ import { PlayIcon, Slow, SoundNote, Speaker } from '../parts/Turns.tsx';
 import { Words } from '../parts/Words.tsx';
 import { isOn, sound, soundTrouble, useSound } from '../sound.ts';
 import { StepTop } from './StepTop.tsx';
+import { FixButton } from '../sheets/FixSheet.tsx';
 
 const TIMES = 2;
 
@@ -39,6 +40,7 @@ export function Shadow({ pack, at, onNext, onLeave }: Props) {
         <Speaker pack={pack} line={line} isOn />
         <Words sentence={line.seg ? { lang: pack.lang, text: line.text, seg: line.seg, read: line.read } : { lang: pack.lang, text: line.text }} />
         <p className="ko" data-learn>{line.ko}</p>
+        <FixButton target={{ ref: `${pack.id}/${line.id}`, itemIds: [] }} />
         <p className="rounds" data-playing={isOn(now) || undefined}>
           <span>듣고 2회 따라 말하기</span>
           <span className="rounds-marks" aria-hidden="true">

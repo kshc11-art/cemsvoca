@@ -15,6 +15,7 @@ import { Words } from '../parts/Words.tsx';
 import { sound, soundTrouble, useSound } from '../sound.ts';
 import { SpokenAnswer } from './Review.tsx';
 import { StepTop } from './StepTop.tsx';
+import { FixButton } from '../sheets/FixSheet.tsx';
 
 type Props = { step: Extract<Step, { kind: 'role' }>; cards: Record<string, Card>; onResult: (ok: boolean) => void; onLeave: () => void };
 
@@ -65,7 +66,7 @@ export function Role({ step, cards, onResult, onLeave }: Props) {
           <Words sentence={{ lang: pack.lang, text: line.text, seg: line.seg, read: line.read }} />
           <IconButton label="문장 듣기" icon={<Icon name="sound" />} variant="ghost" size="sm" onClick={() => sound.play(...spoken)} />
         </div>
-        <div className="card-ko"><p className="ko ko-soft" data-learn>{line.ko}</p><Slow onPlay={() => sound.slow(...spoken)} /></div>
+        <div className="card-ko"><p className="ko ko-soft" data-learn>{line.ko}</p><FixButton target={{ ref: `${pack.id}/${line.id}`, itemIds: [] }} /><Slow onPlay={() => sound.slow(...spoken)} /></div>
       </SpokenAnswer>
       {trouble && <SoundNote>{trouble}</SoundNote>}
     </Frame>

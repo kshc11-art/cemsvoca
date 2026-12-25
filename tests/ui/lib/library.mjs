@@ -57,7 +57,7 @@ const readOf = (lemma) => READ[lemma] && { seg: READ[lemma].map(([t]) => t), rea
 export const chinese = (edit = (list) => list) => file(edit([
   ...ZH.map(([lemma, read, ko, text, koText, priority, tocfl, hsk], i) => entry(lemma, { lang: 'zh-TW', sheet: 'hsk', read, ko, pos: '명사', attrs: { priority, tocfl, hsk }, by: { priority: 'calc', tocfl: 'source', hsk: 'source' }, ex: [{ text, ko: koText, ...readOf(lemma) }], z: 900 - i })),
   entry('亂', { lang: 'zh-TW', sheet: 'hsk', sense: 2, read: 'luàn', ko: '함부로', attrs: { hsk: '3' }, by: { hsk: 'source' }, ex: [{ text: '不要在路上亂丟東西。', ko: '길에 함부로 물건을 버리지 마라.' }] }),
-  entry('地鐵', { lang: 'zh-TW', sheet: 'hsk', read: 'dìtiě', ko: '지하철', attrs: { hsk: '2' }, by: { hsk: 'source' }, extra: { tw: '捷運' }, more: ['tw:other'], ex: [{ text: '我每天坐地鐵去上班。', ko: '나는 매일 지하철로 출근한다.' }] }),
+  entry('地鐵', { lang: 'zh-TW', sheet: 'hsk', read: 'dìtiě', ko: '지하철', attrs: { hsk: '2' }, by: { hsk: 'source' }, extra: { tw: '捷運' }, more: ['tw:other'], ex: [{ text: '我每天坐地鐵去買傘。', ko: '지하철을 타고 우산을 사러 간다.' }] }),
 ]), { lang: 'zh-TW', name: '중국어 단어 자료', attrs: ZH_ATTRS });
 
 export const packed = (lib) => gzipSync(JSON.stringify(lib));

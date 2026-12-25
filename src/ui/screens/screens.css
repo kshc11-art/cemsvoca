@@ -11,6 +11,8 @@
 
 .answer { flex: 1 1 auto; display: grid; align-content: center; gap: 14px; padding-block: 8px 20px; }
 .answer-ko { position: relative; min-block-size: 56px; }
+.ko-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.ko-row > button { flex: none; margin-block-start: -4px; margin-inline-end: -10px; }
 .answer-ko .gloss { position: absolute; inset: 0 0 auto; z-index: 1; }
 .pick { display: grid; gap: 4px; }
 .pick-head { display: flex; align-items: center; gap: 4px; min-block-size: 44px; }
@@ -33,6 +35,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .card-top { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 8px; }
 .card-top > button { color: var(--color-icon-accent); }
 .card-ko { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; }
+.card-ko:has(> .fix-open) { grid-template-columns: 1fr auto auto; gap: 0; }
 .card-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-block-start: 4px; }
 .card-acts > button { color: var(--color-text-secondary); font-weight: 500; }
 
@@ -429,6 +432,46 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .frame-import .facts { padding: 8px 16px; border-radius: 16px; background: var(--color-background-surface); }
 .import-part { display: grid; gap: 8px; }
 
+/* ── 고치기 ─────────────────────────────────────── */
+
+.fix-part { display: grid; gap: 12px; padding-block: 8px 16px; }
+.fix-part + .fix-part { border-block-start: 1px solid var(--color-border); padding-block-start: 16px; }
+.fix-part textarea { field-sizing: content; min-block-size: 44px; padding-block: 9px; }
+.fix-lemma { font-weight: 700; }
+.fix-lemma[lang|="zh"] { font-size: var(--font-size-zh-md); }
+.fix-lemma[lang='en'] { font-size: var(--font-size-lg); }
+.fix-word { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; inline-size: 100%; min-block-size: 52px; }
+.fix-mean { display: block; font-size: var(--font-size-base); color: var(--color-text-secondary); }
+.fix-part:has(> .fix-word) { padding-block: 4px; }
+.fix-read { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; min-block-size: 44px; font-size: var(--font-size-lg); }
+.fix-label { font-size: var(--font-size-base); color: var(--color-text-secondary); }
+.fix-read[data-changed] > :nth-child(2), .fix-word[data-changed] .item-read { color: var(--color-text-accent); font-weight: 600; }
+.fix-read .icon { transition: rotate var(--duration-fast); }
+.fix-read[aria-expanded='true'] .icon { rotate: 90deg; }
+.fixes { display: grid; gap: 8px; padding-block: 8px 24px; }
+.fixes > li { display: grid; gap: 4px; padding: 14px 16px 10px; border-radius: 16px; background: var(--color-background-surface); }
+.fixes-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; font-size: var(--font-size-sm); color: var(--color-text-secondary); }
+.fixes-head b { font-size: var(--font-size-base); color: var(--color-text-primary); }
+.fixes-tag[data-changed] { font-weight: 600; color: var(--color-text-accent); }
+.fix-change { font-size: var(--font-size-base); line-height: 1.5; }
+.fix-change b { font-weight: 600; }
+.fixes-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-block-size: 44px; align-items: center; }
+.fixes > li[data-past] :is(.fix-change, .note) { color: var(--color-text-secondary); text-decoration: line-through; }
+.fix-wrong { font-size: var(--font-size-sm); font-weight: 600; color: var(--color-text-error); }
+.tones { display: grid; gap: 8px; }
+.tone-row { display: grid; grid-template-columns: 1.6em repeat(5, minmax(0, 1fr)); align-items: center; gap: 6px; }
+.tone-char { font-size: var(--font-size-zh-md); }
+.tones .tone { min-block-size: 46px; text-align: center; border-radius: 12px; box-shadow: inset 0 0 0 1.5px var(--color-border-emphasized); font-size: var(--font-size-base); transition: background-color var(--duration-fast), color var(--duration-fast); }
+.tones .tone:active { background: var(--color-accent-muted); }
+.tones .tone[aria-checked='true'] { background: var(--color-accent); color: var(--color-on-accent); box-shadow: none; font-weight: 600; }
+.tone-more { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-block-size: 44px; }
+.tone-more > button:last-child { margin-inline-start: auto; }
+.item-mean { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.item-mean > button { flex: none; margin-inline-end: -10px; }
+.fix-open.fix-open.fix-open { color: var(--color-text-secondary); font-weight: 500; }
+[data-text='large'] .tone-row { grid-template-columns: repeat(auto-fit, minmax(4.2em, 1fr)); }
+[data-text='large'] .tone-char { grid-column: 1 / -1; }
+
 /* ── 덱 ─────────────────────────────────────────── */
 
 .sheet-back { display: flex; align-items: center; }
@@ -512,8 +555,9 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 /* 소리, 느리게, 다음이 한 줄에 들지 않으면 다음을 아래 줄에 둔다 */
 [data-text='large'] .foot-pair[data-slow] { grid-template-columns: auto 1fr; }
 [data-text='large'] .foot-pair[data-slow] > :last-child { grid-column: 1 / -1; }
-[data-text='large'] :is(.card-top, .card-ko, .partner, .uses li) { grid-template-columns: minmax(0, 1fr); justify-items: start; }
-[data-text='large'] .uses .speak { flex-direction: row; margin-inline-start: -10px; }
+[data-text='large'] .check-word > .speak { flex-wrap: wrap; margin-inline: -10px 0; }
+[data-text='large'] :is(.card-top, .card-ko, .card-ko:has(> .fix-open), .partner, .uses li) { grid-template-columns: minmax(0, 1fr); justify-items: start; }
+[data-text='large'] .uses .speak { flex-flow: row wrap; margin-inline-start: -10px; }
 /* 병음은 조각보다 길면 줄을 바꾼다 */
 [data-text='large'] .piece { max-inline-size: 100%; }
 [data-text='large'] .piece-read { white-space: normal; text-align: center; }

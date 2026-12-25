@@ -1,10 +1,11 @@
-import type { AttrValue, Card, Changes, Clock, Dir, Facets, Filter, Item, LogEntry, Mark, Pack, Row, Snapshot, Status } from './types.ts';
+import type { AttrValue, Card, Changes, Clock, Dir, Facets, Filter, Fixed, FixRow, Item, LogEntry, Mark, Pack, Row, Snapshot, Status } from './types.ts';
 import { isLib, libCandidate, naturalDir } from './decks.ts';
 import { isSure, matchTags } from './libkeys.ts';
 import { isDue, nextDay } from './memory.ts';
 import { cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
-import { aliasId, courseOf, lineRef } from './util.ts';
+import { aliasId, courseOf, lineRef, metIds, ownItems, packItems, sentenceId } from './util.ts';
+import { studyDay, ymd } from './day.ts';
 
 export const STABLE_DAYS = 21;
 export const RECENT_DAYS = 7;
@@ -36,31 +37,47 @@ type Met = { item: Item; packs: Pack[]; metDay: number };
 /** 읽다가 사전에서 선택했거나 직접 뜻을 넣은 항목. 글을 지우면 묶음 밖에 남는다 */
 const isOwn = (item: Item): boolean => (item.by === 'dict' || item.by === 'user') && item.lang !== undefined;
 
-/** 시작한 묶음(진행 중, 완료, 아는 묶음)의 항목. 인명·지명은 복습할 수 없어 뺀다 */
+/**
+ * 만난 항목: 시작한 대화 묶음(진행 중, 완료, 아는 묶음)의 항목과 저장된 항목(자료실에서 올라온 말, 사전에서 선택한 뜻, 직접 넣은 뜻).
+ * 인명·지명은 복습할 수 없어 뺀다. 글은 항목을 들지 않는다: 시작한 글은 그 말이 걸린 글로만 적힌다(packs)
+ */
 function metItems(s: Snapshot): Map<string, Met> {
   const prog = new Map(s.progress.map((p) => [p.packId, p]));
   const out = new Map<string, Met>();
-  for (const pack of s.packs) {
+  const startedAt = (pack: Pack): number | null => {
     const p = prog.get(pack.id);
-    if (!p || p.status === 'new' || p.status === 'check' || pack.heldOut) continue;
-    const day = p.startedDay ?? p.endedDay ?? 0;
-    for (const item of pack.items) {
+    return !p || p.status === 'new' || p.status === 'check' || pack.heldOut ? null : p.startedDay ?? p.endedDay ?? 0;
+  };
+  const defs = packItems(s.packs);
+  for (const pack of s.packs) {
+    const day = startedAt(pack);
+    if (day === null) continue;
+    for (const { id } of ownItems(pack)) {
+      const item = defs.get(id)!;
       if (item.name) continue;
-      const m = out.get(item.id);
+      const m = out.get(id);
       if (m) {
         m.packs.push(pack);
         m.metDay = Math.min(m.metDay, day);
-      } else out.set(item.id, { item, packs: [pack], metDay: day });
+      } else out.set(id, { item, packs: [pack], metDay: day });
     }
   }
-  // 자료실에서 올라온 항목(5.17). 묶음의 항목으로 합쳐진 것은 그 항목으로 보인다
+  // 묶음의 항목으로 합쳐진 것은 그 항목으로 보인다(5.17)
   for (const item of s.items) {
-    if (!(isLib(item) || isOwn(item)) || aliasId(item)) continue;
-    // 묶음이 같은 ID를 들고 있으면(글에 걸린 자료실의 말) 같은 항목이다: 정의는 자료실에서 올라온 쪽을 쓴다
-    const m = out.get(item.id);
-    if (m) Object.assign(m, { item, metDay: Math.min(m.metDay, item.met ?? m.metDay) });
-    else out.set(item.id, { item, packs: [], metDay: item.met ?? 0 });
+    if (!(isLib(item) || isOwn(item)) || aliasId(item) || out.has(item.id)) continue;
+    out.set(item.id, { item, packs: [], metDay: item.met ?? Infinity });
   }
+  for (const pack of s.packs) {
+    const day = startedAt(pack);
+    if (day === null || pack.source.type !== 'pasted') continue;
+    for (const id of metIds(pack)) {
+      const m = out.get(id);
+      if (!m) continue;
+      m.packs.push(pack);
+      m.metDay = Math.min(m.metDay, day);
+    }
+  }
+  for (const m of out.values()) if (m.metDay === Infinity) m.metDay = 0;
   return out;
 }
 
@@ -115,7 +132,12 @@ function rowsOf(s: Snapshot, recent: LogEntry[], today: number): Ctx[] {
   const marks = new Map(s.marks.map((m) => [m.itemId, m]));
   const missed = new Map<string, number>();
   const undone = new Set(recent.flatMap((e) => (e.src === 'undo' && e.undoes ? [e.undoes] : [])));
-  for (const e of recent) if (e.grade === 1 && !undone.has(e.id)) missed.set(e.itemId, Math.max(missed.get(e.itemId) ?? -Infinity, e.day));
+  // 대화의 말로 합쳐진 자료실의 말이 틀린 것은 그 대화의 말의 틀림이다
+  const alias = new Map(s.items.flatMap((it) => (aliasId(it) ? [[it.id, aliasId(it)!] as const] : [])));
+  for (const e of recent) {
+    const id = alias.get(e.itemId) ?? e.itemId;
+    if (e.grade === 1 && !undone.has(e.id)) missed.set(id, Math.max(missed.get(id) ?? -Infinity, e.day));
+  }
   const order: Dir[] = ['listen', 'read', 'produce'];
   const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags, s.items);
   return [...metItems(s).values()].map((met) => {
@@ -289,4 +311,52 @@ export function unflag(s: Snapshot, sentenceRef: string): Changes {
 export function peekItem(s: Snapshot, itemId: string, c: Clock): Changes {
   const today = todayOf(s, c);
   return changesOf({ cards: cardsOn(s, today).filter((k) => k.itemId === itemId && isDue(k, today) && k.peekDay !== today).map((k) => ({ ...k, peekDay: today })) });
+}
+
+// ── 고친 것의 목록과 내보내는 표(9.7) ──────────────────────
+
+/**
+ * 고친 것과 제외한 문장을 모은 줄: 항목의 뜻, 읽기, 대만에서 안 씀, 그리고 문장의 글, 번역, 읽기, 제외.
+ * 문장의 줄에는 자료가 말하는 그 문장(of)이 함께 간다(엑셀에서 그 예문을 찾는 열쇠). 저장된 문장이 없어도 id는 그 말의 ID다.
+ * 아직 만나지 않은 말은 lemma가 비어 있다(저장 층이 자료실에서 채운다)
+ */
+export function fixRows(s: Snapshot): FixRow[] {
+  const items = new Map<string, Item & { lang: FixRow['lang'] }>(packItems(s.packs));
+  for (const it of s.items) if (it.lang && it.by) items.set(it.id, { ...it, lang: it.lang });
+  const rows: FixRow[] = [];
+  const flagsOf = (x: Fixed) => ({ ...(x.changed ? { changed: true as const } : {}), ...(x.gone ? { gone: true as const } : {}) });
+  const langOf = (id: string): FixRow['lang'] => items.get(id)?.lang ?? (id.startsWith('zh:') ? 'zh-TW' : 'en');
+  for (const m of s.marks) {
+    const head = { id: m.itemId, lang: langOf(m.itemId), lemma: items.get(m.itemId)?.lemma ?? '' };
+    for (const field of ['ko', 'read'] as const) {
+      const f = m.fix?.[field];
+      if (f) rows.push({ ...head, field, old: f.old, now: f.v, at: f.at, ...flagsOf(f) });
+    }
+    if (m.attrs?.tw?.by === 'user') rows.push({ ...head, field: 'tw', old: '', now: m.attrs.tw.v, at: m.at });
+  }
+  const variants = new Map(s.variants.map((v) => [v.id, v]));
+  const lines = new Map(s.packs.flatMap((p) => p.lines.map((l) => [lineRef(p.id, l.id), { text: l.text, lang: p.lang }] as const)));
+  for (const f of s.flags) {
+    const v = variants.get(f.sentenceRef);
+    const kind = sentenceId(f.sentenceRef);
+    const line = lines.get(f.sentenceRef);
+    const id = v?.item ?? (kind.kind === 'other' ? f.sentenceRef : kind.item);
+    const text = v?.text ?? line?.text ?? '';
+    const of = f.of ?? f.fix?.text?.old ?? text;
+    const head = { id, lang: line?.lang ?? langOf(id), lemma: items.get(id)?.lemma ?? '', ref: f.sentenceRef, of };
+    for (const field of ['text', 'ko', 'read'] as const) {
+      const x = f.fix?.[field];
+      if (x) rows.push({ ...head, field: `ex.${field}`, old: x.old, now: x.v, at: x.at, ...flagsOf(x) });
+    }
+    // 자료에서 없어진 문장의 제외(열쇠가 gone)는 내지 않는다: 원본에 이미 반영됐거나 그 문장이 없다. 표시는 남아 그 문장이 돌아오면 다시 제외된다
+    if (!f.resolved && !(kind.kind === 'example' && kind.n.startsWith('gone-'))) rows.push({ ...head, field: 'ex.removed', old: text, now: '', at: f.at });
+  }
+  return rows;
+}
+
+/** 내보내는 표(CSV). 첫 줄은 칸의 이름이다. 자료에 없는 고침(gone)은 넣지 않는다: 원본에 넣을 자리가 없다. 목록에는 나온다 */
+export function fixCsv(rows: FixRow[], tz: number): string {
+  const cell = (x: string) => (/[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x);
+  const date = (ms: number) => { const n = String(ymd(studyDay({ ms, tz }))); return `${n.slice(0, 4)}-${n.slice(4, 6)}-${n.slice(6, 8)}`; };
+  return [['id', 'lang', 'lemma', 'field', 'ref', 'old', 'now', 'date', 'of'], ...rows.filter((r) => !r.gone).map((r) => [r.id, r.lang, r.lemma, r.field, r.ref ?? '', r.old, r.now, date(r.at), r.of ?? ''])].map((row) => row.map(cell).join(',')).join('\n');
 }

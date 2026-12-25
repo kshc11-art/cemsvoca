@@ -14,7 +14,7 @@ export const copyFaults = (text) => COPY_RULES.filter(([rule]) => rule.test(text
 const look = () => {
   const faults = [];
   const say = (what, el) => faults.push(`${what}: ${el.tagName.toLowerCase()}.${String(el.className?.baseVal ?? el.className).split(' ').filter((c) => !/^x[0-9a-z]+$/.test(c)).join('.')} "${(el.getAttribute('aria-label') ?? el.textContent).trim().slice(0, 30)}"`);
-  const modal = document.querySelector('dialog[open]');
+  const modal = [...document.querySelectorAll('dialog[open]')].at(-1); // 시트 위에 시트가 열릴 수 있다
   const root = modal ?? document.body;
   const W = document.documentElement.clientWidth;
   const H = document.documentElement.clientHeight;

@@ -1,11 +1,16 @@
 // 묶음 넣기(설계서 6.4). 콘텐츠만 바꾸고 카드, 진행, 기록은 건드리지 않는다.
-import { checkFile, checkPack } from '../engine/index.ts';
-import type { CheckError, Item, Lang, Pack } from '../engine/index.ts';
-import { ask } from './db.ts';
+import { checkFile, checkPack, fixPack, refixPack } from '../engine/index.ts';
+import type { CheckError, Flag, Item, Lang, Mark, Pack } from '../engine/index.ts';
+import { ask, type StoreName } from './db.ts';
+import { putFlag, putMark } from './owns.ts';
 
-/** 저장소의 항목에는 색인에 쓰는 언어가 붙는다. 묶음의 항목은 묶음에 언어가 있어 떼고, 묶음 밖의 것(자료실, 사전, 직접 넣은 뜻)은 그대로 넘긴다 */
+/** 묶음 밖의 항목(자료실, 사전, 직접 넣은 뜻). 색인에 쓰는 언어가 붙는다 */
 export type ItemRow = Item & { lang: Lang };
-export const itemOf = ({ lang, ...item }: ItemRow): Item => (item.by ? { ...item, lang } : item);
+/**
+ * 대화의 항목은 묶음에만 있다. 0.5.0까지는 items에도 넣었다(by가 없는 줄). 그 줄은 지우지 않고 두며 아무도 읽지 않는다:
+ * 두 곳에 있으면 한쪽만 고쳐지거나 한쪽만 새 판이 된다
+ */
+export const itemsIn = async (tx: IDBTransaction): Promise<ItemRow[]> => (await ask<ItemRow[]>(tx.objectStore('items').getAll())).filter((item) => item.by);
 
 export type PackReport = {
   /** 파일에서 읽지 못했으면 null */
@@ -31,21 +36,31 @@ export function packsIn(text: string): unknown[] | 'not-json' | 'format' {
   return file?.format === 'cems-bundle-1' && Array.isArray(file.packs) ? file.packs : 'format';
 }
 
-async function put(tx: IDBTransaction, pack: Pack): Promise<void> {
-  tx.objectStore('packs').put(pack);
-  const items = tx.objectStore('items');
-  for (const item of pack.items) {
-    const old = await ask<ItemRow | undefined>(items.get(item.id));
-    // 자료실, 사전, 직접 넣은 뜻으로 만난 항목(by)의 정의는 그쪽 것이다(DESIGN 4.6). 덮으면 만난 날과 합쳐진 곳까지 없어진다
-    if (!old || (!old.by && item.rev >= old.rev)) items.put({ ...item, lang: pack.lang });
-  }
+
+/**
+ * 대화의 새 판을 넣는 한 길(가져오기, 받기, 앱에 든 대화). 사용자의 고침을 새 판과 견주고(refixPack), 저장하는 묶음은 '새 판 + 고침'이다(fixPack).
+ * 여러 묶음을 차례로 넣으면 앞 묶음이 바꾼 고침을 다음 묶음이 본다
+ */
+async function putPacks(tx: IDBTransaction): Promise<(pack: Pack) => void> {
+  const marks = new Map((await ask<Mark[]>(tx.objectStore('marks').getAll())).map((m) => [m.itemId, m]));
+  const flags = new Map((await ask<Flag[]>(tx.objectStore('flags').getAll())).map((f) => [f.sentenceRef, f]));
+  return (pack) => {
+    const changed = refixPack(pack, [...marks.values()], [...flags.values()]);
+    for (const m of changed.marks) { putMark(tx, m); marks.set(m.itemId, m); }
+    for (const f of changed.flags) { putFlag(tx, f); flags.set(f.sentenceRef, f); }
+    tx.objectStore('packs').put(fixPack(pack, [...marks.values()], [...flags.values()]));
+  };
 }
+
+/** 대화를 넣을 때 여는 저장소 */
+export const PACK_STORES: StoreName[] = ['packs', 'items', 'marks', 'flags'];
 
 /** 내장 묶음: 없거나 더 높은 판일 때만 */
 export async function putNewer(tx: IDBTransaction, packs: Pack[]): Promise<void> {
+  const put = await putPacks(tx);
   for (const pack of packs) {
     const old = await ask<Pack | undefined>(tx.objectStore('packs').get(pack.id));
-    if (!old || pack.rev > old.rev) await put(tx, pack);
+    if (!old || pack.rev > old.rev) put(pack);
   }
 }
 
@@ -57,9 +72,11 @@ const str = (value: unknown) => (typeof value === 'string' ? value : null);
 
 /** 가져온 묶음: 순서대로 검사해 통과한 것만 넣는다. 앞 묶음의 항목은 아는 것으로 본다 */
 export async function putChecked(tx: IDBTransaction, packs: unknown[]): Promise<ImportResult> {
-  const revs = new Map((await ask<Pack[]>(tx.objectStore('packs').getAll())).map((p) => [p.id, p.rev]));
-  const before = (await ask<ItemRow[]>(tx.objectStore('items').getAll())).map(itemOf);
+  const stored = await ask<Pack[]>(tx.objectStore('packs').getAll());
+  const revs = new Map(stored.map((p) => [p.id, p.rev]));
+  const before: Item[] = [...stored.flatMap((p) => p.items), ...(await itemsIn(tx))];
   const known = [...before];
+  const put = await putPacks(tx);
   const good: Pack[] = [];
   const reports: PackReport[] = [];
   for (const json of [...packs].sort((a, b) => orderOf(a) - orderOf(b))) {
@@ -75,7 +92,7 @@ export async function putChecked(tx: IDBTransaction, packs: unknown[]): Promise<
       report('failed', checked.errors);
       continue;
     }
-    await put(tx, checked.pack);
+    put(checked.pack);
     report(have === undefined ? 'added' : 'replaced');
     revs.set(checked.pack.id, checked.pack.rev);
     known.push(...checked.pack.items);

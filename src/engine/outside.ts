@@ -1,6 +1,8 @@
-import type { Card, Changes, DayState, PracticeState } from './types.ts';
+import type { Card, Changes, DayState, LibEntry, LineFix, PracticeState } from './types.ts';
+import { readJoin, readSplit } from './fixes.ts';
 import { settle } from './lesson.ts';
-import { cardKey, courseOf, keyOf, newProgress, notedIn } from './util.ts';
+import { cardKey, courseOf, keyOf, lineRef, newProgress, notedIn } from './util.ts';
+import { lineSentence, variantSentence } from './sentences.ts';
 import { usablePack } from './plan.ts';
 
 type Host = Pick<DayState, 'cards' | 'items' | 'screens' | 'changes'>;
@@ -41,6 +43,40 @@ function fold<T extends Host>(h0: T, ch: Changes, at: number, ghosts: string[] =
     if (!h.cards[cardKey(k)]) continue;
     delete h.cards[cardKey(k)];
     touched = true;
+  }
+  // 밖에서 고친 항목과 문장(고치기, 새 자료): 하루가 든 사본을 바꾼다. 지금 화면도 고친 값으로 보인다
+  for (const it of ch.items ?? []) {
+    if (!h.items[it.id] || JSON.stringify(h.items[it.id]) === JSON.stringify(it)) continue;
+    h.items[it.id] = it;
+    touched = true;
+  }
+  const lines = new Map((ch.packs ?? []).filter((p) => p.source.type !== 'pasted').flatMap((p) => p.lines.map((l) => [lineRef(p.id, l.id), lineSentence(p, l)] as const)));
+  for (const p of (ch.packs ?? []).filter((x) => x.source.type !== 'pasted')) {
+    for (const it of p.items) if (h.items[it.id] && !it.by && JSON.stringify(h.items[it.id]) !== JSON.stringify(it)) { h.items[it.id] = it; touched = true; }
+    const held = (h as Partial<DayState>).packs;
+    if (held?.[p.id] && JSON.stringify(held[p.id]) !== JSON.stringify(p)) { held[p.id] = structuredClone(p); touched = true; }
+  }
+  const fixed = new Map((ch.variants ?? []).map((v) => [v.id, v]));
+  if (fixed.size || lines.size) {
+    h.screens = h.screens.map((sc) => {
+      const v = fixed.get(sc.sentence.ref);
+      const next = v ? { ...variantSentence(v, sc.sentence.lang), ...(sc.sentence.own ? { own: sc.sentence.own } : {}) } : lines.get(sc.sentence.ref);
+      if (!next) return sc;
+      const sentence = { ...next, ...(sc.sentence.own && !next.own ? { own: sc.sentence.own } : {}) };
+      if (JSON.stringify(sentence) === JSON.stringify(sc.sentence)) return sc;
+      touched = true;
+      return { ...sc, sentence };
+    });
+  }
+  // 문장의 고침이 바뀌었으면(내 것 그대로, 버림) 그 문장을 든 화면이 아는 고침도 바꾼다
+  for (const f of ch.flags) {
+    const own = f.fix || f.of !== undefined ? { ...(f.fix ? { fix: f.fix } : {}), ...(f.of !== undefined ? { of: f.of } : {}) } : undefined;
+    h.screens = h.screens.map((sc) => {
+      if (sc.sentence.ref !== f.sentenceRef || JSON.stringify(sc.sentence.own) === JSON.stringify(own)) return sc;
+      touched = true;
+      const { own: _o, ...rest } = sc.sentence;
+      return { ...sc, sentence: own ? { ...rest, own } : rest };
+    });
   }
   // 직전 사건의 changes를 다시 써도 옛 사본이 덮지 않게 한다
   const fresh = new Map(ch.cards.map((c) => [cardKey(c), c]));
@@ -89,6 +125,8 @@ function withoutPacks(d: DayState, ch: Changes): DayState {
   const gone = removed.filter((id) => d.packs[id] || d.nextPack === id || d.stages.some((st) => st.pack === id));
   const next = structuredClone(d);
   next.gone = [...(next.gone ?? []), ...removed];
+  // 지운 글에서 오늘 한 선택은 선 것으로 세지 않는다. 카드에 한 일은 남는다(그 말을 찾아본 것은 사실이다)
+  if (next.acts) next.acts = next.acts.filter((a) => !removed.some((id) => a.ref.startsWith(`${id}/`)));
   // 글을 지울 때 저장소에 남긴 항목과 문장: 그 글의 문장에서 뜻을 열었다 되돌릴 때 지우지 않는다
   next.kept = [...(next.kept ?? []), ...(ch.items ?? []).map((it) => it.id), ...(ch.variants ?? []).map((v) => v.id)];
   if (next.unread) {
@@ -145,7 +183,6 @@ function withNewText(d0: DayState, ch: Changes): DayState {
   }
   d.packs[pack.id] = structuredClone(pack);
   d.progress[pack.id] = newProgress(pack.id);
-  for (const it of pack.items) d.items[it.id] ??= it;
   d.nextPack = pack.id;
   if (d.phase === 'done' || d.phase === 'lesson') {
     if (d.phase === 'done') {
@@ -159,7 +196,59 @@ function withNewText(d0: DayState, ch: Changes): DayState {
   return d;
 }
 
-export function applyToDay(d: DayState, ch: Changes): DayState {
+/** 쓰던 글의 옮김(tidyTexts)이 밖에서 저장됐다: 하루가 든 그 글의 사본에서도 항목과 예문을 비운다. 줄과 걸린 자리는 하루의 것이 그대로다 */
+function withTidied(d: DayState, ch: Changes): DayState {
+  const ids = (ch.packs ?? []).filter((p) => p.source.type === 'pasted' && !p.items.length && d.packs[p.id] && (d.packs[p.id]!.items.length || d.packs[p.id]!.variants?.length)).map((p) => p.id);
+  if (!ids.length) return d;
+  const packs = { ...d.packs };
+  for (const id of ids) {
+    const { variants: _v, ...rest } = packs[id]!;
+    packs[id] = { ...rest, items: [] };
+  }
+  return { ...d, packs };
+}
+
+/**
+ * 낱말 확인이 든 행(아직 올라오지 않은 자료실의 행)의 뜻·읽기·예문을 밖에서 고치거나 고침을 버렸다: 그 행을 다시 맞춘다.
+ * 보이는 화면이 바로 고친 것이 되고, 누른 뒤에 올라오는 항목과 예문도 고친 것이다. 버린 칸은 적어 둔 자료의 값(old)으로 돌아간다
+ */
+function withFeedFixes(d: DayState, ch: Changes): DayState {
+  const k = d.check;
+  if (!k || (!ch.marks.length && !ch.flags.length)) return d;
+  const fixes = { ...k.fixes };
+  let touched = false;
+  const value = (key: string, now: LineFix | undefined, field: keyof LineFix): string | undefined => now?.[field]?.v ?? fixes[key]?.[field]?.old;
+  const remake = (e: LibEntry): LibEntry => {
+    let next = e;
+    const m = ch.marks.find((x) => x.itemId === e.id);
+    if (m) {
+      const [ko, read] = [value(e.id, m.fix, 'ko'), value(e.id, m.fix, 'read')];
+      if ((ko !== undefined && ko !== e.ko) || (read !== undefined && read !== (e.read ?? ''))) next = { ...next, ...(ko !== undefined ? { ko } : {}), ...(read !== undefined ? { read } : {}) };
+    }
+    const ex = next.ex.map((x, i) => {
+      const ref = `v:${e.id}:${i + 1}`;
+      const f = ch.flags.find((y) => y.sentenceRef === ref);
+      if (!f) return x;
+      const [text, ko, read] = [value(ref, f.fix, 'text'), value(ref, f.fix, 'ko'), value(ref, f.fix, 'read')];
+      let y = x;
+      if (text !== undefined && text !== y.text) { const { at: _a, seg: _s, read: _r, ...rest } = y; y = { ...rest, text }; }
+      if (ko !== undefined && ko !== (y.ko ?? '')) y = { ...y, ko };
+      if (read !== undefined && y.read && readJoin(y.read) !== read && readSplit(read).length === y.read.length) y = { ...y, read: readSplit(read) };
+      return y;
+    });
+    if (ex.some((x, i) => x !== next.ex[i])) next = { ...next, ex };
+    if (next !== e) touched = true;
+    return next;
+  };
+  const feed = k.feed.map(remake);
+  const twins = k.twins ? Object.fromEntries(Object.entries(k.twins).map(([id, list]) => [id, list.map(remake)])) : undefined;
+  for (const m of ch.marks) if (m.fix) fixes[m.itemId] = m.fix; else delete fixes[m.itemId];
+  for (const f of ch.flags) if (f.fix) fixes[f.sentenceRef] = f.fix; else delete fixes[f.sentenceRef];
+  return touched ? { ...d, check: { ...k, feed, ...(twins ? { twins } : {}), fixes } } : d;
+}
+
+export function applyToDay(d0: DayState, ch: Changes): DayState {
+  const d = withFeedFixes(withTidied(d0, ch), ch);
   // 복습이 닫힌 후에는 남은 화면이 '더 하기'로만 나온다. 그때도 앞의 화면만 고친다
   const folded = withNewText(withoutPacks(withNoted(fold(d, ch, d.phase === 'review' ? d.screenAt : d.screenAt - 1)?.next ?? d, ch), ch), ch);
   // 하루 도중에 낱말 덱을 끄거나 지우면 남은 낱말 확인을 내지 않는다. 이미 모른다고 한 낱말은 그대로 복습에 들어온다
