@@ -1,6 +1,6 @@
 // 사용자가 자료에 대해 한 말(표시와 Flag: 고침, 제외, 북마크, 메모)을 읽고 쓰는 한 곳. 무엇을 어떻게 고치는지는 엔진(fixes.ts)이 정한다.
 import { fixEntry, sentenceId } from '../engine/index.ts';
-import type { Flag, LibEntry, Mark, Own, Refixed } from '../engine/index.ts';
+import type { Flag, LibEntry, Mark, Own, Refixed, Variant } from '../engine/index.ts';
 import { ask, type StoreName } from './db.ts';
 
 /** 자료실의 예문을 가리키는 이름이면 그 행의 ID */
@@ -10,16 +10,25 @@ export const exampleOf = (ref: string | undefined): string | undefined => { cons
 export const FIXED: StoreName[] = ['library', 'marks', 'flags'];
 const isSaying = (f: Flag) => !f.resolved || f.fix !== undefined;
 
-/** 사용자가 자료실의 말들에 대해 한 말: 표시와, 그 예문의 제외와 고침. 한 말이 있는 것만. ids를 주면 그것만 읽는다 */
-export async function ownsIn(tx: IDBTransaction, ids?: string[]): Promise<Map<string, Own>> {
+/**
+ * 사용자가 자료실의 말들에 대해 한 말: 표시와, 그 예문의 제외와 고침. 한 말이 있는 것만. ids를 주면 그것만 읽는다.
+ * stored: 그 말들의 저장된 문장. 더한 문장과 지운 글에서 남긴 문장(그 줄의 것도)의 제외를 함께 준다: 쓸 문장이 남았는지를 refix가 본다
+ */
+export async function ownsIn(tx: IDBTransaction, ids?: string[], stored: Variant[] = []): Promise<Map<string, Own>> {
   const [marks, flags] = [tx.objectStore('marks'), tx.objectStore('flags')];
   const out = new Map<string, Own>();
   const own = (id: string) => { const old = out.get(id) ?? { flags: [] }; out.set(id, old); return old; };
   const some = ids && ids.length <= 200 ? ids : null;
+  const others = new Map<string, string[]>();
+  for (const v of stored) {
+    const k = sentenceId(v.id);
+    for (const ref of k.kind === 'own' ? [v.id] : k.kind === 'kept' ? [v.id, k.line] : []) others.set(ref, [...(others.get(ref) ?? []), v.item]);
+  }
   for (const m of some ? await Promise.all(some.map((id) => ask<Mark | undefined>(marks.get(id)))) : await ask<Mark[]>(marks.getAll())) if (m) own(m.itemId).mark = m;
   for (const f of (some ? await Promise.all(some.map((id) => ask<Flag[]>(flags.getAll(IDBKeyRange.bound(`v:${id}:`, `v:${id}:\uffff`))))) : [await ask<Flag[]>(flags.getAll())]).flat()) {
-    const id = isSaying(f) ? exampleOf(f.sentenceRef) : undefined;
-    if (id) own(id).flags.push(f);
+    if (!isSaying(f)) continue;
+    const id = exampleOf(f.sentenceRef);
+    for (const each of id ? [id] : others.get(f.sentenceRef) ?? []) own(each).flags.push(f);
   }
   return out;
 }
