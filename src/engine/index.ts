@@ -25,3 +25,4 @@ export { TEXT, planText, titleOf, isWrapped, sentencesOf, findInText, applyFound
 export { FEED, feedKind, feedRows, newerApp } from './feed.ts';
 export { canTakeBack } from './readday.ts';
 export { actsOf } from './grading.ts';
+export { fixEntry, refix, fixPack, refixPack, fixItem, fixLine, unfix, fixRows, fixCsv, keepSentences, readJoin, readSplit } from './fixes.ts';
