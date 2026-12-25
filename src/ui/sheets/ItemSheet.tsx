@@ -211,7 +211,7 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
       <div className="item-acts">
         {!cards.length && (sentences.length > 0 || item.by !== 'library' || entry) && <Button label="복습에 넣기" variant={entry ? 'primary' : 'secondary'} size="lg" width="100%" onClick={() => { app.outside((s, c) => (entry ? takeEntry(s, entry, c) : addToReview(s, [item.id], c))); setAdded(true); }} />}
         {!cards.length && !all.length && item.by === 'library' && !entry && <p className="note">예문 없어 복습 제외</p>}
-        {isAdded && cards.some((c) => c.status === 'candidate') && <p className="note" role="status">내일부터 복습</p>}
+        {isAdded && cards.some((c) => c.status === 'candidate' && c.srcRef !== undefined) && <p className="note" role="status">내일부터 복습</p>}
         {hasActive && <Button label="복습에서 빼기" variant="ghost" size="lg" width="100%" onClick={() => app.outside((s, c) => holdItem(s, item.id, c))} />}
       </div>
     </Sheet>

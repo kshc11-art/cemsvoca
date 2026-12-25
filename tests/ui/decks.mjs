@@ -63,7 +63,7 @@ test('새 덱: 첫 제안, 조건과 수, 확인된 값만, 만든 후 홈의 �
   await sheet(page).getByLabel('이름').fill('여행 표현');
   await inSheet(page, '만들기').tap();
   await sheet(page).getByRole('switch', { name: '여행 표현' }).waitFor();
-  await sheet(page).getByText('0 / 10').waitFor();
+  await sheet(page).getByText('0 / 10').first().waitFor();
   await sheet(page).getByText('표현 · 파일순').waitFor();
   await closeSheet(page);
   await page.getByRole('button', { name: /여행 표현.*0 \/ 10/ }).waitFor();

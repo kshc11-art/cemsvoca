@@ -112,7 +112,8 @@ export function Notebook() {
   const isLostView = filter.lost === true && rows.length > 0;
 
   const isEmpty = counts.all === 0 && !typed;
-  const isNone = !isEmpty && rows.length === 0 && !found.list?.length && !found.isSlow && !senses.length;
+  /** 사전까지 찾은 뒤에만 없다고 한다. 없다고 했다가 뜻이 나오거나 단추가 바뀌면 누르던 손가락 아래가 달라진다 */
+  const isNone = !isEmpty && !(line && !hit) && rows.length === 0 && !found.list?.length && !found.isSlow && !senses.length;
   const own = line && hit && (
     <div className="nb-own">
       <Button label="뜻 적기" variant="secondary" size="md" onClick={() => setWriting(line)} />
@@ -268,9 +269,9 @@ function useLibrary(q: string): { list: LibEntry[] | null; text: string; isSlow:
   return useMemo(() => (found ? { list: found.slice(0, LIB_SHOWN), text: found.length > LIB_SHOWN ? `${LIB_SHOWN}+` : String(found.length), isSlow } : { list: null, text: '', isSlow }), [found, isSlow]);
 }
 
-/** 검색에 적은 것이 넣을 수 있는 단어 하나인가. 뜻(한글)으로 찾는 중이면 아니다 */
+/** 검색에 적은 것이 넣을 수 있는 단어 하나인가. 뜻(한글)으로 찾는 중이거나 로마자 한 글자를 막 쳤으면 아니다 */
 function wordIn(typed: string): WordLine | null {
-  if (!typed || typed.length > 60 || /[가-힣ㄱ-ㅎ]/.test(typed)) return null;
+  if (!typed || typed.length > 60 || /[가-힣ㄱ-ㅎㅏ-ㅣ]|^[A-Za-z]$/.test(typed)) return null;
   return parseWords(typed)[0] ?? null;
 }
 
