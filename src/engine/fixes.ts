@@ -1,10 +1,11 @@
 // 고치기(0.6.0, DESIGN 9.7): 저장된 항목과 문장은 '자료 + 고침'이다. 자료가 말하는 것은 자료실의 행과 대화 묶음,
 // 사용자가 고친 것은 Mark.fix(항목)와 Flag.fix(문장) 한 곳에만 있고, 둘을 합치는 함수는 fixEntry와 fixPack뿐이다
-import type { Card, Changes, Clock, Fix, Fixed, FixPatch, FixRow, Flag, Item, LibEntry, LineFix, LinePatch, Mark, Own, Pack, Range, Snapshot, Variant } from './types.ts';
+import type { Card, Changes, Clock, Fix, Fixed, FixPatch, FixRow, Flag, Item, LibEntry, LineFix, LinePatch, Mark, Own, Pack, Range, Refixed, Snapshot, Variant } from './types.ts';
 import { findForm } from './libkeys.ts';
 import { findInflected } from './forms.ts';
 import { emptyChanges } from './plan.ts';
-import { lineRef } from './util.ts';
+import { lineRef, packItems, sentenceId } from './util.ts';
+import { promote } from './decks.ts';
 import { ymd, studyDay } from './day.ts';
 
 const exRef = (id: string, i: number): string => `v:${id}:${i + 1}`;
@@ -27,9 +28,6 @@ function flagOf(e: LibEntry, flags: Flag[], i: number): Flag | undefined {
   const text = e.ex[i]!.text;
   return flags.find((f) => f.of !== undefined && f.of === text && f.sentenceRef.startsWith(`v:${e.id}:`)) ?? flags.find((f) => f.of === undefined && f.sentenceRef === exRef(e.id, i));
 }
-
-/** 자료에서 없어진 문장의 Flag가 갖는 열쇠: 어떤 예문도 이 열쇠를 갖지 못한다 */
-const goneRef = (id: string, taken: Set<string>): string => { for (let n = 1; ; n++) if (!taken.has(`v:${id}:gone-${n}`)) return `v:${id}:gone-${n}`; };
 
 /** 자료실의 행에 사용자의 고침을 입힌 것. 입힐 수 없는 고침(글에서 그 말을 찾지 못함, 조각의 수가 다른 읽기)은 건너뛴다 */
 export function fixEntry(e: LibEntry, own: Own): LibEntry {
@@ -62,40 +60,103 @@ function settle(f: Fixed | undefined, src: string | undefined): Fixed | undefine
 }
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+const withFix = <T extends { fix?: object }>(row: T, fix: object | undefined): T => {
+  const { fix: _f, ...rest } = row;
+  return (fix ? { ...rest, fix } : rest) as T;
+};
 
-/** 새 자료(고침을 입히기 전의 행)가 왔을 때 고침의 상태. 바뀐 것이 없으면 넘겨받은 것 그대로다 */
-export function refix(e: LibEntry | undefined, own: Own): Own {
+
+/**
+ * 새 자료가 왔을 때 한 항목의 고침, 문장, 문장의 표시(Flag), 카드의 처음 문장이 있을 자리를 함께 정한다(한 곳).
+ * e는 고침을 입히기 전의 행(없어졌으면 undefined), own은 그 항목의 표시와 Flag, stored는 그 항목의 저장된 문장 전부, cards는 그 항목의 카드.
+ * - 고침: 표(같아졌으면 지움, 전의 값이면 그대로, 다르게 바뀌었으면 사용자의 값이 이기고 changed, 없으면 gone).
+ * - 문장: 자료가 말하는 글이 같으면 같은 문장이다(자리가 옮겨 가면 ID, Flag, 카드의 srcRef가 함께 옮겨 간다).
+ *   새 자료에 없는 문장은 지우되, 카드가 처음 만난 문장과, 쓸 문장(제외하지 않은 새 예문과 지운 글에서 남긴 문장)이 하나도 없을 때의 전의 문장은 남긴다.
+ *   남기는 문장의 ID를 새 예문이 차지했으면 `v:<항목>:kept-<n>`으로 옮긴다.
+ * - Flag의 열쇠는 언제나 그 문장이 저장된 열쇠다. 저장된 문장이 없을 때만 `v:<항목>:gone-<n>`으로 간다(그 문장이 다시 오면 of로 찾아 돌아온다).
+ * - 행이 없어지면(e가 undefined) 저장된 문장과 열쇠는 그대로 두고 고침에 gone만 적는다.
+ * 돌려주는 것은 바뀐 것뿐이다: marks, flags(쓸 줄), dropFlags(지울 열쇠), put(새 예문 전부와 남긴 문장), remove, cards. entry는 고침을 입힌 행
+ */
+export function refix(id: string, e: LibEntry | undefined, own: Own, stored: Variant[], cards: Card[]): Refixed {
+  const out: Refixed = { marks: [], flags: [], dropFlags: [], put: [], remove: [], cards: [] };
+  const isMine = (ref: string) => { const k = sentenceId(ref); return k.kind === 'example' && k.item === id; };
+  const flags = own.flags.filter((f) => isMine(f.sentenceRef));
   let mark = own.mark;
   if (mark?.fix) {
     const fix = bare<Fix>({ ko: settle(mark.fix.ko, e?.ko), read: settle(mark.fix.read, e ? e.read ?? '' : undefined) });
-    if (!same(fix, mark.fix)) {
-      const { fix: _f, ...rest } = mark;
-      mark = fix ? { ...rest, fix } : rest;
-    }
+    if (!same(fix, mark.fix)) mark = withFix(mark, fix);
   }
-  // 문장의 Flag: 자료가 말하는 그 문장(of)을 새 자료에서 찾아 열쇠를 그 자리로 옮긴다. 원본이 고친 글이 되었으면 그 글로 찾는다. 없으면 gone의 열쇠로 옮긴다
-  const id = e?.id ?? own.mark?.itemId;
-  const mine = (f: Flag) => id !== undefined && f.sentenceRef.startsWith(`v:${id}:`);
-  const taken = new Set<string>();
-  const flags = own.flags.map((f) => {
-    if (!mine(f)) return f;
-    const at = e ? e.ex.findIndex((x, n) => (f.of !== undefined ? x.text === f.of || x.text === f.fix?.text?.v : exRef(e.id, n) === f.sentenceRef)) : -1;
-    const x = at >= 0 ? e!.ex[at] : undefined;
-    const fix = f.fix ? bare<LineFix>({ text: settle(f.fix.text, x?.text), ko: settle(f.fix.ko, x ? x.ko ?? '' : undefined), read: settle(f.fix.read, x ? joined(x.read) : undefined) }) : undefined;
-    const ref = x ? exRef(e!.id, at) : /:gone-\d+$/.test(f.sentenceRef) ? f.sentenceRef : goneRef(id!, new Set([...own.flags.map((y) => y.sentenceRef), ...taken]));
-    taken.add(ref);
-    const of = x ? x.text : f.of;
-    if (ref === f.sentenceRef && same(fix, f.fix) && of === f.of) return f;
-    const { fix: _f, of: _o, ...rest } = f;
-    return { ...rest, sentenceRef: ref, ...(of !== undefined ? { of } : {}), ...(fix ? { fix } : {}) };
-  });
   // 자료가 스스로 '대만에서 쓰지 않는 말'이라고 하면 사용자의 표시는 지운다(한 곳에만 둔다)
   if (mark?.attrs?.tw?.by === 'user' && e && (e.attrs.tw === mark.attrs.tw.v || e.tags.includes('tw:other'))) {
     const { tw: _t, ...attrs } = mark.attrs;
     const { attrs: _a, ...rest } = mark;
     mark = Object.keys(attrs).length ? { ...rest, attrs } : rest;
   }
-  return mark === own.mark && flags.every((f, i) => f === own.flags[i]) ? own : { ...(mark ? { mark } : {}), flags };
+  if (mark && mark !== own.mark) out.marks.push(mark);
+  const lineFix = (f: Flag, x: LibEntry['ex'][number] | undefined): Flag => {
+    if (!f.fix) return f;
+    const fix = bare<LineFix>({ text: settle(f.fix.text, x?.text), ko: settle(f.fix.ko, x ? x.ko ?? '' : undefined), read: settle(f.fix.read, x ? joined(x.read) : undefined) });
+    return same(fix, f.fix) ? f : withFix(f, fix);
+  };
+  if (!e) {
+    for (const f of flags) { const next = lineFix(f, undefined); if (next !== f) out.flags.push(next); }
+    return out;
+  }
+  // 1. 예문마다 그 문장의 Flag를 찾는다: 자료가 말하는 글(of), 원본이 고친 글이 된 경우는 그 글, of가 없는 옛 줄은 자리
+  const used = new Set<Flag>();
+  const final = new Map<Flag, Flag>();
+  e.ex.forEach((x, i) => {
+    const f = flags.find((y) => !used.has(y) && (y.of !== undefined ? y.of === x.text || y.fix?.text?.v === x.text : y.sentenceRef === exRef(id, i)));
+    if (!f) return;
+    used.add(f);
+    const { of: _o, ...rest } = lineFix(f, x);
+    final.set(f, { ...rest, sentenceRef: exRef(id, i), of: x.text });
+  });
+  out.entry = fixEntry(e, { ...(mark ? { mark } : {}), flags: [...final.values()] });
+  const next = promote(out.entry, '').variants;
+  const ids = new Set(next.map((v) => v.id));
+  // 2. 저장된 예문: 자료가 말하는 글이 같은 새 예문이 있으면 그 자리로, 없으면 남길지 지울지
+  const flagAt = new Map(flags.map((f) => [f.sentenceRef, f]));
+  const moved = new Map<string, string>();
+  const lost: Variant[] = [];
+  for (const v of stored.filter((x) => isMine(x.id))) {
+    const f = flagAt.get(v.id);
+    const data = f?.of ?? f?.fix?.text?.old ?? v.text;
+    const at = e.ex.findIndex((x, i) => ids.has(exRef(id, i)) && (x.text === data || (f !== undefined && final.get(f)?.sentenceRef === exRef(id, i))));
+    if (at >= 0) moved.set(v.id, exRef(id, at));
+    else lost.push(v);
+  }
+  const off = (ref: string, list: Iterable<Flag>) => [...list].some((f) => f.sentenceRef === ref && !f.resolved);
+  const usable = next.some((v) => !off(v.id, final.values())) || stored.some((v) => !isMine(v.id) && !off(v.id, own.flags));
+  const needed = new Set(cards.map((c) => c.srcRef));
+  const taken = new Set([...stored.map((v) => v.id), ...ids, ...flags.map((f) => f.sentenceRef)]);
+  const free = (word: 'kept' | 'gone'): string => { for (let n = 1; ; n++) if (!taken.has(`v:${id}:${word}-${n}`)) { taken.add(`v:${id}:${word}-${n}`); return `v:${id}:${word}-${n}`; } };
+  const kept: Variant[] = [];
+  for (const v of lost) {
+    if (!needed.has(v.id) && (usable || off(v.id, flags))) continue;
+    const to = ids.has(v.id) ? free('kept') : v.id;
+    moved.set(v.id, to);
+    kept.push(to === v.id ? v : { ...v, id: to });
+  }
+  out.put = [...next, ...kept];
+  // 자리를 옮긴 문장의 옛 ID도 지운다(새 예문이 그 ID를 쓰지 않으면)
+  out.remove = stored.filter((v) => isMine(v.id) && !out.put.some((x) => x.id === v.id)).map((v) => v.id);
+  // 3. 찾지 못한 Flag: 그 문장을 남겼으면 그 열쇠로 따라가고, 저장된 문장이 없으면 gone의 열쇠로
+  for (const f of flags) {
+    if (used.has(f)) continue;
+    const g = lineFix(f, undefined);
+    const to = lost.some((v) => v.id === f.sentenceRef) && moved.has(f.sentenceRef) ? moved.get(f.sentenceRef)! : sentenceId(f.sentenceRef).kind === 'example' && /gone-\d+$/.test(f.sentenceRef) ? f.sentenceRef : free('gone');
+    const text = stored.find((v) => v.id === f.sentenceRef)?.text;
+    final.set(f, { ...g, sentenceRef: to, ...(g.of === undefined && text !== undefined ? { of: g.fix?.text?.old ?? text } : {}) });
+  }
+  const written = new Set<string>();
+  for (const [f, g] of final) {
+    written.add(g.sentenceRef);
+    if (!same(f, g)) out.flags.push(g);
+  }
+  out.dropFlags = flags.map((f) => f.sentenceRef).filter((k) => !written.has(k));
+  out.cards = cards.flatMap((c) => { const to = c.srcRef === undefined ? undefined : moved.get(c.srcRef); return to !== undefined && to !== c.srcRef ? [{ ...c, srcRef: to }] : []; });
+  return out;
 }
 
 const dialogue = (p: Pack): boolean => p.source.type !== 'pasted';
@@ -155,17 +216,14 @@ function put(f: Fixed | undefined, cur: string, v: string | undefined, at: numbe
 }
 
 const markOf = (s: Snapshot, itemId: string, at: number): Mark => s.marks.find((m) => m.itemId === itemId) ?? { itemId, at };
-const withFix = <T extends { fix?: object }>(row: T, fix: object | undefined): T => {
-  const { fix: _f, ...rest } = row;
-  return (fix ? { ...rest, fix } : rest) as T;
-};
 
 /** 항목의 뜻·읽기를 고치거나 '대만에서 쓰지 않는 말'로 적는다 */
 export function fixItem(s: Snapshot, itemId: string, patch: FixPatch, c: Clock, entry?: LibEntry): Changes {
   const ch = emptyChanges();
   const own = s.items.find((it) => it.id === itemId && it.by);
   const packs = own ? [] : s.packs.filter((p) => dialogue(p) && p.items.some((it) => it.id === itemId && !it.by));
-  const item: Pick<Item, 'ko' | 'read'> | undefined = own ?? packs[0]?.items.find((it) => it.id === itemId) ?? (entry?.id === itemId ? entry : undefined);
+  // 두 묶음이 같은 항목을 정의하면 판이 높은 쪽이 그 항목이다(packItems). 고친 값은 정의하는 묶음 모두에 쓴다
+  const item: Pick<Item, 'ko' | 'read'> | undefined = own ?? (packs.length ? packItems(packs).get(itemId) : undefined) ?? (entry?.id === itemId ? entry : undefined);
   if (!item) return ch;
   const old = markOf(s, itemId, c.ms);
   const ko = put(old.fix?.ko, item.ko, patch.ko?.trim() || undefined, c.ms);
@@ -186,8 +244,8 @@ export function fixItem(s: Snapshot, itemId: string, patch: FixPatch, c: Clock, 
     return next;
   };
   if (own && (ko.value !== own.ko || read.value !== (own.read ?? ''))) ch.items = [apply(own)];
-  if (packs.length && (ko.value !== item.ko || read.value !== (item.read ?? ''))) ch.packs = packs.map((p) => ({ ...p, items: p.items.map((it) => (it.id === itemId ? apply(it) : it)) }));
-  if (same(ch, emptyChanges())) return ch;
+  if (packs.length) ch.packs = packs.filter((p) => p.items.some((it) => it.id === itemId && (ko.value !== it.ko || read.value !== (it.read ?? '')))).map((p) => ({ ...p, items: p.items.map((it) => (it.id === itemId ? apply(it) : it)) }));
+  if (ch.packs && !ch.packs.length) delete ch.packs;
   return ch;
 }
 
@@ -216,7 +274,7 @@ export function fixLine(s: Snapshot, sentenceRef: string, patch: LinePatch, c: C
     if (next.read && read.value !== joined(next.read)) next = { ...next, read: parts(read.value) };
     if (next === variant) return ch;
     ch.variants = [next];
-    done(bare<LineFix>({ text: text.fix, ko: ko.fix, read: read.fix }), /^v:.+:\d+$/.test(sentenceRef) && !sentenceRef.includes('/') ? old.fix?.text?.old ?? variant.text : undefined);
+    done(bare<LineFix>({ text: text.fix, ko: ko.fix, read: read.fix }), sentenceId(sentenceRef).kind === 'example' ? old.fix?.text?.old ?? variant.text : undefined);
     return ch;
   }
   const pack = s.packs.find((p) => dialogue(p) && sentenceRef.startsWith(`${p.id}/`));
@@ -251,16 +309,19 @@ export function unfix(s: Snapshot, target: { itemId: string; field: keyof Fix } 
   return fixLine(s, target.sentenceRef, target.field === 'read' ? { read: parts(f.old) } : { [target.field]: f.old }, c);
 }
 
-/** 고친 것과 제외한 문장을 모은 줄: 항목의 뜻, 읽기, 대만에서 안 씀, 그리고 문장의 글, 번역, 읽기, 제외 */
+/**
+ * 고친 것과 제외한 문장을 모은 줄: 항목의 뜻, 읽기, 대만에서 안 씀, 그리고 문장의 글, 번역, 읽기, 제외.
+ * 문장의 줄에는 자료가 말하는 그 문장(of)이 함께 간다(엑셀에서 그 예문을 찾는 열쇠). 저장된 문장이 없어도 id는 그 말의 ID다.
+ * 아직 만나지 않은 말은 lemma가 비어 있다(저장 층이 자료실에서 채운다)
+ */
 export function fixRows(s: Snapshot): FixRow[] {
-  const items = new Map<string, Item & { lang: FixRow['lang'] }>();
-  for (const p of s.packs) for (const it of p.items) items.set(it.id, { ...it, lang: it.lang ?? p.lang });
-  for (const it of s.items) if (it.lang) items.set(it.id, { ...it, lang: it.lang });
+  const items = new Map<string, Item & { lang: FixRow['lang'] }>(packItems(s.packs));
+  for (const it of s.items) if (it.lang && it.by) items.set(it.id, { ...it, lang: it.lang });
   const rows: FixRow[] = [];
   const flagsOf = (x: Fixed) => ({ ...(x.changed ? { changed: true as const } : {}), ...(x.gone ? { gone: true as const } : {}) });
+  const langOf = (id: string): FixRow['lang'] => items.get(id)?.lang ?? (id.startsWith('zh:') ? 'zh-TW' : 'en');
   for (const m of s.marks) {
-    const it = items.get(m.itemId);
-    const head = { id: m.itemId, lang: it?.lang ?? (m.itemId.startsWith('zh') ? 'zh-TW' as const : 'en' as const), lemma: it?.lemma ?? '' };
+    const head = { id: m.itemId, lang: langOf(m.itemId), lemma: items.get(m.itemId)?.lemma ?? '' };
     for (const field of ['ko', 'read'] as const) {
       const f = m.fix?.[field];
       if (f) rows.push({ ...head, field, old: f.old, now: f.v, at: f.at, ...flagsOf(f) });
@@ -271,14 +332,17 @@ export function fixRows(s: Snapshot): FixRow[] {
   const lines = new Map(s.packs.flatMap((p) => p.lines.map((l) => [lineRef(p.id, l.id), { text: l.text, lang: p.lang }] as const)));
   for (const f of s.flags) {
     const v = variants.get(f.sentenceRef);
-    const it = v ? items.get(v.item) : undefined;
+    const kind = sentenceId(f.sentenceRef);
     const line = lines.get(f.sentenceRef);
-    const head = { id: v?.item ?? f.sentenceRef, lang: it?.lang ?? line?.lang ?? ('en' as const), lemma: it?.lemma ?? '', ref: f.sentenceRef };
+    const id = v?.item ?? (kind.kind === 'other' ? f.sentenceRef : kind.item);
+    const text = v?.text ?? line?.text ?? '';
+    const of = f.of ?? f.fix?.text?.old ?? text;
+    const head = { id, lang: line?.lang ?? langOf(id), lemma: items.get(id)?.lemma ?? '', ref: f.sentenceRef, of };
     for (const field of ['text', 'ko', 'read'] as const) {
       const x = f.fix?.[field];
       if (x) rows.push({ ...head, field: `ex.${field}`, old: x.old, now: x.v, at: x.at, ...flagsOf(x) });
     }
-    if (!f.resolved) rows.push({ ...head, field: 'ex.removed', old: v?.text ?? line?.text ?? '', now: '', at: f.at });
+    if (!f.resolved) rows.push({ ...head, field: 'ex.removed', old: text, now: '', at: f.at });
   }
   return rows;
 }
@@ -287,46 +351,5 @@ export function fixRows(s: Snapshot): FixRow[] {
 export function fixCsv(rows: FixRow[], tz: number): string {
   const cell = (x: string) => (/[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x);
   const date = (ms: number) => { const n = String(ymd(studyDay({ ms, tz }))); return `${n.slice(0, 4)}-${n.slice(4, 6)}-${n.slice(6, 8)}`; };
-  return [['id', 'lang', 'lemma', 'field', 'ref', 'old', 'now', 'date'], ...rows.map((r) => [r.id, r.lang, r.lemma, r.field, r.ref ?? '', r.old, r.now, date(r.at)])].map((row) => row.map(cell).join(',')).join('\n');
-}
-
-/**
- * 새 자료에서 예문이 바뀔 때 넣을 것, 지울 것, 따라가야 하는 카드. old는 그 항목의 저장된 문장 전부, next는 새 자료의 예문(고침을 입힌 것)이다.
- * 같은 글이면 같은 문장이다(자리가 옮겨 가도): 카드의 처음 문장(srcRef)은 그 문장의 새 ID를 따라간다.
- * 새 자료에 없는 문장은 지우되, 카드가 처음 만난 문장과, 제외하지 않은 문장이 하나도 남지 않게 될 때의 전의 문장은 남긴다.
- * 남기는 문장의 ID를 새 예문이 차지했으면 어떤 예문도 갖지 못하는 ID(`v:<항목>:kept-<n>`)로 옮긴다. 지운 글에서 남긴 문장은 건드리지 않는다
- */
-export function keepSentences(old: Variant[], next: Variant[], flags: Flag[], cards: Card[]): { put: Variant[]; remove: string[]; cards: Card[] } {
-  const example = (v: Variant) => /^v:.+:(\d+|kept-\d+)$/.test(v.id) && !v.id.includes('/');
-  const excluded = new Set(flags.filter((f) => !f.resolved).map((f) => f.sentenceRef));
-  const byText = new Map(next.map((v) => [v.text, v]));
-  const ids = new Set(next.map((v) => v.id));
-  const moved = new Map<string, string>();
-  const lost: Variant[] = [];
-  for (const v of old.filter(example)) {
-    const now = byText.get(v.text);
-    if (now) moved.set(v.id, now.id);
-    else lost.push(v);
-  }
-  const needed = new Set(cards.map((c) => c.srcRef));
-  const noneUsable = !next.some((v) => !excluded.has(v.id));
-  const taken = new Set([...old.map((v) => v.id), ...ids]);
-  const kept: Variant[] = [];
-  for (const v of lost) {
-    if (!needed.has(v.id) && !(noneUsable && !excluded.has(v.id))) continue;
-    let id = v.id;
-    if (ids.has(id)) {
-      for (let n = 1; ; n++) if (!taken.has(`v:${v.item}:kept-${n}`)) { id = `v:${v.item}:kept-${n}`; break; }
-      taken.add(id);
-      moved.set(v.id, id);
-    } else moved.set(v.id, id);
-    kept.push(id === v.id ? v : { ...v, id });
-  }
-  const put = [...next, ...kept];
-  const stay = new Set(put.map((v) => v.id));
-  return {
-    put,
-    remove: old.filter((v) => example(v) && !stay.has(v.id)).map((v) => v.id),
-    cards: cards.flatMap((c) => { const to = c.srcRef === undefined ? undefined : moved.get(c.srcRef); return to !== undefined && to !== c.srcRef ? [{ ...c, srcRef: to }] : []; }),
-  };
+  return [['id', 'lang', 'lemma', 'field', 'ref', 'old', 'now', 'date', 'of'], ...rows.map((r) => [r.id, r.lang, r.lemma, r.field, r.ref ?? '', r.old, r.now, date(r.at), r.of ?? ''])].map((row) => row.map(cell).join(',')).join('\n');
 }

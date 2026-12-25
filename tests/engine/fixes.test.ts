@@ -1,8 +1,8 @@
 // 고치기(0.6.0): 자료 + 고침. 자료실의 행과 글은 지어낸 것이다
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Card, Flag, LibEntry, Mark, Own, Pack } from '../../src/engine/index.ts';
-import { fixCsv, fixEntry, fixItem, fixLine, fixPack, fixRows, keepSentences, promote, readJoin, readSplit, refix, refixPack, tagsOf, unfix } from '../../src/engine/index.ts';
+import type { Card, Flag, LibEntry, Mark, Own, Pack, Variant } from '../../src/engine/index.ts';
+import { applyToDay, dispatch, startDay, fixCsv, fixEntry, fixItem, fixLine, fixPack, fixRows, packItems, promote, readJoin, readSplit, refix, refixPack, sentenceId, tagsOf, unfix } from '../../src/engine/index.ts';
 import { at, builtin, save, world } from './helpers.ts';
 
 const DAY = 24_000;
@@ -33,33 +33,54 @@ test('자료 + 고침: 뜻, 읽기, 예문의 글·번역·읽기를 입힌다. 
   assert.deepEqual(fixEntry(z, own(undefined, [flag('v:zh:垃圾:uw1:1', { read: fixed('qǐng bǎ', 'x') })])).ex[0]!.read, z.ex[0]!.read);
 });
 
+/** 저장 층이 하는 대로: refix가 정한 것을 받아 적는다 */
+function apply(o: Own, stored: Variant[], cards: Card[], r: ReturnType<typeof refix>): { own: Own; stored: Variant[]; cards: Card[] } {
+  const flags = new Map(o.flags.map((f) => [f.sentenceRef, f]));
+  for (const k of r.dropFlags) flags.delete(k);
+  for (const f of r.flags) flags.set(f.sentenceRef, f);
+  const mark = r.marks[0] ?? o.mark;
+  const vs = new Map(stored.map((v) => [v.id, v]));
+  for (const k of r.remove) vs.delete(k);
+  for (const v of r.put) vs.set(v.id, v);
+  return { own: { ...(mark ? { mark } : {}), flags: [...flags.values()] }, stored: [...vs.values()], cards: cards.map((c) => r.cards.find((x) => x.itemId === c.itemId && x.dir === c.dir) ?? c) };
+}
+const ID = 'en:harbour:uw1';
+const untouched = { marks: [], flags: [], dropFlags: [], remove: [], cards: [] };
+
 test('새 자료가 왔을 때 고침의 상태: 같아졌으면 지우고, 전의 값이면 그대로, 다르게 바뀌었으면 사용자의 값이 이기고 표시, 없어졌으면 적어 둔 채', () => {
-  const m = mark('en:harbour:uw1', { ko: fixed('항구, 포구', '항구') });
+  const m = mark(ID, { ko: fixed('항구, 포구', '항구') });
   const second = 'The harbour was full of small boats.';
-  const f: Flag = { ...flag('v:en:harbour:uw1:2', { ko: fixed('항구는 작은 배로 가득했다.', '') }), of: second };
-  // 전의 값 그대로: 넘겨받은 것 그대로다
+  const f: Flag = { ...flag(`v:${ID}:2`, { ko: fixed('항구는 작은 배로 가득했다.', '') }), of: second };
   const input = own(m, [f]);
-  assert.equal(refix(en(), input), input);
+  // 전의 값 그대로: 바뀐 것이 없다. 돌려준 행은 고침을 입힌 것
+  const r0 = refix(ID, en(), input, [], []);
+  assert.deepEqual([{ ...r0, put: 0, entry: 0 }, r0.entry!.ko, r0.entry!.ex[1]!.ko], [{ ...untouched, put: 0, entry: 0 }, '항구, 포구', '항구는 작은 배로 가득했다.']);
   // 원본이 고친 값이 됨: 고침이 지워진다
-  const absorbed = refix(en({ ko: '항구, 포구', ex: [{ text: 'They saw the harbour again before winter.' }, { text: second, ko: '항구는 작은 배로 가득했다.' }] }), input);
-  assert.deepEqual([absorbed.mark!.fix, absorbed.flags[0]!.fix], [undefined, undefined]);
+  const absorbed = refix(ID, en({ ko: '항구, 포구', ex: [{ text: 'They saw the harbour again before winter.' }, { text: second, ko: '항구는 작은 배로 가득했다.' }] }), input, [], []);
+  assert.deepEqual([absorbed.marks[0]!.fix, absorbed.flags[0]!.fix, absorbed.dropFlags], [undefined, undefined, []]);
   // 원본이 다르게 바뀜: 사용자의 값이 이긴다
   const third = en({ ko: '항만', ex: [{ text: 'They saw the harbour again before winter.' }, { text: second, ko: '다른 번역' }] });
-  const changed = refix(third, input);
-  assert.deepEqual([changed.mark!.fix!.ko, changed.flags[0]!.fix!.ko], [{ v: '항구, 포구', old: '항만', at: 1, changed: true }, { v: '항구는 작은 배로 가득했다.', old: '다른 번역', at: 1, changed: true }]);
-  assert.deepEqual([fixEntry(third, changed).ko, fixEntry(third, changed).ex[1]!.ko], ['항구, 포구', '항구는 작은 배로 가득했다.']);
+  const changed = refix(ID, third, input, [], []);
+  assert.deepEqual([changed.marks[0]!.fix!.ko, changed.flags[0]!.fix!.ko], [{ v: '항구, 포구', old: '항만', at: 1, changed: true }, { v: '항구는 작은 배로 가득했다.', old: '다른 번역', at: 1, changed: true }]);
+  assert.deepEqual([changed.entry!.ko, changed.entry!.ex[1]!.ko], ['항구, 포구', '항구는 작은 배로 가득했다.']);
   // 두 번 해도 같다
-  assert.equal(refix(third, changed), changed);
-  // 행이 없어짐, 예문이 없어짐(글이 달라진 예문은 다른 문장이다)
-  const gone = refix(undefined, input);
-  assert.deepEqual([gone.mark!.fix!.ko!.gone, gone.flags[0]!.fix!.ko!.gone, gone.flags[0]!.sentenceRef], [true, true, 'v:en:harbour:uw1:gone-1']);
-  const shorter = refix(en({ ex: [{ text: 'They saw the harbour again before winter.' }, { text: 'The harbour is busy.' }] }), input);
-  assert.deepEqual([shorter.mark!.fix!.ko!.gone, shorter.flags[0]!.fix!.ko!.gone], [undefined, true]);
-  // 다시 생기면 표시가 걷히고 제자리로 돌아온다
-  assert.deepEqual(refix(en(), gone), input);
+  const after = apply(input, [], [], changed).own;
+  assert.deepEqual({ ...refix(ID, third, after, [], []), put: 0, entry: 0 }, { ...untouched, put: 0, entry: 0 });
+  // 행이 없어짐: 고침에 적어 두고 열쇠는 그대로다(저장된 문장이 그 열쇠에 남아 있을 수 있다)
+  const gone = refix(ID, undefined, input, [], []);
+  assert.deepEqual([gone.marks[0]!.fix!.ko!.gone, gone.flags[0]!.fix!.ko!.gone, gone.flags[0]!.sentenceRef, gone.dropFlags, gone.put], [true, true, `v:${ID}:2`, [], []]);
+  // 다시 생기면 표시가 걷힌다
+  const back = apply(apply(input, [], [], gone).own, [], [], refix(ID, en(), apply(input, [], [], gone).own, [], [])).own;
+  assert.deepEqual(back, input);
+  // 예문만 없어짐(글이 달라진 예문은 다른 문장이다): 저장된 문장이 없으면 어떤 예문도 갖지 못하는 열쇠로 간다
+  const shorter = refix(ID, en({ ex: [{ text: 'They saw the harbour again before winter.' }, { text: 'The harbour is busy.' }] }), input, [], []);
+  assert.deepEqual([shorter.marks, shorter.flags.map((x) => [x.sentenceRef, x.fix!.ko!.gone, x.of]), shorter.dropFlags], [[], [[`v:${ID}:gone-1`, true, second]], [`v:${ID}:2`]]);
   // of가 없는 옛 줄은 자리로 찾고, 찾으면 of를 채운다
-  const old = flag('v:en:harbour:uw1:2', { ko: fixed('번역', '') });
-  assert.deepEqual(refix(en(), own(undefined, [old])).flags, [{ ...old, of: second }]);
+  const old = flag(`v:${ID}:2`, { ko: fixed('번역', '') });
+  assert.deepEqual(refix(ID, en(), own(undefined, [old]), [], []).flags, [{ ...old, of: second }]);
+  // 자료가 스스로 대만에서 쓰지 않는 말이라고 하면 사용자의 표시는 지운다
+  const tw: Mark = { itemId: 'zh:垃圾:uw1', at: 1, attrs: { tw: { v: 'other', by: 'user' } } };
+  assert.deepEqual(refix(tw.itemId, zh({ attrs: { tw: 'other' } }), own(tw), [], []).marks, [{ itemId: tw.itemId, at: 1 }]);
 });
 
 test('고치기: 올라온 자료실의 항목은 고침을 적고 같은 값을 항목과 예문에 쓴다. 버리면 자료의 값으로 돌아간다', () => {
@@ -145,62 +166,117 @@ test('고친 것의 줄과 내보내는 표: 뜻, 읽기, 대만에서 안 씀, 
   save(w, fixLine(w.s, up.variants[0]!.id, { ko: '고친 "번역", 쉼표' }, at(DAY)));
   w.s.flags = w.s.flags.map((f) => ({ ...f, resolved: false }));
   const rows = fixRows(w.s);
-  assert.deepEqual(rows.map((r) => [r.id, r.field, r.ref, r.old, r.now]), [
-    ['zh:垃圾:uw1', 'read', undefined, 'lājī', 'lèsè'],
-    ['zh:垃圾:uw1', 'tw', undefined, '', 'other'],
-    ['zh:垃圾:uw1', 'ex.ko', 'v:zh:垃圾:uw1:1', '쓰레기를 내다 놓아 주세요.', '고친 "번역", 쉼표'],
-    ['zh:垃圾:uw1', 'ex.removed', 'v:zh:垃圾:uw1:1', '請把垃圾拿出去。', ''],
+  assert.deepEqual(rows.map((r) => [r.id, r.field, r.ref, r.old, r.now, r.of]), [
+    ['zh:垃圾:uw1', 'read', undefined, 'lājī', 'lèsè', undefined],
+    ['zh:垃圾:uw1', 'tw', undefined, '', 'other', undefined],
+    ['zh:垃圾:uw1', 'ex.ko', 'v:zh:垃圾:uw1:1', '쓰레기를 내다 놓아 주세요.', '고친 "번역", 쉼표', '請把垃圾拿出去。'],
+    ['zh:垃圾:uw1', 'ex.removed', 'v:zh:垃圾:uw1:1', '請把垃圾拿出去。', '', '請把垃圾拿出去。'],
   ]);
   const csv = fixCsv(rows, 540).split('\n');
-  assert.equal(csv[0], 'id,lang,lemma,field,ref,old,now,date');
+  assert.equal(csv[0], 'id,lang,lemma,field,ref,old,now,date,of');
+  // 저장된 문장이 없는 줄(아직 만나지 않은 말의 예문): id는 그 말의 ID다
+  assert.deepEqual(fixRows({ ...w.s, variants: [] }).map((r) => r.id), ['zh:垃圾:uw1', 'zh:垃圾:uw1', 'zh:垃圾:uw1', 'zh:垃圾:uw1']);
   assert.ok(csv[3]!.includes('"고친 ""번역"", 쉼표"'));
   assert.equal(csv.length, 5);
 });
 
-test('새 자료에서 예문이 바뀔 때: 같은 글은 같은 문장(자리가 옮겨 가면 카드가 따라간다). 남는 것이 없으면 전의 문장을, 카드가 처음 만난 문장도 남긴다', () => {
-  const v = (n: number | string, text = `문장 ${n}`) => ({ id: `v:x:${n}`, item: 'x', text, ko: '', r: [[0, 1]] as [number, number][] });
-  const card = (ref: string): Card => ({ itemId: 'x', dir: 'read', status: 'active', evidenceAt: [1], srcRef: ref, s: 3, d: 5, dueDay: 9, lastDay: 1, reps: 1, lapses: 0, shown: {} });
-  // 예문 2가 빠진 새 자료: 3이 2의 자리로 온다
-  const shifted = keepSentences([v(1), v(2), v(3)], [v(1), v(2, '문장 3')], [], [card('v:x:3')]);
-  assert.deepEqual([shifted.put.map((x) => [x.id, x.text]), shifted.remove, shifted.cards.map((c) => c.srcRef)], [[['v:x:1', '문장 1'], ['v:x:2', '문장 3']], ['v:x:3'], ['v:x:2']]);
-  // 카드가 처음 만난 문장이 자료에서 없어졌고 그 자리를 다른 문장이 차지했다: 어떤 예문도 갖지 못하는 ID로 남는다
-  const taken = keepSentences([v(1), v(2)], [v(1, '새 문장')], [], [card('v:x:1')]);
-  assert.deepEqual([taken.put.map((x) => [x.id, x.text]), taken.remove, taken.cards.map((c) => c.srcRef)], [[['v:x:1', '새 문장'], ['v:x:kept-1', '문장 1']], ['v:x:2'], ['v:x:kept-1']]);
-  // 남는 것이 제외한 문장뿐이면 전의 문장을 남긴다
-  const excluded: Flag = { sentenceRef: 'v:x:1', at: 1, kind: 'odd', resolved: false };
-  const none = keepSentences([v(1, '가'), v(2, '나'), v(3, '다')], [v(1, '가')], [excluded], []);
-  assert.deepEqual([none.put.map((x) => x.id), none.remove], [['v:x:1', 'v:x:2', 'v:x:3'], []]);
-  // 지운 글에서 남긴 문장은 건드리지 않는다. 두 번 해도 같다
-  const copy = { id: 'v:en.r.pasted-1/L1:x', item: 'x', text: '글의 문장', ko: '', r: [[0, 1]] as [number, number][] };
-  const again = keepSentences([copy, ...taken.put], taken.put, [], [card('v:x:kept-1')]);
-  assert.deepEqual([again.remove, again.cards, again.put.map((x) => x.id)], [[], [], ['v:x:1', 'v:x:kept-1']]);
+test('새 자료에서 예문이 바뀔 때: 문장, 제외와 고침, 카드의 처음 문장이 함께 옮겨 간다. 제외한 문장은 다시 나오지 않는다', () => {
+  const A = '첫째 the harbour 문장.', B = '둘째 the harbour 문장.', C = '셋째 the harbour 문장.';
+  const start = () => {
+    const e = en({ ex: [{ text: A }, { text: B }, { text: C }] });
+    const up = promote(e, '', DAY);
+    const card: Card = { itemId: ID, dir: 'read', status: 'active', evidenceAt: [1], srcRef: `v:${ID}:3`, s: 3, d: 5, dueDay: 9, lastDay: 1, reps: 1, lapses: 0, shown: {} };
+    return { e, stored: up.variants, cards: [card] };
+  };
+  const out = (n: number, of: string): Flag => ({ sentenceRef: `v:${ID}:${n}`, at: 1, kind: 'odd', resolved: false, of });
+  const state = (x: { own: Own; stored: Variant[]; cards: Card[] }) => ({ stored: x.stored.map((v) => [v.id, v.text]), flags: x.own.flags.map((f) => [f.sentenceRef, f.of, f.resolved]), src: x.cards.map((c) => c.srcRef) });
+  // 첫 예문이 빠진 새 자료: 둘째가 1번, 셋째가 2번이 된다. 둘째의 제외와 셋째를 가리키던 카드가 따라간다
+  {
+    const { stored, cards } = start();
+    const o = own(undefined, [out(2, B)]);
+    const next = en({ ex: [{ text: B }, { text: C }] });
+    const x = apply(o, stored, cards, refix(ID, next, o, stored, cards));
+    assert.deepEqual(state(x), { stored: [[`v:${ID}:1`, B], [`v:${ID}:2`, C]], flags: [[`v:${ID}:1`, B, false]], src: [`v:${ID}:2`] });
+    // 두 번 해도 같다
+    assert.deepEqual(state(apply(x.own, x.stored, x.cards, refix(ID, next, x.own, x.stored, x.cards))), state(x));
+  }
+  // 카드가 처음 만난 문장이 자료에서 없어지고 그 자리를 다른 문장이 차지했다: 그 문장은 어떤 예문도 갖지 못하는 ID로 남고, 그 문장의 제외도 따라간다
+  {
+    const { stored, cards } = start();
+    const o = own(undefined, [out(3, C)]);
+    const next = en({ ex: [{ text: A }, { text: B }, { text: '넷째 the harbour 문장.' }] });
+    const x = apply(o, stored, cards, refix(ID, next, o, stored, cards));
+    assert.deepEqual(state(x), { stored: [[`v:${ID}:1`, A], [`v:${ID}:2`, B], [`v:${ID}:3`, '넷째 the harbour 문장.'], [`v:${ID}:kept-1`, C]], flags: [[`v:${ID}:kept-1`, C, false]], src: [`v:${ID}:kept-1`] });
+    assert.deepEqual(state(apply(x.own, x.stored, x.cards, refix(ID, next, x.own, x.stored, x.cards))), state(x));
+    // 그 문장이 자료에 돌아오면 제자리로 간다
+    const back = en({ ex: [{ text: C }, { text: A }] });
+    assert.deepEqual(state(apply(x.own, x.stored, x.cards, refix(ID, back, x.own, x.stored, x.cards))), { stored: [[`v:${ID}:1`, C], [`v:${ID}:2`, A]], flags: [[`v:${ID}:1`, C, false]], src: [`v:${ID}:1`] });
+  }
+  // 낱말 파일을 지움(행이 없음): 저장된 문장과 제외는 그 열쇠 그대로다. 제외한 문장이 다시 나오지 않는다
+  {
+    const { stored, cards } = start();
+    const o = own(undefined, [out(1, A)]);
+    const x = apply(o, stored, cards, refix(ID, undefined, o, stored, cards));
+    assert.deepEqual(state(x), { stored: [[`v:${ID}:1`, A], [`v:${ID}:2`, B], [`v:${ID}:3`, C]], flags: [[`v:${ID}:1`, A, false]], src: [`v:${ID}:3`] });
+  }
+  // 쓸 문장이 하나도 남지 않으면(새 예문이 제외한 문장뿐) 전의 문장을 남긴다. 전에 제외한 문장은 쓸 문장이 아니어서 남기지 않는다
+  {
+    const { stored } = start();
+    const o = own(undefined, [out(1, A), out(2, B)]);
+    const next = en({ ex: [{ text: A }] });
+    const x = apply(o, stored, [], refix(ID, next, o, stored, []));
+    assert.deepEqual(state(x), { stored: [[`v:${ID}:1`, A], [`v:${ID}:3`, C]], flags: [[`v:${ID}:1`, A, false], [`v:${ID}:gone-1`, B, false]], src: [] });
+    // 지운 글에서 남긴 쓸 문장이 있으면 '하나 남았다'로 센다: 전의 예문을 남기지 않는다
+    const copy: Variant = { id: `v:en.r.pasted-1/L1:${ID}`, item: ID, text: '글의 the harbour 문장', ko: '', r: [[8, 15]] };
+    const y = apply(o, [...stored, copy], [], refix(ID, next, o, [...stored, copy], []));
+    assert.deepEqual(y.stored.map((v) => v.id), [`v:${ID}:1`, copy.id]);
+  }
+  // 글을 고친 예문: 원본이 그 글이 되면 그 글로 찾아 고침이 지워지고, 저장된 문장도 그 자리로 간다
+  {
+    const w = world([]);
+    const { e, stored } = start();
+    w.s.items.push(promote(e, '', DAY).item);
+    w.s.variants.push(...stored);
+    save(w, fixLine(w.s, `v:${ID}:1`, { text: '첫째 the harbour 고친 문장.' }, at(DAY)));
+    assert.equal(w.s.flags[0]!.of, A);
+    const o = own(undefined, w.s.flags);
+    const x = apply(o, w.s.variants, [], refix(ID, en({ ex: [{ text: '새 the harbour 문장.' }, { text: '첫째 the harbour 고친 문장.' }] }), o, w.s.variants, []));
+    assert.deepEqual([x.stored.map((v) => [v.id, v.text]), x.own.flags.map((f) => [f.sentenceRef, f.of, f.fix])], [[[`v:${ID}:1`, '새 the harbour 문장.'], [`v:${ID}:2`, '첫째 the harbour 고친 문장.']], [[`v:${ID}:2`, '첫째 the harbour 고친 문장.', undefined]]]);
+  }
+  // 빗금이 든 행의 ID(24/7)도 예문이다
+  assert.deepEqual([sentenceId('v:en:24/7:uw1:2'), sentenceId('v:en.r.pasted-1/L3:en:24/7:uw1'), sentenceId('zh.d.x-1/L2')], [{ kind: 'example', item: 'en:24/7:uw1', n: '2' }, { kind: 'kept', line: 'en.r.pasted-1/L3', item: 'en:24/7:uw1' }, { kind: 'other' }]);
+  assert.deepEqual([readJoin(['yìbǎi wǔshí', 'kuài', '']), readSplit('yìbǎi_wǔshí kuài ')], ['yìbǎi_wǔshí kuài ', ['yìbǎi wǔshí', 'kuài', '']]);
 });
 
-test('예문에는 변하지 않는 이름이 없다: 고침과 제외는 자료가 말하는 그 문장(of)으로 새 자료에서 다시 찾는다', () => {
-  const e = en({ ex: [{ text: '첫째 the harbour 문장.' }, { text: '둘째 the harbour 문장.' }, { text: '셋째 the harbour 문장.' }] });
-  const w = world([]);
-  const up = promote(e, '', DAY);
-  w.s.items.push(up.item);
-  w.s.variants.push(...up.variants);
-  save(w, fixLine(w.s, 'v:en:harbour:uw1:2', { ko: '둘째의 고친 번역' }, at(DAY)));
-  assert.equal(w.s.flags[0]!.of, '둘째 the harbour 문장.');
-  const out: Flag = { sentenceRef: 'v:en:harbour:uw1:3', at: 1, kind: 'odd', resolved: false, of: '셋째 the harbour 문장.' };
-  const flags = [w.s.flags[0]!, out];
-  // 새 자료: 첫 예문이 빠져 둘째가 1번, 셋째가 2번이 됐다
-  const next = en({ ex: [{ text: '둘째 the harbour 문장.' }, { text: '셋째 the harbour 문장.' }] });
-  const r = refix(next, { flags });
-  assert.deepEqual(r.flags.map((f) => [f.sentenceRef, f.of, f.fix?.ko?.v, f.resolved]), [['v:en:harbour:uw1:1', '둘째 the harbour 문장.', '둘째의 고친 번역', true], ['v:en:harbour:uw1:2', '셋째 the harbour 문장.', undefined, false]]);
-  assert.deepEqual(fixEntry(next, r).ex.map((x) => x.ko), ['둘째의 고친 번역', undefined]);
-  // 그 문장이 없어지면 어떤 예문도 갖지 못하는 열쇠로 옮긴다. 다시 생기면 돌아온다
-  const gone = refix(en({ ex: [{ text: '셋째 the harbour 문장.' }] }), r);
-  assert.deepEqual(gone.flags.map((f) => [f.sentenceRef, f.fix?.ko?.gone]), [['v:en:harbour:uw1:gone-1', true], ['v:en:harbour:uw1:1', undefined]]);
-  assert.deepEqual(refix(next, gone).flags.map((f) => [f.sentenceRef, f.fix?.ko?.gone]), [['v:en:harbour:uw1:1', undefined], ['v:en:harbour:uw1:2', undefined]]);
-  // 글을 고친 예문: 원본이 그 글이 되면 그 글로 찾아 고침이 지워진다
-  save(w, fixLine(w.s, 'v:en:harbour:uw1:1', { text: '첫째 the harbour 고친 문장.' }, at(DAY)));
-  const mine = w.s.flags.find((f) => f.sentenceRef === 'v:en:harbour:uw1:1')!;
-  assert.equal(mine.of, '첫째 the harbour 문장.');
-  const adopted = refix(en({ ex: [{ text: '새 the harbour 문장.' }, { text: '첫째 the harbour 고친 문장.' }] }), { flags: [mine] });
-  assert.deepEqual(adopted.flags.map((f) => [f.sentenceRef, f.of, f.fix]), [['v:en:harbour:uw1:2', '첫째 the harbour 고친 문장.', undefined]]);
-  // 읽기를 한 줄로: 조각 안의 빈칸은 _
-  assert.deepEqual([readJoin(['yìbǎi wǔshí', 'kuài', '']), readSplit('yìbǎi_wǔshí kuài ')], ['yìbǎi_wǔshí kuài ', ['yìbǎi wǔshí', 'kuài', '']]);
+test('두 대화가 같은 항목을 정의하면 판이 높은 쪽, 같으면 앞의 묶음의 것이다', () => {
+  const [p] = builtin();
+  const it = p!.items[0]!;
+  const later: Pack = { ...p!, id: `${p!.id}-b`, items: [{ ...it, rev: it.rev + 1, ko: '높은 판의 뜻' }] };
+  const same: Pack = { ...p!, id: `${p!.id}-c`, items: [{ ...it, ko: '같은 판의 다른 뜻' }] };
+  assert.equal(packItems([p!, same, later]).get(it.id)!.ko, '높은 판의 뜻');
+  assert.equal(packItems([p!, same]).get(it.id)!.ko, it.ko);
+});
+
+test('진행 중인 하루: 밖에서 옮긴 카드의 처음 문장과 고친 뜻·문장을 하루가 이어받아, 다음 판정이 옛 것을 되쓰지 않는다', () => {
+  const pack = builtin()[0]!;
+  const w = world([pack]);
+  const item = pack.items.find((it) => it.kind === 'word' && !it.name && pack.lines.some((l) => l.spans.some((sp) => sp.item === it.id)))!;
+  const line = pack.lines.find((l) => l.spans.some((sp) => sp.item === item.id))!;
+  const ref = `${pack.id}/${line.id}`;
+  w.s.progress = [{ packId: pack.id, status: 'done', step: 'END', startedDay: DAY - 9, endedDay: DAY - 8, days: 2, tryouts: {}, wpm: [], lookups: 0, relookups: 0, replays: 0 } as never];
+  w.s.cards = [{ itemId: item.id, dir: 'listen', status: 'active', evidenceAt: [DAY - 9], srcRef: 'v:old', s: 2, d: 5, dueDay: DAY, lastDay: DAY - 3, reps: 1, lapses: 0, shown: {} }];
+  let d = startDay(w.s, at(DAY));
+  save(w, d.changes);
+  assert.equal(d.screens[0]!.sentence.ref, ref);
+  // 밖에서: 카드의 처음 문장이 옮겨 가고, 그 줄의 번역과 그 말의 뜻을 고쳤다
+  const outside = { ...fixLine(w.s, ref, { ko: '고친 번역' }, at(DAY, 1)), cards: [{ ...w.s.cards[0]!, srcRef: 'v:new' }] };
+  for (const make of [() => outside, () => fixItem(w.s, item.id, { ko: '고친 뜻' }, at(DAY, 1))]) {
+    const ch = make();
+    save(w, ch);
+    d = applyToDay(d, ch);
+  }
+  assert.deepEqual([d.screens[0]!.sentence.ko, d.items[item.id]!.ko, d.cards[`${item.id}|listen`]!.srcRef], ['고친 번역', '고친 뜻', 'v:new']);
+  d = dispatch(d, { type: 'review', missed: [], replayed: false, at: d.seq }, at(DAY, 9));
+  save(w, d.changes);
+  assert.deepEqual([w.s.cards[0]!.srcRef, w.s.cards[0]!.reps], ['v:new', 2]);
 });

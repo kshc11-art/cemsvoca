@@ -1,6 +1,7 @@
 import type { Card, Changes, DayState, PracticeState } from './types.ts';
 import { settle } from './lesson.ts';
-import { cardKey, courseOf, keyOf, newProgress, notedIn } from './util.ts';
+import { cardKey, courseOf, keyOf, lineRef, newProgress, notedIn } from './util.ts';
+import { lineSentence, variantSentence } from './sentences.ts';
 import { usablePack } from './plan.ts';
 
 type Host = Pick<DayState, 'cards' | 'items' | 'screens' | 'changes'>;
@@ -41,6 +42,30 @@ function fold<T extends Host>(h0: T, ch: Changes, at: number, ghosts: string[] =
     if (!h.cards[cardKey(k)]) continue;
     delete h.cards[cardKey(k)];
     touched = true;
+  }
+  // 밖에서 고친 항목과 문장(고치기, 새 자료): 하루가 든 사본을 바꾼다. 지금 화면도 고친 값으로 보인다
+  for (const it of ch.items ?? []) {
+    if (!h.items[it.id] || JSON.stringify(h.items[it.id]) === JSON.stringify(it)) continue;
+    h.items[it.id] = it;
+    touched = true;
+  }
+  const lines = new Map((ch.packs ?? []).filter((p) => p.source.type !== 'pasted').flatMap((p) => p.lines.map((l) => [lineRef(p.id, l.id), lineSentence(p, l)] as const)));
+  for (const p of (ch.packs ?? []).filter((x) => x.source.type !== 'pasted')) {
+    for (const it of p.items) if (h.items[it.id] && !it.by && JSON.stringify(h.items[it.id]) !== JSON.stringify(it)) { h.items[it.id] = it; touched = true; }
+    const held = (h as Partial<DayState>).packs;
+    if (held?.[p.id] && JSON.stringify(held[p.id]) !== JSON.stringify(p)) { held[p.id] = structuredClone(p); touched = true; }
+  }
+  const fixed = new Map((ch.variants ?? []).map((v) => [v.id, v]));
+  if (fixed.size || lines.size) {
+    h.screens = h.screens.map((sc) => {
+      const v = fixed.get(sc.sentence.ref);
+      const next = v ? { ...variantSentence(v, sc.sentence.lang), ...(sc.sentence.own ? { own: sc.sentence.own } : {}) } : lines.get(sc.sentence.ref);
+      if (!next) return sc;
+      const sentence = { ...next, ...(sc.sentence.own && !next.own ? { own: sc.sentence.own } : {}) };
+      if (JSON.stringify(sentence) === JSON.stringify(sc.sentence)) return sc;
+      touched = true;
+      return { ...sc, sentence };
+    });
   }
   // 직전 사건의 changes를 다시 써도 옛 사본이 덮지 않게 한다
   const fresh = new Map(ch.cards.map((c) => [cardKey(c), c]));

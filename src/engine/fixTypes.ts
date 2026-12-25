@@ -19,6 +19,9 @@ export type LineFix = { text?: Fixed; ko?: Fixed; read?: Fixed };
 /** 사용자가 한 항목과 그 문장들에 대해 말한 것 전부. 저장 층이 표시 한 줄과 그 항목의 문장들의 Flag를 모아 준다 */
 export type Own = { mark?: Mark; flags: Flag[] };
 
+/** refix가 정한 것(바뀐 것만): 쓸 표시와 Flag, 지울 Flag의 열쇠, 넣을 문장(새 예문 전부와 남긴 문장), 지울 문장, srcRef가 따라간 카드, 고침을 입힌 행 */
+export type Refixed = { marks: Mark[]; flags: Flag[]; dropFlags: string[]; put: Variant[]; remove: string[]; cards: Card[]; entry?: LibEntry };
+
 export type FixPatch = { ko?: string; read?: string; /** 대만에서 쓰지 않는 말. 참이면 속성을 적고 그 말의 카드를 쉬게 한다 */ tw?: boolean };
 export type LinePatch = { text?: string; ko?: string; read?: string[] };
 
@@ -29,6 +32,8 @@ export type FixRow = {
   lemma: string;
   field: 'ko' | 'read' | 'tw' | 'ex.text' | 'ex.ko' | 'ex.read' | 'ex.removed';
   ref?: string;
+  /** 문장의 줄: 자료가 말하는 그 문장(엑셀에서 예문을 찾는 열쇠) */
+  of?: string;
   old: string;
   now: string;
   at: number;
@@ -45,12 +50,12 @@ export type FixEngine = {
   /** 대화 묶음에 고침을 입힌 것(항목의 뜻과 읽기, 줄의 글·번역·읽기). 묶음을 가져올 때 저장 층이 부른다. 붙여 넣은 글에는 쓰지 않는다 */
   fixPack(pack: Pack, marks: Mark[], flags: Flag[]): Pack;
   /**
-   * 새 자료가 왔을 때 고침의 상태를 정한다(로드맵의 표 네 줄): 자료의 값이 v와 같으면 그 고침을 지우고, old와 다르면 old를 새 값으로 바꾸고 changed,
-   * 행이 없으면(e가 undefined) gone. 바뀐 것이 없으면 넘겨받은 것을 그대로 돌려준다. 저장 층은 돌려받은 표시와 Flag를 같은 저장에 넣는다.
-   * 문장의 Flag는 자료가 말하는 그 문장(Flag.of)으로 새 자료에서 찾아 sentenceRef를 그 자리로 옮겨 돌려준다(넘겨준 것과 같은 순서다: 열쇠가 바뀐 줄은 저장 층이 옛 열쇠를 지운다).
-   * 없어진 문장의 Flag는 어떤 예문도 갖지 못하는 열쇠(`v:<항목>:gone-<n>`)로 옮긴다. 자료가 스스로 대만에서 쓰지 않는 말이라고 하면 Mark.attrs.tw를 지운다
+   * 새 자료가 왔을 때 한 항목의 고침, 문장, Flag, 카드의 처음 문장이 있을 자리를 함께 정한다(이 한 곳이 정한다).
+   * e는 고침을 입히기 전의 행(없어졌으면 undefined), own은 그 항목의 표시와 Flag(다른 것이 섞여 있어도 된다), stored는 그 항목의 저장된 문장 전부, cards는 그 항목의 카드.
+   * 아직 올라오지 않은 행은 stored와 cards가 비어 있다. 저장 층은 돌려받은 것을 한 저장에 넣는다: marks와 flags는 쓰고, dropFlags의 열쇠는 지우고,
+   * 항목이 올라와 있으면 `promote(entry)`의 항목과 put을 쓰고 remove를 지우고 cards를 쓴다. 규칙은 fixes.ts의 refix 위에 적었다
    */
-  refix(e: LibEntry | undefined, own: Own): Own;
+  refix(id: string, e: LibEntry | undefined, own: Own, stored: Variant[], cards: Card[]): Refixed;
   /** 대화 묶음의 새 판이 왔을 때 같은 일. 바뀐 표시와 Flag만 돌려준다 */
   refixPack(pack: Pack, marks: Mark[], flags: Flag[]): { marks: Mark[]; flags: Flag[] };
   /** 항목의 뜻·읽기를 고치거나 '대만에서 쓰지 않는 말'로 적는다. 고침을 적고(Mark) 같은 값을 항목에 쓴다(자료실의 항목은 items, 대화의 항목은 그 묶음). 아직 올라오지 않은 자료실의 행이면 고침만 적는다(entry를 준다) */
@@ -61,14 +66,8 @@ export type FixEngine = {
   unfix(s: Snapshot, target: { itemId: string; field: keyof Fix } | { sentenceRef: string; field: keyof LineFix }, c: Clock): Changes;
   /** 고친 것과 제외한 문장을 모은 줄(목록과 내보내기) */
   fixRows(s: Snapshot): FixRow[];
-  /** 내보내는 표(CSV, 첫 줄은 칸의 이름: id, lang, lemma, field, ref, old, now, date). 도구가 이 표를 엑셀 원본에 넣는다 */
+  /** 내보내는 표(CSV, 첫 줄은 칸의 이름: id, lang, lemma, field, ref, old, now, date, of). 도구가 이 표를 엑셀 원본에 넣는다 */
   fixCsv(rows: FixRow[], tz: number): string;
-  /**
-   * 새 자료에서 예문이 바뀔 때 넣을 것, 지울 것, 따라가야 하는 카드. old는 그 항목의 저장된 문장 전부, next는 새 예문(고침을 입힌 것), cards는 그 항목의 카드.
-   * 같은 글이면 같은 문장이다(자리가 옮겨 가도 카드의 srcRef가 따라간다). 새 자료에 없는 문장은 지우되 카드가 처음 만난 문장과,
-   * 제외하지 않은 문장이 하나도 남지 않을 때의 전의 문장은 남긴다. 남기는 문장의 ID가 차지됐으면 `v:<항목>:kept-<n>`으로 옮긴다. 지운 글에서 남긴 문장은 remove에 들지 않는다
-   */
-  keepSentences(old: Variant[], next: Variant[], flags: Flag[], cards: Card[]): { put: Variant[]; remove: string[]; cards: Card[] };
   /** 조각마다의 읽기를 한 줄로, 그리고 되돌리기(엑셀의 모양). 앱, 내보내는 표, 도구가 이 둘만 쓴다 */
   readJoin(read: string[] | undefined): string;
   readSplit(v: string): string[];
