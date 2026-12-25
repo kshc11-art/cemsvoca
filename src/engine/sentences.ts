@@ -7,10 +7,17 @@ export function lineSentence(pack: Pack, line: Line): Sentence {
   return { ref: lineRef(pack.id, line.id), lang: pack.lang, text: line.text, seg: line.seg, read: line.read, ko: line.ko, spans: line.spans, variant: false };
 }
 
+/** 한국어를 보고 말해 볼 수 있는 예문: 중국어, 자료실의 예문이나 더한 문장, 번역이 있고 6조각(나눔이 없으면 12글자) 이하 */
+export function speakable(v: Variant, lang: Lang): boolean {
+  if (lang === 'en' || !v.ko || !['example', 'own'].includes(sentenceId(v.id).kind)) return false;
+  return v.seg ? v.seg.filter((x) => /[\u3400-\u9fffA-Za-z0-9]/.test(x)).length <= 6 : [...v.text].length <= 12;
+}
+
 export function variantSentence(v: Variant, lang: Lang): Sentence {
   return {
     ref: v.id, lang, text: v.text, seg: v.seg, read: v.read, ko: v.ko,
-    spans: [{ item: v.item, r: v.r, cue: v.cueKo }, ...(v.more ?? [])], give: v.give, variant: true,
+    // 번역이 있는 짧은 중국어 예문은 그 번역이 말하기의 상황 문구다(저장하지 않고 여기서 만든다, 0.7.0)
+    spans: [{ item: v.item, r: v.r, cue: v.cueKo ?? (speakable(v, lang) ? v.ko : undefined) }, ...(v.more ?? [])], give: v.give, variant: true,
   };
 }
 

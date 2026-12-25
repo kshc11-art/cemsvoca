@@ -28,3 +28,4 @@ export { actsOf } from './grading.ts';
 export { fixEntry, refix, fixPack, refixPack, fixItem, fixLine, unfix, readJoin, readSplit, tidy } from './fixes.ts';
 export { fixRows, fixCsv } from './notebook.ts';
 export { sentenceId, packItems } from './util.ts';
+export { WORDS_IN, parseWords, wordKeys, findWords, takeWord, takeWords, addSentence, removeSentence, askLater, unknownWords, askFor, readAnswer, takeAnswers, toSpeak, levelTable, syllables } from './words.ts';

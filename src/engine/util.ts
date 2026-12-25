@@ -17,9 +17,12 @@ export const lineRef = (packId: string, lineId: string): string => `${packId}/${
  * 지운 글에서 남긴 문장 `v:<글>/<줄>:<항목>`, 그 밖(묶음의 줄 `<묶음>/<줄>`, 묶음이 준 교체 문장).
  * 행의 ID에는 빗금이 있을 수 있어(24/7) 빗금이나 쌍점으로 어림하지 않는다
  */
-export function sentenceId(ref: string): { kind: 'example'; item: string; n: string } | { kind: 'kept'; line: string; item: string } | { kind: 'other' } {
+export function sentenceId(ref: string): { kind: 'example'; item: string; n: string } | { kind: 'own'; item: string } | { kind: 'kept'; line: string; item: string } | { kind: 'other' } {
   const ex = /^v:((?:en|zh):.+:u[wpg]\d+):(\d+|(?:gone|kept)-\d+)$/.exec(ref);
   if (ex) return { kind: 'example', item: ex[1]!, n: ex[2]! };
+  // 사용자가 더했거나 받은 답에서 온 문장(0.7.0): 원본이 없다. 새 자료가 건드리지 않고 고친 것의 표에 나가지 않는다
+  const own = /^v:(.+):own-\d+$/.exec(ref);
+  if (own) return { kind: 'own', item: own[1]! };
   const kept = /^v:([^:/]+\/[^:/]+):(.+)$/.exec(ref);
   return kept ? { kind: 'kept', line: kept[1]!, item: kept[2]! } : { kind: 'other' };
 }
