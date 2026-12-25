@@ -16,7 +16,7 @@ import { FilterSheet } from '../sheets/FilterSheet.tsx';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
 import { PracticeSheet } from '../sheets/PracticeSheet.tsx';
 import { WordSheet } from '../sheets/WordSheet.tsx';
-import { keepWordDraft, wordDraft } from '../words.ts';
+import { keepWordDraft, takeEntry, wordDraft } from '../words.ts';
 import { Waiting } from './AddWords.tsx';
 
 const HELD: Filter = { status: ['held'] };
@@ -58,7 +58,7 @@ export function Notebook() {
     return snapshot.cards.some((c) => c.itemId === id && c.srcRef !== undefined) ? '내일부터' : STATUS.empty;
   };
   const put = (hit: WordHit, choice: number) => { app.outside((s, c) => takeWord(s, hit, choice, c)); announce(`${hit.line.word} 넣음`); };
-  const putEntry = (entry: LibEntry) => put({ line: { lang: entry.lang, word: entry.lemma }, choices: [{ from: 'library', entry, usable: entry.ex.some((x) => !x.bad) }], places: [] }, 0);
+  const putEntry = (entry: LibEntry) => { app.outside((s, c) => takeEntry(s, entry, c)); announce(`${entry.lemma} 넣음`); };
   // 빈 표현장에 첫 단어를 넣어도 검색하는 동안에는 필터의 줄이 끼어들지 않는다
   const [hasRows, setHasRows] = useState(counts.all > 0);
   if (!typed && hasRows !== counts.all > 0) setHasRows(counts.all > 0);

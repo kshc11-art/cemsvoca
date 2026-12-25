@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { builtinPacks } from '../../src/content/index.ts';
-import { parseWords, adopt, checkOf, dayOfYmd, deckStatus, fixEntry, fixRows, homeSummary, type Item, type LibEntry, type Pack, type Variant, lineSentence, makeDeck, markItem, practiceStep, type PracticeState, removeDeck, setDeck, stepOf, wordsDeck, type Clock, type LibFile, type LogEntry, type Snapshot, type Upload } from '../../src/engine/index.ts';
+import { parseWords, planText, adopt, checkOf, dayOfYmd, deckStatus, fixEntry, fixRows, homeSummary, type Item, type LibEntry, type Pack, type Variant, lineSentence, makeDeck, markItem, practiceStep, type PracticeState, removeDeck, setDeck, stepOf, wordsDeck, type Clock, type LibFile, type LogEntry, type Snapshot, type Upload } from '../../src/engine/index.ts';
 import { createApp, isUnderway, todayIn, type View } from '../../src/ui/app.ts';
 import { applyChanges, NO_CHANGES } from '../../src/ui/changes.ts';
 import { groupsOf as attrGroups, partsOf, registerParts } from '../../src/ui/attrs.ts';
@@ -16,7 +16,7 @@ import type { FeedFile, FeedState } from '../../src/engine/feedTypes.ts';
 import { StoreError, type Received } from '../../src/store/index.ts';
 import { checkStep, checkText, iosVersion, type SoundAsk, type SoundTry } from '../../src/ui/sound.ts';
 import { fixChanges, hasFix, placesOf, sentenceAt, withItemRead, withPiece, type Draft } from '../../src/ui/fix.ts';
-import { addedIn, backForAnswer, clearChoice, countPicks, formsOf, groupOf, groupsIn, keepWordDraft, leaveForAnswer, picksOf, textOf, togglePick, wordDraft } from '../../src/ui/words.ts';
+import { addedIn, backForAnswer, clearChoice, countPicks, formsOf, groupOf, groupsIn, keepWordDraft, leaveForAnswer, picksOf, takeEntry, textOf, togglePick, wordDraft } from '../../src/ui/words.ts';
 import type { Card, WordChoice, WordHit } from '../../src/engine/index.ts';
 import { plainOf, retyped, syllables, withTone, type Tone } from '../../src/lang/pinyin.ts';
 import { createReceiver, keyProblem, NOT_RECEIVED, type ReceiveState, rowsOf, tokenUrl } from '../../src/ui/receive.ts';
@@ -954,6 +954,18 @@ test('남은 줄은 적은 그대로 돌아온다. 한 줄에 여럿 적힌 것�
   const lines = parseWords('1. pace\n捷運, 公車、火車\nharbour: 항구');
   assert.deepEqual(lines.map((l) => l.word), ['pace', '捷運', '公車', '火車', 'harbour']);
   assert.equal(textOf([lines[0]!, lines[2]!, lines[4]!], lines), '1. pace\n公車\nharbour: 항구');
+});
+
+test('자료실의 행을 검색에서 넣기: 예문이 있으면 그 예문, 없으면 내 글의 줄, 그것도 없으면 문장을 기다린다', () => {
+  const c = { ms: Date.parse('2026-12-24T09:00:00+09:00'), tz: 540 };
+  const s: Snapshot = { ...fixWorld(), items: [], variants: [], cards: [], marks: [], flags: [] };
+  s.packs = planText('Nobody had mended the trellis behind the school since the storm. By spring the trellis was covered in leaves again and the children climbed it every day.', '', s, c).packs;
+  s.progress = [{ packId: s.packs[0]!.id, status: 'active', phaseDone: 0 } as unknown as Snapshot['progress'][number]];
+  const row = (lemma: string, ex: LibEntry['ex']) => ({ id: `en:${lemma}:uw1`, rev: 1, lang: 'en', kind: 'word', lemma, key: lemma, ko: '뜻', attrs: {}, ex, tags: [], upload: 'u', n: 0 }) as LibEntry;
+  const first = (e: LibEntry) => takeEntry(s, e, c).cards.map((k) => [k.status, k.srcRef]);
+  assert.deepEqual(first(row('kettle', [{ text: 'The kettle is on.' }])), [['candidate', 'v:en:kettle:uw1:1']]);
+  assert.deepEqual(first(row('trellis', [])), [['candidate', `${s.packs[0]!.id}/L1`]]);
+  assert.deepEqual(first(row('gravel', [])), [['candidate', undefined]]);
 });
 
 test('적던 글과 답은 앱이 닫혀도 남고, 다 넣으면 없어진다. 저장이 막힌 기기에서도 멈추지 않는다', () => {

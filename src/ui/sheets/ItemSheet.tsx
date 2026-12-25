@@ -5,7 +5,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import type { Card, Dir, Item, LibEntry, LogEntry, Sentence, Snapshot, Status, Variant } from '../../engine/index.ts';
-import { addToReview, adopt, attrsOf, fixEntry, holdItem, idsOf, libKey, lineSentence, markItem, memoryOf, promote, removeSentence, resumeItem, returnDay, sentenceId, unflag } from '../../engine/index.ts';
+import { addToReview, attrsOf, fixEntry, holdItem, idsOf, libKey, lineSentence, markItem, memoryOf, promote, removeSentence, resumeItem, returnDay, sentenceId, unflag } from '../../engine/index.ts';
 import { todayIn, useApp, useAppState } from '../app.ts';
 import { partsOf } from '../attrs.ts';
 import { dateText, DIR, farText, itemLang, langName, langTag, posName, STATUS } from '../format.ts';
@@ -16,6 +16,7 @@ import { Fact, Facts } from '../parts/Facts.tsx';
 import { Slow } from '../parts/Turns.tsx';
 import { Words } from '../parts/Words.tsx';
 import { sound, soundTrouble, useSound } from '../sound.ts';
+import { takeEntry } from '../words.ts';
 import { FixButton } from './FixSheet.tsx';
 import { Sheet } from './Sheet.tsx';
 import { SentenceButton } from './WordSheet.tsx';
@@ -207,8 +208,8 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
       )}
 
       <div className="item-acts">
-        {!cards.length && (sentences.length > 0 || item.by !== 'library') && <Button label="복습에 넣기" variant={entry ? 'primary' : 'secondary'} size="lg" width="100%" onClick={() => { app.outside((s, c) => (entry ? adopt(s, entry, c) : addToReview(s, [item.id], c))); setAdded(true); }} />}
-        {!cards.length && !all.length && item.by === 'library' && <p className="note">예문 없어 복습 제외</p>}
+        {!cards.length && (sentences.length > 0 || item.by !== 'library' || entry) && <Button label="복습에 넣기" variant={entry ? 'primary' : 'secondary'} size="lg" width="100%" onClick={() => { app.outside((s, c) => (entry ? takeEntry(s, entry, c) : addToReview(s, [item.id], c))); setAdded(true); }} />}
+        {!cards.length && !all.length && item.by === 'library' && !entry && <p className="note">예문 없어 복습 제외</p>}
         {isAdded && cards.some((c) => c.status === 'candidate') && <p className="note" role="status">내일부터 복습</p>}
         {hasActive && <Button label="복습에서 빼기" variant="ghost" size="lg" width="100%" onClick={() => app.outside((s, c) => holdItem(s, item.id, c))} />}
       </div>

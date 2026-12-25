@@ -1,5 +1,7 @@
 // 단어 넣기의 화면이 쓰는 셈: 물을 것이 없는 줄은 저절로 선택하고, 적던 글은 앱이 닫혀도 남긴다. 찾고 넣는 규칙은 엔진이 정한다.
-import type { Card, WordChoice, WordHit, WordLine } from '../engine/index.ts';
+import type { Card, Changes, Clock, LibEntry, Snapshot, WordChoice, WordHit, WordLine } from '../engine/index.ts';
+import { findWords, takeWord } from '../engine/index.ts';
+import { NO_CHANGES } from './changes.ts';
 
 const meanings = (ko: string) => ko.split(/[,;/]/).map((x) => x.replace(/\s+/g, '')).filter(Boolean);
 const isSame = (a: string, b: string) => { const have = new Set(meanings(a)); return meanings(b).some((x) => have.has(x)); };
@@ -69,6 +71,13 @@ export function togglePick(hit: WordHit, picks: Picks, i: number): Picks {
 }
 /** 넣을 뜻의 수: 한 단어의 뜻 둘은 둘로 센다 */
 export const countPicks = (hits: WordHit[], picks: Picks): number => hits.reduce((n, h) => n + picksOf(h, picks).length, 0);
+
+/** 자료실의 행 하나를 넣는다. 예문이 없으면 내 글에서 그 단어가 든 줄을, 그것도 없으면 문장을 기다린다 */
+export function takeEntry(s: Snapshot, entry: LibEntry, c: Clock): Changes {
+  const [hit] = findWords([{ lang: entry.lang, word: entry.lemma }], s, [entry], []);
+  const i = hit?.choices.findIndex((x) => x.from === 'library' && x.entry.id === entry.id) ?? -1;
+  return hit && i >= 0 ? takeWord(s, hit, i, c) : NO_CHANGES;
+}
 
 /** 방금 넣은 카드 가운데 다음 날부터 물을 것(ready)과 문장이 없어 기다리는 것(bare) */
 export function addedIn(before: Card[], after: Card[]): Added {
