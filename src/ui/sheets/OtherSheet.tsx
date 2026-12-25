@@ -20,14 +20,14 @@ export function OtherButton({ day }: { day: DayState }) {
   // 이 부분만 하려고 연 날에는 X가 홈으로 간다
   if (!parts || parts.only || !isText(parts.at)) return null;
   const go = (act: () => void) => { sound.stop(); setOpen(false); act(); };
-  const list = othersOf(day).flatMap((id) => { const row = rows.find((r): r is Exclude<HomeRow, { part: 'practice' }> => r.part !== 'practice' && r.id === id); return row ? [{ id, row }] : []; });
+  const list = (isOpen ? othersOf(snapshot, day, now) : []).flatMap((id) => { const row = rows.find((r): r is Exclude<HomeRow, { part: 'practice' }> => r.part !== 'practice' && r.id === id); return row ? [{ id, row }] : []; });
   return (
     <>
       <Button className="other-open" label="다른 것 하기" variant="ghost" size="sm" onClick={() => setOpen(true)} />
       <Sheet isOpen={isOpen} onClose={() => setOpen(false)} label="다른 것 하기" head={<h2>다른 것 하기</h2>} foot={<Button label="홈으로" size="lg" variant="secondary" width="100%" onClick={() => go(app.leaveDay)} />}>
         <p className="note">{parts.at === 'text:en.reading' ? '이 글은' : '이 대화는'} 다음에 이어서</p>
         <ul className="others">
-          {list.map(({ id, row }) => <li key={id}><PartButton name={partName(id)} note={row.part === 'text' ? row.pack?.title : row.count ? String(row.count) : undefined} minutes={row.minutes} onPress={() => go(() => app.switchTo(id))} /></li>)}
+          {list.map(({ id, row }) => <li key={id}><PartButton name={partName(id)} note={row.part === 'text' ? row.pack?.title : row.count ? String(row.count) : undefined} minutes={row.minutes} onPress={() => go(() => app.startPart(id))} /></li>)}
           <li><PartButton name="연습" onPress={() => go(() => { app.leaveDay(); app.openPick(); })} /></li>
         </ul>
       </Sheet>

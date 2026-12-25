@@ -377,12 +377,12 @@ export function createApp(store: Store) {
       allowReload(false);
       playOpening(day);
     },
-    /** 부분 하나를 시작하거나 이어 한다. 시작할 것이 없으면 false */
-    startPart(part: PartId, group?: Group): boolean {
+    /** 부분 하나를 시작하거나 이어 한다. 하던 부분은 그 자리에 남는다. 'all': 남은 부분을 차례로. 시작할 것이 없으면 false */
+    startPart(part: PartId | 'all', group?: Group): boolean {
       if (state.isOutdated || isYesterdaysTap()) return false;
       const now = clock();
       touchedAt = now.ms;
-      const day = startPart(state.snapshot, isOpen(state.day) ? state.day : null, part, now, group && { group });
+      const day = startPart(state.snapshot, state.day, part, now, group && { group });
       if (!day) return false;
       if (day !== state.day) setDay(day);
       set({ view: 'day', now });
@@ -390,8 +390,6 @@ export function createApp(store: Store) {
       playOpening(day);
       return true;
     },
-    /** 지금 부분을 그 자리에 두고 다른 부분으로 */
-    switchTo(to: PartId): void { const { day } = state; if (day) this.move(day.seq, { type: 'switch', to }); },
     /** 지금 부분을 그 자리에 두고 홈으로 */
     leaveDay(): void { const { day } = state; if (day) this.move(day.seq, { type: 'leave' }); show('home'); },
     /** 홈에서 '오늘은 여기까지': 멈추고 영수증을 보인다 */

@@ -19,6 +19,13 @@ import { Role } from './Role.tsx';
 import { Shadow } from './Shadow.tsx';
 import { Tryout } from './Tryout.tsx';
 
+/** 홈으로 */
+function Home() {
+  const app = useApp();
+  useEffect(() => app.show('home'), [app]);
+  return null;
+}
+
 /** 하루의 끝의 성조를 건너뛴 날: [더 하기]로 이어 한 뒤에 다시 묻지 않는다 */
 let skippedDay: number | null = null;
 
@@ -83,7 +90,8 @@ export function Day() {
     case 'tryout':
       return <Tryout key={key} step={step} today={day.day} onResult={(result) => send({ type: 'tryout', result })} onLeave={onLeave} />;
     case 'done': {
-      const over = <Done key={key} day={day} summary={step.summary} onMore={() => send({ type: 'more' })} onImport={() => app.show(day.course === READING ? 'texts' : 'settings')} onClose={onLeave} />;
+      // 부분 하나만 하려고 연 하루는 완료 화면 없이 홈이다: 홈의 그 줄에 마친 것이 보인다
+      const over = day.parts?.only ? <Home /> : <Done key={key} day={day} summary={step.summary} onMore={() => send({ type: 'more' })} onImport={() => app.show(day.course === READING ? 'texts' : 'settings')} onClose={onLeave} />;
       // 완료 화면 앞의 성조. 다 했거나 건너뛰었으면 완료 화면이다. 막 답한 마지막 문제는 DayTones가 보여 주고 넘어간다
       return day.tones && !isSkipped && (toneOf(day) || isAsked.current) ? <DayTones day={day} onSkip={() => { skippedDay = day.day; setSkipped(true); }} over={over} /> : over;
     }
