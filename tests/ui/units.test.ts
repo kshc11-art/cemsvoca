@@ -14,6 +14,7 @@ import { findRanges, groupsOf, piecesOf } from '../../src/ui/parts/pieces.ts';
 import { lastRead, markedPieces, openingOf, readMinutes } from '../../src/ui/reading.ts';
 import type { FeedFile, FeedState } from '../../src/engine/feedTypes.ts';
 import { StoreError, type Received } from '../../src/store/index.ts';
+import { checkStep, checkText, iosVersion, type SoundAsk, type SoundTry } from '../../src/ui/sound.ts';
 import { createReceiver, keyProblem, NOT_RECEIVED, type ReceiveState, rowsOf, tokenUrl } from '../../src/ui/receive.ts';
 import { ace, runDay, save, world, type World } from '../engine/helpers.ts';
 import { everything, failAt, newDevice, openApp, plain, sorted } from '../store/device.ts';
@@ -702,4 +703,42 @@ test('대화의 항목으로 합쳐진 단어의 기록은 옛 이름의 것까�
   const app = createApp(store);
   await app.load();
   assert.deepEqual((await app.itemLog(pack.id)).map((e) => e.id).sort(), ['a', 'b']);
+});
+
+// ── 소리 확인 ──────────────────────────────────────────
+
+/** 들리는 것이 정해진 전화기에서 끝까지 답한다 */
+function checkSound(...heard: SoundAsk[]) {
+  const tries: SoundTry[] = [];
+  for (let i = 0; i < 20; i++) {
+    const step = checkStep(tries);
+    if (step.is === 'over') return { asked: tries.map((t) => t.ask), way: step.way, stuck: step.stuck, tries };
+    tries.push({ ask: step.ask, isHeard: heard.includes(step.ask), signals: '시작 0.1, 끝 2.4' });
+  }
+  throw new Error('물음이 이어지기만 함');
+}
+
+test('소리 확인의 차례: 기본, 신호음, 무음 모드를 끄고 기본, 그다음 다른 두 방식. 들리면 그 자리에서 마친다', () => {
+  const over = (...heard: SoundAsk[]) => { const { asked, way, stuck } = checkSound(...heard); return [asked, way, stuck]; };
+  assert.deepEqual(over('plain'), [['plain'], 'plain', null]);
+  assert.deepEqual(over(), [['plain', 'tone'], null, 'output'], '신호음도 안 들리면 음량이나 블루투스');
+  assert.deepEqual(over('tone', 'again'), [['plain', 'tone', 'again'], 'plain', null], '무음 모드였다');
+  assert.deepEqual(over('tone', 'session', 'clip'), [['plain', 'tone', 'again', 'session'], 'session', null]);
+  assert.deepEqual(over('tone', 'clip'), [['plain', 'tone', 'again', 'session', 'clip'], 'clip', null]);
+  assert.deepEqual(over('tone'), [['plain', 'tone', 'again', 'session', 'clip'], null, 'voice']);
+});
+
+test('소리 확인의 글: 방식, 음성, 온 신호, iOS 버전뿐이다', () => {
+  const env = { version: '0.5.1', ios: '27.2', isHomeApp: true, voices: ['Meijia', 'Samantha'] };
+  assert.equal(checkText([...checkSound('tone', 'again').tries, { ask: 'record', isHeard: false, signals: '' }], env), `소리 확인 0.5.1, iOS 27.2, 홈 화면 앱
+음성: 중국어 Meijia, 영어 Samantha
+결과: 기본
+기본: 안 들림 (시작 0.1, 끝 2.4)
+신호음: 들림 (시작 0.1, 끝 2.4)
+기본 다시: 들림 (시작 0.1, 끝 2.4)
+녹음 후 기본: 안 들림`);
+  assert.match(checkText(checkSound().tries, { ...env, ios: null, isHomeApp: false, voices: [null, 'Samantha'] }), /iOS 미확인, Safari\n음성: 중국어 없음, 영어 Samantha\n결과: 들린 방식 없음\n/);
+  assert.equal(iosVersion('Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1', true), '27.2');
+  assert.equal(iosVersion('Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148', true), '26 이상');
+  assert.equal(iosVersion('Mozilla/5.0 (X11; Linux x86_64)', true), null);
 });

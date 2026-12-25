@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { afterEach, mock } from 'node:test';
+import { keepSoundCheck, playTone, soundCheck, soundWay, WAYS } from '../../src/device/audio.ts';
 import { findVoice, lineLimitMs, pickVoice, speak } from '../../src/device/speech.ts';
 import { IPHONE_VOICES, pass, phone, settled, voice } from './fakes.ts';
 
@@ -22,22 +23,143 @@ test('한 번 누르면 첫 줄이 그 순간에 나오고 1초 간격으로 이
   assert.ok(gap >= 1000 && gap <= 1100, `간격 ${gap}`);
 });
 
-test('무음 모드: 읽는 동안 재생 방식은 playback이고 소리 없는 파일이 돈다. 마치면 되돌린다', async () => {
+test('기본 방식: 처음 누를 때도 그 뒤에도 speak()뿐이다. 재생 방식과 소리 없는 파일은 건드리지 않는다', async () => {
   const p = phone();
-  const speaking = speak(LINES, 'zh-TW');
-  await pass(5000);
-  await speaking;
-  assert.ok(p.log.spoken.every((l) => l.session === 'playback' && l.silence));
-  assert.equal(p.session.type, 'auto');
-  assert.equal(p.silence(), false);
+  for (const rate of [1, 0.75, 1]) {
+    const speaking = speak(LINES, 'zh-TW', { rate });
+    await pass(5000);
+    assert.equal((await speaking).end, 'done');
+  }
+  assert.deepEqual(p.log.calls, Array(9).fill('speak'));
+  // 듣던 중에 다시 눌러도 멈추고 쉬었다가 speak()뿐이다
+  p.log.calls.length = 0;
+  void speak(LINES, 'zh-TW');
+  await pass(100);
+  const next = speak('六十塊。', 'zh-TW');
+  await pass(2000);
+  assert.equal((await next).end, 'done');
+  assert.deepEqual(p.log.calls, ['speak', 'cancel', 'speak']);
 });
 
-test('재생 방식을 바꿀 수 없는 기기에서도 소리 없는 파일은 돈다', async () => {
-  const p = phone({ noAudioSession: true });
-  const speaking = speak('六十塊。', 'zh-TW');
-  assert.equal(p.log.spoken[0]!.silence, true);
-  await pass(1000);
-  assert.equal((await speaking).end, 'done');
+const keep = (way: string) => ({ 'cems.sound': JSON.stringify({ way, isHeard: true, at: 1 }) });
+
+test('이 기기에서 들린 방식을 어디서나 쓴다. 처음과 그 뒤의 차례가 정해져 있다', async () => {
+  const wanted = {
+    plain: [['speak'], ['speak']],
+    session: [['type playback', 'speak'], ['speak']],
+    clip: [['type playback', 'audio', 'speak'], ['audio', 'speak']],
+  };
+  for (const [way, turns] of Object.entries(wanted)) {
+    const p = phone({ kept: keep(way) });
+    assert.equal(soundWay(), way);
+    for (const [n, want] of turns.entries()) {
+      p.log.calls.length = 0;
+      const speaking = speak('六十塊。', 'zh-TW');
+      assert.equal(p.log.spoken.length, n + 1, `${way}: 누른 순간에 speak()`);
+      await pass(2000);
+      await speaking;
+      assert.deepEqual(p.log.calls, want, `${way} ${n + 1}번째`);
+    }
+    // 기본으로 돌아오면 앞의 방식이 남긴 것을 되돌린다
+    p.log.calls.length = 0;
+    void speak('六十塊。', 'zh-TW', { way: 'plain' });
+    await pass(2000);
+    void speak('六十塊。', 'zh-TW', { way: 'plain' });
+    await pass(2000);
+    assert.deepEqual(p.log.calls, way === 'plain' ? ['speak', 'speak'] : ['type auto', 'speak', 'speak'], `${way} 다음의 기본`);
+  }
+});
+
+test('적어 둔 것이 없거나 읽을 수 없거나 모르는 방식이면 기본이다. 적을 수 없는 기기에서는 앱이 열려 있는 동안만 기억한다', () => {
+  for (const kept of [{} as Record<string, string>, { 'cems.sound': '{' }, { 'cems.sound': '{"way":"nope"}' }, { 'cems.sound': 'null' }]) {
+    phone({ kept });
+    assert.deepEqual([soundWay(), soundCheck()], ['plain', null]);
+  }
+  phone();
+  keepSoundCheck({ way: 'clip', isHeard: true, at: 5 });
+  assert.deepEqual([soundWay(), soundCheck()], ['clip', { way: 'clip', isHeard: true, at: 5 }]);
+  phone();
+  assert.equal(soundWay(), 'plain', '다른 기기');
+  phone({ kept: null });
+  assert.equal(soundWay(), 'plain');
+  keepSoundCheck({ way: 'session', isHeard: true, at: 5 });
+  assert.equal(soundWay(), 'session');
+  keepSoundCheck({ way: 'plain', isHeard: true, at: 6 });
+  assert.equal(soundWay(), 'plain');
+});
+
+test('페이지의 소리가 켜지면 읽는 소리가 끊기는 기기에서, 기본은 언제나 들린다', async () => {
+  const p = phone();
+  for (let i = 0; i < 3; i++) {
+    void speak(LINES, 'zh-TW');
+    await pass(5000);
+  }
+  assert.ok(p.log.spoken.length === 9 && p.log.spoken.every((l) => l.heard));
+});
+
+test('소리 확인이 볼 신호: 시작, 끝, 오류, 짧은 무음이 돈 것', async () => {
+  const seen = async (o: Parameters<typeof phone>[0], way?: 'clip') => {
+    phone(o);
+    const events: string[] = [];
+    const speaking = speak('六十塊。', 'zh-TW', { way, onEvent: (name) => events.push(name) });
+    await pass(8000);
+    return [(await speaking).end, ...events];
+  };
+  assert.deepEqual(await seen({}), ['done', 'start', 'end']);
+  assert.deepEqual(await seen({ dead: [0] }), ['no-end', 'none']);
+  assert.deepEqual(await seen({ noEnd: [0] }), ['no-end', 'start', 'no end']);
+  assert.deepEqual(await seen({}, 'clip'), ['done', 'clip', 'start', 'end']);
+});
+
+test('두 음성을 한 번에: 줄마다 제 언어와 음성으로 읽는다', async () => {
+  const p = phone();
+  const speaking = speak([{ text: '六十塊。', lang: 'zh-TW' }, { text: 'Sixty.', lang: 'en-US' }], 'zh-TW');
+  await pass(3000);
+  assert.deepEqual(await speaking, { end: 'done', played: 2, voice: 'Samantha' });
+  assert.deepEqual(p.log.spoken.map((l) => [l.text, l.lang, l.voice]), [['六十塊。', 'zh-TW', 'Meijia'], ['Sixty.', 'en-US', 'Samantha']]);
+});
+
+test('신호음: 읽는 소리도 재생 방식도 쓰지 않는다. 끝나면 놓아준다', async () => {
+  const p = phone();
+  const playing = playTone();
+  await pass(2500);
+  assert.deepEqual([await playing, p.log.calls, p.log.spoken.length], [['playing', 'ended'], ['audio'], 0]);
+  phone({ noPlay: true });
+  assert.deepEqual(await playTone(), ['error NotAllowedError']);
+});
+
+test('줄의 표시는 소리가 시작된 때에 온다. 2초가 지나도 시작이 없으면 알리고, 끊지는 않는다', async () => {
+  const p = phone({ dead: [0] });
+  const marks: string[] = [];
+  const speaking = speak('六十塊。', 'zh-TW', { onLine: (i) => marks.push(`line ${i}`), onLate: () => marks.push('late') });
+  await pass(1900);
+  assert.deepEqual(marks, []);
+  await pass(200);
+  assert.deepEqual(marks, ['late']);
+  assert.equal(await settled(speaking), null, '제한 시간까지는 기다린다');
+  assert.equal(p.log.calls.filter((c) => c === 'cancel').length, 0);
+  await pass(5000);
+  assert.deepEqual(await speaking, { end: 'no-end', played: 0, voice: 'Meijia' });
+  assert.deepEqual(marks, ['late'], '시작하지 않은 줄은 표시하지 않는다');
+});
+
+test('앱이 뒤로 가면 멈춘다', async () => {
+  const p = phone();
+  const speaking = speak(LINES, 'zh-TW');
+  await pass(100);
+  p.show('hidden');
+  assert.equal((await settled(speaking))?.value.end, 'cancelled');
+  await pass(5000);
+  assert.equal(p.log.spoken.length, 1);
+});
+
+test('재생 방식을 바꿀 수 없는 기기에서도 세 방식 모두 읽는다', async () => {
+  for (const way of WAYS) {
+    phone({ noAudioSession: true });
+    const speaking = speak('六十塊。', 'zh-TW', { way });
+    await pass(1000);
+    assert.equal((await speaking).end, 'done', way);
+  }
 });
 
 test('빠르기를 넘기고, 제한 시간도 그만큼 바뀐다', async () => {
@@ -113,12 +235,12 @@ test('시작 신호도 없으면 남은 줄을 기다리지 않고 no-end', asyn
   assert.equal(p.log.spoken.length, 1);
 });
 
-test('멈춘 채인 합성기를 풀고 읽는다', async () => {
-  const p = phone({ paused: true });
+test('우리 것이 아닌 말이 줄에 걸려 있으면 비우고 250ms를 쉰 후 읽는다', async () => {
+  const p = phone({ stuck: true });
   const speaking = speak('六十塊。', 'zh-TW');
-  await pass(1000);
+  await pass(2000);
   assert.equal((await speaking).end, 'done');
-  assert.equal(p.log.resumed, 1);
+  assert.deepEqual([p.log.calls, p.log.spoken[0]!.heard, p.log.spoken[0]!.at >= 250], [['cancel', 'speak'], true, true]);
 });
 
 test('화면을 떠나면 멈추고 표시를 더 부르지 않는다', async () => {
@@ -166,5 +288,5 @@ test('연달아 세 번 눌러도 마지막 것만 남는다', async () => {
   await pass(3000);
   assert.deepEqual((await Promise.all(all)).map((r) => r.end), ['cancelled', 'cancelled', 'done']);
   assert.equal(p.log.spoken.at(-1)!.text, '三');
-  assert.equal(p.silence(), false);
+  assert.ok(p.log.spoken.at(-1)!.heard);
 });

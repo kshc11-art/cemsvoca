@@ -359,6 +359,26 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .packs-error { margin-block-start: 4px; font-size: var(--font-size-xs); color: var(--color-text-secondary); }
 .set-version { margin-block-start: auto; padding-block: 16px; font-size: var(--font-size-xs); color: var(--color-text-secondary); text-align: center; }
 
+/* ── 소리 확인 ──────────────────────────────────── */
+
+.sound-help { align-self: center; margin-block-start: 8px; color: var(--color-text-secondary); font-weight: 500; }
+.frame-sound .frame-body { gap: 14px; }
+.frame-sound .foot-stack { gap: 10px; }
+.frame-sound .foot-pair { grid-template-columns: 1fr 1fr; }
+.sound-silent .icon { color: var(--color-text-error); }
+.sound-lines { display: grid; gap: 10px; }
+.sound-lines .turn { display: grid; grid-template-columns: 1fr; gap: 14px; padding: 18px 20px; border-radius: 16px; background: var(--color-background-surface); }
+.sound-lines p { font-size: var(--font-size-lg); line-height: 1.55; text-wrap: pretty; }
+.sound-lines p:lang(zh) { font-size: var(--font-size-zh-md); }
+:is(.sound-look, .sound-said) { display: grid; gap: 8px; }
+:is(.sound-look, .sound-said) h2 { font-size: var(--font-size-sm); font-weight: 600; color: var(--color-text-secondary); }
+.sound-look dl { padding: 4px 16px; border-radius: 16px; background: var(--color-background-surface); }
+.sound-look dl > div { display: grid; grid-template-columns: 5em 1fr; gap: 12px; padding-block: 12px; font-size: var(--font-size-base); }
+.sound-look dl > div + div { border-block-start: 1px solid var(--color-border); }
+.sound-look dt { font-weight: 600; }
+.sound-said pre { padding: 14px 16px; border-radius: 12px; background: var(--color-background-surface); font: inherit; font-size: var(--font-size-sm); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+[data-text='large'] .sound-look dl > div { grid-template-columns: 1fr; gap: 2px; }
+
 /* ── 자료 받기 ──────────────────────────────────── */
 
 .set-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }
