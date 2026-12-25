@@ -73,6 +73,13 @@ test('두 번째 실행은 통신이 없어도 해서체까지 그대로 뜬다'
   assert.equal(loaded.other, 0, '받은 적 없는 글자는 기기 글꼴');
 });
 
+test('화면에 나오지 않는 글자의 표에서 표시가 떨어지면 첫 설치가 커지므로 빌드가 멈춘다', LIMIT, async () => {
+  let n = 0;
+  const unmark = { name: 'unmark', enforce: 'pre', transform: { order: 'pre', handler(code) { if (!code.includes('// glyphs: off')) return undefined; n += 1; return code.replaceAll(/\/\/ glyphs: (off|on)/g, '//'); } } };
+  await assert.rejects(buildTo('unmarked', undefined, [unmark]), /첫 설치의 글꼴/);
+  assert.ok(n > 0, '표시가 있는 파일이 있다');
+});
+
 test('처음 본 글자의 글꼴 조각은 쓸 때 저장된다', LIMIT, async () => {
   site.cache = 'no-store';
   phone = await openPhone(browser, site);

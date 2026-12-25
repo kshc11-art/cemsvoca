@@ -149,15 +149,15 @@ export function after(s: Snapshot, ch: Changes): Snapshot {
   return { ...s, cards: [...cards.values()], items: byId(s.items, ch.items), variants: byId(s.variants, ch.variants).filter((v) => !ch.removedVariants?.includes(v.id)), packs: byId(s.packs, ch.packs), settings: ch.settings ? { ...s.settings, ...ch.settings } : s.settings };
 }
 
-/** 그 항목에 더하는 문장(사용자가 적었거나 받은 답의 것). ID는 `v:<항목>:own-<n>`. 그 단어가 없는 문장은 null */
+/** 그 항목에 더하는 문장(사용자가 적었거나 받은 답의 것). ID는 `own:<항목>:<n>`(`v:`로 시작하지 않는다: sentenceId의 설명). 그 단어가 없는 문장은 null */
 function ownSentence(s: Snapshot, item: Item, sentence: { text: string; ko?: string }, origin: 'user' | 'ai'): Variant | null {
   const text = sentence.text.trim();
   const r = item.lang && text ? placeOf(item.lang, item.lemma, text) : null;
   if (!r) return null;
   let n = 1;
   // 지운 문장의 번호는 다시 쓰지 않는다: 그 번호에 남은 제외 표시가 새 문장을 가리지 않게
-  while (s.variants.some((v) => v.id === `v:${item.id}:own-${n}`) || s.flags.some((f) => f.sentenceRef === `v:${item.id}:own-${n}`)) n++;
-  return { id: `v:${item.id}:own-${n}`, item: item.id, text, ko: sentence.ko?.trim() ?? '', r, origin };
+  while (s.variants.some((v) => v.id === `own:${item.id}:${n}`) || s.flags.some((f) => f.sentenceRef === `own:${item.id}:${n}`)) n++;
+  return { id: `own:${item.id}:${n}`, item: item.id, text, ko: sentence.ko?.trim() ?? '', r, origin };
 }
 
 /** 항목에 직접 넣은 후보를 만든다(카드가 하나도 없을 때만). 처음 문장은 주어진 것 */
