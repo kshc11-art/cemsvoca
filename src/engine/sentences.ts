@@ -1,5 +1,5 @@
 import type { Card, Flag, Item, Lang, Line, Pack, Sentence, Variant } from './types.ts';
-import { lineRef } from './util.ts';
+import { lineRef, ownItems, sentenceId } from './util.ts';
 
 export type SentenceIndex = { byItem: Record<string, Sentence[]>; byRef: Record<string, Sentence> };
 
@@ -30,7 +30,9 @@ export function buildIndex(packs: Pack[], variants: Variant[], started: Set<stri
   }
   const owned = new Map(flags.filter((f) => f.fix || f.of !== undefined).map((f) => [f.sentenceRef, f]));
   const add = (s0: Sentence) => {
-    if (flagged.has(s0.ref) || idx.byRef[s0.ref]) return;
+    // 제외는 이 한 곳이 본다. 지운 글에서 남긴 문장은 그 줄의 제외도 따른다(글을 지울 때 표시를 옮겨 적지 않는다)
+    const k = sentenceId(s0.ref);
+    if (flagged.has(s0.ref) || (k.kind === 'kept' && flagged.has(k.line)) || idx.byRef[s0.ref]) return;
     const f = owned.get(s0.ref);
     const s: Sentence = f ? { ...s0, own: { ...(f.fix ? { fix: f.fix } : {}), ...(f.of !== undefined ? { of: f.of } : {}) } } : s0;
     idx.byRef[s.ref] = s;
@@ -38,10 +40,10 @@ export function buildIndex(packs: Pack[], variants: Variant[], started: Set<stri
   };
   const all: Variant[] = [];
   for (const p of packs) {
-    for (const it of p.items) langOfItem[it.id] ??= p.lang;
+    for (const it of ownItems(p)) langOfItem[it.id] ??= p.lang;
     if (!started.has(p.id) || p.heldOut) continue;
     // 교체 문장도 시작한 묶음의 것만 쓴다(5.3): 뒤의 과의 문장은 모르는 말이 가득하다
-    all.push(...(p.variants ?? []));
+    if (p.source.type !== 'pasted') all.push(...(p.variants ?? []));
     for (const line of p.lines) add(lineSentence(p, line));
   }
   for (const v of [...all, ...variants]) {

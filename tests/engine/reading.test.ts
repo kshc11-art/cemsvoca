@@ -116,9 +116,10 @@ test('글에서 찾기: 자료실의 표현에 밑줄, 긴 표현이 이기고, 
   const shown = found.map((f) => [f.line, f.entry!.key, f.r.map(([a, b]) => pack.lines.find((l) => l.id === f.line)!.text.slice(a, b)).join(' … ')]);
   assert.deepEqual(shown, [['L1', 'change hands', 'changed hands'], ['L1', 'take it for granted', 'took it for granted'], ['L1', 'give up', 'give up'], ['L3', 'keep at it', 'kept at it']]);
   const next = applyFound(pack, found, s, '내 자료');
-  assert.deepEqual(next.items.map((it) => [it.id, it.kind, it.by]), [['en:change hands:up1', 'expr', 'library'], ['en:take it for granted:up1', 'expr', 'library'], ['en:give up:up1', 'expr', 'library'], ['en:keep at it:up1', 'expr', 'library']]);
+  // 글은 항목을 들지 않는다: 자리(ID)만 걸린다. 누르기 전의 밑줄은 항목이 아니다
+  assert.deepEqual([next.items, next.variants], [[], undefined]);
+  assert.deepEqual(next.lines.flatMap((l) => l.spans.map((sp) => sp.item)), ['en:change hands:up1', 'en:take it for granted:up1', 'en:give up:up1', 'en:keep at it:up1']);
   assert.equal(next.lines[0]!.spans.length, 3);
-  assert.equal(next.variants!.length, 4);
   assert.deepEqual(pack.lines[0]!.spans, [], '넘겨받은 묶음은 그대로');
   // 전에 만난 단어(다른 글에서 뜻을 선택한 것)는 새 글에서도 걸린다
   const met: Snapshot = { ...s, items: [{ id: 'en:batch:d1', rev: 1, kind: 'word', lemma: 'batch', ko: '한 판', by: 'dict', lang: 'en' }] };
@@ -136,8 +137,10 @@ test('뜻 찾기: 내 것, 자료실, 사전, 바탕말의 순서. 표현이 단
   const pack = applyFound(planText(SAMPLE, '', s, at(DAY)).packs[0]!, findInText(planText(SAMPLE, '', s, at(DAY)).packs[0]!, s, lib), s);
   const text = pack.lines[0]!.text;
   const give = lookup(pack, 0, text.indexOf('give up'), s, lib, DICT);
-  assert.deepEqual(give.senses.map((x) => [x.from, x.lemma, x.ko, x.kind]), [['mine', 'give up', '그만두다', 'expr'], ['library', 'give', '주다', 'word'], ['dict', 'give up', '포기하다', 'expr']]);
-  assert.equal(give.senses[0]!.itemId, 'en:give up:up1');
+  assert.deepEqual(give.senses.map((x) => [x.from, x.lemma, x.ko, x.kind]), [['library', 'give up', '그만두다', 'expr'], ['library', 'give', '주다', 'word'], ['dict', 'give up', '포기하다', 'expr']]);
+  // 누르지 않은 밑줄: 뜻은 자료실의 행에서 오고 자리는 걸린 자리 그대로다. 그 행이 자료실에서 고쳐지면 고친 뜻이 나온다
+  assert.deepEqual([give.senses[0]!.itemId, give.senses[0]!.entry?.id, give.senses[0]!.r], [undefined, 'en:give up:up1', pack.lines[0]!.spans[0]!.r]);
+  assert.equal(lookup(pack, 0, text.indexOf('give up') + 5, s, [{ ...lib[0]!, ko: '포기하다, 그만두다' }], []).senses[0]!.ko, '포기하다, 그만두다');
   const ran = lookup(pack, 4, pack.lines[4]!.text.indexOf('ran'), s, [], DICT);
   assert.deepEqual([ran.senses.map((x) => x.ko), ran.more.map((x) => x.ko)], [['달리다', '운영하다', '흐르다'], ['출마하다']]);
   assert.deepEqual(ran.senses.map((x) => x.from), ['dict', 'dict', 'dict']);
@@ -242,7 +245,8 @@ test('읽는 날: 복습 → 읽기 → 끊어 읽기 → 완료. 선택한 뜻�
   const p = w.s.progress.find((x) => x.packId === id)!;
   assert.deepEqual([p.status, p.step, p.endedDay, p.wpm, p.lookups, p.notFirst, p.words], ['done', 'END', DAY, [120], 2, 1, countWords(story(0))]);
   const pack = w.s.packs[0]!;
-  assert.deepEqual(pack.items.map((it) => [it.id, it.ko, it.by, it.lang, it.attrs?.level?.v]), [['en:harbour:d1', '항구', 'dict', 'en', '2'], ['en:shed:d1', '헛간', 'dict', 'en', undefined]]);
+  // 선택한 뜻은 저장소의 항목이 된다. 글은 항목을 들지 않는다
+  assert.deepEqual([pack.items, w.s.items.map((it) => [it.id, it.ko, it.by, it.lang, it.attrs?.level?.v])], [[], [['en:harbour:d1', '항구', 'dict', 'en', '2'], ['en:shed:d1', '헛간', 'dict', 'en', undefined]]]);
   assert.deepEqual(pack.lines[0]!.spans.map((sp) => sp.item), ['en:harbour:d1']);
   assert.deepEqual(w.s.cards.map((c) => [c.itemId, c.dir, c.status, c.srcRef]), [['en:harbour:d1', 'read', 'candidate', `${id}/L1`], ['en:shed:d1', 'read', 'candidate', `${id}/L3`]]);
   const sum = r1.steps.at(-1)!;
@@ -324,16 +328,19 @@ test('선택한 뜻 거두기: 카드가 되기 전이면 후보와 이 자리�
   // 다른 뜻을 선택하면 앞의 것이 없어진다
   send({ type: 'pick', line: 2, sense: dictSense(pack(), 2, 'shed', '흘리다', { newId: 'en:shed:d2' }), rank: 1 });
   assert.deepEqual(w.s.cards.map((c) => c.itemId), ['en:shed:d2']);
-  assert.deepEqual([pack().lines[2]!.spans.map((sp) => sp.item), pack().items.filter((it) => it.by === 'dict').map((it) => it.id)], [['en:shed:d2'], ['en:shed:d2']]);
+  assert.deepEqual([pack().lines[2]!.spans.map((sp) => sp.item), w.s.items.map((it) => it.id), pack().items], [['en:shed:d2'], ['en:shed:d2'], []]);
   send({ type: 'unpick', line: 2, word: place(2, 'shed') });
   assert.deepEqual([w.s.cards, d.tally.added, d.looked.includes('en:shed:d2')], [[], 0, false]);
-  assert.deepEqual([w.s.packs[0]!.lines[2]!.spans, w.s.packs[0]!.items.filter((it) => it.by === 'dict')], [[], []]);
+  assert.deepEqual([w.s.packs[0]!.lines[2]!.spans, w.s.items], [[], []]);
   // 넣을 때 찾은 표현
   const found = pack().lines[0]!.spans[0]!;
-  send({ type: 'pick', line: 0, sense: { from: 'mine', lemma: 'come back', ko: '돌아오다', kind: 'expr', r: found.r, itemId: found.item }, rank: 0 });
-  assert.equal(w.s.cards.length, 1);
+  // 누르지 않은 밑줄의 뜻은 자료실의 행에서 온다: 선택하면 그 행이 올라오고, 거두면 올라온 것이 없어지며 밑줄은 남는다
+  const sense = lookup(pack(), 0, found.r[0]![0], w.s, [phrase('come back', '돌아오다')], []).senses[0]!;
+  assert.deepEqual([sense.from, sense.entry?.id, sense.r], ['library', found.item, found.r]);
+  send({ type: 'pick', line: 0, sense, rank: 0 });
+  assert.deepEqual([w.s.cards.length, w.s.items.map((it) => it.id), w.s.variants.length], [1, [found.item], 1]);
   send({ type: 'unpick', line: 0, word: place(0, 'came') });
-  assert.deepEqual([w.s.cards, pack().lines[0]!.spans], [[], [found]]);
+  assert.deepEqual([w.s.cards, pack().lines[0]!.spans, w.s.items, w.s.variants], [[], [found], [], []]);
   // 표시만 한 곳도 거둔다
   send({ type: 'gloss', line: 2, r: place(2, 'roof'), lemma: '', ko: '' });
   send({ type: 'unpick', line: 2, word: place(2, 'roof') });
@@ -745,9 +752,9 @@ test('같은 말을 한 글의 두 곳에서 선택하고 한 곳을 거두면 �
   assert.equal(d.progress[id]!.lookups, 1, '같은 말은 하루에 한 번만 센다');
   send({ type: 'unpick', line: 0, word: place(0) });
   assert.deepEqual(w.s.cards.map((c) => [c.itemId, c.srcRef]), [['en:harbour:d1', `${id}/L2`]]);
-  assert.deepEqual([w.s.packs[0]!.lines.map((l) => l.spans.length), w.s.packs[0]!.items.length], [[0, 1], 1]);
+  assert.deepEqual([w.s.packs[0]!.lines.map((l) => l.spans.length), w.s.items.length], [[0, 1], 1]);
   send({ type: 'unpick', line: 1, word: place(1) });
-  assert.deepEqual([w.s.cards, w.s.packs[0]!.items], [[], []]);
+  assert.deepEqual([w.s.cards, w.s.items], [[], []]);
 });
 
 test('같은 날 두 글에서 같은 말을 찾아보면 카드는 하나이고, 둘째 글에서 거두면 그 글의 표시만 없어진다', () => {
@@ -765,14 +772,14 @@ test('같은 날 두 글에서 같은 말을 찾아보면 카드는 하나이고
   while (readOf(d)?.kind === 'chunk') send({ type: 'next' });
   const r2 = now();
   assert.ok(r2.kind === 'read' && r2.again && r2.pack.id === a);
-  const item = w.s.packs.find((p) => p.id === b)!.items[0]!;
+  const item = w.s.items[0]!;
   const s2 = dictSense(r2.pack, 0, 'harbour', '항구');
   send({ type: 'pick', line: 0, sense: { ...s2, from: 'mine', itemId: item.id, item, newId: undefined }, rank: 0 });
   assert.deepEqual(w.s.cards.map((c) => [c.itemId, c.srcRef, c.evidenceAt]), [['en:harbour:d1', `${b}/L1`, [DAY]]]);
   assert.equal(w.s.packs.find((p) => p.id === a)!.lines[0]!.spans.length, 1);
   send({ type: 'unpick', line: 0, word: s2.r[0] });
   assert.deepEqual(w.s.cards.map((c) => [c.itemId, c.srcRef]), [['en:harbour:d1', `${b}/L1`]], '먼저 찾아본 글의 카드는 그대로');
-  assert.deepEqual([w.s.packs.find((p) => p.id === a)!.lines[0]!.spans, w.s.packs.find((p) => p.id === a)!.items], [[], []]);
+  assert.deepEqual([w.s.packs.find((p) => p.id === a)!.lines[0]!.spans, w.s.items.map((it) => it.id)], [[], ['en:harbour:d1']]);
   assert.equal(w.s.packs.find((p) => p.id === b)!.lines[0]!.spans.length, 1);
 });
 
@@ -1309,7 +1316,7 @@ test('글을 지운 뒤: 그 말이 아직 시작하지 않은 다른 글에도 
   // 둘째 글(아직 시작 전)에도 그 말이 걸려 있다: 넣을 때 찾은 것과 같다
   const second = w.s.packs[1]!;
   w.s.packs[1] = applyFound(second, findInText(second, w.s, []), w.s);
-  assert.ok(w.s.packs[1]!.items.some((it) => it.id === 'en:harbour:d1'));
+  assert.ok(w.s.packs[1]!.lines.some((l) => l.spans.some((sp) => sp.item === 'en:harbour:d1')));
   save(w, removeText(w.s, a, at(DAY, 500)));
   const rows = notebook(w.s, [], {}, 'recent', at(DAY + 1)).rows.map((r) => r.item.id);
   assert.deepEqual([rows, homeSummary(w.s, at(DAY + 1)).notebook.all], [['en:harbour:d1'], 1]);

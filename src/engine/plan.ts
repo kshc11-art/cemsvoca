@@ -4,7 +4,8 @@ import {
 } from './constants.ts';
 import { studyDay } from './day.ts';
 import { nextDay } from './memory.ts';
-import { aliasId, cardKey, courseOf, fromText, guardRemovals, must, newProgress, notedIn } from './util.ts';
+import { aliasId, cardKey, courseOf, fromText, guardRemovals, metIds, must, newProgress, notedIn, ownItems, packItems } from './util.ts';
+import { tidyTexts } from './reading.ts';
 import { buildIndex, hasSentence, usableSentences } from './sentences.ts';
 import { expired, reviewQueue } from './candidates.ts';
 import { buildReview } from './review.ts';
@@ -96,7 +97,11 @@ function estScale(days: DayRecord[]): number {
   return Math.min(EST_SCALE[1], Math.max(EST_SCALE[0], ratio));
 }
 
-export function startDay(s: Snapshot, c: Clock): DayState {
+export function startDay(s0: Snapshot, c: Clock): DayState {
+  // 0.5.0까지의 글이 든 항목의 사본을 먼저 옮긴다(옛 백업을 되살린 뒤에도). 그 뒤로는 글이 항목을 들지 않는 모양만 읽는다
+  const tidy = tidyTexts(s0);
+  const byId = <T extends { id: string }>(old: T[], add: T[] = []): T[] => [...new Map([...old, ...add].map((x) => [x.id, x])).values()];
+  const s: Snapshot = tidy.packs ? { ...s0, packs: byId(s0.packs, tidy.packs), items: byId(s0.items, tidy.items), variants: byId(s0.variants, tidy.variants) } : s0;
   const day = todayOf(s, c);
   const record0 = s.days.find((r) => r.day === day);
   // 연습이 먼저 만든 기록은 과정과 보류를 정하지 않았다
@@ -112,9 +117,10 @@ export function startDay(s: Snapshot, c: Clock): DayState {
 
   // 덱에서 올라온 항목과 같은 말이 시작한 묶음에 있으면 묶음의 항목으로 합친다(5.17)
   // 스스로를 가리키는 항목(잘못된 기록)은 합쳐지지 않은 것으로 바로잡는다
+  if (tidy.packs) Object.assign(changes, { packs: tidy.packs, ...(tidy.items ? { items: [...tidy.items] } : {}), ...(tidy.variants ? { variants: tidy.variants } : {}) });
   const healed = s.items.filter((it) => it.aliasOf !== undefined && it.aliasOf === it.id).map(({ aliasOf: _, ...it }): Item => it);
   const base = healed.length ? s.items.map((it) => healed.find((x) => x.id === it.id) ?? it) : s.items;
-  if (healed.length) changes.items = [...healed];
+  if (healed.length) changes.items = [...(changes.items ?? []), ...healed];
   // 0.3.0이 뜻을 보지 않고 합친 것 가운데 뜻이 다른 것은 푼다
   const undone = undoMerges(healed.length ? { ...s, items: base } : s, day);
   const freed = new Map(undone.items.map((it) => [it.id, it]));
@@ -187,8 +193,9 @@ export function startDay(s: Snapshot, c: Clock): DayState {
 
   // 복습
   const allItems: Record<string, Item> = {};
-  for (const it of known) allItems[it.id] = it;
-  for (const p of s.packs) for (const it of p.items) allItems[it.id] ??= it;
+  // 대화의 항목은 묶음이 참이다(저장소의 items에 같은 ID의 줄이 있어도 읽지 않는다). 그 밖은 저장된 항목
+  for (const it of known) if (it.by) allItems[it.id] = it;
+  for (const [id, it] of packItems(s.packs)) allItems[id] ??= it;
   const started = startedPacks(s);
   const index = buildIndex(s.packs, s.variants, started, s.flags, known);
   // 덱의 카드: 자료실의 말 가운데 덱의 낱말 확인이나 '복습에 넣기'로 온 것. 글에서 찾아본 자료실의 말은 다른 찾아본 말과 같은 줄에 선다
@@ -313,7 +320,7 @@ export function startDay(s: Snapshot, c: Clock): DayState {
     if (allItems[id]) items[id] = allItems[id];
   };
   for (const p of Object.values(packs)) {
-    for (const it of p.items) take(it.id);
+    for (const it of ownItems(p)) take(it.id);
     for (const l of p.lines) for (const sp of l.spans) take(sp.item);
   }
   for (const sc of screens) for (const sp of sc.sentence.spans) take(sp.item);
@@ -335,7 +342,7 @@ export function startDay(s: Snapshot, c: Clock): DayState {
   }
   const lessonIds = new Set(Object.keys(packs));
   const metAll = new Set<string>();
-  for (const p of s.packs) if (started.has(p.id) && !lessonIds.has(p.id)) for (const it of p.items) metAll.add(it.id);
+  for (const p of s.packs) if (started.has(p.id) && !lessonIds.has(p.id)) for (const id of metIds(p)) if (allItems[id]) metAll.add(id);
 
   const record: DayRecord = existing ?? { ...blankRecord(day), ...record0, course, hold, started: true };
   if (!existing && choice.deck) record.deck = choice.deck.id;

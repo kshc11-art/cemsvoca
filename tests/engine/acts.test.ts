@@ -532,7 +532,8 @@ test('제외한 문장은 그 글을 지운 뒤에도 제외되어 있다', () =
   w.s.flags.push({ sentenceRef: `${id}/L1`, at: 1, kind: 'odd', resolved: false });
   save(w, removeText(w.s, id, at(DAY, 1)));
   const kept = w.s.variants.find((v) => v.item === 'en:harbour:d1')!;
-  assert.ok(w.s.flags.some((f) => f.sentenceRef === kept.id && !f.resolved), '남긴 문장에도 제외 표시가 있다');
+  // 표시는 옮겨 적지 않는다: 남긴 문장은 그 줄의 제외를 따른다(buildIndex 한 곳이 본다)
+  assert.deepEqual(w.s.flags.map((f) => f.sentenceRef), [`${id}/L1`]);
   const r = runDay(w, DAY, ace);
   assert.equal(r.steps.some((s) => s.kind === 'review' && s.screen.sentence.ref === kept.id), false);
 });

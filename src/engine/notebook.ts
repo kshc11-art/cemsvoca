@@ -4,7 +4,7 @@ import { isSure, matchTags } from './libkeys.ts';
 import { isDue, nextDay } from './memory.ts';
 import { cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
-import { aliasId, courseOf, lineRef } from './util.ts';
+import { aliasId, courseOf, lineRef, metIds, ownItems, packItems } from './util.ts';
 
 export const STABLE_DAYS = 21;
 export const RECENT_DAYS = 7;
@@ -36,31 +36,47 @@ type Met = { item: Item; packs: Pack[]; metDay: number };
 /** 읽다가 사전에서 선택했거나 직접 뜻을 넣은 항목. 글을 지우면 묶음 밖에 남는다 */
 const isOwn = (item: Item): boolean => (item.by === 'dict' || item.by === 'user') && item.lang !== undefined;
 
-/** 시작한 묶음(진행 중, 완료, 아는 묶음)의 항목. 인명·지명은 복습할 수 없어 뺀다 */
+/**
+ * 만난 항목: 시작한 대화 묶음(진행 중, 완료, 아는 묶음)의 항목과 저장된 항목(자료실에서 올라온 말, 사전에서 선택한 뜻, 직접 넣은 뜻).
+ * 인명·지명은 복습할 수 없어 뺀다. 글은 항목을 들지 않는다: 시작한 글은 그 말이 걸린 글로만 적힌다(packs)
+ */
 function metItems(s: Snapshot): Map<string, Met> {
   const prog = new Map(s.progress.map((p) => [p.packId, p]));
   const out = new Map<string, Met>();
-  for (const pack of s.packs) {
+  const startedAt = (pack: Pack): number | null => {
     const p = prog.get(pack.id);
-    if (!p || p.status === 'new' || p.status === 'check' || pack.heldOut) continue;
-    const day = p.startedDay ?? p.endedDay ?? 0;
-    for (const item of pack.items) {
+    return !p || p.status === 'new' || p.status === 'check' || pack.heldOut ? null : p.startedDay ?? p.endedDay ?? 0;
+  };
+  const defs = packItems(s.packs);
+  for (const pack of s.packs) {
+    const day = startedAt(pack);
+    if (day === null) continue;
+    for (const { id } of ownItems(pack)) {
+      const item = defs.get(id)!;
       if (item.name) continue;
-      const m = out.get(item.id);
+      const m = out.get(id);
       if (m) {
         m.packs.push(pack);
         m.metDay = Math.min(m.metDay, day);
-      } else out.set(item.id, { item, packs: [pack], metDay: day });
+      } else out.set(id, { item, packs: [pack], metDay: day });
     }
   }
-  // 자료실에서 올라온 항목(5.17). 묶음의 항목으로 합쳐진 것은 그 항목으로 보인다
+  // 묶음의 항목으로 합쳐진 것은 그 항목으로 보인다(5.17)
   for (const item of s.items) {
-    if (!(isLib(item) || isOwn(item)) || aliasId(item)) continue;
-    // 묶음이 같은 ID를 들고 있으면(글에 걸린 자료실의 말) 같은 항목이다: 정의는 자료실에서 올라온 쪽을 쓴다
-    const m = out.get(item.id);
-    if (m) Object.assign(m, { item, metDay: Math.min(m.metDay, item.met ?? m.metDay) });
-    else out.set(item.id, { item, packs: [], metDay: item.met ?? 0 });
+    if (!(isLib(item) || isOwn(item)) || aliasId(item) || out.has(item.id)) continue;
+    out.set(item.id, { item, packs: [], metDay: item.met ?? Infinity });
   }
+  for (const pack of s.packs) {
+    const day = startedAt(pack);
+    if (day === null || pack.source.type !== 'pasted') continue;
+    for (const id of metIds(pack)) {
+      const m = out.get(id);
+      if (!m) continue;
+      m.packs.push(pack);
+      m.metDay = Math.min(m.metDay, day);
+    }
+  }
+  for (const m of out.values()) if (m.metDay === Infinity) m.metDay = 0;
   return out;
 }
 

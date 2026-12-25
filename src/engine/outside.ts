@@ -114,6 +114,8 @@ function withoutPacks(d: DayState, ch: Changes): DayState {
   const gone = removed.filter((id) => d.packs[id] || d.nextPack === id || d.stages.some((st) => st.pack === id));
   const next = structuredClone(d);
   next.gone = [...(next.gone ?? []), ...removed];
+  // 지운 글에서 오늘 한 선택은 선 것으로 세지 않는다. 카드에 한 일은 남는다(그 말을 찾아본 것은 사실이다)
+  if (next.acts) next.acts = next.acts.filter((a) => !removed.some((id) => a.ref.startsWith(`${id}/`)));
   // 글을 지울 때 저장소에 남긴 항목과 문장: 그 글의 문장에서 뜻을 열었다 되돌릴 때 지우지 않는다
   next.kept = [...(next.kept ?? []), ...(ch.items ?? []).map((it) => it.id), ...(ch.variants ?? []).map((v) => v.id)];
   if (next.unread) {
@@ -170,7 +172,6 @@ function withNewText(d0: DayState, ch: Changes): DayState {
   }
   d.packs[pack.id] = structuredClone(pack);
   d.progress[pack.id] = newProgress(pack.id);
-  for (const it of pack.items) d.items[it.id] ??= it;
   d.nextPack = pack.id;
   if (d.phase === 'done' || d.phase === 'lesson') {
     if (d.phase === 'done') {
@@ -184,7 +185,20 @@ function withNewText(d0: DayState, ch: Changes): DayState {
   return d;
 }
 
-export function applyToDay(d: DayState, ch: Changes): DayState {
+/** 쓰던 글의 옮김(tidyTexts)이 밖에서 저장됐다: 하루가 든 그 글의 사본에서도 항목과 예문을 비운다. 줄과 걸린 자리는 하루의 것이 그대로다 */
+function withTidied(d: DayState, ch: Changes): DayState {
+  const ids = (ch.packs ?? []).filter((p) => p.source.type === 'pasted' && !p.items.length && d.packs[p.id] && (d.packs[p.id]!.items.length || d.packs[p.id]!.variants?.length)).map((p) => p.id);
+  if (!ids.length) return d;
+  const packs = { ...d.packs };
+  for (const id of ids) {
+    const { variants: _v, ...rest } = packs[id]!;
+    packs[id] = { ...rest, items: [] };
+  }
+  return { ...d, packs };
+}
+
+export function applyToDay(d0: DayState, ch: Changes): DayState {
+  const d = withTidied(d0, ch);
   // 복습이 닫힌 후에는 남은 화면이 '더 하기'로만 나온다. 그때도 앞의 화면만 고친다
   const folded = withNewText(withoutPacks(withNoted(fold(d, ch, d.phase === 'review' ? d.screenAt : d.screenAt - 1)?.next ?? d, ch), ch), ch);
   // 하루 도중에 낱말 덱을 끄거나 지우면 남은 낱말 확인을 내지 않는다. 이미 모른다고 한 낱말은 그대로 복습에 들어온다

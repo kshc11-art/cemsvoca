@@ -40,6 +40,11 @@ export function packItems(packs: Pack[]): Map<string, Item & { lang: Pack['lang'
   return out;
 }
 
+/** 묶음이 정의하는 항목: 대화는 묶음의 items, 붙여 넣은 글은 없다(옛 사본이 남아 있어도 읽지 않는다) */
+export const ownItems = (p: Pack): Item[] => (p.source.type === 'pasted' ? [] : p.items);
+/** 묶음에서 만나는 항목의 ID: 대화는 정의한 항목, 글은 줄에 걸린 자리의 ID(누르지 않은 밑줄은 항목이 아니므로 쓰는 쪽이 항목인지 본다) */
+export const metIds = (p: Pack): string[] => (p.source.type === 'pasted' ? [...new Set(p.lines.flatMap((l) => l.spans.map((sp) => sp.item)))] : p.items.map((it) => it.id));
+
 /** 다른 항목으로 합쳐진 항목이 가리키는 곳. 스스로를 가리키는 것(잘못된 기록)은 합쳐지지 않은 것으로 읽는다 */
 export const aliasId = (it: Pick<Item, 'id' | 'aliasOf'> | undefined): string | undefined => (it?.aliasOf && it.aliasOf !== it.id ? it.aliasOf : undefined);
 
