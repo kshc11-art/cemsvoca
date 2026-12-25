@@ -38,6 +38,9 @@ async function learned(phone) {
   return page;
 }
 
+/** 네 음절이고 소리 나는 성조가 적힌 것과 다른 단어를 넣는다 */
+const four = (list) => list.map((e) => (e.lemma === '散步' ? { ...e, id: 'zh:一模一樣:w1', key: '一模一樣', lemma: '一模一樣', read: 'yīmúyīyàng', ko: '아주 똑같다', ex: [{ text: '這兩把傘一模一樣。', ko: '이 두 우산은 아주 똑같다.' }] } : e));
+
 test('성조: 보고 누른다. 맞히면 소리를 내고 저절로 다음 문제로, 틀리면 맞는 성조를 보이며 멈춘다. 잘못 누른 답은 거둔다', { timeout: 90_000 }, async () => {
   const phone = await kit.phone();
   let page = await learned(phone);
@@ -230,9 +233,33 @@ test('대화를 한 날의 끝: 성조가 몇 개인지 알리고, 건너뛰기�
   }
 });
 
+test('답이 나와도 음절의 칸은 제자리다', LIMIT, async () => {
+  for (const size of [{ width: 375, height: 812 }, { width: 320, height: 568 }]) {
+    const phone = await kit.phone({ viewport: size, screen: size, voiceMs: 1500 });
+    const page = await phone.open();
+    await begin(page, chinese(four));
+    await notebook(page);
+    for (const word of ['一模一樣', '雨傘']) { await page.getByRole('searchbox').fill(word); await press(page, `${word} 넣기`); }
+    await page.getByRole('searchbox').fill('');
+    await start(page, '성조');
+    const top = async () => Math.round((await page.locator('.tone-slots').boundingBox()).y);
+    const before = await top();
+    const { drills } = await practice(page);
+    await tap(page, wrongOf(drills[0].tones));
+    await page.locator('.tone-said b').waitFor();
+    assert.equal(await top(), before, `틀림 ${size.width}`);
+    await settled(page);
+    await press(page, '잘못 누름');
+    await settled(page);
+    await tap(page, drills[0].tones);
+    await page.locator('.tone-said b').waitFor();
+    assert.equal(await top(), before, `맞음 ${size.width}`);
+    await at(page, 2, 2);
+    assert.equal(await top(), before, `다음 문제 ${size.width}`);
+  }
+});
+
 const twice = (phone) => phone.context.addInitScript(() => addEventListener('DOMContentLoaded', () => { document.documentElement.style.fontSize = '200%'; }));
-/** 네 음절이고 소리 나는 성조가 적힌 것과 다른 단어를 넣는다 */
-const four = (list) => list.map((e) => (e.lemma === '散步' ? { ...e, id: 'zh:一模一樣:w1', key: '一模一樣', lemma: '一模一樣', read: 'yīmúyīyàng', ko: '아주 똑같다', ex: [{ text: '這兩把傘一模一樣。', ko: '이 두 우산은 아주 똑같다.' }] } : e));
 for (const [name, options, prepare] of [
   ['밝은 화면', {}], ['어두운 화면', { colorScheme: 'dark' }], ['너비 320', { viewport: { width: 320, height: 568 }, screen: { width: 320, height: 568 } }], ['글자 200%', {}, twice], ['손쉬운 사용의 가장 큰 글자', {}, (phone) => setTextSize(phone, 53)],
 ]) {

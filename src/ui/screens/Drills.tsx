@@ -149,10 +149,10 @@ function ToneDrill({ drill, after, done, auto, top, acts, head, step, give }: Sh
   const isOpen = !isHear || done !== null;
   return (
     <Frame
-      step={step} isOpen={done !== null} className="frame-drill" top={top}
+      step={step} isOpen={done !== null} className="frame-drill frame-tone" top={top}
       foot={done && !isRight ? <Stopped done={done} undo="잘못 누름" /> : (
         <>
-          {acts}
+          {acts ?? <div className="drill-acts" />}
           <div className="tone-keys" role="group" aria-label="성조" inert={isRight}>
             {NAMES.map((name, i) => <button key={name} type="button" className="tone-key" aria-label={name} onClick={() => press(i + 1)}><Glyph tone={i + 1} /><span>{name}</span></button>)}
           </div>

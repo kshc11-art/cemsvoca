@@ -311,11 +311,12 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .kind:disabled > i { opacity: .5; }
 
 .drill-head { text-align: center; }
-.drill-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; min-block-size: 44px; margin-block-end: 6px; }
+.drill-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; min-block-size: 48px; margin-block-end: 6px; }
 /* 맞힌 화면은 어디를 눌러도 넘어간다. 위 줄(닫기)은 그대로 누를 수 있다 */
 .sooner { position: fixed; inset: calc(var(--safe-top, 0px) + 56px) 0 0; z-index: 2; }
 
-.tone-ask { flex: 1 1 auto; display: grid; align-content: end; justify-items: center; gap: 6px; min-block-size: 168px; text-align: center; }
+/* 답이 나와도 음절의 칸이 움직이지 않게: 위와 아래의 자리는 내용이 아니라 정한 크기이고, 아래 단추의 높이도 같다 */
+.tone-ask { flex: 1 1 0; display: grid; align-content: end; justify-items: center; gap: 6px; min-block-size: 146px; text-align: center; }
 .tone-word [lang|='zh'] { font-size: var(--font-size-zh-2xl); line-height: 1.15; }
 .tone-ko { font-size: var(--font-size-base); color: var(--color-text-secondary); }
 .tone-slots { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 88px)); justify-content: center; gap: 10px; margin-block-start: 22px; }
@@ -326,7 +327,8 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .tone-slot del { font-size: var(--font-size-base); color: var(--color-text-error); }
 .tone-slot b { font-weight: 700; color: var(--color-text-accent); }
 .tone-slot small { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
-.tone-said { flex: 1 1 auto; min-block-size: 64px; padding-block-start: 14px; }
+.tone-said { flex: 1 1 0; min-block-size: 92px; padding-block-start: 14px; }
+.frame-tone .foot-stack { min-block-size: 138px; align-content: end; }
 .tone-said p { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 8px; font-size: var(--font-size-lg); }
 .tone-said .icon, .order-says .icon { color: var(--color-icon-accent); }
 .tone-keys { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-inline: -8px; }
@@ -713,7 +715,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 [data-text='large'] .level-bar { order: 1; flex: 1 0 100%; }
 /* 성조: 음절의 칸은 줄을 바꾸고, 다섯 단추는 한 줄에 두되 이름의 크기에 끝을 둔다 */
 [data-text='large'] .tone-slots { grid-template-columns: repeat(auto-fit, minmax(3.2em, 1fr)); }
-[data-text='large'] .tone-ask { min-block-size: 0; }
+[data-text='large'] :is(.tone-ask, .tone-said) { flex: 1 1 auto; min-block-size: 0; }
 [data-text='large'] .cloze-form { grid-template-columns: minmax(0, 1fr); }
 [data-text='large'] .cloze-form > :last-child { justify-self: stretch; }
 /* 단어 넣기의 줄: 단추를 단어의 아래 줄로 */
