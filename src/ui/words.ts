@@ -35,13 +35,6 @@ export function groupsIn(hits: WordHit[]): Record<WordGroup, WordHit[]> {
   return out;
 }
 
-const lemmaOf = (c: WordChoice): string | null => (c.from === 'library' ? c.entry.lemma : c.from === 'mine' ? c.item.lemma : c.from === 'dict' ? c.lemma : null);
-/** 적은 꼴과 다르게 찾았으면 찾은 꼴(ran → run). 화면은 적은 것도 함께 보인다 */
-export function foundAs({ line, choices }: WordHit): string | null {
-  const lemma = choices.map(lemmaOf).find((x) => x !== null);
-  return lemma != null && lemma.toLowerCase() !== line.word.toLowerCase() ? lemma : null;
-}
-
 /** 단어마다 넣기로 한 뜻들의 이름. 빈 목록은 넣지 않기로 한 것이고, 없으면 저절로 선택된 것이다 */
 export type Picks = Record<string, string[]>;
 /** 선택의 이름. 자료가 바뀌어 차례가 달라져도 같은 뜻을 가리킨다 */
