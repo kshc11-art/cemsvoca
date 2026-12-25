@@ -1,7 +1,7 @@
 // 화면이 읽는 상태와 사건. 규칙은 엔진, 저장은 store가 맡고 여기서는 둘을 잇기만 한다.
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import type {
-  Changes, CheckStep, Clock, DayEvent, DayState, Deck, DictStore, Filter, FixRow, LibFile, LogEntry, Lookup, Pack, PracticeEvent, PracticeState, ReadStep, ReviewScreen, Settings, Snapshot, Step,
+  Changes, CheckStep, Clock, DayEvent, DayState, Deck, DictStore, Filter, FixRow, LibEntry, LibFile, LogEntry, Lookup, Pack, PracticeEvent, PracticeState, ReadStep, ReviewScreen, Settings, Snapshot, Step,
   UploadPlan,
 } from '../engine/index.ts';
 import {
@@ -547,14 +547,22 @@ export function createApp(store: Store) {
     if (first) sound.play(first.key, first.lines, first.lang);
   }
 
-  /** 하루 도중에 고친 자료를 가져왔을 때: 아직 묻지 않은 단어와 오늘 복습의 뜻을 새 것으로. 쓸 예문이 없어진 단어는 있던 것으로 묻는다 */
-  async function withNewRows(day: DayState, s: Snapshot): Promise<DayState> {
-    const { check } = day;
-    const rows = new Map((check ? await store.library.entries(check.feed.slice(check.at).map((e) => e.id)) : []).filter((e) => e.ex.some((x) => !x.bad)).map((e) => [e.id, e]));
-    const items = new Map(s.items.filter((it) => it.by === 'library').map((it) => [it.id, it]));
+  /** 진행 중인 하루가 아직 묻지 않은 단어의 새 행. 쓸 예문이 없어진 단어는 넣지 않는다(있던 것으로 묻는다) */
+  async function newRows(check: DayState['check']): Promise<Map<string, LibEntry>> {
+    const rows = check ? await store.library.entries(check.feed.slice(check.at).map((e) => e.id)) : [];
+    return new Map(rows.filter((e) => e.ex.some((x) => !x.bad)).map((e) => [e.id, e]));
+  }
+  /**
+   * 하루 도중에 자료를 가져왔을 때. 차례가 있다: 다시 읽은 것과의 차이를 먼저 접고(하루가 든 옛 사본이 다음 저장에 새 값을 덮지 않게),
+   * 그다음에 아직 묻지 않은 단어를 새 행으로 바꾼다. 거꾸로 하면 원본이 따라와 걷힌 고침이 앞의 값을 새 행에 도로 입힌다
+   */
+  function withNewData(day: DayState, before: Snapshot, after: Snapshot, rows: Map<string, LibEntry>): DayState {
+    const next = applyToDay(day, changedSince(before, after));
+    const { check } = next;
+    const items = new Map(after.items.filter((it) => it.by === 'library').map((it) => [it.id, it]));
     return {
-      ...day,
-      items: Object.fromEntries(Object.entries(day.items).map(([id, it]) => [id, items.get(id) ?? it])),
+      ...next,
+      items: Object.fromEntries(Object.entries(next.items).map(([id, it]) => [id, items.get(id) ?? it])),
       ...(check && { check: { ...check, feed: check.feed.map((e, i) => (i < check.at ? e : rows.get(e.id) ?? e)) } }),
     };
   }
@@ -567,14 +575,13 @@ export function createApp(store: Store) {
     feeder.forget();
     await renew(async () => {
       const next = await read();
-      return isOpen(next.day) ? { ...next, day: await withNewRows(next.day, next.snapshot) } : next;
-    }, (next) => {
-      // 하루와 연습이 든 옛 사본이 다음 저장에 새 값(옮겨 간 처음 문장 등)을 덮지 않게, 달라진 것을 접어 함께 저장한다
-      const changes = changedSince(state.snapshot, next.snapshot);
-      const day = next.day && (isOpen(next.day) ? applyToDay(next.day, changes) : next.day);
-      const practice = next.practice && applyToPractice(next.practice, changes);
+      return { next, rows: await newRows(next.day?.check) };
+    }, ({ next, rows }) => {
+      // 마친 하루도 [더 하기]로 이어질 수 있어 함께 접는다
+      const day = next.day && withNewData(next.day, state.snapshot, next.snapshot, rows);
+      const practice = next.practice && applyToPractice(next.practice, changedSince(state.snapshot, next.snapshot));
       fill({ ...next, day, practice });
-      if (isOpen(state.day) || (state.practice && practice !== next.practice)) commit(NO_CHANGES, { ...(state.day && { day: state.day }), ...(state.practice && { practice: state.practice }) });
+      if (state.day || state.practice) commit(NO_CHANGES, { ...(state.day && { day: state.day }), ...(state.practice && { practice: state.practice }) });
     });
   }
 }

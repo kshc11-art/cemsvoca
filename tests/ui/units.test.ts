@@ -603,6 +603,27 @@ test('자료를 넣은 뒤에 다시 읽지 못해도 바뀐 것이 없다고 �
   assert.deepEqual([other.get().receive.done, other.get().snapshot.uploads], [{}, []]);
 });
 
+test('단어 확인이 열려 있는 동안 원본이 고친 값을 따라오면 고침이 걷히고, 뒤에 북마크를 해도 앞의 뜻으로 돌아가지 않는다', async () => {
+  const { app, same } = openMidway();
+  await app.load();
+  app.saveSettings({ courses: ['zh-TW.dialogue'], minutes: 20, levels: {} });
+  const rows = manyEntries(20);
+  await app.importLib(file(rows), 1, 'a');
+  await app.changeDecks(WORD_DECK);
+  app.openDay();
+  const at = () => checkOf(app.get().day!)!;
+  const { entry: row, sentence } = at();
+  assert.equal(app.fix({ ref: sentence.ref, entry: row, ko: '고친 번역', items: { [row.id]: { ko: '고친 뜻' } } }), 'done');
+  const shown = () => [at().entry.id, at().item.ko, at().sentence.ko];
+  assert.deepEqual(shown(), [row.id, '고친 뜻', '고친 번역'], '보고 있는 단어가 그 자리에서 바뀐다');
+  // 원본도 같은 값이 되어 돌아온다
+  await app.importLib(file(rows.map((e) => (e.id === row.id ? { ...e, ko: '고친 뜻', ex: e.ex.map((x, i) => (i ? x : { ...x, ko: '고친 번역' })) } : e)), { madeAt: '2027-02-01' }), 1, 'b');
+  assert.deepEqual([shown(), app.get().snapshot.marks, app.get().snapshot.flags], [[row.id, '고친 뜻', '고친 번역'], [], []]);
+  app.outside((s, c) => markItem(s, row.id, { star: true }, c));
+  assert.deepEqual(shown(), [row.id, '고친 뜻', '고친 번역']);
+  await same();
+});
+
 test('덱을 바꾸는 동안 들어온 다른 변경 위에 다시 계산한다', async () => {
   const { app, midway, isDone, same } = openMidway();
   await app.load();
