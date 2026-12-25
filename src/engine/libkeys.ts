@@ -1,6 +1,6 @@
 // 자료실의 열쇠, ID, 토막, 예문 속 기본형 찾기(자료실과 덱 계획 1.6, 1.8, 3장)
 import type { AttrBy, LibEntry } from './libraryTypes.ts';
-import type { Lang, Range } from './types.ts';
+import type { Group, Lang, Range } from './types.ts';
 
 /** 확인된 값의 출처(계획 1.2) */
 export const SURE: readonly AttrBy[] = ['source', 'calc', 'user'];
@@ -137,4 +137,15 @@ export function matchTags(tags: string[], q: TagQuery): boolean {
   if (!has.has(`lang:${q.lang}`) || !any('kind', q.kind) || !any('sheet', q.sheet)) return false;
   if ((q.not ?? []).some((t) => has.has(t))) return false;
   return Object.entries(q.attrs ?? {}).every(([name, values]) => any(q.sure ? `${name}!` : name, values));
+}
+
+/**
+ * 단어, 구동사, 표현(0.9.0). 영어 낱말 파일의 행은 시트로 가른다(`sheet:word`, 구동사 시트, 그 밖의 표현·숙어·연어 시트).
+ * 중국어 시트(`sheet:zh`)와 대화·글·사전에서 온 것은 종류로 가른다(word면 단어, 아니면 표현). 중국어에는 구동사가 없다
+ */
+export function groupOf(x: { kind: string; tags?: string[] }): Group {
+  const sheet = (x.tags ?? []).find((t) => t.startsWith('sheet:'))?.slice(6);
+  if (sheet !== undefined && /phrasal/i.test(sheet)) return 'phrasal';
+  if (sheet === undefined || sheet === 'zh' || sheet === 'word') return sheet === 'word' || x.kind === 'word' ? 'word' : 'expr';
+  return 'expr';
 }

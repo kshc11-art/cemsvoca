@@ -36,8 +36,9 @@ export function expired(card: Card, today: number, days: DayRecord[]): boolean {
   // 사람이 직접 넣은 후보는 카드가 될 때까지 지우지 않는다
   if (card.status !== 'candidate' || card.pinned) return false;
   const from = Math.max(...card.evidenceAt, -Infinity);
-  // 쉬는 날에는 아무것도 쌓이지 않으므로(5.10) 학습한 날만 센다. 달력으로 세면 2주를 쉰 날 후보가 모두 사라진다
-  return days.filter((r) => r.day > from && r.day < today).length >= CANDIDATE_DAYS;
+  // 쉬는 날에는 아무것도 쌓이지 않으므로(5.10) 학습한 날만 센다. 달력으로 세면 2주를 쉰 날 후보가 모두 사라진다.
+  // 0.9.0부터는 복습을 한 날만 센다(마친 부분이 적힌 하루 기록): 후보는 복습에서만 카드가 되므로 글만 읽은 날에 늙으면 찾아본 말이 모두 빠진다
+  return days.filter((r) => r.day > from && r.day < today && (r.parts === undefined || r.parts.includes('review'))).length >= CANDIDATE_DAYS;
 }
 
 const kindRank = (items: Record<string, Item>, c: Card) => (items[c.itemId]?.kind === 'word' ? 1 : 0);

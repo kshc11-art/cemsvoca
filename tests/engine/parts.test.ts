@@ -1,8 +1,9 @@
 // 0.9.0 부분으로 시작하기: 기록을 잃지 않는 시험이 먼저다(ROADMAP 0.9.0의 '먼저 쓸 시험')
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Card, DayEvent, DayRecord, DayState, LibEntry, PartId } from '../../src/engine/index.ts';
-import { cardKey, dispatch, makeDeck, startDay, startPart, stepOf } from '../../src/engine/index.ts';
+import type { Card, DayEvent, DayRecord, DayState, HomeRow, LibEntry, PartId } from '../../src/engine/index.ts';
+import { applyToDay, applyToPractice, cardKey, dispatch, makeDeck, groupOf, home, othersOf, partOf, practiceDispatch, selectCounts, selectFilter, startDay, startPart, startPractice, stepOf } from '../../src/engine/index.ts';
+import { expired } from '../../src/engine/candidates.ts';
 import { planText } from '../../src/engine/reading.ts';
 import { ace, at, beginner, builtin, leftDays, runDay, save, world, ZH } from './helpers.ts';
 
@@ -95,4 +96,86 @@ test('같은 날의 부분을 어느 순서로 해도 [오늘 시작]으로 한 
     const again = startDay(w.s, at(DAY, t));
     assert.equal(stepOf(again).kind, 'done', `${order}: 다 한 날에 다시 시작`);
   }
+});
+
+test('하루가 열린 채 하는 연습: 시작되고, 한 판의 양을 따르고, 서로 접으면 하루 기록의 수가 줄지 않는다', () => {
+  const w = both();
+  let d = startDay(w.s, at(DAY));
+  save(w, d.changes);
+  const answer = (t: number) => { d = dispatch(d, { type: 'review', missed: [], replayed: false, at: d.seq }, at(DAY, t)); save(w, d.changes); };
+  answer(10);
+  let p = startPractice(w.s, w.log, {}, at(DAY, 20), { size: 20 })!;
+  assert.ok(p && p.limit <= 20 && p.limit > 10, `연습 ${p?.limit}`);
+  assert.equal(startPractice(w.s, w.log, {}, at(DAY, 20), { size: 10 })!.limit, 10);
+  const practise = (t: number) => { p = practiceDispatch(p, { type: 'review', missed: [], replayed: false, at: p.seq }, at(DAY, t)); save(w, p.changes); d = applyToDay(d, p.changes); };
+  practise(30);
+  // 하루를 이어 한다: 그 변경을 연습에 접는다
+  const before = structuredClone(w.s.days.find((r) => r.day === DAY)!);
+  answer(40);
+  p = applyToPractice(p, d.changes);
+  answer(50);
+  p = applyToPractice(p, d.changes);
+  const mid = structuredClone(w.s.days.find((r) => r.day === DAY)!);
+  assert.ok(mid.secs.review > before.secs.review && mid.reviewed > before.reviewed);
+  practise(60);
+  const after = w.s.days.find((r) => r.day === DAY)!;
+  assert.ok(after.secs.review >= mid.secs.review && after.reviewed >= mid.reviewed && after.screens >= mid.screens && (after.extra?.screens ?? 0) >= 2, JSON.stringify([mid, after]));
+  answer(70);
+  assert.ok(w.s.days.find((r) => r.day === DAY)!.extra!.screens >= 2);
+  assert.deepEqual(d.struck ?? [], []);
+});
+
+test('찾아본 말의 14일은 복습을 한 날로 센다: 글만 읽은 날에는 늙지 않는다', () => {
+  const card: Card = { itemId: 'en:harbour:d1', dir: 'read', status: 'candidate', evidenceAt: [DAY], srcRef: 'en.r.x/L1', reps: 0, lapses: 0, shown: {} };
+  const rec = (i: number, parts?: PartId[]): DayRecord => ({ day: DAY + i, course: EN, secs: { review: 0, text: 60, tryout: 0 }, reviewed: 0, newCards: 0, done: false, screens: 0, est: 0, hold: false, started: true, ...(parts ? { parts } : {}) });
+  const days = (parts?: PartId[]) => Array.from({ length: 14 }, (_, i) => rec(i + 1, parts));
+  assert.deepEqual([expired(card, DAY + 15, days([`text:${EN}`])), expired(card, DAY + 15, days(['review'])), expired(card, DAY + 15, days()), expired(card, DAY + 15, [...days([`text:${EN}`]).slice(0, 7), ...days(['review', `text:${EN}`]).slice(7)])], [false, true, true, false]);
+});
+
+test('홈의 줄: 복습, 언어마다의 새 단어, 과정마다의 대화와 글, 연습. 따로 마친 부분은 마친 것으로 보이고 [오늘 시작]에서 빠진다', () => {
+  const w = both();
+  w.s.groups = { en: { word: 200, phrasal: 30, expr: 10 }, 'zh-TW': { word: 200, expr: 5 } };
+  let h = home(w.s, null, w.log, at(DAY));
+  assert.deepEqual(h.rows.map((r) => (r.part === 'practice' ? 'practice' : r.id)), ['review', 'words:en', 'words:zh-TW', `text:${ZH}`, `text:${EN}`, 'practice']);
+  const row = <P extends HomeRow['part']>(part: P, id?: string) => h.rows.find((r) => r.part === part && (id === undefined || (r.part !== 'practice' && r.id === id))) as Extract<HomeRow, { part: P }>;
+  const review = row('review');
+  assert.ok(review.count > 0 && review.minutes > 0 && review.state === 'open' && review.done === 0, JSON.stringify(review));
+  const en = row('words', 'words:en');
+  assert.deepEqual(en.groups.map((g) => [g.group, g.total, g.learned + g.left === g.total]), [['word', 200, true], ['phrasal', 30, true], ['expr', 10, true]]);
+  assert.ok(en.groups[0]!.learned > 0 && en.deck?.name === '영어');
+  assert.deepEqual(row('words', 'words:zh-TW').groups.map((g) => g.group), ['word', 'expr']);
+  assert.ok(row('text', `text:${ZH}`).pack && row('text', `text:${EN}`).pack && row('text', `text:${EN}`).lang === 'en');
+  assert.ok(row('practice').count > 0 && row('practice').quick.length === 10);
+  assert.equal(h.all.parts.length, 3);
+  assert.deepEqual([h.used, h.limit, h.running], [0, 30, null]);
+  // 복습만 한다: 마친 것으로 보이고 [오늘 시작]에서 빠진다
+  const run = runDay(w, DAY, ace, { start: (s, c) => startPart(s, null, 'review', c)! });
+  assert.deepEqual([run.d.phase, run.d.parts?.only, w.s.days.find((r) => r.day === DAY)!.done, w.s.days.find((r) => r.day === DAY)!.parts], ['done', true, false, ['review']]);
+  h = home(w.s, run.d, w.log, at(DAY, 4000));
+  assert.deepEqual([row('review').state, row('review').done > 0, h.all.parts.includes('review'), h.all.parts.length, h.used > 0], ['done', true, false, 2, true]);
+  // 다른 과정의 글을 열었다가 그 자리에 두고 나온다: 하다 만 것으로 보이고, 다시 열면 그 자리다
+  const other = h.rows.flatMap((r) => (r.part === 'text' && !h.all.parts.includes(r.id) ? [r.id] : []))[0]!;
+  let d = startPart(w.s, run.d, other, at(DAY, 4100))!;
+  save(w, d.changes);
+  assert.deepEqual([partOf(d), othersOf(w.s, d, at(DAY, 4100)).includes(other), othersOf(w.s, d, at(DAY, 4100)).includes('review')], [other, false, false]);
+  const left = dispatch(d, { type: 'leave', at: d.seq }, at(DAY, 4200));
+  save(w, left.changes);
+  h = home(w.s, left, w.log, at(DAY, 4300));
+  assert.deepEqual([row('text', other).state, h.running], ['begun', other]);
+  d = startPart(w.s, left, other, at(DAY, 4400))!;
+  assert.deepEqual([d.parts?.at, d.seq, d.stageAt, d.pos], [other, left.seq, left.stageAt, left.pos]);
+});
+
+test('구분과 빠른 선택: 새 단어를 한 구분에서만 내고, 대상을 표현장의 조건으로 바꾼다', () => {
+  const w = both();
+  const [deck] = w.s.decks!;
+  w.s.feed![deck!.id] = [...w.s.feed![deck!.id]!.slice(0, 6), { ...enRow(900), id: 'en:give up:up1', lemma: 'give up', key: 'give up', kind: 'expr', tags: ['sheet:phrasalverb'], ex: [{ text: 'They give up early.', ko: '번역' }] }];
+  assert.deepEqual([groupOf(enRow(1)), groupOf(w.s.feed![deck!.id]!.at(-1)!), groupOf({ kind: 'expr', tags: ['sheet:idiom'] }), groupOf({ kind: 'pattern' }), groupOf({ kind: 'word', tags: ['sheet:zh'] })], ['word', 'phrasal', 'expr', 'expr', 'word']);
+  const d = startPart(w.s, null, 'words:en', at(DAY), { group: 'phrasal' })!;
+  assert.deepEqual([d.phase, d.check?.feed.map((e) => e.lemma)], ['check', ['give up']]);
+  assert.equal(startPart(w.s, null, 'words:en', at(DAY), { group: 'expr' }), null);
+  assert.deepEqual(selectFilter({ lang: 'en', group: ['word'], quick: 'due' }), { lang: 'en', group: ['word'], status: ['due'] });
+  const counts = selectCounts(w.s, w.log, 'en', at(DAY));
+  assert.deepEqual(counts.map((x) => x.group), ['word', 'phrasal', 'expr']);
+  assert.ok(counts[0]!.all > 0 && counts[0]!.quick.due <= counts[0]!.all && selectCounts(w.s, w.log, 'zh-TW', at(DAY)).length === 2);
 });

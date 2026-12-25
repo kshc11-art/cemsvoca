@@ -271,7 +271,7 @@ export type PartsEngine = {
   /** 그 단어의 구분 */
   groupOf(x: Pick<Item, 'kind' | 'attrs'> | Pick<LibEntry, 'kind' | 'tags'>): Group;
   /** 대상을 표현장의 조건으로(만난 단어). 연습의 수와 시작(drillCount, startDrill, practicePreview, startPractice)에 그대로 넣는다 */
-  selectFilter(sel: Select, c: Clock): Filter;
+  selectFilter(sel: Select): Filter;
   /** 구분마다, 빠른 선택마다의 수(만난 단어) */
   selectCounts(s: Snapshot, recent: LogEntry[], lang: Lang, c: Clock): { group: Group; all: number; quick: Record<Quick, number> }[];
   /**

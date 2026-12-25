@@ -1,6 +1,6 @@
 // 채점하는 연습(0.8.0, DESIGN 7장): 성조, 배열, 빈칸. 맞힌 것은 어떤 카드도 움직이지 않고(원칙 5), 틀린 성조만 그 단어의 말하기 쪽에 적는다.
 // 빈칸은 알아보기(읽기 카드)와 다른 기술이고 배열은 맞는 순서가 여럿일 수 있어 틀려도 기록만 한다
-import type { Card, Changes, Clock, DayEvent, DayState, DayTones, Drill, DrillAnswer, DrillResult, DrillState, Filter, Item, Lang, LogEntry, Pack, Snapshot, Variant } from './types.ts';
+import type { Card, Changes, Clock, DayEvent, DayState, DayTones, Drill, DrillAnswer, DrillResult, DrillState, Filter, Item, Lang, LogEntry, Pack, Snapshot, Variant, Round } from './types.ts';
 import { APP, PARAMS, REVIEW_STEP_MAX_SECS, STEP_MAX_SECS } from './constants.ts';
 import { ymd } from './day.ts';
 import { naturalDir } from './decks.ts';
@@ -192,12 +192,12 @@ export function drillCount(s: Snapshot, recent: LogEntry[], f: Filter, kind: Dri
   return make(s, recent, f, kind, c).length;
 }
 
-export function startDrill(s: Snapshot, recent: LogEntry[], f: Filter, kind: Drill['kind'], c: Clock): DrillState | null {
+export function startDrill(s: Snapshot, recent: LogEntry[], f: Filter, kind: Drill['kind'], c: Clock, o: { size?: Round } = {}): DrillState | null {
   const day = todayOf(s, c);
   const rec = s.days.find((r) => r.day === day);
-  const drills = make(s, recent, f, kind, c).slice(0, DRILL.round);
-  // 하루가 진행 중이면 시작하지 않는다(지금의 연습과 같다)
-  if (!drills.length || (rec?.started === true && !rec.done)) return null;
+  const drills = make(s, recent, f, kind, c).slice(0, o.size ?? DRILL.round);
+  // 0.9.0부터 하루가 열려 있어도 시작한다: 연습의 변경은 열려 있는 하루에 접는다(applyToDay)
+  if (!drills.length) return null;
   const ids = new Set(drills.map((d) => d.itemId));
   const items = Object.fromEntries(selection(s, recent, f, day).rows.filter((r) => ids.has(r.item.id)).map((r) => [r.item.id, r.item]));
   // 틀린 성조가 적힐 곳: 있는 말하기 카드, 없으면 말해 볼 문장이 있는 단어만 후보가 된다

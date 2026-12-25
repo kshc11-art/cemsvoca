@@ -1,6 +1,6 @@
 import type { AttrValue, Card, Changes, Clock, Dir, Facets, Filter, Fixed, FixRow, Item, LogEntry, Mark, Pack, Row, Snapshot, Status } from './types.ts';
 import { isLib, libCandidate, naturalDir } from './decks.ts';
-import { isSure, matchTags } from './libkeys.ts';
+import { groupOf, isSure, isZh, matchTags } from './libkeys.ts';
 import { isDue, nextDay } from './memory.ts';
 import { cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
@@ -118,6 +118,9 @@ const GROUPS: ((f: Filter, x: Ctx, today: number) => boolean)[] = [
   (f, { row }) => !f.star || row.star,
   (f, { row }) => !f.noted || row.note !== undefined,
   (f, { row }) => !f.lost || row.lost === true,
+  (f, { row, met }) => f.lang === undefined || isZh(row.item.lang ?? met.packs[0]?.lang ?? 'en') === isZh(f.lang),
+  (f, { row }) => any(f.group, [groupOf(row.item)]),
+  (f, { row }, today) => !f.metToday || row.metDay === today,
   (f, { row }, today) => f.recent !== 'met' || today - row.metDay < RECENT_DAYS,
   (f, { row }, today) => f.recent !== 'missed' || (row.missedDay !== undefined && today - row.missedDay < RECENT_DAYS),
   (f, { row }) => {

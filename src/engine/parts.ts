@@ -1,22 +1,19 @@
 // 0.9.0 부분으로 시작하기: 부분 시작과 옮기기. 하루는 학습일에 하나이고, 부분을 옮길 때마다 저장된 것에서 그 하루를 다시 짠다
-import type { Clock, DayRecord, DayState, Group, Lang, LibEntry, PartId, Snapshot } from './types.ts';
+import type { Clock, DayRecord, DayState, Filter, Group, Home, HomeRow, Lang, LibEntry, LogEntry, PartId, PartState, Quick, Select, Snapshot } from './types.ts';
 import { SHARE } from './constants.ts';
-import { planDay, textChoice, todayOf, usablePack } from './plan.ts';
+import { cardsOn, planDay, textChoice, todayOf, usablePack } from './plan.ts';
+import { homeSummary } from './view.ts';
+import { selection } from './notebook.ts';
+import { isDue } from './memory.ts';
 import type { PlanOpt } from './plan.ts';
 import { WORDS, deckOfDay, wordDecks } from './decks.ts';
 import { partOf } from './lesson.ts';
 import { courseOf } from './util.ts';
-import { isZh } from './libkeys.ts';
+import { groupOf, isZh } from './libkeys.ts';
+
+export { groupOf };
 
 export { partOf };
-
-/** 단어, 구동사, 표현. 낱말 파일의 행은 시트의 이름(`sheet:` 태그)으로, 그 밖은 종류로 가른다 */
-export function groupOf(x: { kind: string; tags?: string[]; attrs?: Record<string, unknown> }): Group {
-  const sheet = (x.tags ?? []).find((t) => t.startsWith('sheet:'))?.slice(6) ?? (typeof (x.attrs?.sheet as { v?: unknown } | undefined)?.v === 'string' ? String((x.attrs!.sheet as { v: string }).v) : undefined);
-  if (sheet !== undefined && /phrasal/i.test(sheet)) return 'phrasal';
-  if (sheet === 'word') return 'word';
-  return sheet !== undefined || x.kind !== 'word' ? 'expr' : 'word';
-}
 
 const langOfPart = (part: PartId): Lang | null => (part.startsWith('words:') ? (part.slice(6) as Lang) : null);
 const weekend = (day: number): boolean => [0, 6].includes(new Date(day * 86_400_000).getUTCDay());
@@ -110,4 +107,96 @@ function carry(from: DayState, d: DayState): DayState {
   if (from.tones && !d.tones) d.tones = from.tones;
   d.parts = { ...d.parts!, begun: [...new Set([...(from.parts?.begun ?? []), ...(from.parts?.at && from.phase !== 'done' ? [from.parts.at] : [])])] };
   return d;
+}
+
+const GROUPS: Group[] = ['word', 'phrasal', 'expr'];
+const QUICK: Quick[] = ['due', 'weak', 'missed', 'star', 'today'];
+
+/** 대상을 표현장의 조건으로(만난 단어). 연습의 수와 시작에 그대로 넣는다 */
+export function selectFilter(sel: Select): Filter {
+  const q = sel.quick;
+  return {
+    ...sel.filter, lang: sel.lang,
+    ...(sel.group?.length ? { group: sel.group } : {}), ...(sel.deck ? { deck: sel.deck } : {}),
+    ...(q === 'due' ? { status: ['due' as const] } : q === 'weak' ? { status: ['weak' as const] } : q === 'missed' ? { recent: 'missed' as const } : q === 'star' ? { star: true } : q === 'today' ? { metToday: true } : {}),
+  };
+}
+
+/** 구분마다, 빠른 선택마다의 수(만난 단어). 구동사는 영어에만 있다 */
+export function selectCounts(s: Snapshot, recent: LogEntry[], lang: Lang, c: Clock): { group: Group; all: number; quick: Record<Quick, number> }[] {
+  const day = todayOf(s, c);
+  const n = (sel: Select) => selection(s, recent, selectFilter(sel), day).rows.length;
+  return GROUPS.filter((g) => g !== 'phrasal' || !isZh(lang)).map((group) => ({ group, all: n({ lang, group: [group] }), quick: Object.fromEntries(QUICK.map((quick) => [quick, n({ lang, group: [group], quick })])) as Record<Quick, number> }));
+}
+
+/** 오늘 [오늘 시작]이 할 수 있는 부분 모두(순서대로): 복습, 켜진 덱마다의 새 단어, 켜진 과정마다의 대화나 글 */
+function partsOf(s: Snapshot): PartId[] {
+  const courses = s.settings.courses.filter((course) => s.packs.some((p) => courseOf(p) === course && usablePack(p)));
+  return ['review', ...wordDecks(s).flatMap((x) => (x.query ? [`words:${x.query.lang}` as const] : [])), ...courses.map((x) => `text:${x}` as const)];
+}
+
+/** [다른 것 하기]에 보일 부분: 오늘 아직 마치지 않았고 지금 서 있지 않은 것 */
+export function othersOf(s: Snapshot, d: DayState, _c: Clock): PartId[] {
+  const done = d.record.parts ?? [];
+  return partsOf(s).filter((x) => !done.includes(x) && x !== partOf(d));
+}
+
+/**
+ * 홈의 줄(0.9.0). 과정마다 하루를 한 번씩 짜 본다(저장하지 않는다): 화면은 저장된 것이 바뀔 때만 다시 부른다.
+ * 구분마다의 모두(total)와 남은 수(left)는 저장 층이 실어 준 수(Snapshot.groups)가 있을 때만 안다. 없으면 배운 수만 맞다
+ */
+export function home(s: Snapshot, running: DayState | null, recent: LogEntry[], c: Clock): Home {
+  const day = todayOf(s, c);
+  const rec = s.days.find((r) => r.day === day && r.started);
+  const done = rec?.parts ?? [];
+  const live = running && running.day === day && running.phase !== 'done' ? running : null;
+  const begun = new Set<PartId>([...(live?.parts?.begun ?? []), ...(live && partOf(live) ? [partOf(live)!] : [])]);
+  const state = (id: PartId, has: boolean): PartState => (done.includes(id) ? 'done' : begun.has(id) ? 'begun' : has ? 'open' : 'none');
+  const planned = rec ? rec.course : textChoice(s).course;
+  const courses = partsOf(s).filter((x) => x.startsWith('text:')).map((x) => x.slice(5));
+  // 과정마다의 계획: 그 과정의 대화나 글, 같은 언어의 덱의 새 단어. 과정이 없으면 덱만의 하루
+  const plans = new Map<string | null, ReturnType<typeof homeSummary>>();
+  const planOf = (course: string | null) => {
+    if (!plans.has(course)) plans.set(course, homeSummary(s, c, course === planned ? { checkDone: false } : { choice: { course }, words: deckOfDay(s, course) ?? null, checkDone: false }));
+    return plans.get(course)!;
+  };
+  const main = planOf(planned);
+  const cards = cardsOn(s, day).filter((k) => k.status === 'active' && isDue(k, day));
+  const rows: HomeRow[] = [{
+    part: 'review', id: 'review', state: state('review', main.dueItems + main.newItems > 0), count: main.dueItems, done: rec?.reviewed ?? 0, minutes: done.includes('review') ? 0 : main.minutes.review,
+    overdueDays: Math.max(0, ...cards.map((k) => day - (k.dueDay ?? day))), speak: new Set(cards.filter((k) => k.dir === 'produce').map((k) => k.itemId)).size, waiting: s.cards.filter((k) => k.status === 'candidate').length,
+  }];
+  const met = s.items.filter((it) => it.by === 'library' && it.lang);
+  for (const deck of wordDecks(s)) {
+    if (!deck.query) continue;
+    const lang = deck.query.lang;
+    const id = `words:${lang}` as const;
+    const course = courses.find((x) => isZh(x.split('.')[0] as Lang) === isZh(lang)) ?? null;
+    const w = planOf(planned !== null && isZh(planned.split('.')[0] as Lang) === isZh(lang) ? planned : course);
+    const mine = w.words?.id === deck.id ? w : homeSummary(s, c, { words: deck, checkDone: false });
+    const ask = mine.words?.ask ?? 0;
+    const waiting = mine.words?.waiting ?? 0;
+    const groups = GROUPS.filter((g) => g !== 'phrasal' || !isZh(lang)).map((group) => {
+      const learned = met.filter((it) => isZh(it.lang!) === isZh(lang) && groupOf(it) === group);
+      const total = s.groups?.[lang]?.[group] ?? learned.length;
+      return { group, left: Math.max(0, total - learned.length), today: learned.filter((it) => it.met === day).length, learned: learned.length, total };
+    });
+    rows.push({ part: 'words', id, state: state(id, ask > 0), lang, deck: { id: deck.id, name: deck.name }, groups, count: done.includes(id) ? 0 : ask, done: rec?.words === deck.id || !rec?.words ? rec?.checked ?? 0 : 0, minutes: done.includes(id) ? 0 : mine.minutes.words, ...(ask === 0 && waiting > 0 && !done.includes(id) ? { blocked: waiting } : {}) });
+  }
+  for (const course of courses) {
+    const id = `text:${course}` as const;
+    const p = planOf(course).pack;
+    const pr = p ? s.progress.find((x) => x.packId === p.id) : undefined;
+    const lang = course.split('.')[0] as Lang;
+    const m = planOf(course).minutes;
+    rows.push({ part: 'text', id, state: state(id, p !== null), course, lang, pack: p ? { id: p.id, title: p.title, step: pr?.step ?? null, again: pr?.status === 'done' } : null, count: p && !done.includes(id) ? 1 : 0, done: done.includes(id) ? 1 : 0, minutes: done.includes(id) ? 0 : m.text + m.tryout });
+  }
+  const langs = [...new Set<Lang>([...s.items.flatMap((it) => (it.lang ? [it.lang] : [])), ...s.packs.map((p) => p.lang)].map((l) => (isZh(l) ? 'zh-TW' : 'en')))];
+  const quick = langs.flatMap((lang) => QUICK.map((pick) => ({ lang, pick, count: selection(s, recent, selectFilter({ lang, quick: pick }), day).rows.length })));
+  rows.push({ part: 'practice', quick, count: selection(s, recent, {}, day).rows.length, done: rec?.extra?.screens ?? 0, minutes: 0 });
+  const mix = s.settings.mix?.[weekend(day) ? 'weekend' : 'weekday'];
+  const deck = deckOfDay(s, planned);
+  const all = (['review', ...(deck?.query ? [`words:${deck.query.lang}`] : []), ...(planned ? [`text:${planned}`] : [])] as PartId[]).filter((x) => !done.includes(x) && (!mix || mix.includes(x)));
+  const minutes = rows.reduce((n, r) => n + (r.part !== 'practice' && all.includes(r.id) ? r.minutes : 0), 0);
+  return { day, rows, all: { parts: all, minutes }, used: Math.round(usedOf(rec) / 60), limit: s.settings.minutes, running: live ? partOf(live) : null, weekend: weekend(day) };
 }
