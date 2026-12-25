@@ -11,17 +11,20 @@ import { createFeed } from '../../src/store/feed.ts';
 import { readLibFile } from '../../src/store/libfile.ts';
 import { newDevice, openApp } from '../store/device.ts';
 import { DIR, KEY, REPO, startGithub } from '../store/github.ts';
-import { workbook } from '../store/xlsx.ts';
+import { readTable } from '../../src/store/table.ts';
+import { editWorkbook } from '../../tools/xlsx.ts';
+import { book, unzipped, workbook } from '../store/xlsx.ts';
 
 let root = '';
 before(() => { root = mkdtempSync(path.join(tmpdir(), 'cems-tools-')); });
 after(() => rmSync(root, { recursive: true, force: true }));
 
 const put = (name: string, data: string | Buffer) => { mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); writeFileSync(path.join(root, name), data); };
-const run = (tool: string, ...more: string[]) => {
-  const { status, stdout, stderr } = spawnSync(process.execPath, [new URL(`../../tools/${tool}.ts`, import.meta.url).pathname, root, ...more], { encoding: 'utf8' });
+const runIn = (dir: string, tool: string, ...more: string[]) => {
+  const { status, stdout, stderr } = spawnSync(process.execPath, [new URL(`../../tools/${tool}.ts`, import.meta.url).pathname, dir, ...more], { encoding: 'utf8' });
   return { status, said: stdout + stderr };
 };
+const run = (tool: string, ...more: string[]) => runIn(root, tool, ...more);
 const offered = () => Object.fromEntries((existsSync(path.join(root, DIR)) ? readdirSync(path.join(root, DIR)) : []).sort().map((name) => [name, readFileSync(path.join(root, DIR, name))]));
 const index = (): FeedIndex => JSON.parse(readFileSync(path.join(root, DIR, 'index.json'), 'utf8'));
 const today = new Date().toLocaleDateString('sv');
@@ -82,6 +85,30 @@ test('단어 자료: 표가 틀리면 어디인지 말하고 파일을 만들지
     assert.deepEqual(offered(), before);
   }
   put('library/a.xlsx', en());
+});
+
+// ── 앱에서 고친 것을 엑셀에 넣기 ─────────────────
+
+test('엑셀의 칸 고치기: 그 칸만 바뀌고 서식, 다른 칸, 다른 시트, 다른 파일은 그대로다', async () => {
+  // 엑셀이 저장한 모양: 칸마다 자리와 서식이 있고 글은 모음에 있다. 셋째 줄은 비어 있고 B4는 아예 없다
+  const cells = '<row r="1" ht="30"><c r="A1" s="1" t="s"><v>0</v></c><c r="B1" s="2" t="s"><v>1</v></c></row><row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2" s="5" t="s"><v>3</v></c><c r="C2" s="6"/></row><row r="4"><c r="A4"><v>7</v></c><c r="C4" t="inlineStr"><is><t>끝</t></is></c></row>';
+  const core = { name: 'docProps/core.xml', text: '<cp:coreProperties><dcterms:modified xsi:type="dcterms:W3CDTF">2020-01-02T03:04:05Z</dcterms:modified></cp:coreProperties>' };
+  const made = book(cells, { name: 'S &amp; &quot;1&quot;', strings: ['말', '뜻', 'badoki', '옛 뜻'].map((t) => `<si><t>${t}</t></si>`).join(''), more: [core, { name: 'xl/other.bin', text: '그대로'.repeat(50) }] });
+  const change = editWorkbook(Buffer.from(made), [
+    { sheet: 'S & "1"', row: 2, column: 1, value: '새 뜻 <둘째> & "셋"\n줄 바꿈 _x0041_' }, { sheet: 'S & "1"', row: 4, column: 1, value: ' 가운데 ' }, { sheet: 'S & "1"', row: 2, column: 3, value: '넷째 열' },
+    { sheet: 'S & "1"', row: 4, column: 2, value: '' }, { sheet: 'S & "1"', row: 1, column: 0, value: '이름' },
+  ], '2027-01-03');
+  const [table] = await readTable(new Uint8Array(change), 'x.xlsx');
+  assert.deepEqual(table!.rows, [['이름', '뜻'], ['badoki', '새 뜻 <둘째> & "셋"\n줄 바꿈 _x0041_', '', '넷째 열'], [], ['7', ' 가운데 ']]);
+  const text = unzipped(change);
+  assert.match(text['xl/worksheets/sheet1.xml']!, /<c r="B2" s="5" t="inlineStr">/);
+  assert.match(text['docProps/core.xml']!, />2027-01-03T00:00:00Z</);
+  assert.equal(text['xl/other.bin'], '그대로'.repeat(50));
+  // 자리가 적히지 않은 파일(다른 프로그램이 만든 것)도 된다
+  const bare = editWorkbook(workbook({ 가: [['a', 'b'], ['c', 'd']], 나: [['e']] }), [{ sheet: '가', row: 2, column: 1, value: 'D' }, { sheet: '나', row: 1, column: 2, value: 'g' }], '2027-01-03');
+  assert.deepEqual((await readTable(new Uint8Array(bare), 'y.xlsx')).map((t) => t.rows), [[['a', 'b'], ['c', 'D']], [['e', '', 'g']]]);
+  assert.throws(() => editWorkbook(workbook({ 가: [['a']] }), [{ sheet: '없음', row: 1, column: 0, value: 'x' }], '2027-01-03'), /없음/);
+  assert.throws(() => editWorkbook(workbook({ 가: [['a']] }), [{ sheet: '가', row: 9, column: 0, value: 'x' }], '2027-01-03'), /9/);
 });
 
 // ── 지어낸 책 ────────────────────────────────
