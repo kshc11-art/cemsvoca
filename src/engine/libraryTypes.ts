@@ -1,6 +1,6 @@
 // 자료실, 올린 파일, 덱의 형(자료실과 덱 계획 17.1). 0.2.0에서는 자리만 두고 쓰지 않는다
 import type { Filter } from './dayTypes.ts';
-import type { Item, Lang } from './types.ts';
+import type { Item, Lang, Snapshot } from './types.ts';
 
 /**
  * 값의 출처. source: 공개 목록과 같은 값, calc: 공개 값에서 규칙으로 계산, user: 앱에서 직접 고친 값,
@@ -173,6 +173,13 @@ export type LibraryStore = {
   /** 덱의 조건에 맞는 행의 id, 열쇠, 급수(순서대로. 급수는 Filter.exam의 모양 'tocfl:L1', 없으면 ''), 쓸 예문이 없어 빠진 수 */
   members(deck: Deck): Promise<{ ids: string[]; keys: string[]; levels: string[]; noExample: number }>;
   entries(ids: string[]): Promise<LibEntry[]>;
+  /**
+   * 플래시카드에 쓸, 아직 만나지 않은 단어의 행(flashWant가 준 조건. null이면 빈 목록): 쓸 예문이 있는 것을 덱의 순서로, 덱이 없으면 우선순위로 want.n개까지, 고침을 입혀.
+   * 읽기만 한다. 어느 것이 만나지 않은 것인지는 덱의 새 단어와 같은 규칙(nextUnseen)이다
+   */
+  flashRows(s: Snapshot, want: { query: DeckQuery; deck: string | null; n: number } | null): Promise<LibEntry[]>;
+  /** 위와 같은 조건과 규칙으로 센 수(n과 상관없이 모두). 화면이 열릴 때 구분마다 부른다: 행을 읽지 않는다 */
+  flashCount(s: Snapshot, want: { query: DeckQuery; deck: string | null; n: number } | null): Promise<number>;
   /** 물은 단어 가운데 중국어의 글자가 하나라도 든 행 모두(mainlandReads에 넘긴다: 읽기마다의 수를 세므로 일부만 주면 안 된다). 읽기는 고친 것 */
   readingsOf(asked: { lang: Lang; word: string }[]): Promise<{ lemma: string; read?: string; extra?: Record<string, string> }[]>;
   /** 값이 있는 속성과 값별 수 */
