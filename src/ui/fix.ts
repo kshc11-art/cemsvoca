@@ -24,7 +24,7 @@ export function itemsOf(s: Snapshot): Map<string, Item> {
 /** 고칠 수 있는 문장. 붙여 넣은 글의 문장은 사용자의 글이라 여기에 없다. entry: 아직 만나지 않은 자료실의 단어(예문이 저장되어 있지 않다) */
 export function sentenceAt(s: Snapshot, ref: string, entry?: LibEntry): FixSentence | null {
   const v = s.variants.find((x) => x.id === ref);
-  if (v) return { ref, isLine: false, lang: itemsOf(s).get(v.item)?.lang ?? (v.item.startsWith('zh:') ? 'zh-TW' : 'en'), text: v.text, ko: v.ko, seg: v.seg, read: v.read, spans: [{ item: v.item, r: v.r }, ...(v.more ?? [])] };
+  if (v) return { ref, isLine: false, lang: v.item.startsWith('zh:') ? 'zh-TW' : 'en', text: v.text, ko: v.ko, seg: v.seg, read: v.read, spans: [{ item: v.item, r: v.r }, ...(v.more ?? [])] };
   const x = entry && promoted(entry).find((y) => y.id === ref);
   if (x) return { ref, isLine: false, lang: entry.lang, text: x.text, ko: x.ko, seg: x.seg, read: x.read, spans: [{ item: entry.id, r: x.r }] };
   const pack = s.packs.find((p) => isDialogue(p) && ref.startsWith(`${p.id}/`));
@@ -88,26 +88,41 @@ export function placesOf(s: Snapshot, d: Draft): Place[] {
   })).filter((p) => p.refs.length > 0);
 }
 
+/** 사용자가 '대만에서 쓰지 않는 말'로 적어 두었는지 */
+export const isTw = (s: Snapshot, id: string): boolean => s.marks.find((m) => m.itemId === id)?.attrs?.tw?.by === 'user';
+
+/** 실제로 달라진 칸만. 처음 값과 같게 되돌린 것과 빈 뜻은 고친 것이 아니다 */
+function realOf(s: Snapshot, d: Draft): { base: FixSentence | null; line: { text?: string; ko?: string; read?: string[] }; items: [id: string, patch: Draft['items'][string]][] } {
+  const base = d.ref === undefined ? null : sentenceAt(s, d.ref, d.entry);
+  const [text, ko] = [d.text?.trim(), d.ko?.trim()];
+  const line = base ? { ...(text !== undefined && text !== base.text && { text }), ...(ko !== undefined && ko !== base.ko && { ko }), ...(d.read && { read: d.read }) } : {};
+  const items = Object.entries(d.items).flatMap(([id, patch]): [string, typeof patch][] => {
+    const it = itemIn(s, d, id);
+    const mean = patch.ko?.trim();
+    const real = { ...(mean && mean !== it?.ko && { ko: mean }), ...(patch.read !== undefined && patch.read !== (it?.read ?? '') && { read: patch.read }), ...(patch.tw !== undefined && patch.tw !== isTw(s, id) && { tw: patch.tw }) };
+    return Object.keys(real).length ? [[id, real]] : [];
+  });
+  return { base, line, items };
+}
+/** 저장할 것이 있는지. 누를 때마다 보므로 변경을 만들지 않고 안다 */
+export function hasFix(s: Snapshot, d: Draft): boolean {
+  const { line, items } = realOf(s, d);
+  return Object.keys(line).length > 0 || items.length > 0;
+}
+
 /** 모아 둔 것을 한 번의 변경으로. 고친 것이 없으면 NO_CHANGES, 고친 글에 그 말이 없으면 null(하나도 저장하지 않는다) */
 export function fixChanges(s: Snapshot, d: Draft, c: Clock): Changes | null {
+  const { base, line: { text, ...line }, items } = realOf(s, d);
   const parts: Changes[] = [];
   let now = s;
   const add = (ch: Changes) => { parts.push(ch); now = applyChanges(now, ch); };
-  const base = d.ref === undefined ? null : sentenceAt(s, d.ref, d.entry);
-  const text = d.text?.trim();
-  if (base && text !== undefined && text !== base.text) {
+  if (base && text !== undefined) {
     const ch = fixLine(now, base.ref, { text }, c, d.entry);
     if (!ch.flags.length) return null;
     add(ch);
   }
-  const ko = d.ko?.trim();
-  if (base && ((ko !== undefined && ko !== base.ko) || d.read)) add(fixLine(now, base.ref, { ...(ko !== undefined && { ko }), ...(d.read && { read: d.read }) }, c, d.entry));
-  for (const [id, patch] of Object.entries(d.items)) {
-    const it = itemIn(s, d, id);
-    const mean = patch.ko?.trim();
-    const real = { ...(mean && mean !== it?.ko && { ko: mean }), ...(patch.read !== undefined && patch.read !== (it?.read ?? '') && { read: patch.read }), ...(patch.tw !== undefined && { tw: patch.tw }) };
-    if (Object.keys(real).length) add(fixItem(now, id, real, c, d.entry));
-  }
+  if (base && Object.keys(line).length) add(fixLine(now, base.ref, line, c, d.entry));
+  for (const [id, patch] of items) add(fixItem(now, id, patch, c, d.entry));
   const places = placesOf(s, d).filter((p) => p.isOn);
   for (const ref of new Set(places.flatMap((p) => p.refs))) {
     const { seg, read: was } = sentenceAt(now, ref)!;

@@ -15,7 +15,7 @@ import { lastRead, markedPieces, openingOf, readMinutes } from '../../src/ui/rea
 import type { FeedFile, FeedState } from '../../src/engine/feedTypes.ts';
 import { StoreError, type Received } from '../../src/store/index.ts';
 import { checkStep, checkText, iosVersion, type SoundAsk, type SoundTry } from '../../src/ui/sound.ts';
-import { fixChanges, placesOf, sentenceAt, withItemRead, withPiece, type Draft } from '../../src/ui/fix.ts';
+import { fixChanges, hasFix, placesOf, sentenceAt, withItemRead, withPiece, type Draft } from '../../src/ui/fix.ts';
 import { plainOf, retyped, syllables, withTone, type Tone } from '../../src/lang/pinyin.ts';
 import { createReceiver, keyProblem, NOT_RECEIVED, type ReceiveState, rowsOf, tokenUrl } from '../../src/ui/receive.ts';
 import { ace, runDay, save, world, type World } from '../engine/helpers.ts';
@@ -821,7 +821,7 @@ test('글자를 고치면 성조는 음절의 차례대로 남는다. 숫자로�
 const fixClock: Clock = { ms: Date.parse('2026-12-25T09:00:00+09:00'), tz: 540 };
 /** 대화 하나(危險이 세 줄에), 자료실에서 올라온 危險과 그 예문 둘, 영어의 예문 하나 */
 function fixWorld(): Snapshot {
-  const lines: [string, string[], string[]][] = [['l1', ['這裡', '很', '危險', '。'], ['zhèlǐ', 'hěn', 'wéixiǎn', '']], ['l2', ['不', '危險', '。'], ['bù', 'wéixiǎn', '']], ['l3', ['那個', '人', '很', '危險', '嗎', '？'], ['nàge', 'rén', 'hěn', 'wēixiǎn', 'ma', '']]];
+  const lines: [string, string[], string[]][] = [['l1', ['後院', '很', '危險', '。'], ['hòuyuàn', 'hěn', 'wéixiǎn', '']], ['l2', ['不', '危險', '。'], ['bù', 'wéixiǎn', '']], ['l3', ['那個', '人', '很', '危險', '嗎', '？'], ['nàge', 'rén', 'hěn', 'wēixiǎn', 'ma', '']]];
   const pack = {
     ...builtinPacks[0]!, id: 'zh.d.t1', rev: 1, items: [{ id: 'zh:很:o1', rev: 1, kind: 'word', lemma: '很', read: 'hěn', ko: '매우' }], questions: [], tryouts: [],
     lines: lines.map(([id, seg, read]) => { const text = seg.join(''); const at = text.indexOf('很'); return { id, text, seg, read, ko: `${id} 번역`, spans: at < 0 ? [] : [{ item: 'zh:很:o1', r: [[at, at + 1]] }] }; }),
@@ -877,7 +877,7 @@ test('아직 만나지 않은 단어: 예문을 고쳐도 만난 것이 되지 �
 test('표현의 읽기를 고치면 보고 있는 문장의 그 단어도 따라온다', () => {
   const s = fixWorld();
   const d = withItemRead(s, { ref: 'zh.d.t1/l1', items: {} }, 'zh:危險:uw1', 'wēixiǎn');
-  assert.deepEqual([d.read, d.items], [['zhèlǐ', 'hěn', 'wēixiǎn', ''], { 'zh:危險:uw1': { read: 'wēixiǎn' } }]);
+  assert.deepEqual([d.read, d.items], [['hòuyuàn', 'hěn', 'wēixiǎn', ''], { 'zh:危險:uw1': { read: 'wēixiǎn' } }]);
   const next = fixedTo(s, { ...withItemRead(s, { items: {} }, 'zh:危險:uw1', 'wēixiǎn'), also: { 危險: false } });
   assert.deepEqual([next.items[0]!.read, lineAt(next, 'zh.d.t1/l1').read![2]], ['wēixiǎn', 'wéixiǎn'], '문장 없이 자세히에서 고칠 때');
 });
@@ -889,5 +889,8 @@ test('뜻, 번역, 글, 대만에서 쓰지 않는 말을 한 번에. 그 말이
   assert.deepEqual([lineAt(next, ref).text, lineAt(next, ref).ko, next.variants[2]!.r, next.items[1]!.ko], ['They gave up at last.', '그들은 마침내 포기했다.', [[5, 12]], '그만두다']);
   assert.equal(next.marks.find((m) => m.itemId === 'zh:危險:uw1')?.attrs?.tw?.v, 'other');
   assert.equal(fixChanges(s, { ref, text: 'They went home.', ko: '집에 갔다.', items: {} }, fixClock), null, '하나도 저장하지 않는다');
+  // 켰다가 다시 끈 것은 고친 것이 아니다. 이미 적어 둔 것을 끄는 것은 고친 것이다
+  const off: Draft = { items: { 'zh:危險:uw1': { tw: false } } };
+  assert.deepEqual([hasFix(s, off), fixChanges(s, off, fixClock), hasFix(next, off), hasFix(next, { items: { 'zh:危險:uw1': { tw: true } } })], [false, NO_CHANGES, true, false]);
   assert.equal(fixChanges(s, { ref, text: ' We will not give up now. ', ko: '우리는 포기하지 않는다.', items: { 'en:give up:up1': { ko: '포기하다' } } }, fixClock), NO_CHANGES);
 });
