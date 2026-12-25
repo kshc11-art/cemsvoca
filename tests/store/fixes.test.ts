@@ -2,13 +2,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { gzipSync } from 'node:zlib';
+import { builtinPacks } from '../../src/content/index.ts';
 import { githubFeed } from '../../src/device/feed.ts';
-import { adopt, fixItem, fixLine, markItem, unfix } from '../../src/engine/index.ts';
-import type { Changes, FixPatch, LibEntry, LinePatch, Snapshot } from '../../src/engine/index.ts';
+import { adopt, fixItem, fixLine, markItem, readJoin, unfix } from '../../src/engine/index.ts';
+import type { Changes, FixPatch, LibEntry, LinePatch, Pack, Snapshot } from '../../src/engine/index.ts';
 import { createFeed } from '../../src/store/feed.ts';
 import type { Store } from '../../src/store/store.ts';
 import { at } from '../engine/helpers.ts';
-import { dump, newDevice, openApp } from './device.ts';
+import { dump, failAt, newDevice, openApp } from './device.ts';
 import { DIR, KEY, REPO, startGithub } from './github.ts';
 import { entry, file } from './lib.ts';
 
@@ -214,4 +215,136 @@ test('합쳐진 말의 카드도 처음 문장을 따라간다. 이름에 빗금
   await ways.파일!(app, always(texts[0]!));
   const t = await snap(app);
   assert.equal(t.variants.find((v) => v.id === t.cards[0]!.srcRef)?.text, texts[1]);
+});
+
+// ── 대화 ──────────────────────────────────────
+
+const p1 = builtinPacks[0]!;
+const CUP = p1.items.find((it) => it.lemma === '杯')!.id;
+/** 고친 대화의 새 판 */
+const version = (rev: number, o: { cup?: string; line?: string; read?: string[] } = {}): Pack => {
+  const p = structuredClone(p1);
+  p.rev = rev;
+  Object.assign(p.items.find((it) => it.id === CUP)!, { rev, ...(o.cup && { ko: o.cup }) });
+  Object.assign(p.lines[0]!, { ...(o.line && { ko: o.line }), ...(o.read && { read: o.read }) });
+  return p;
+};
+const talkWays: Record<string, (idb: IDBFactory, p: Pack) => Promise<Store>> = {
+  '묶음 가져오기': async (idb, p) => { const app = openApp(idb); await app.loadSnapshot(); assert.ok((await app.importPacks(JSON.stringify(p))).ok); return app; },
+  받기: async (idb, p) => {
+    const app = openApp(idb);
+    await app.loadSnapshot();
+    const github = await startGithub({ 'talks.packs.json': JSON.stringify({ format: 'cems-bundle-1', packs: [p] }) });
+    try {
+      await app.secrets.set('github', KEY);
+      const feed = createFeed({ source: githubFeed({ api: github.api }), store: app });
+      const list = await feed.look({ repo: REPO, dir: DIR });
+      assert.ok(list.ok && (await feed.receive({ repo: REPO, dir: DIR }, list.feed.files![0]!)).ok);
+    } finally { await github.close(); }
+    return app;
+  },
+  '앱에 든 대화의 새 판': async (idb, p) => { const app = openApp(idb, { builtins: [p, ...builtinPacks.slice(1)] }); await app.loadSnapshot(); return app; },
+};
+for (const [way, bring] of Object.entries(talkWays)) {
+  test(`대화의 고친 뜻과 줄은 새 판에도 입혀지고, 원본이 같아지면 고침이 지워진다(${way})`, async () => {
+    const idb = newDevice();
+    let app = openApp(idb);
+    await app.loadSnapshot();
+    const [old, line] = [p1.items.find((it) => it.id === CUP)!.ko, p1.lines[0]!];
+    const read = line.read!.map((x, i) => (i === 0 ? 'xīn' : x));
+    await fixing(app, CUP, { ko: '한 잔 두 잔' });
+    await fixingLine(app, `${p1.id}/${line.id}`, { ko: '고친 번역', read });
+    const now = async () => {
+      const s = await snap(app);
+      const p = s.packs.find((x) => x.id === p1.id)!;
+      return { rev: p.rev, cup: p.items.find((it) => it.id === CUP)!.ko, line: [p.lines[0]!.ko, p.lines[0]!.read![0]], fix: s.marks.find((m) => m.itemId === CUP)?.fix, flag: s.flags.find((x) => x.sentenceRef === `${p1.id}/${line.id}`)?.fix };
+    };
+    const [ko, tr, rd] = [f('한 잔 두 잔', old), f('고친 번역', line.ko), f(readJoin(read), readJoin(line.read))];
+    assert.deepEqual(await now(), { rev: 1, cup: '한 잔 두 잔', line: ['고친 번역', 'xīn'], fix: { ko }, flag: { ko: tr, read: rd } });
+    // 전의 값
+    app = await bring(idb, version(2));
+    assert.deepEqual(await now(), { rev: 2, cup: '한 잔 두 잔', line: ['고친 번역', 'xīn'], fix: { ko }, flag: { ko: tr, read: rd } });
+    // 셋째 값
+    app = await bring(idb, version(3, { cup: '컵', line: '새 번역' }));
+    assert.deepEqual(await now(), { rev: 3, cup: '한 잔 두 잔', line: ['고친 번역', 'xīn'], fix: { ko: { ...ko, old: '컵', changed: true } }, flag: { ko: { ...tr, old: '새 번역', changed: true }, read: rd } });
+    // 같아짐
+    app = await bring(idb, version(4, { cup: '한 잔 두 잔', line: '고친 번역', read }));
+    assert.deepEqual(await now(), { rev: 4, cup: '한 잔 두 잔', line: ['고친 번역', 'xīn'], fix: undefined, flag: undefined });
+    const s = await snap(app);
+    assert.deepEqual([s.marks, s.flags], [[], []], '남은 말이 없는 줄은 두지 않는다');
+    app = await bring(idb, version(5));
+    assert.deepEqual([(await now()).cup, (await now()).line[0]], [old, line.ko], '이제 자료를 따라간다');
+  });
+}
+
+test('대화를 넣다가 어느 쓰기에서 실패해도 고침과 대화가 어긋나지 않는다', async () => {
+  const start = async () => {
+    const idb = newDevice();
+    const app = openApp(idb);
+    await app.loadSnapshot();
+    await fixing(app, CUP, { ko: '한 잔 두 잔' });
+    await fixingLine(app, `${p1.id}/L1`, { ko: '고친 번역' });
+    return { idb, app };
+  };
+  const next = JSON.stringify(version(2, { cup: '컵', line: '새 번역' }));
+  const { app } = await start();
+  const writes = failAt(0, 'full');
+  await app.importPacks(next);
+  const total = writes();
+  assert.equal(total, 3);
+  for (const how of ['full', 'killed'] as const) for (let n = 1; n <= total; n += 1) {
+    const { idb, app: mine } = await start();
+    const before = await dump(idb);
+    const stop = failAt(n, how);
+    await assert.rejects(mine.importPacks(next));
+    stop();
+    assert.deepEqual(await dump(idb), before, `${how} ${n}`);
+  }
+});
+
+test('자료를 넣다가 어느 쓰기에서 실패해도 고침, 항목, 예문, 카드가 모두 앞의 것이다', async () => {
+  const start = async () => {
+    const { idb, app } = await device();
+    await fixing(app, LADDER, { ko: '사다리' });
+    await fixingLine(app, ref(LADDER, 2), { ko: '고친 번역' });
+    await exclude(app, ref(LADDER, 3));
+    return { idb, app };
+  };
+  const next = file([ladder({ ko: '발판', ex: [ladder().ex[2]!, { ...ladder().ex[1]!, ko: '새 번역' }] })]);
+  const { app } = await start();
+  const writes = failAt(0, 'full');
+  await ways.파일!(app, next);
+  const total = writes();
+  assert.ok(total > 8, `쓰기 ${total}번`);
+  for (const how of ['full', 'killed'] as const) for (let n = 1; n <= total; n += 1) {
+    const { idb, app: mine } = await start();
+    const before = await dump(idb);
+    const stop = failAt(n, how);
+    await assert.rejects(ways.파일!(mine, next));
+    stop();
+    assert.deepEqual(await dump(idb), before, `${how} ${n}`);
+  }
+});
+
+// ── 고친 것 모으기와 내보내기 ─────────────────────
+
+test('고친 것의 목록과 내보내는 표: 만난 적 없는 말도 기본형이 있고, 표는 엑셀에서 한글이 깨지지 않으며 우리 읽기로 다시 읽힌다', async () => {
+  const idb = newDevice();
+  const app = openApp(idb);
+  await app.loadSnapshot();
+  await ways.파일!(app, ...books([ladder(), entry('badoki')], [rubbish()]));
+  const badoki = (await row(app, 'en:badoki:uw1'))!;
+  await fixing(app, badoki.id, { ko: '물레방아, "큰" 것' }, badoki);
+  await fixing(app, CUP, { ko: '한 잔 두 잔' });
+  await fixingLine(app, `${p1.id}/L1`, { ko: '고친 번역' });
+  const rows = await app.fixes();
+  assert.deepEqual(rows.map((r) => [r.id, r.lemma, r.field, r.now]).sort(), [[badoki.id, 'badoki', 'ko', '물레방아, "큰" 것'], [CUP, '杯', 'ko', '한 잔 두 잔'], [rows.find((r) => r.field === 'ex.ko')!.id, '', 'ex.ko', '고친 번역']].sort());
+  const before = await dump(idb);
+  const { name, text } = await app.exportFixes(new Date(2027, 0, 5, 12));
+  assert.equal(name, 'cems-fixes-20270105.csv');
+  const [table] = await app.library.readTable(new TextEncoder().encode(text), name);
+  assert.deepEqual(table!.rows[0]!.slice(0, 8), ['id', 'lang', 'lemma', 'field', 'ref', 'old', 'now', 'date']);
+  assert.deepEqual(table!.rows.find((r) => r[0] === badoki.id)!.slice(0, 7), [badoki.id, 'en', 'badoki', 'ko', '', badoki.ko, '물레방아, "큰" 것']);
+  assert.ok(text.startsWith('\ufeff'));
+  assert.deepEqual(await dump(idb), before, '내보내기는 아무것도 바꾸지 않는다');
 });

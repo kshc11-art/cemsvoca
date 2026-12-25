@@ -1,9 +1,10 @@
 // 자료실(자료실과 덱 계획 3장의 LibraryStore). 행은 library에, 올린 파일은 uploads에 있고 엔진에 넘기는 Snapshot에는 행을 싣지 않는다.
 // 덱의 조건은 tags 색인으로 찾는다. 한 번 읽은 것은 이 창이 들고 있다가 자료실이 바뀌면 버린다.
 import { fixEntry, keepSentences, promote, refix, sumOf } from '../engine/index.ts';
-import type { Card, Deck, DeckQuery, Flag, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Mark, Own, Upload, UploadPlan, Variant } from '../engine/index.ts';
+import type { Card, Deck, DeckQuery, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Own, Upload, UploadPlan, Variant } from '../engine/index.ts';
 import { ask, LONG_WORK_MS, type StoreName } from './db.ts';
 import { readLibFile } from './libfile.ts';
+import { exampleOf, FIXED, ownsIn, putOwn, withFixes } from './owns.ts';
 import { readTable } from './table.ts';
 
 /** 정리본은 속성의 화면 이름과 값의 순서를 함께 둔다 */
@@ -296,9 +297,6 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
 /** 저장한 것과 같은지. 칸의 차례만 다르면 다르다고 보고 한 번 더 쓴다 */
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** 자료실의 예문을 가리키는 이름(`v:<행>:<번호>`)이면 그 행의 ID. 지운 글에서 남긴 문장(`v:<글>/<줄>:<항목>`)과 대화의 줄은 아니다. 행의 ID에 빗금이 들 수 있다(24/7) */
-const exampleOf = (ref: string | undefined): string | undefined => /^v:((?:en|zh):.+:u[wpg]\d+):(?:\d+|(?:gone|kept)-\d+)$/.exec(ref ?? '')?.[1];
-
 function grouped<T>(list: T[], keyOf: (x: T) => string): Map<string, T[]> {
   const out = new Map<string, T[]>();
   for (const x of list) {
@@ -307,43 +305,6 @@ function grouped<T>(list: T[], keyOf: (x: T) => string): Map<string, T[]> {
     else out.set(keyOf(x), [x]);
   }
   return out;
-}
-
-/** 고친 값을 읽는 데 필요한 자리 */
-const FIXED: StoreName[] = ['library', 'marks', 'flags'];
-const isSaying = (f: Flag) => !f.resolved || f.fix !== undefined;
-
-/** 사용자가 자료실의 말들에 대해 한 말: 표시와, 그 예문의 제외와 고침. 한 말이 있는 것만. ids를 주면 그것만 읽는다 */
-async function ownsIn(tx: IDBTransaction, ids?: string[]): Promise<Map<string, Own>> {
-  const [marks, flags] = [tx.objectStore('marks'), tx.objectStore('flags')];
-  const out = new Map<string, Own>();
-  const own = (id: string) => { const old = out.get(id) ?? { flags: [] }; out.set(id, old); return old; };
-  const some = ids && ids.length <= 200 ? ids : null;
-  for (const m of some ? await Promise.all(some.map((id) => ask<Mark | undefined>(marks.get(id)))) : await ask<Mark[]>(marks.getAll())) if (m) own(m.itemId).mark = m;
-  for (const f of (some ? await Promise.all(some.map((id) => ask<Flag[]>(flags.getAll(IDBKeyRange.bound(`v:${id}:`, `v:${id}:\uffff`))))) : [await ask<Flag[]>(flags.getAll())]).flat()) {
-    const id = isSaying(f) ? exampleOf(f.sentenceRef) : undefined;
-    if (id) own(id).flags.push(f);
-  }
-  return out;
-}
-
-/** 읽은 행에 고침을 입힌다. library에는 언제나 자료 그대로 둔다 */
-async function withFixes(tx: IDBTransaction, rows: LibEntry[]): Promise<LibEntry[]> {
-  const owns = await ownsIn(tx, rows.map((e) => e.id));
-  return rows.map((e) => { const own = owns.get(e.id); return own ? fixEntry(e, own) : e; });
-}
-
-/** 바뀐 표시와 Flag만 쓴다. 문장이 다른 자리로 옮겨 갔으면 옛 열쇠를 지우고, 남은 말이 없는 줄은 두지 않는다 */
-function putOwn(tx: IDBTransaction, old: Own, next: Own): void {
-  const [marks, flags] = [tx.objectStore('marks'), tx.objectStore('flags')];
-  if (next.mark && next.mark !== old.mark) {
-    const { itemId, at: _at, ...said } = next.mark;
-    if (Object.keys(said).length) marks.put(next.mark);
-    else marks.delete(itemId);
-  }
-  const changed = next.flags.filter((f, i) => f !== old.flags[i]);
-  old.flags.forEach((f, i) => { if (next.flags[i] !== f) flags.delete(f.sentenceRef); });
-  for (const f of changed) if (isSaying(f)) flags.put(f);
 }
 
 /** 찾기에 쓰는 모양 */

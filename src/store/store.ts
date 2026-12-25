@@ -1,10 +1,10 @@
 // 저장의 창구(설계서 6.4, 6.6, 6.7). 규칙은 엔진이 정하고 여기서는 받은 값을 그대로 넣고 꺼낸다.
 // 저장소의 문제는 StoreError로 던지고, 파일의 문제(틀린 묶음, 틀린 백업)는 값으로 돌려준다.
-import { cardKey, guardRemovals, studyDay, ymd } from '../engine/index.ts';
-import type { Card, Changes, Clock, DayState, LogEntry, Pack, PracticeState, Settings, Snapshot, Upload } from '../engine/index.ts';
+import { cardKey, fixCsv, fixRows, guardRemovals, studyDay, ymd } from '../engine/index.ts';
+import type { Card, Changes, Clock, DayState, FixRow, LogEntry, Pack, PracticeState, Settings, Snapshot, Upload } from '../engine/index.ts';
 import type { FeedState, Secrets } from '../engine/feedTypes.ts';
 import { ALL, ask, LONG_WORK_MS, StoreError, transact, type StoreName } from './db.ts';
-import { itemsIn, packsIn, putChecked, putNewer, type ImportResult, type ItemRow } from './packs.ts';
+import { itemsIn, PACK_STORES, packsIn, putChecked, putNewer, type ImportResult, type ItemRow } from './packs.ts';
 import { pack, unpack, type BackupError, type Rows } from './backup.ts';
 import { createLibrary } from './library.ts';
 import { textOf } from './libfile.ts';
@@ -161,9 +161,26 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     return { name: `cems-backup-${day}.json`, text: await pack(rows, app, now) };
   }
 
+  const library = createLibrary({ run, inOrder });
+
+  /** 고친 것과 제외한 문장의 목록. 만난 적 없는 말의 기본형은 Snapshot에 없어 자료실에서 채운다. 화면의 목록과 내보내는 표가 함께 쓴다 */
+  async function fixes(): Promise<FixRow[]> {
+    await flush().catch(() => {});
+    const rows = fixRows((await readAll()).snapshot);
+    const found = new Map((await library.entries([...new Set(rows.filter((r) => !r.lemma).map((r) => r.id))])).map((e) => [e.id, e.lemma]));
+    return rows.map((r) => (r.lemma || !found.has(r.id) ? r : { ...r, lemma: found.get(r.id)! }));
+  }
+
   return {
     /** 자료실. 행은 Snapshot에 싣지 않는다 */
-    library: createLibrary({ run, inOrder }),
+    library,
+    fixes,
+
+    /** 고친 것을 엑셀 원본에 넣을 표(CSV). 비공개 저장소의 엑셀에는 tools/library.ts가 넣는다. 앞의 글자 하나(BOM)는 엑셀이 한글을 읽게 한다 */
+    async exportFixes(now = new Date()): Promise<{ name: string; text: string }> {
+      const tz = -now.getTimezoneOffset();
+      return { name: `cems-fixes-${ymd(studyDay({ ms: now.getTime(), tz }))}.csv`, text: `\ufeff${fixCsv(await fixes(), tz)}` };
+    },
 
     /** 열쇠. 설정, 백업, 하루의 어디에도 들어가지 않는다 */
     secrets: {
@@ -197,7 +214,7 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
         let all = await readAll();
         const revs = new Map(all.snapshot.packs.map((p) => [p.id, p.rev]));
         if (builtins.some((p) => p.rev > (revs.get(p.id) ?? 0))) {
-          await run('readwrite', ['packs'], (tx) => putNewer(tx, builtins));
+          await run('readwrite', PACK_STORES, (tx) => putNewer(tx, builtins));
           all = await readAll();
         }
         const { rev, ...loaded } = all;
@@ -239,7 +256,7 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     async importPacks(text: string): Promise<ImportResult> {
       const packs = packsIn(text);
       if (typeof packs === 'string') return { ok: false, error: packs };
-      return inOrder(() => run('readwrite', ['packs', 'items'], (tx) => putChecked(tx, packs), LONG_WORK_MS));
+      return inOrder(() => run('readwrite', PACK_STORES, (tx) => putChecked(tx, packs), LONG_WORK_MS));
     },
 
     /** 백업 파일의 이름과 내용. 저장한 뒤 saveSettings({ lastBackupAt })를 부른다. */
