@@ -25,5 +25,5 @@ export { TEXT, planText, titleOf, isWrapped, sentencesOf, findInText, applyFound
 export { FEED, feedKind, feedRows, newerApp } from './feed.ts';
 export { canTakeBack } from './readday.ts';
 export { actsOf } from './grading.ts';
-export { fixEntry, refix, fixPack, refixPack, fixItem, fixLine, unfix, fixRows, fixCsv, readJoin, readSplit } from './fixes.ts';
+export { fixEntry, refix, fixPack, refixPack, fixItem, fixLine, unfix, fixRows, fixCsv, readJoin, readSplit, tidy } from './fixes.ts';
 export { sentenceId, packItems } from './util.ts';

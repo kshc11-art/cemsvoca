@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { Card, DayState, Deck, DictEntry, Flag, LibEntry, Mark, Own, Pack, Variant } from '../../src/engine/index.ts';
-import { applyToDay, deckStatus, dispatch, lookup, nextUnseen, notebook, readOf, startDay, stepOf, tidyTexts, fixCsv, fixEntry, fixItem, fixLine, fixPack, fixRows, packItems, promote, readJoin, readSplit, refix, refixPack, sentenceId, tagsOf, unfix } from '../../src/engine/index.ts';
+import { applyToDay, deckStatus, dispatch, lookup, nextUnseen, notebook, readOf, startDay, stepOf, tidy, tidyTexts, fixCsv, fixEntry, fixItem, fixLine, fixPack, fixRows, packItems, promote, readJoin, readSplit, refix, refixPack, sentenceId, tagsOf, unfix } from '../../src/engine/index.ts';
 import { ace, at, builtin, runDay, save, world, type World } from './helpers.ts';
 import { emptyChanges } from '../../src/engine/plan.ts';
 
@@ -464,4 +464,50 @@ test("영수증의 '보류한 표현': 보류했다가 같은 날 풀린 말은 
   w.s.items.push({ id: 'zh:지어낸:uw1', rev: 1, kind: 'word', lemma: item.lemma, ko: item.ko, by: 'library', lang: 'zh-TW', aliasOf: item.id });
   const miss = { id: 'x', itemId: 'zh:지어낸:uw1', day: DAY - 1, grade: 1 } as never;
   assert.deepEqual(notebook(w.s, [miss], { recent: 'missed' }, 'recent', at(DAY)).rows.map((r) => [r.item.id, r.missedDay]), [[item.id, DAY - 1]]);
+});
+
+test('옛 앱(0.5.0)이 다녀간 기록: 고침은 적혀 있는데 저장된 값이 자료의 값으로 돌아가 있으면, 열 때 고침대로 다시 맞춘다', () => {
+  const pack = builtin()[0]!;
+  const w = world([pack]);
+  const up = promote(zh(), '', DAY - 3);
+  w.s.items.push(up.item);
+  w.s.variants.push(...up.variants);
+  const talk = pack.items.find((it) => it.kind === 'word' && !it.name)!;
+  const line = `${pack.id}/${pack.lines[0]!.id}`;
+  save(w, fixItem(w.s, up.item.id, { read: 'lèsè' }, at(DAY)));
+  save(w, fixLine(w.s, up.variants[0]!.id, { ko: '고친 번역' }, at(DAY)));
+  save(w, fixItem(w.s, talk.id, { ko: '고친 대화의 뜻' }, at(DAY)));
+  save(w, fixLine(w.s, line, { ko: '고친 줄의 번역' }, at(DAY)));
+  const good = structuredClone(w.s);
+  assert.deepEqual(tidy(w.s), emptyChanges(), '어긋난 것이 없으면 아무 일도 없다');
+  // 0.5.0이 한 일: 새 자료를 받아 항목과 예문을 자료의 값으로 다시 쓰고, 내장 대화를 원본으로 다시 넣었다. 표시와 Flag의 fix는 모르는 칸이라 그대로 남았다
+  w.s.items = w.s.items.map((it) => (it.id === up.item.id ? up.item : it));
+  w.s.variants = up.variants;
+  w.s.packs = [pack];
+  const ch = tidy(w.s);
+  save(w, ch);
+  assert.deepEqual([w.s.items.find((it) => it.id === up.item.id), w.s.variants, w.s.packs], [good.items.find((it) => it.id === up.item.id), good.variants, good.packs]);
+  assert.deepEqual([ch.cards, ch.marks, ch.flags], [[], [], []]);
+  assert.deepEqual(tidy(w.s), emptyChanges());
+  // 그 열쇠에 다른 문장이 와 있으면(옛 앱이 예문의 자리를 옮김) 그 문장에는 입히지 않는다. 새 자료를 받을 때 refix가 제자리를 찾는다
+  w.s.variants = [{ ...up.variants[0]!, text: '這是別的垃圾句子。', ko: '다른 문장' }];
+  assert.equal(tidy(w.s).variants, undefined);
+  // 하루를 시작할 때도 스스로 맞춘다
+  w.s.variants = up.variants;
+  save(w, startDay(w.s, at(DAY + 1)).changes);
+  assert.deepEqual(w.s.variants, good.variants);
+});
+
+test('덱의 말이 대화의 말로 합쳐질 때 대화의 말에 적어 둔 고침은 남는다', () => {
+  const pack = builtin()[0]!;
+  const w = world([pack]);
+  const talk = pack.items.find((it) => it.kind === 'word' && !it.name && pack.items.filter((x) => x.lemma === it.lemma).length === 1)!;
+  w.s.progress = [{ packId: pack.id, status: 'done', step: 'END', startedDay: DAY - 9, endedDay: DAY - 8, days: 2, tryouts: {}, roles: {}, wpm: [], marked: [], lookups: 0, relookups: 0, metTokens: 0, tokens: 0 }];
+  save(w, fixItem(w.s, talk.id, { ko: `${talk.ko}, 고침` }, at(DAY)));
+  const lib = promote(zh({ id: `zh:${talk.lemma}:uw1`, lemma: talk.lemma, key: talk.lemma, ko: talk.ko, read: talk.read ?? '' }), '', DAY - 1).item;
+  w.s.items.push(lib);
+  w.s.marks.push({ itemId: lib.id, at: 5, star: true });
+  save(w, startDay(w.s, at(DAY + 1)).changes);
+  const m = w.s.marks.find((x) => x.itemId === talk.id)!;
+  assert.deepEqual([w.s.items.find((it) => it.id === lib.id)!.aliasOf, m.star, m.fix?.ko?.v], [talk.id, true, `${talk.ko}, 고침`]);
 });

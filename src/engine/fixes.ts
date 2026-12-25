@@ -6,6 +6,7 @@ import { findInflected } from './forms.ts';
 import { emptyChanges } from './plan.ts';
 import { lineRef, packItems, sentenceId } from './util.ts';
 import { promote } from './decks.ts';
+import { tidyTexts } from './reading.ts';
 import { ymd, studyDay } from './day.ts';
 
 const exRef = (id: string, i: number): string => `v:${id}:${i + 1}`;
@@ -352,4 +353,46 @@ export function fixCsv(rows: FixRow[], tz: number): string {
   const cell = (x: string) => (/[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x);
   const date = (ms: number) => { const n = String(ymd(studyDay({ ms, tz }))); return `${n.slice(0, 4)}-${n.slice(4, 6)}-${n.slice(6, 8)}`; };
   return [['id', 'lang', 'lemma', 'field', 'ref', 'old', 'now', 'date', 'of'], ...rows.map((r) => [r.id, r.lang, r.lemma, r.field, r.ref ?? '', r.old, r.now, date(r.at), r.of ?? ''])].map((row) => row.map(cell).join(',')).join('\n');
+}
+
+/**
+ * 앱을 열 때 한 번 하는 손질(두 번 해도 같다). 저장 층이 앱을 열 때와 백업을 되살린 뒤에 부르고, 하루를 시작할 때 엔진도 스스로 부른다.
+ * 1. 쓰던 글의 옮김(tidyTexts): 0.5.0까지의 글이 든 항목의 사본을 옮기고 비운다.
+ * 2. 고침대로 다시 맞춤: 고침은 적혀 있는데 저장된 항목·예문·대화 묶음의 값이 다르면 고친 값으로 쓴다
+ *    (고침을 모르는 옛 앱이 새 자료를 받아 자료의 값으로 다시 쓴 경우). 그 열쇠에 다른 문장이 와 있으면 입히지 않는다
+ */
+export function tidy(s0: Snapshot): Changes {
+  const out = tidyTexts(s0);
+  const byId = <T extends { id: string }>(old: T[], add: T[] = []): T[] => [...new Map([...old, ...add].map((x) => [x.id, x])).values()];
+  const s: Snapshot = out.packs ? { ...s0, packs: byId(s0.packs, out.packs), items: byId(s0.items, out.items), variants: byId(s0.variants, out.variants) } : s0;
+  const fixes = new Map(s.marks.flatMap((m) => (m.fix ? [[m.itemId, m.fix] as const] : [])));
+  const items = s.items.flatMap((it) => {
+    const f = it.by ? fixes.get(it.id) : undefined;
+    if (!f) return [];
+    const next = { ...it, ...(f.ko ? { ko: f.ko.v } : {}), ...(f.read ? { read: f.read.v } : {}) };
+    return same(next, it) ? [] : [next];
+  });
+  const lines = new Map(s.flags.flatMap((f) => (f.fix ? [[f.sentenceRef, f] as const] : [])));
+  const variants = s.variants.flatMap((v) => {
+    const f = lines.get(v.id);
+    if (!f?.fix) return [];
+    const fix = f.fix;
+    // 이 열쇠의 문장이 그 고침의 문장인지: 자료가 말하는 글(of)이거나 고친 글이어야 한다
+    const data = f.of ?? fix.text?.old;
+    if (data !== undefined && v.text !== data && v.text !== fix.text?.v) return [];
+    let next: Variant = v;
+    if (fix.text && v.text !== fix.text.v) {
+      const item = s.items.find((it) => it.id === v.item);
+      const r = item?.lang ? placeOf({ lang: item.lang, lemma: item.lemma }, fix.text.v) : null;
+      if (r) { const { seg: _s, read: _r, ...rest } = v; next = { ...rest, text: fix.text.v, r }; }
+    }
+    if (fix.ko && next.ko !== fix.ko.v) next = { ...next, ko: fix.ko.v };
+    if (fix.read && next.read && joined(next.read) !== fix.read.v && parts(fix.read.v).length === next.read.length) next = { ...next, read: parts(fix.read.v) };
+    return next === v ? [] : [next];
+  });
+  const packs = s.packs.flatMap((p) => { const next = fixPack(p, s.marks, s.flags); return next === p ? [] : [next]; });
+  if (items.length) out.items = byId(out.items ?? [], items);
+  if (variants.length) out.variants = byId(out.variants ?? [], variants);
+  if (packs.length) out.packs = byId(out.packs ?? [], packs);
+  return out;
 }
