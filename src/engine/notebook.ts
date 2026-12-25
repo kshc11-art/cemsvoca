@@ -339,6 +339,8 @@ export function fixRows(s: Snapshot): FixRow[] {
   for (const f of s.flags) {
     const v = variants.get(f.sentenceRef);
     const kind = sentenceId(f.sentenceRef);
+    // 사용자가 더한 문장은 앱과 백업에만 있다: 표에 나가지 않는다
+    if (kind.kind === 'own') continue;
     const line = lines.get(f.sentenceRef);
     const id = v?.item ?? (kind.kind === 'other' ? f.sentenceRef : kind.item);
     const text = v?.text ?? line?.text ?? '';

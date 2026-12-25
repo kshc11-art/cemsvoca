@@ -278,6 +278,8 @@ export function fixLine(s: Snapshot, sentenceRef: string, patch: LinePatch, c: C
     const read = put(old.fix?.read, joined(variant.read), patch.read ? joined(patch.read) : undefined, c.ms);
     if (next.read && read.value !== joined(next.read)) next = { ...next, read: parts(read.value) };
     const fix = bare<LineFix>({ text: text.fix, ko: ko.fix, read: read.fix });
+    // 사용자가 더한 문장에는 원본이 없다: 문장을 바로 바꾸고 고침은 적지 않는다
+    if (sentenceId(sentenceRef).kind === 'own') return next === variant ? ch : { ...ch, variants: [next] };
     if (next === variant && same(fix, old.fix)) return ch;
     if (next !== variant) ch.variants = [next];
     done(fix, sentenceId(sentenceRef).kind === 'example' ? old.fix?.text?.old ?? variant.text : undefined);
