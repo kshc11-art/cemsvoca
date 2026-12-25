@@ -526,6 +526,25 @@ test('하루가 열려 있는 동안 받은 자료: 바뀐 것을 하루에 접�
   assert.deepEqual(changedSince(now, now), { ...NOTHING, items: [], removedItems: [], variants: [], removedVariants: [], packs: [], removedPacks: [] });
 });
 
+test('아직 만나지 않은 말의 예문을 고치면 고침만 적힌다: 자리가 옮겨 가도 따라가고, 표에 실리고, 올라올 때 고친 문장이 되며, 원본이 따라오면 지워진다', async () => {
+  const app = openApp(newDevice(), { builtins: [] });
+  await app.loadSnapshot();
+  await ways.파일!(app, file([ladder()]));
+  await app.saveChanges(fixLine(await snap(app), ref(LADDER, 2), { ko: '고친 번역' }, at(DAY), (await row(app, LADDER))!));
+  const s = await snap(app);
+  assert.deepEqual([s.items, s.variants, s.flags.map((x) => [x.sentenceRef, x.of])], [[], [], [[ref(LADDER, 2), EX[1]]]]);
+  assert.deepEqual((await app.fixes()).map((r) => [r.id, r.lemma, r.field, r.old, r.now, r.of]), [[LADDER, 'ladder', 'ex.ko', '번역 2', '고친 번역', EX[1]]]);
+  const [x1, x2, x3] = ladder().ex;
+  await ways.파일!(app, file([ladder({ ex: [x2!, x3!, x1!] })]));
+  assert.deepEqual((await row(app, LADDER))!.ex.map((x) => x.ko), ['고친 번역', '번역 3', '번역 1']);
+  assert.deepEqual((await snap(app)).flags.map((x) => x.sentenceRef), [ref(LADDER, 1)]);
+  const e = (await row(app, LADDER))!;
+  await change(app, (now) => adopt(now, e, at(DAY)));
+  assert.equal((await snap(app)).variants.find((v) => v.text === EX[1])!.ko, '고친 번역');
+  await ways.파일!(app, file([ladder({ ex: [{ ...x2!, ko: '고친 번역' }, x3!, x1!] })]));
+  assert.deepEqual([await app.fixes(), (await snap(app)).flags], [[], []]);
+});
+
 // ── 무작위 ──────────────────────────────────────
 
 test('무작위로 섞어도: 고친 값이 보이고, 제외한 문장은 나오지 않고, 배우던 말은 물을 문장을 잃지 않으며, 카드는 처음 만난 문장을 따라간다', async () => {
@@ -533,7 +552,7 @@ test('무작위로 섞어도: 고친 값이 보이고, 제외한 문장은 나�
   const pool = (w: string) => [`The ${w} is old.`, `She held the ${w}.`, `Nobody saw the ${w} again.`, `A ${w} stood by the door.`, `He sold the ${w} last year.`];
   const kos = ['뜻 가', '뜻 나', '뜻 다'];
   const trs = ['번역 가', '번역 나', '번역 다'];
-  let steps = 0;
+  let [steps, unmet] = [0, 0];
   const did: Record<string, number> = {};
   for (let seed = 1; seed <= 12; seed += 1) {
     const random = rng(seed);
@@ -565,7 +584,7 @@ test('무작위로 섞어도: 고친 값이 보이고, 제외한 문장은 나�
       const examples = s.variants.filter((v) => v.item === id);
       const x = examples.length ? pick(examples) : undefined;
       const usableBefore = new Set(s.cards.map((c) => c.itemId).filter((k) => s.variants.some((v) => v.item === k && !s.flags.some((g) => g.sentenceRef === v.id && !g.resolved))));
-      const op = pick(['판', '판', '판', '판', '지움', '뜻', '뜻', '번역', '번역', '제외', '되돌림', '버림']);
+      const op = pick(['판', '판', '판', '판', '지움', '뜻', '뜻', '번역', '번역', '번역', '제외', '되돌림', '버림', '만남']);
       did[op] = (did[op] ?? 0) + 1;
       if (op === '판') {
         data = new Map(words.filter(() => random() > 0.12).map((k) => [k, { ko: pick(kos), ex: pool(k).filter(() => random() > 0.45).sort(() => random() - 0.5).slice(0, 3).map((text) => ({ text, ko: pick(trs) })) }]));
@@ -583,11 +602,23 @@ test('무작위로 섞어도: 고친 값이 보이고, 제외한 문장은 나�
         const source = (await snap(app)).marks.find((m) => m.itemId === id)?.fix?.ko;
         if (source) mine.set(w, ko);
         else mine.delete(w);
-      } else if (op === '번역' && x) {
+      } else if (op === '번역') {
+        // 아직 만나지 않은 말의 예문은 저장된 문장이 없다: 화면이 든 행을 함께 준다
+        const e = x ? undefined : await row(app, id);
+        const at1 = Math.floor(random() * (e?.ex.length ?? 0));
+        const [key, text] = x ? [x.id, x.text] : e?.ex[at1] ? [ref(id, at1 + 1), e.ex[at1]!.text] : [];
+        if (key === undefined || text === undefined) continue;
         const ko = pick([...trs, '내 번역']);
-        await app.saveChanges(fixLine(s, x.id, { ko }, at(DAY, n)));
-        if ((await snap(app)).flags.find((g) => g.of === x.text)?.fix?.ko) lines.set(x.text, ko);
-        else lines.delete(x.text);
+        await app.saveChanges(fixLine(s, key, { ko }, at(DAY, n), e));
+        if (!x) unmet += 1;
+        if ((await snap(app)).flags.find((g) => g.of === text)?.fix?.ko) lines.set(text, ko);
+        else lines.delete(text);
+      } else if (op === '만남' && !first.has(w)) {
+        const e = await row(app, id);
+        if (!e?.ex.length) continue;
+        await change(app, (old) => adopt(old, e, at(DAY, n)));
+        const met = await snap(app);
+        first.set(w, met.variants.find((v) => v.id === met.cards.find((c) => c.itemId === id)!.srcRef)!.text);
       } else if (op === '제외' && x) {
         const old = s.flags.find((g) => g.sentenceRef === x.id);
         await app.saveChanges({ ...NOTHING, flags: [{ ...(old ?? { sentenceRef: x.id, kind: 'odd' }), at: n, resolved: false }] });
@@ -609,6 +640,7 @@ test('무작위로 섞어도: 고친 값이 보이고, 제외한 문장은 나�
         const raw: Row | undefined = isThere ? data.get(k) : undefined;
         const lib = await row(app, kid);
         assert.equal(lib?.ko, raw && (mine.get(k) ?? raw.ko), `${where}: ${k}의 행`);
+        assert.deepEqual(lib?.ex.map((y) => [y.text, y.ko]), raw?.ex.map((y) => [y.text, lines.get(y.text) ?? y.ko]), `${where}: ${k}의 행의 예문`);
         if (item && raw) assert.equal(item.ko, mine.get(k) ?? raw.ko, `${where}: ${k}의 항목`);
         if (item && !raw && mine.has(k)) assert.equal(item.ko, mine.get(k), `${where}: 자료에 없는 ${k}`);
         const stored = now.variants.filter((v) => v.item === kid);
@@ -631,5 +663,5 @@ test('무작위로 섞어도: 고친 값이 보이고, 제외한 문장은 나�
       assert.deepEqual(now.flags.filter((g) => !g.resolved && g.of !== undefined && !out.has(g.of)).map((g) => g.of), [], `${where}: 풀린 제외가 남음`);
     }
   }
-  assert.ok(steps > 500 && Object.keys(did).length === 7, JSON.stringify(did));
+  assert.ok(steps > 500 && Object.keys(did).length === 8 && unmet > 10, `${unmet} ` + JSON.stringify(did));
 });
