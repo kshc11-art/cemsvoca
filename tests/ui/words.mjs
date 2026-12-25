@@ -4,7 +4,7 @@ import test from 'node:test';
 import { entry } from '../store/lib.ts';
 import { audit, copyFaults } from './lib/audit.mjs';
 import { LIMIT, reopen, use } from './lib/day.mjs';
-import { overflowX, rowsIn, setTextSize, setTime } from './lib/harness.mjs';
+import { overflowX, rowsIn, setTextSize, setTime, soon } from './lib/harness.mjs';
 import { press, settled, step, where } from './lib/learner.mjs';
 import { begin, chinese, english } from './lib/library.mjs';
 import { closeSheet, notebook, openFix, saveFix, sheet, sheetGone, topSheet } from './lib/notebook.mjs';
@@ -59,7 +59,7 @@ test('검색에서 찾은 단어 하나: 병음으로 찾은 중국어, 사전�
   await search(page).fill('kettle');
   await press(page, 'kettle 넣기');
   await page.getByText('내일부터').waitFor();
-  assert.equal((await cardsOf(page)).filter((c) => c.endsWith('candidate')).length, 4);
+  await soon(async () => assert.equal((await cardsOf(page)).filter((c) => c.endsWith('candidate')).length, 4));
   // 다시 찾으면 언제 나오는지가 보이고 [넣기]는 없다
   await search(page).fill('雨傘');
   await page.locator('.nb-row', { hasText: '대기' }).waitFor();
@@ -93,8 +93,7 @@ test('목록: 물을 것이 없는 줄은 켜져 있고, 뜻은 둘을 켤 수 �
   await take(page);
   await heading(page, '5개 넣음').waitFor();
   await page.getByText('2개 내일부터 차례로 복습 · 3개 문장 기다림').waitFor();
-  const cards = await cardsOf(page);
-  assert.equal(cards.length, 6);
+  const cards = await soon(async () => { const list = await cardsOf(page); assert.equal(list.length, 6); return list; });
   assert.deepEqual(['en:pace:d1|read|candidate', 'en:pace:d2|read|candidate'].filter((c) => !cards.includes(c)), []);
   assert.deepEqual(await leaders(page), ['뜻을 못 정한 단어 1', '모르는 단어 AI에 묻기 2', '문장 없는 단어 대기 · AI에 묻기 3']);
   await page.getByRole('button', { name: /^뜻을 못 정한 단어/ }).tap();
@@ -160,8 +159,7 @@ test('AI에 묻기: 보낼 글이 다 보이고 복사된다. 앱이 닫혀도 �
   await page.getByRole('switch', { name: 'pace 넣기' }).tap();
   await page.getByRole('button', { name: '2개 넣기' }).tap();
   await heading(page, '2개 넣음').waitFor();
-  const items = await rowsIn(page, 'items');
-  assert.deepEqual(items.filter((it) => it.attrs?.from).map((it) => [it.lemma, it.ko, it.read]).sort(), [['qvostik', '작은 꼬리', undefined], ['量販店', '대형 마트', 'liàngfàndiàn']]);
+  await soon(async () => assert.deepEqual((await rowsIn(page, 'items')).filter((it) => it.attrs?.from).map((it) => [it.lemma, it.ko, it.read]).sort(), [['qvostik', '작은 꼬리', undefined], ['量販店', '대형 마트', 'liàngfàndiàn']]));
   assert.deepEqual(await leaders(page), ['문장 없는 단어 대기 · AI에 묻기 1']);
   // 그 후에 앱을 열면 홈이다
   page = await reopen(phone, page);
@@ -185,8 +183,8 @@ test('받은 답에는 답 없는 단어와 못 넣는 줄이 까닭과 함께 �
   assert.match(await part(page, '답 없음 1').innerText(), /qvostik/);
   assert.match(await part(page, '못 넣는 줄 1').innerText(), /lantern[\s\S]*묻지 않은 단어/);
   await take(page);
-  const own = (await rowsIn(page, 'variants')).filter((v) => v.origin === 'ai' && v.item.startsWith('en:pace'));
-  assert.deepEqual(own.map((v) => [v.item, v.text]).sort(), [['en:pace:d1', 'She kept pace with the dog.'], ['en:pace:d4', 'His next pace surprised the town.']]);
+  const own = async () => (await rowsIn(page, 'variants')).filter((v) => v.origin === 'ai' && v.item.startsWith('en:pace'));
+  await soon(async () => assert.deepEqual((await own()).map((v) => [v.item, v.text]).sort(), [['en:pace:d1', 'She kept pace with the dog.'], ['en:pace:d4', 'His next pace surprised the town.']]));
 });
 
 test('대륙의 읽기로 보이는 답에는 확인하라는 표시가 붙고, 켠 것과 끈 것은 그대로다', LIMIT, async () => {
@@ -211,7 +209,7 @@ test('대륙의 읽기로 보이는 답에는 확인하라는 표시가 붙고, 
   await audit(page, '대만 읽기 확인');
   await page.getByRole('button', { name: '1개 넣기' }).tap();
   await heading(page, '1개 넣음').waitFor();
-  assert.equal((await rowsIn(page, 'items')).find((it) => it.lemma === '危樓').read, 'wēilóu', '읽기는 적힌 대로 들어간다');
+  await soon(async () => assert.equal((await rowsIn(page, 'items')).find((it) => it.lemma === '危樓')?.read, 'wēilóu', '읽기는 적힌 대로 들어간다'));
 });
 
 test('읽는 도중에 표시만 한 단어의 답을 넣어도 글은 보던 자리에 있고, 그 단어에는 뜻이 걸린다', LIMIT, async () => {
@@ -288,7 +286,7 @@ test('뜻 적기: 단어가 없는 문장은 받지 않고 알려 주며, 있으
     await sheetGone(page);
     await page.locator('.nb-row', { hasText: ko }).waitFor();
   }
-  assert.deepEqual((await rowsIn(page, 'variants')).filter((v) => v.origin === 'user').map((v) => v.text).sort(), ['The kite has a long blue qvostik.', '那家量販店十點半關門。']);
+  await soon(async () => assert.deepEqual((await rowsIn(page, 'variants')).filter((v) => v.origin === 'user').map((v) => v.text).sort(), ['The kite has a long blue qvostik.', '那家量販店十點半關門。']));
 });
 
 test('문장 더하기: 기다리던 단어가 그 문장으로 복습에 들어오고, 더한 문장은 고치고 지울 수 있다. 자료의 예문에는 지우기가 없다', LIMIT, async () => {
@@ -376,8 +374,7 @@ test('말하기로 넘어간 단어: 처음에는 처음이라고, 언제나 어
   await audit(page, '처음 말하기의 답');
   await page.getByRole('button', { name: /^알았음/ }).tap();
   const produce = async () => (await rowsIn(page, 'cards')).find((c) => c.itemId === 'zh:雨傘:uw1' && c.dir === 'produce');
-  await page.waitForTimeout(100);
-  assert.deepEqual([(await produce()).status, (await produce()).reps], ['active', 1]);
+  await soon(async () => { const card = await produce(); assert.deepEqual([card.status, card.reps], ['active', 1]); });
   // 다음에는 '처음'이 없다. 다른 말로 하면 그다음에 첫 글자를 준다
   const later = await kit.phone();
   page = await later.open();

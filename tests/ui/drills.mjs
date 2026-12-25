@@ -4,7 +4,7 @@ import test from 'node:test';
 import { dump } from '../store/device.ts';
 import { audit, copyFaults } from './lib/audit.mjs';
 import { LIMIT, reopen, use } from './lib/day.mjs';
-import { overflowX, rowsIn, setTextSize, setTime } from './lib/harness.mjs';
+import { overflowX, rowsIn, setTextSize, setTime, soon } from './lib/harness.mjs';
 import { finishDay, firstRun, press, settled } from './lib/learner.mjs';
 import { begin, chinese, english } from './lib/library.mjs';
 import { notebook, sheet, sheetGone } from './lib/notebook.mjs';
@@ -13,8 +13,10 @@ import { history, restore } from './lib/seed.mjs';
 
 const kit = use();
 const practice = async (page) => (await rowsIn(page, 'running')).find((r) => r.name === 'practice')?.state ?? null;
-const drillAt = async (page) => { await page.waitForTimeout(40); const p = await practice(page); return p.drills[p.at]; };
 const count = (page) => page.locator('.topbar .count').textContent();
+/** 화면에 보이는 연습과 문제. 저장이 화면을 따라온 뒤에 읽는다 */
+const round = (page) => soon(async () => { const p = await practice(page); assert.equal(p.at + 1, Number((await count(page)).split(' ')[0])); return p; });
+const drillAt = async (page) => { const p = await round(page); return p.drills[p.at]; };
 const at = (page, n, of) => page.locator('.topbar .count', { hasText: new RegExp(`^${n} / ${of}$`) }).waitFor();
 const TONES = ['1성', '2성', '3성', '4성', '경성'];
 const tap = async (page, tones) => { for (const t of tones) await page.locator('.tone-keys').getByRole('button', { name: TONES[t - 1], exact: true }).tap(); };
@@ -59,8 +61,9 @@ for (const [name, options, size] of [['', {}, null], ['어두운 화면과 가�
   await press(page, '닫기');
   await settled(page);
   await notebook(page);
-  await page.waitForTimeout(100);
-  const before = await page.evaluate(dump);
+  // 앞의 저장이 모두 끝난 모습
+  let before = await page.evaluate(dump);
+  await soon(async () => { await page.waitForTimeout(150); const last = before; before = await page.evaluate(dump); assert.deepEqual(before, last); });
   await shoot('표현장의 줄');
   await page.getByRole('button', { name: /^마친 대화와 글/ }).tap();
   await settled(page);
@@ -108,7 +111,7 @@ test('성조: 보고 누른다. 맞히면 소리를 내고 저절로 다음 문�
   const phone = await kit.phone();
   let page = await learned(phone);
   await start(page, '성조');
-  const { drills } = await practice(page);
+  const { drills } = await round(page);
   const total = drills.length;
   const i = drills.findIndex((d, k) => d.mode === 'see' && drills[k + 1]?.mode === 'see');
   assert.ok(i >= 0, drills.map((d) => d.mode).join());
@@ -128,14 +131,14 @@ test('성조: 보고 누른다. 맞히면 소리를 내고 저절로 다음 문�
   await settled(page);
   await tap(page, wrongOf(drill.tones));
   await page.locator('.tone-said b', { hasText: drill.read }).waitFor();
+  assert.equal((await page.locator('.tone-slot b').allTextContents()).join(''), drill.read.replace(/[\s']/g, '').toLowerCase(), '본 문제는 적힌 성조');
   assert.equal((await said(page)).at(-1), drill.word);
   await page.waitForTimeout(1500);
   assert.equal(await count(page), `${i + 2} / ${total}`, '틀린 화면은 저절로 넘어가지 않는다');
   await settled(page);
   await press(page, '잘못 누름');
-  await page.waitForTimeout(100);
-  assert.equal((await practice(page)).results.length, i + 1, '거둔 답은 세지 않는다');
-  assert.deepEqual(await own(), before, '말하기에 적은 것도 거둔다');
+  await soon(async () => assert.equal((await practice(page)).results.length, i + 1, '거둔 답은 세지 않는다'));
+  await soon(async () => assert.deepEqual(await own(), before, '말하기에 적은 것도 거둔다'));
   await settled(page);
   await tap(page, drill.tones);
   await at(page, i + 3, total);
@@ -168,7 +171,7 @@ test('듣는 성조: 글자와 병음을 보이지 않고, 다음 문제의 소�
   }
   await page.getByRole('searchbox').fill('');
   await start(page, '성조');
-  const { drills } = await practice(page);
+  const { drills } = await round(page);
   assert.deepEqual(drills.map((d) => d.mode), ['hear', 'hear', 'hear']);
   await page.waitForFunction((w) => window.__said.at(-1) === w, drills[0].word);
   const text = await page.locator('.frame').innerText();
@@ -187,13 +190,47 @@ test('듣는 성조: 글자와 병음을 보이지 않고, 다음 문제의 소�
   const cards = await rowsIn(page, 'cards');
   await tap(page, wrongOf(drills[1].tones));
   await page.locator('.tone-said b', { hasText: drills[1].read }).waitFor();
+  await soon(async () => assert.equal((await practice(page)).results.length, 2));
   assert.deepEqual(await rowsIn(page, 'cards'), cards);
   await settled(page);
   await press(page, '다음');
   await page.waitForFunction((w) => window.__said.at(-1) === w, drills[2].word);
 });
 
-test('문장 순서: 조각을 놓고 맞춰 본다. 순서가 달라도 틀렸다고 하지 않고 두 문장을 나란히 보인다', LIMIT, async () => {
+test('바뀌는 성조: 들은 문제의 맞은 칸에는 누른 성조가, 틀린 칸에는 소리 나는 성조가 있다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await begin(page, chinese(four));
+  await notebook(page);
+  await page.getByRole('searchbox').fill('一模一樣');
+  await press(page, '一模一樣 넣기');
+  await page.getByRole('searchbox').fill('');
+  await start(page, '성조');
+  // 적힌 것은 yī mú yī yàng, 소리는 yì mú yí yàng. 첫 一을 3성으로, 셋째 一을 들은 대로 2성으로
+  await tap(page, [3, 2, 2, 4]);
+  await page.locator('.tone-said b').waitFor();
+  const slots = await page.locator('.tone-slot').evaluateAll((list) => list.map((el) => [el.dataset.state, el.innerText.replace(/\s+/g, ' ').trim()]));
+  assert.deepEqual(slots, [['wrong', 'yǐ yì 4성'], ['right', 'mú 2성'], ['right', 'yí 2성'], ['right', 'yàng 4성']]);
+  assert.match(await page.locator('.tone-said').innerText(), /yīmúyīyàng[\s\S]*말할 때 yì mú yí yàng/);
+  assert.match(await page.locator('.tone-slot').first().getAttribute('aria-label'), /3성, 맞는 성조 4성/);
+});
+
+test('중국어 음성이 없는 기기에서는 듣는 문제도 글자를 보인다', LIMIT, async () => {
+  const phone = await kit.phone({ voice: 'none' });
+  const page = await phone.open();
+  await begin(page, chinese());
+  await notebook(page);
+  await page.getByRole('searchbox').fill('雨傘');
+  await press(page, '雨傘 넣기');
+  await page.getByRole('searchbox').fill('');
+  await start(page, '성조');
+  await page.locator('.tone-word', { hasText: '雨傘' }).waitFor();
+  assert.deepEqual(await page.locator('.tone-slot').allInnerTexts(), ['yu', 'san']);
+  await tap(page, [3, 3]);
+  await page.getByRole('heading', { name: '연습 완료' }).waitFor();
+});
+
+test('문장 순서: 조각을 놓고 맞춰 본다. 순서가 다르면 두 문장을 나란히 보이고, 맞을 수 없는 순서와 모르는 순서를 가려 말한다', LIMIT, async () => {
   const phone = await kit.phone();
   const page = await learned(phone);
   await start(page, '문장 순서');
@@ -204,7 +241,10 @@ test('문장 순서: 조각을 놓고 맞춰 본다. 순서가 달라도 틀렸�
   const other = [...drill.right.slice(1), drill.right[0]];
   for (const x of other) await piece(x).tap();
   await check.tap();
-  await page.getByText('순서가 다름 · 둘 다 맞을 수 있음').waitFor();
+  // 첫 조각을 끝으로 보내면 마침표가 가운데에 온다: 맞을 수 없는 순서
+  const says = () => page.locator('.order-both .note').textContent();
+  await page.locator('.order-both').waitFor();
+  assert.equal(await says(), '원래 문장과 다름');
   const texts = (await page.locator('.order-both p[lang]').allTextContents()).map((t) => t.replace(/\s/g, ''));
   assert.deepEqual(texts, [other.join(''), drill.right.join('')].map((t) => t.replace(/\s/g, '')));
   assert.doesNotMatch(await page.locator('.frame').innerText(), /틀림/);
@@ -212,7 +252,16 @@ test('문장 순서: 조각을 놓고 맞춰 본다. 순서가 달라도 틀렸�
   await press(page, '다시 놓기');
   await settled(page);
   assert.equal(await page.locator('.order-tray .order-piece').count(), drill.pieces.length, '놓던 것에서 고친다');
-  for (let i = 0; i < drill.pieces.length; i++) await page.locator('.order-tray .order-piece').first().tap();
+  const clear = async () => { for (let i = 0; i < drill.pieces.length; i++) await page.locator('.order-tray .order-piece').first().tap(); };
+  await clear();
+  for (const x of [drill.right[1], drill.right[0], ...drill.right.slice(2)]) await piece(x).tap();
+  await check.tap();
+  await page.locator('.order-both').waitFor();
+  assert.equal(await says(), '원래 문장과 다름 · 다른 순서도 되는 때가 있음');
+  await settled(page);
+  await press(page, '다시 놓기');
+  await settled(page);
+  await clear();
   for (const x of drill.right) await piece(x).tap();
   await check.tap();
   await page.getByText('원래 문장과 같음').waitFor();
@@ -285,14 +334,13 @@ test('대화를 한 날의 끝: 성조가 몇 개인지 알리고, 건너뛰기�
     await press(page, '오늘 시작');
     await finishDay(page, { tones: 'stop' });
     await page.getByText(/^오늘 대화의 성조 \d개$/).waitFor();
-    const { tones, record } = (await rowsIn(page, 'running')).find((r) => r.name === 'day').state;
+    const { tones, record } = await soon(async () => { const { state } = (await rowsIn(page, 'running')).find((r) => r.name === 'day'); assert.ok(state.tones); return state; });
     assert.ok(record.done, '누르지 않아도 하루는 마친 것이다');
     assert.ok(tones.drills.length <= 3);
     if (isSkipped) await press(page, '건너뛰기');
     else for (const [i, d] of tones.drills.entries()) { await at(page, i + 1, tones.drills.length); await settled(page); await tap(page, d.tones); }
     await page.locator('h1', { hasText: '오늘 완료' }).waitFor();
-    const drills = (await rowsIn(page, 'log')).filter((e) => e.src === 'drill');
-    assert.equal(drills.length, isSkipped ? 0 : tones.drills.length);
+    await soon(async () => assert.equal((await rowsIn(page, 'log')).filter((e) => e.src === 'drill').length, isSkipped ? 0 : tones.drills.length));
   }
 });
 
@@ -307,7 +355,7 @@ test('답이 나와도 음절의 칸은 제자리다', LIMIT, async () => {
     await start(page, '성조');
     const top = async () => Math.round((await page.locator('.tone-slots').boundingBox()).y);
     const before = await top();
-    const { drills } = await practice(page);
+    const { drills } = await round(page);
     await tap(page, wrongOf(drills[0].tones));
     await page.locator('.tone-said b').waitFor();
     assert.equal(await top(), before, `틀림 ${size.width}`);
@@ -346,7 +394,7 @@ for (const [name, options, prepare] of [
     await sheet(page).getByRole('button', { name: '시작' }).tap();
     await sheetGone(page);
     await settled(page);
-    const { drills } = await practice(page);
+    const { drills } = await round(page);
     const four4 = drills.findIndex((d) => d.syllables.length === 4);
     assert.equal(drills.length, 2);
     if (four4 === 1) { await tap(page, drills[0].tones); await at(page, 2, 2); await settled(page); }
@@ -359,7 +407,7 @@ for (const [name, options, prepare] of [
     await press(page, '잘못 누름');
     await settled(page);
     await tap(page, drills[four4].tones);
-    await page.locator('.tone-said').getByText(drills[four4].read).waitFor();
+    await page.locator('.tone-said b', { hasText: drills[four4].read }).waitFor();
     await check('맞힌 성조');
     if (four4 === 0) { await at(page, 2, 2); await settled(page); await tap(page, drills[1].tones); }
     await page.getByRole('heading', { name: '연습 완료' }).waitFor();

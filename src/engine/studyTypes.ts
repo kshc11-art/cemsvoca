@@ -136,7 +136,8 @@ export type Drill =
 export type DrillAnswer = { kind: 'tone'; tones: number[] } | { kind: 'order'; order: number[] } | { kind: 'cloze'; text: string };
 /** wrongAt: 처음 어긋난 자리(음절, 조각). right: 보여 줄 정답 */
 /** spoken: 성조에서, 적힌 것과 소리 나는 것이 다를 때의 소리 나는 읽기(nǐhǎo → ní hǎo) */
-export type DrillResult = { ok: boolean; wrongAt?: number; right: string; spoken?: string };
+/** broken: 배열에서, 문장부호로 보아 맞을 수 없는 순서. 없으면 다른 순서가 맞는지 기계가 모른다 */
+export type DrillResult = { ok: boolean; wrongAt?: number; right: string; spoken?: string; broken?: true };
 
 /**
  * 연습 하나의 기록(LogEntry에 실린다: `src: 'drill'`, `drill`). grade는 적지 않는다: 판정을 읽는 곳(기억 곡선, 최근 틀림의 옛 코드)이 건너뛴다.

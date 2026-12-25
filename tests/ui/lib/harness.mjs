@@ -185,6 +185,13 @@ export async function setTime(phone, local) {
 }
 
 /** 저장소의 줄. 화면과 따로 읽는다 */
+/** 저장은 화면보다 늦을 수 있다(느린 저장소). 저장된 것을 보는 확인은 맞을 때까지 다시 본다 */
+export async function soon(check, ms = 5000) {
+  for (const end = Date.now() + ms; ;) {
+    try { return await check(); } catch (error) { if (Date.now() > end) throw error; }
+    await new Promise((done) => { setTimeout(done, 40); });
+  }
+}
 export const rowsIn = (page, store) => page.evaluate((name) => new Promise((resolve, reject) => {
   const open = indexedDB.open('cems');
   open.onerror = () => reject(open.error);

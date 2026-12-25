@@ -60,7 +60,7 @@ function RoundOf({ drills, at, canBack, answer, back, leave, head, skip, over }:
     answer(a);
     setKept(null);
     setShown({ drill, answer: a, result });
-    announce(result.ok ? '맞음' : a.kind === 'order' ? '순서가 다름' : `틀림 · ${result.right}`);
+    announce(result.ok ? '맞음' : a.kind === 'order' ? '원래 문장과 다름' : `틀림 · ${result.right}`);
     return result;
   };
   const next = () => setShown(null);
@@ -132,10 +132,16 @@ function ToneDrill({ drill, after, done, auto, top, acts, head, step, give }: Sh
   const [tones, setTones] = useState<number[]>([]);
   const said = done?.answer.kind === 'tone' ? done.answer.tones : tones;
   const isHear = drill.mode === 'hear';
+  /** 틀린 칸에 보일 맞는 음절: 듣고 누른 것은 소리 나는 대로, 보고 누른 것은 적힌 대로 */
+  const spoken = isHear ? done?.result.spoken?.split(' ') : undefined;
+  const rightAt = (i: number): string => spoken?.[i] ?? toned(drill.syllables[i]!, drill.tones[i]!);
+  const rightTone = (i: number): number => (spoken?.[i] !== undefined ? syllables(spoken[i])?.[0]?.tone : undefined) ?? drill.tones[i]!;
   const isRight = done?.result.ok === true;
   const chained = after?.kind === 'tone' && after.mode === 'hear';
   const now = useSound(DRILL_SOUND);
   const trouble = soundTrouble(now, '중국어');
+  // 소리를 낼 수 없는 기기에서는 듣는 문제도 글자를 보인다(복습의 앞면과 같다)
+  const isMute = now.end === 'no-voice' || now.end === 'unsupported';
   useAuto(isRight, chained ? 'chained' : 'sound', auto);
   const press = (tone: number) => {
     const next = [...tones, tone];
@@ -146,7 +152,7 @@ function ToneDrill({ drill, after, done, auto, top, acts, head, step, give }: Sh
     else sound.play(DRILL_SOUND, drill.word, 'zh-TW');
   };
   const hear = () => sound.play(DRILL_SOUND, drill.word, 'zh-TW');
-  const isOpen = !isHear || done !== null;
+  const isOpen = !isHear || isMute || done !== null;
   return (
     <Frame
       step={step} isOpen={done !== null} className="frame-drill frame-tone" top={top}
@@ -182,11 +188,11 @@ function ToneDrill({ drill, after, done, auto, top, acts, head, step, give }: Sh
           return (
             <button
               key={i} type="button" className="tone-slot" data-state={isOk ? 'right' : isBad ? 'wrong' : i === tones.length ? 'now' : undefined} disabled={done !== null || tone === undefined}
-              aria-label={`${i + 1}번째 음절${isOpen ? ` ${syl}` : ''}${tone ? ` ${NAMES[tone - 1]}` : ''}${isBad ? `, 맞는 성조 ${NAMES[drill.tones[i]! - 1]}` : ''}`} onClick={() => setTones(tones.slice(0, i))}
+              aria-label={`${i + 1}번째 음절${isOpen ? ` ${syl}` : ''}${tone ? ` ${NAMES[tone - 1]}` : ''}${isBad ? `, 맞는 성조 ${NAMES[rightTone(i) - 1]}` : ''}`} onClick={() => setTones(tones.slice(0, i))}
             >
               {isBad && tone && <del data-learn>{toned(syl, tone)}</del>}
-              {isBad ? <b data-learn>{toned(syl, drill.tones[i]!)}</b> : isOpen ? <span data-learn>{tone ? toned(syl, tone) : syl}</span> : tone ? <Glyph tone={tone} /> : null}
-              {(tone || isBad) && <small>{NAMES[(isBad ? drill.tones[i]! : tone!) - 1]}</small>}
+              {isBad ? <b data-learn>{rightAt(i)}</b> : isOpen ? <span data-learn>{tone ? toned(syl, tone) : syl}</span> : tone ? <Glyph tone={tone} /> : null}
+              {(tone || isBad) && <small>{NAMES[(isBad ? rightTone(i) : tone!) - 1]}</small>}
             </button>
           );
         })}
@@ -232,7 +238,7 @@ function OrderDrill({ drill, kept, done, auto, top, acts, step, give }: Shared &
             <h2>원래 문장<IconButton label="문장 듣기" icon={<Icon name="sound" />} variant="ghost" size="sm" onClick={() => sound.toggle(DRILL_SOUND, whole, drill.lang)} /></h2>
             <p lang={tag} data-learn>{line(drill.right)}</p>
           </section>
-          <p className="note">순서가 다름 · 둘 다 맞을 수 있음</p>
+          <p className="note">원래 문장과 다름{!done.result.broken && ' · 다른 순서도 되는 때가 있음'}</p>
         </div>
       ) : (
         <div className="order" data-lang={isZh ? 'zh' : 'en'}>
@@ -276,7 +282,7 @@ function ClozeDrill({ drill, kept, done, auto, top, acts, give }: Shared & { dri
       <p className="cloze-ko"><span data-learn>{drill.ko}</span>{!done && words > 1 && ` · 단어 ${words}개`}</p>
       {isWrong && mine && <p className="cloze-mine">내 답 <del lang="en" data-learn>{mine}</del></p>}
       <form className="cloze-form" onSubmit={onSubmit} hidden={isWrong}>
-        <input ref={box} lang="en" aria-label="답" value={text} onChange={(e) => setText(e.target.value)} readOnly={isRight} enterKeyHint="done" autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} data-learn />
+        <input ref={box} lang="en" aria-label="답" value={text} onChange={(e) => { if (!done) setText(e.target.value); }} enterKeyHint="done" autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} data-learn />
         <Button label="확인" type="submit" variant="primary" size="lg" isDisabled={!text.trim() || done !== null} />
         <Button label="모름" variant="ghost" size="md" isDisabled={done !== null} onClick={() => answer('')} />
       </form>

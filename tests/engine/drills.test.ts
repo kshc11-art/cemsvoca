@@ -90,6 +90,11 @@ test('문장 배열(중국어): 번역을 보고 조각을 차례로 놓는다. 
   const bad = [good[1]!, good[0]!, ...good.slice(2)];
   assert.deepEqual(markDrill(first, { kind: 'order', order: bad }), { ok: false, wrongAt: 0, right: first.right.join('') });
   // 같은 조각이 둘이면 어느 것을 먼저 놓아도 맞다
+  // 있을 수 없는 순서: 끝의 부호가 가운데에 있거나 쉼표로 끝난다. 그 밖의 다른 순서는 맞는지 기계가 모른다
+  const odd = (right: string[], order: number[], lang: 'zh-TW' | 'en' = 'zh-TW') => markDrill({ kind: 'order', ref: 'r', itemId: 'x', lang, pieces: right, right, ko: '' }, { kind: 'order', order });
+  assert.deepEqual([odd(['你好，', '請問', '要', '喝', '什麼？'], [1, 2, 3, 4, 0]).broken, odd(['下雨天', '我', '也', '去', '散步。'], [1, 0, 2, 3, 4]).broken, odd(['下雨天', '我', '也', '去', '散步。'], [0, 1, 4, 2, 3]).broken], [true, undefined, true]);
+  assert.equal(odd(['你好。', '我', '姓', '林。'], [0, 2, 1, 3]).broken, undefined, '원래 문장의 가운데에 있던 마침표는 까닭이 아니다');
+  assert.deepEqual([odd(['She left early,', 'because it rained,', 'and went home.'], [1, 0, 2], 'en').broken, odd(['She left early,', 'because it rained,', 'and went home.'], [0, 2, 1], 'en').broken], [undefined, true]);
   const twin: Drill = { kind: 'order', ref: 'r', itemId: 'x', lang: 'zh-TW', pieces: ['好', '很', '好', '我'], right: ['我', '很', '好', '好'], ko: '' };
   assert.deepEqual([markDrill(twin, { kind: 'order', order: [3, 1, 0, 2] }).ok, markDrill(twin, { kind: 'order', order: [3, 1, 2, 0] }).ok], [true, true]);
   p = answerDrill(p, { kind: 'order', order: bad }, at(DAY, 5));

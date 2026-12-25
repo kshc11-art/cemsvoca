@@ -43,6 +43,14 @@ function spokenTones(chars: string[], tones: number[]): number[] {
   });
 }
 
+/** 맞을 수 없는 순서: 문장을 끝내는 부호가 원래보다 많이 가운데에 있거나, 쉼표 같은 부호로 끝난다. 그 밖의 다른 순서가 맞는지는 모른다 */
+const ENDS = /[。！？.!?][”’"')」』]*$/;
+const GOES_ON = /[，、；：,;:]$/;
+function isBroken(got: (string | undefined)[], right: string[]): boolean {
+  const inside = (list: (string | undefined)[]) => list.slice(0, -1).filter((x) => ENDS.test(x ?? '')).length;
+  return inside(got) > inside(right) || (GOES_ON.test(got.at(-1) ?? '') && !GOES_ON.test(right.at(-1)!));
+}
+
 export function markDrill(drill: Drill, a: DrillAnswer): DrillResult {
   if (drill.kind === 'tone') {
     const got = a.kind === 'tone' ? a.tones : [];
@@ -63,7 +71,7 @@ export function markDrill(drill: Drill, a: DrillAnswer): DrillResult {
     // 같은 조각끼리는 바꿔 놓아도 된다: 조각의 글로 견준다
     const wrong = drill.right.findIndex((x, i) => got[i] !== x);
     const ok = wrong < 0 && got.length === drill.right.length;
-    return { ok, ...(ok ? {} : { wrongAt: wrong < 0 ? drill.right.length : wrong }), right: drill.right.join(isZh(drill.lang) ? '' : ' ') };
+    return { ok, ...(ok ? {} : { wrongAt: wrong < 0 ? drill.right.length : wrong }), right: drill.right.join(isZh(drill.lang) ? '' : ' '), ...(!ok && isBroken(got, drill.right) ? { broken: true as const } : {}) };
   }
   const said = a.kind === 'cloze' ? norm(a.text) : '';
   return { ok: drill.right.some((x) => norm(x) === said), right: drill.right[0]! };
