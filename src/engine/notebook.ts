@@ -329,7 +329,7 @@ export function fixRows(s: Snapshot): FixRow[] {
   for (const it of s.items) if (it.lang && it.by) items.set(it.id, { ...it, lang: it.lang });
   const rows: FixRow[] = [];
   const flagsOf = (x: Fixed) => ({ ...(x.changed ? { changed: true as const } : {}), ...(x.gone ? { gone: true as const } : {}) });
-  const langOf = (id: string): FixRow['lang'] => items.get(id)?.lang ?? (id.startsWith('zh:') ? 'zh-TW' : 'en');
+  const langOf = (id: string): FixRow['lang'] => items.get(id)?.lang ?? (id.startsWith('zh') ? 'zh-TW' : 'en');
   for (const m of s.marks) {
     const head = { id: m.itemId, lang: langOf(m.itemId), lemma: items.get(m.itemId)?.lemma ?? '' };
     for (const field of ['ko', 'read'] as const) {
