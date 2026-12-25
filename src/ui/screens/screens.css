@@ -560,7 +560,8 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .check-word > .speak { margin-inline-end: -8px; }
 .check-ko { font-size: var(--font-size-xl); font-weight: 700; line-height: 1.45; }
 .nb-lib { margin-block-start: 20px; }
-.item-others { display: grid; gap: 6px; margin-block-start: 8px; font-size: var(--font-size-base); }
+.item-others { display: grid; margin-block-start: 4px; font-size: var(--font-size-base); }
+.item-others li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; min-block-size: 52px; }
 
 /* ── 큰 글자 ─────────────────────────────────────── */
 

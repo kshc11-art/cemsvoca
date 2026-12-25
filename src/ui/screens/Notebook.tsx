@@ -8,15 +8,16 @@ import { useAnnounce } from '@astryxdesign/core/hooks';
 import type { DictEntry, Filter, LibEntry, Row, WordHit, WordLine } from '../../engine/index.ts';
 import { askLater, findWords, libKey, notebook, parseWords, peekItem, restoreLost, resumeItem, takeWord, unknownWords } from '../../engine/index.ts';
 import { isUnderway, todayIn, useApp, useAppState } from '../app.ts';
-import { itemLang, langTag, STATUS, titleTag, whenOf } from '../format.ts';
+import { itemLang, langTag, titleTag, whenOf } from '../format.ts';
 import { chipsOf, isPlain, sameFilter, tidy, type Sort } from '../filters.ts';
 import { Icon } from '../icons.tsx';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
+import { Put } from '../parts/Put.tsx';
 import { FilterSheet } from '../sheets/FilterSheet.tsx';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
 import { PracticeSheet } from '../sheets/PracticeSheet.tsx';
 import { WordSheet } from '../sheets/WordSheet.tsx';
-import { keepWordDraft, takeEntry, wordDraft } from '../words.ts';
+import { addedWhen, keepWordDraft, takeEntry, wordDraft } from '../words.ts';
 import { Waiting } from './AddWords.tsx';
 
 const HELD: Filter = { status: ['held'] };
@@ -53,10 +54,7 @@ export function Notebook() {
     return here.size ? all.filter((r) => !here.has(r.item.id)) : all;
   }, [all, found.list, senses]);
   /** 방금 넣은 줄의 끝 */
-  const addedAs = (id: string): string | null => {
-    if (!snapshot.items.some((it) => it.id === id)) return null;
-    return snapshot.cards.some((c) => c.itemId === id && c.srcRef !== undefined) ? '내일부터' : STATUS.empty;
-  };
+  const addedAs = (id: string) => addedWhen(snapshot, id);
   const put = (hit: WordHit, choice: number) => { app.outside((s, c) => takeWord(s, hit, choice, c)); announce(`${hit.line.word} 넣음`); };
   const putEntry = (entry: LibEntry) => { app.outside((s, c) => takeEntry(s, entry, c)); announce(`${entry.lemma} 넣음`); };
   // 빈 표현장에 첫 단어를 넣어도 검색하는 동안에는 필터의 줄이 끼어들지 않는다
@@ -291,11 +289,6 @@ function useWord(line: WordLine | null): WordHit | null {
     return () => { here = false; };
   }, [app, line]);
   return found && found.line === line ? found.hit : null;
-}
-
-/** [넣기]. 넣은 후에는 그 자리에 언제부터인지 */
-function Put({ name, added, onPress }: { name: string; added: string | null; onPress: () => void }) {
-  return added ? <span className="nb-when nb-added" role="status">{added}</span> : <Button label={`${name} 넣기`} variant="secondary" size="sm" onClick={onPress}>넣기</Button>;
 }
 
 function LibRow({ entry, added, onAdd, onOpen }: { entry: LibEntry; added: string | null; onAdd: () => void; onOpen: (entry: LibEntry) => void }) {

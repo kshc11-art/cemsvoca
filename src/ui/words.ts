@@ -2,6 +2,7 @@
 import type { Card, Changes, Clock, LibEntry, Snapshot, WordChoice, WordHit, WordLine } from '../engine/index.ts';
 import { findWords, takeWord } from '../engine/index.ts';
 import { NO_CHANGES } from './changes.ts';
+import { STATUS } from './format.ts';
 
 const meanings = (ko: string) => ko.split(/[,;/]/).map((x) => x.replace(/\s+/g, '')).filter(Boolean);
 const isSame = (a: string, b: string) => { const have = new Set(meanings(a)); return meanings(b).some((x) => have.has(x)); };
@@ -77,6 +78,13 @@ export function takeEntry(s: Snapshot, entry: LibEntry, c: Clock): Changes {
   const [hit] = findWords([{ lang: entry.lang, word: entry.lemma }], s, [entry], []);
   const i = hit?.choices.findIndex((x) => x.from === 'library' && x.entry.id === entry.id) ?? -1;
   return hit && i >= 0 ? takeWord(s, hit, i, c) : NO_CHANGES;
+}
+
+/** 저장된 단어가 언제부터 나오는지: 넣지 않았으면 null */
+export function addedWhen(s: Snapshot, itemId: string): string | null {
+  const card = s.cards.find((c) => c.itemId === itemId);
+  if (!card) return null;
+  return card.status !== 'candidate' ? '복습 중' : card.srcRef === undefined ? STATUS.empty : '내일부터';
 }
 
 /** 방금 넣은 카드 가운데 다음 날부터 물을 것(ready)과 문장이 없어 기다리는 것(bare) */

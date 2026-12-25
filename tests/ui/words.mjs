@@ -306,6 +306,12 @@ test('문장 더하기: 기다리던 단어가 그 문장으로 복습에 들어
     await closeSheet(page);
     assert.equal(await row(word).locator('.nb-when').textContent(), '쓸 문장 없음');
   }
+  // 다른 뜻은 그 자리에서 넣는다. 자료의 예문이 있으면 다음 날부터다
+  await row('散步').locator('button').first().tap();
+  await sheet(page).getByRole('button', { name: '散步 산책하다 넣기' }).tap();
+  await sheet(page).locator('.item-others').getByText('내일부터').waitFor();
+  await closeSheet(page);
+  assert.equal(await row('散步').count(), 2);
   await row('kettle').locator('button').first().tap();
   await sheet(page).getByText('Please fill the kettle').waitFor();
   assert.equal(await sheet(page).getByRole('button', { name: '지우기' }).count(), 0);

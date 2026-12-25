@@ -13,10 +13,11 @@ import { Icon } from '../icons.tsx';
 import { AiMark, AttrButtons, Cautions } from '../parts/Attrs.tsx';
 import { Curve, Intervals } from '../parts/Curve.tsx';
 import { Fact, Facts } from '../parts/Facts.tsx';
+import { Put } from '../parts/Put.tsx';
 import { Slow } from '../parts/Turns.tsx';
 import { Words } from '../parts/Words.tsx';
 import { sound, soundTrouble, useSound } from '../sound.ts';
-import { takeEntry } from '../words.ts';
+import { addedWhen, takeEntry } from '../words.ts';
 import { FixButton } from './FixSheet.tsx';
 import { Sheet } from './Sheet.tsx';
 import { SentenceButton } from './WordSheet.tsx';
@@ -173,7 +174,7 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
       {others.length > 0 && (
         <section className="item-part">
           <h3>다른 뜻</h3>
-          <ul className="item-others" data-learn>{others.map((r) => <li key={r.id}>{r.read && r.read !== item.read && <span className="item-read">{r.read} </span>}{r.ko}</li>)}</ul>
+          <ul className="item-others" data-learn>{others.map((r) => <li key={r.id}><span>{r.read && r.read !== item.read && <span className="nb-read">{r.read} </span>}{r.ko}</span><Put name={`${r.lemma} ${r.ko}`} added={addedWhen(snapshot, r.id)} onPress={() => app.outside((s, c) => takeEntry(s, r, c))} /></li>)}</ul>
         </section>
       )}
       {(sentences.length > 0 || !entry) && (
