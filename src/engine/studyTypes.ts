@@ -1,6 +1,6 @@
 // 0.7.0 단어(단어 넣기, 모르는 단어, 말하기로 넘어가기, 보이는 수)와 0.8.0 채점하는 연습·다시 열기의 형. 규칙은 docs/ROADMAP.md 6장.
 // 형만 있다. 함수는 아직 없다
-import type { Card, Changes, Clock, DayRecord, DayState, Deck, DictEntry, Filter, Item, Lang, LibEntry, LogEntry, Pack, Range, Snapshot } from './types.ts';
+import type { Card, Changes, Clock, DayRecord, DayState, Deck, DeckQuery, DictEntry, Filter, Item, Lang, LibEntry, LogEntry, Pack, PackStep, Range, Snapshot, Stage } from './types.ts';
 
 // ── 0.7.0 ① 단어 넣기 ────────────────────────────────────────
 
@@ -150,7 +150,7 @@ export type DrillResult = { ok: boolean; wrongAt?: number; right: string; spoken
  * 성조와 빈칸, 중국어 예문의 배열은 그 단어의 것이다(itemId). 영어 글의 덩어리 배열은 단어가 없어 itemId가 ''이고 sentenceRef로 그 문장을 가리킨다.
  * 틀린 성조가 말하기 카드를 움직였으면 그 판정은 따로 한 줄(지금의 'lookup'과 같은 줄)로 적힌다
  */
-export type DrillLog = { kind: Drill['kind']; ok: boolean; said?: string };
+export type DrillLog = { kind: Drill['kind'] | 'flash'; ok: boolean; said?: string };
 
 /**
  * 진행 중인 연습. 지금의 연습(PracticeState, kind가 'recall')과 같은 자리 하나에 저장한다: 진행 중인 연습은 종류를 가리지 않고 하나다.
@@ -172,8 +172,11 @@ export type DayTones = { pack: string; drills: Drill[]; at: number; results: Dri
 export type DrillEngine = {
   /** 지금 필터의 결과로 만들 수 있는 문제의 수(종류마다) */
   drillCount(s: Snapshot, recent: LogEntry[], f: Filter, kind: Drill['kind'], c: Clock): number;
-  /** 한 번에 10문제. 만들 것이 없거나 하루가 진행 중이면 null */
-  startDrill(s: Snapshot, recent: LogEntry[], f: Filter, kind: Drill['kind'], c: Clock): DrillState | null;
+  /**
+   * 한 판(기본 10, o.size로 10, 20, 30). 만들 것이 없으면 null. 0.9.0부터 하루가 열려 있어도 시작한다:
+   * 연습과 플래시카드가 만든 변경은 저장한 뒤 열려 있는 하루에 접는다(applyToDay)
+   */
+  startDrill(s: Snapshot, recent: LogEntry[], f: Filter, kind: Drill['kind'], c: Clock, o?: { size?: Round }): DrillState | null;
   /** 지금 문제. 다 했으면 null */
   drillOf(p: DrillState): Drill | null;
   /** 채점하고 다음으로. 맞힌 것은 기록만, 성조를 틀리면 그 단어의 말하기 쪽에 적는다. 결과는 p.results의 마지막 */
@@ -188,4 +191,106 @@ export type DrillEngine = {
   tonesOf(lemma: string, read: string): number[] | null;
   /** 다시 열 수 있는 것: 마친 대화와 다 읽은 글, 최근에 마친 것부터 */
   finished(s: Snapshot): { pack: Pack; endedDay: number }[];
+};
+
+// ── 0.9.0 부분으로 시작하기 ────────────────────────────────
+
+/**
+ * 하루의 부분. 'review' 복습, `words:<lang>` 새 단어(그 언어의 켜진 덱의 단어 확인), `text:<과정>` 대화나 글(과정은 courseOf: `zh-TW.dialogue`, `en.reading`).
+ * 연습은 하루 밖이라 부분이 아니다(홈의 줄에는 있다)
+ */
+export type PartId = 'review' | `words:${Lang}` | `text:${string}`;
+/** 단어, 구동사, 표현(표현, 숙어, 연어). 낱말 파일의 시트 이름(`sheet:` 태그)에서 온다. 중국어에는 구동사가 없다. 대화와 글에서 온 것은 kind로 가른다 */
+export type Group = 'word' | 'phrasal' | 'expr';
+/** 한 번에 선택하는 것: 기한, 약함, 최근 틀림(7일), 북마크, 오늘 넣은 단어 */
+export type Quick = 'due' | 'weak' | 'missed' | 'star' | 'today';
+export type Round = 10 | 20 | 30;
+export type FlashDir = 'toKo' | 'fromKo';
+
+/**
+ * 플래시카드 한 장: 앞은 단어(dir 'toKo'. 중국어는 번체, 병음은 화면이 켜고 끈다)나 뜻(dir 'fromKo'), 누르면 뒤. 뒤에는 언제나 예문이 있다:
+ * 쓸 예문이 없는 단어는 플래시카드에 나오지 않는다(원칙 4). fresh: 아직 만나지 않은 낱말 파일의 단어. 저장소에 없고 [복습에 넣기]를 할 때만 올라온다
+ */
+export type Flash = { itemId: string; lang: Lang; word: string; read?: string; ko: string; sentence: { ref: string; text: string; ko: string; read?: string[]; r: Range[] }; fresh?: true };
+
+/**
+ * 진행 중인 플래시카드. 연습과 같은 자리 하나에 저장한다(kind로 가른다: 'recall', 성조·배열·빈칸, 'flash').
+ * known: 장마다의 답. 알았음은 기록만 남는다. 몰랐음은 기한이 된 카드에만 '몰랐음'으로 반영한다(뜻 떠올리기 연습과 같다)
+ * fresh: 아직 만나지 않은 단어의 낱말 파일 행(판이 들고 있을 뿐 저장소에 없다). added: [복습에 넣기]로 넣은 단어
+ */
+export type FlashState = {
+  v: 1; kind: 'flash'; dir: FlashDir; day: number; seq: number; lastMs: number; logBase: number; logN: number; secs: number;
+  flash: Flash[]; at: number; known: boolean[];
+  cards: Record<string, Card>; items: Record<string, Item>; fresh: Record<string, LibEntry>; added: string[];
+  record: DayRecord; changes: Changes; undo?: DayState['undo']; lastLog?: string;
+};
+
+/**
+ * 연습과 플래시카드의 대상. group이 비면 모두. quick과 filter는 만난 단어 가운데서 고른다(filter는 표현장의 조건 그대로).
+ * fresh: 아직 만나지 않은 단어(플래시카드만). deck이 있으면 그 덱의 조건과 순서, 없으면 그 언어의 낱말 파일 전체에서 group으로
+ */
+export type Select = { lang: Lang; group?: Group[]; quick?: Quick; filter?: Filter; fresh?: true; deck?: string };
+
+/** 홈의 한 줄. count: 지금 있는 수, done: 오늘 한 수, minutes: 예상 시간(연습은 0) */
+export type HomeRow = { count: number; done: number; minutes: number } & (
+  /** state: none 오늘 할 것이 없다, open 아직, begun 하다 만 것, done 오늘 마침 */
+  | { part: 'review'; id: 'review'; state: PartState; /** 가장 오래 밀린 날수(0이면 밀린 것 없음) */ overdueDays: number; /** 기한인 것 가운데 말하기 */ speak: number; /** 카드가 되기를 기다리는 후보 */ waiting: number }
+  /** count는 오늘의 몫. groups: 구분마다 남은 수(left), 오늘 확인한 수(today), 배운 수(learned: 만난 것)와 모두(total). blocked: 기다리는 후보가 한도에 닿아 멈춤('복습 n개가 먼저'의 n) */
+  | { part: 'words'; id: `words:${Lang}`; state: PartState; lang: Lang; deck: { id: string; name: string } | null; groups: { group: Group; left: number; today: number; learned: number; total: number }[]; blocked?: number }
+  /** pack: 오늘 할 대화나 글과 그 단계(이어 하는 것이면 begun). again: 다시 듣기나 다시 읽기뿐인 날 */
+  | { part: 'text'; id: `text:${string}`; state: PartState; course: string; lang: Lang; pack: { id: string; title: string; step: PackStep | null; again: boolean } | null }
+  /** 연습: 만난 단어의 수와 빠른 선택마다의 수(언어마다). 하루가 열려 있어도 시작한다 */
+  | { part: 'practice'; quick: { lang: Lang; pick: Quick; count: number }[] }
+);
+export type PartState = 'none' | 'open' | 'begun' | 'done';
+
+/**
+ * 홈이 보이는 오늘. rows는 보이는 순서(복습, 새 단어, 대화, 글, 연습). all: [오늘 시작]이 차례로 할 부분(내 조합에서 오늘 할 것이 있는 것, 따로 마친 것은 뺀다)과 그 예상 시간.
+ * used와 limit: 오늘 쓴 분과 하루 시간. running: 열려 있는 하루가 서 있는 부분(홈의 '이어 하기')
+ */
+export type Home = { day: number; rows: HomeRow[]; all: { parts: PartId[]; minutes: number }; used: number; limit: number; running: PartId | null; weekend: boolean };
+
+/** 오늘의 하루 안에서 부분이 서 있는 모습. only: 부분 하나만 하려고 연 하루(그 부분이 끝나면 완료 화면이 아니라 홈). 없으면 [오늘 시작] */
+export type DayParts = { order: PartId[]; done: PartId[]; begun: PartId[]; at: PartId | null; only?: true; /** order가 내 조합으로 줄어 있다 */ mix?: true; /** 하다가 다른 부분으로 옮긴 대화나 글의 자리(단계와 그 안의 줄). 같은 날 그 단계로 돌아오면 그 자리에서 잇는다 */ places?: Record<string, { stage: Stage; pos: number }> };
+
+export type PartsEngine = {
+  /** 홈의 줄. running은 열려 있는 오늘의 하루(없으면 null). 수는 저장된 것과 열려 있는 하루에서 한곳으로 센다 */
+  home(s: Snapshot, running: DayState | null, recent: LogEntry[], c: Clock): Home;
+  /**
+   * 부분 하나를 시작하거나 이어 한다. part가 'all'이면 남은 부분을 차례로([오늘 시작]: startDay(s, c)와 같되 열려 있는 하루를 넘겨받는다).
+   * running(열려 있는 오늘의 하루)이 그 부분에 서 있으면 그 자리에서 잇고, 아니면 저장된 것에서 하루를 다시 짠다: 하루 기록은 이어지고 오늘의 선택과 되돌리기를 넘겨받는다.
+   * 다른 부분으로 옮기는 것([다른 것 하기])도 이것이다: 사건이 아니다. 부르기 전에 running의 변경이 저장되어 있어야 한다.
+   * 하루는 학습일에 하나다: 돌려준 것을 저장하고 화면은 지금처럼 stepOf로 읽는다. 따로 연 부분이 끝나면 phase가 'done'이고 parts.only가 참이다(완료한 날로 적지 않는다).
+   * o.group: 새 단어를 그 구분에서만 낸다('구동사 3개 시작'). 시작할 것이 없으면 null
+   */
+  startPart(s: Snapshot, running: DayState | null, part: PartId | 'all', c: Clock, o?: { group?: Group }): DayState | null;
+  /** [다른 것 하기]에 보일 부분: 오늘 아직 마치지 않았고 지금 서 있지 않은 것. `{ type: 'leave' }`는 그 자리에 두고 홈으로 간다 */
+  othersOf(s: Snapshot, d: DayState, c: Clock): PartId[];
+  /** 하루가 서 있는 부분. 마쳤으면 null */
+  partOf(d: DayState): PartId | null;
+  /** 그 단어의 구분 */
+  groupOf(x: Pick<Item, 'kind' | 'attrs'> | Pick<LibEntry, 'kind' | 'tags'>): Group;
+  /** 대상을 표현장의 조건으로(만난 단어). 연습의 수와 시작(drillCount, startDrill, practicePreview, startPractice)에 그대로 넣는다 */
+  selectFilter(sel: Select): Filter;
+  /** 구분마다, 빠른 선택마다의 수(만난 단어) */
+  selectCounts(s: Snapshot, recent: LogEntry[], lang: Lang, c: Clock): { group: Group; all: number; quick: Record<Quick, number> }[];
+  /**
+   * 플래시카드에 쓸, 아직 만나지 않은 단어를 저장 층이 읽어 올 조건(sel.fresh일 때만. 아니면 null). 저장 층은 이 조건의 행 가운데
+   * 만나지 않았고 예문이 있는 것을 덱의 순서대로 n개까지 읽어 startFlash에 준다. 읽기만 한다: 저장소에 올리지 않는다
+   */
+  flashWant(s: Snapshot, sel: Select, size: Round): { query: DeckQuery; deck: string | null; n: number; group?: Group[] } | null;
+  /** 그 대상이 주는 장의 수(만난 단어, 예문이 있는 것). 만나지 않은 단어의 수는 저장 층이 센다 */
+  flashCount(s: Snapshot, recent: LogEntry[], sel: Select, c: Clock): number;
+  /** 끝난 판에서 몰랐음이라 한 장만으로 새 판. 없거나 판이 끝나지 않았으면 null */
+  flashAgain(p: FlashState, c: Clock): FlashState | null;
+  /** 플래시카드 한 판. 만난 단어는 sel의 조건으로 고르고, sel.fresh면 rows(flashWant로 읽은 행)에서 만든다. 만들 것이 없으면 null */
+  startFlash(s: Snapshot, recent: LogEntry[], sel: Select, o: { size: Round; dir: FlashDir }, rows: LibEntry[], c: Clock): FlashState | null;
+  /** 지금 장(다 넘겼으면 null), 답하기, 마지막 답 거두기(다음 답 전까지) */
+  flashOf(p: FlashState): Flash | null;
+  answerFlash(p: FlashState, known: boolean, c: Clock): FlashState;
+  backFlash(p: FlashState, c: Clock): FlashState;
+  /** 판이 끝난 뒤: 아직 복습에 없는 '몰랐음' 단어(낼 수 있는 것) */
+  flashMissed(p: FlashState): { itemId: string; word: string; ko: string }[];
+  /** [복습에 넣기]: 고른 것을 올려(만나지 않은 단어는 이때 처음 저장소에 온다) 직접 넣은 후보로 만든다. 하루 20개와 복습에서만 카드가 되는 규칙은 그대로다 */
+  flashAdd(p: FlashState, ids: string[], c: Clock): FlashState;
 };

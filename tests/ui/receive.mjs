@@ -10,7 +10,7 @@ import { LIMIT, reopen, use, wake } from './lib/day.mjs';
 import { rowsIn, setTextSize, setTime } from './lib/harness.mjs';
 import { firstRun, press, settled, step, where } from './lib/learner.mjs';
 import { chinese, english, keyScreen, packed, paste, toGithub } from './lib/library.mjs';
-import { notebook, practise, sheet, sheetGone } from './lib/notebook.mjs';
+import { notebook, practise, sheet, sheetGone, startRound } from './lib/notebook.mjs';
 import { history, restore } from './lib/seed.mjs';
 
 const kit = use();
@@ -407,8 +407,7 @@ test('연습을 마친 화면과 04시를 넘긴 하루에 자료가 들어와�
     await settled(page);
     if (at === '연습') {
       await notebook(page);
-      await page.getByRole('button', { name: /^연습 / }).tap();
-      await sheet(page).getByRole('button', { name: '시작' }).tap();
+      await startRound(page);
       await practise(page);
     } else {
       await press(page, '오늘 시작');

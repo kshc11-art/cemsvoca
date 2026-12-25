@@ -1,10 +1,10 @@
-import type { Card, Clock, DayCheck, DayRecord, DayState, Deck, Item, Mark, Pack, PackProgress, Snapshot, Stage } from './types.ts';
+import type { Card, Clock, DayCheck, DayRecord, DayState, Deck, Item, LibEntry, Mark, Pack, PackProgress, Snapshot, Stage } from './types.ts';
 import {
   BACK_AFTER_DAYS, HELD_REST_DAYS, EST_SAMPLE, EST_SCALE, FORECAST_DAYS, HOLD_CANDIDATES, HOLD_DAYS, HOLD_REVIEW_SHARE, NEW_CARDS_PER_DAY, SHARE,
 } from './constants.ts';
 import { studyDay } from './day.ts';
 import { nextDay } from './memory.ts';
-import { aliasId, cardKey, courseOf, fromText, guardRemovals, metIds, must, newProgress, notedIn, ownItems, packItems, sentenceId } from './util.ts';
+import { aliasId, cardKey, courseOf, fromText, guardRemovals, metIds, must, newProgress, notedIn, ownItems, packItems, sentenceId, deckDay } from './util.ts';
 import { fixPack, tidy as tidyAll } from './fixes.ts';
 import { WORDS_IN, toSpeak } from './words.ts';
 import { buildIndex, hasSentence, usableSentences } from './sentences.ts';
@@ -98,7 +98,10 @@ function estScale(days: DayRecord[]): number {
   return Math.min(EST_SCALE[1], Math.max(EST_SCALE[0], ratio));
 }
 
-export function startDay(s0: Snapshot, c: Clock): DayState {
+/** 부분으로 여는 하루(0.9.0, parts.ts가 준다): 과정, 낱말 덱, 낱말 확인을 했는지, 복습 상한, 새 카드, 확인할 행, 그리고 첫 자리를 잡기 전에 하루에 손댈 것 */
+export type PlanOpt = { choice?: { course: string | null; deck?: Deck }; words?: Deck | null; checkDone?: boolean; cap?: (normal: number) => number; noNew?: boolean; keep?: (e: LibEntry) => boolean; shape?: (d: DayState) => void };
+
+export function planDay(s0: Snapshot, c: Clock, o: PlanOpt = {}): DayState {
   // 0.5.0까지의 글이 든 항목의 사본을 먼저 옮기고, 고침과 어긋난 저장된 값을 맞춘다(옛 백업을 되살린 뒤에도). 그 뒤로는 글이 항목을 들지 않는 모양만 읽는다
   const tidy = tidyAll(s0);
   const byId = <T extends { id: string }>(old: T[], add: T[] = []): T[] => [...new Map([...old, ...add].map((x) => [x.id, x])).values()];
@@ -107,7 +110,7 @@ export function startDay(s0: Snapshot, c: Clock): DayState {
   const record0 = s.days.find((r) => r.day === day);
   // 연습이 먼저 만든 기록은 과정과 보류를 정하지 않았다
   const existing = record0?.started ? record0 : undefined;
-  const choice = existing ? { course: existing.course, deck: (s.decks ?? []).find((x) => x.id === existing.deck) } : textChoice(s);
+  const choice = o.choice ?? (existing ? { course: existing.course, deck: (s.decks ?? []).find((x) => x.id === existing.deck) } : textChoice(s));
   const course = choice.course;
   const inDeck = (p: Pack) => !choice.deck?.packIds || choice.deck.packIds.includes(p.id);
   const packById = new Map(s.packs.map((p) => [p.id, p]));
@@ -186,11 +189,11 @@ export function startDay(s0: Snapshot, c: Clock): DayState {
   let streak = 0;
   while (courseDays[streak]?.hold) streak++;
   // 읽는 날은 후보가 쌓여도 보류하지 않는다(5.18)
-  const hold = existing ? existing.hold : course !== null && !readingDay && cand0 >= HOLD_CANDIDATES && streak < HOLD_DAYS;
+  const hold = existing && existing.course === course ? existing.hold : course !== null && !readingDay && cand0 >= HOLD_CANDIDATES && streak < HOLD_DAYS;
 
   const total = s.settings.minutes * 60;
   // 낱말 덱이 켜진 날의 배분(5.17): 낱말 덱만 70, 글·대화와 함께 60
-  const words = existing ? (existing.words === undefined ? undefined : wordDecks(s).find((x) => x.id === existing.words)) : deckOfDay(s, course);
+  const words = o.words !== undefined ? o.words ?? undefined : existing ? (existing.words === undefined ? undefined : wordDecks(s).find((x) => x.id === existing.words)) : deckOfDay(s, course);
   // 켜진 다른 언어의 낱말 덱에서 온 후보는 그 덱의 날에 낸다
   const otherZh = words?.query ? wordDecks(s).filter((x) => x.id !== words.id).map((x) => isZh(x.query!.lang)) : [];
   const share = words ? (course === null ? WORDS.reviewAlone : WORDS.reviewWithText) : SHARE.review;
@@ -223,7 +226,7 @@ export function startDay(s0: Snapshot, c: Clock): DayState {
       const twins: NonNullable<DayCheck['twins']> = {};
       const firstOf = new Map<string, string>();
       for (const e of s.feed?.[words.id] ?? []) {
-        if (allItems[e.id] || !e.ex.some((x) => !x.bad)) continue;
+        if (allItems[e.id] || !e.ex.some((x) => !x.bad) || o.keep?.(e) === false) continue;
         const sig = twinKey(e);
         const met = metTwin.get(sig);
         if (met) {
@@ -243,7 +246,7 @@ export function startDay(s0: Snapshot, c: Clock): DayState {
       quota = s.status?.[words.id]?.quota ?? quotaOf({ waiting: t.waiting, unseen: s.counts?.[words.id]?.unseen ?? feed.length, rate: t.rate, targetDay: words.targetDay, today: day, reviewSecs });
       // 모른다고 한 낱말이 쌓이지 않게, 확인은 실제로 카드가 되는 속도의 2배에서 멈춘다
       const limit = 2 * Math.max(1, Math.min(quota, Math.floor(paceOf(s.days, words.id, day, reviewSecs))));
-      if (!existing?.checkDone) check = {
+      if (!(o.checkDone ?? existing?.checkDone)) check = {
         deck: { id: words.id, name: words.name, dir: words.dir }, lang, src: (s.uploads ?? []).find((u) => u.id === feed[0]?.upload)?.name ?? words.name,
         feed, at: 0, quota, pending: cards.filter((x) => x.status === 'candidate' && own(x) && hasSentence(x, index)).length, limit, budget: total * (course === null ? WORDS.checkAlone : WORDS.checkWithText), secs: 0,
         ...(Object.keys(twins).length ? { twins } : {}),
@@ -254,11 +257,11 @@ export function startDay(s0: Snapshot, c: Clock): DayState {
       if (check) check.fixes = Object.fromEntries([...s.marks.flatMap((m) => (m.fix && ids.has(m.itemId) ? [[m.itemId, m.fix] as const] : [])), ...s.flags.flatMap((f) => (f.fix && lineOf(f.sentenceRef) ? [[f.sentenceRef, f.fix] as const] : []))]);
     }
     const wait = (card: Card) => lib(card) && !own(card) && otherZh.includes(isZh(allItems[card.itemId]!.lang ?? 'en'));
-    queue = reviewQueue(cards, allItems, day, { own, ahead: (card) => card.pinned === true || lib(card), quota: Math.max(0, quota - (existing?.deckNew ?? 0)), focus, wait });
+    queue = reviewQueue(cards, allItems, day, { own, ahead: (card) => card.pinned === true || lib(card), quota: Math.max(0, quota - ((existing && words && deckDay(existing, words.id)?.deckNew) || 0)), focus, wait });
   }
   const screens = buildReview({
-    cards, items: allItems, index, today: day, cap: Math.max(0, cap - (existing?.secs.review ?? 0)), scale,
-    newLeft: NEW_CARDS_PER_DAY - (existing?.newCards ?? 0), idPrefix: `${day}-${existing?.screens ?? 0}-`, usedRefs: record0?.usedRefs,
+    cards, items: allItems, index, today: day, cap: (o.cap ?? ((x: number) => x))(Math.max(0, cap - (existing?.secs.review ?? 0))), scale,
+    newLeft: o.noNew ? 0 : NEW_CARDS_PER_DAY - (existing?.newCards ?? 0), idPrefix: `${day}-${existing?.screens ?? 0}-`, usedRefs: record0?.usedRefs,
     queue, group: words && course !== null ? { has: lib, cap: cap * WORDS.deckPart } : undefined,
   });
 
@@ -354,9 +357,9 @@ export function startDay(s0: Snapshot, c: Clock): DayState {
   const metAll = new Set<string>();
   for (const p of s.packs) if (started.has(p.id) && !lessonIds.has(p.id)) for (const id of metIds(p)) if (allItems[id]) metAll.add(id);
 
-  const record: DayRecord = existing ?? { ...blankRecord(day), ...record0, course, hold, started: true };
+  const record: DayRecord = existing ? { ...existing, ...(o.choice ? { course, hold, ...(choice.deck ? { deck: choice.deck.id } : {}) } : {}) } : { ...blankRecord(day), ...record0, course, hold, started: true };
   if (!existing && choice.deck) record.deck = choice.deck.id;
-  if (!existing && words) record.words = words.id;
+  if ((!existing || o.words) && words) record.words = words.id;
   const d: DayState = {
     v: 1, day, tz: c.tz, course, seq: 0, lastMs: c.ms, phase: 'review', more: false, hold, back,
     total, cap, scale, screens, screenAt: 0, reviewClosed: false,
@@ -387,6 +390,7 @@ export function startDay(s0: Snapshot, c: Clock): DayState {
   const outside = cards.filter((x) => !working[cardKey(x)]).map(cardKey);
   if (outside.length) d.elsewhere = outside;
   if (words && course !== null) d.textPart = WORDS.textPart;
+  o.shape?.(d);
   settle(d);
   d.changes.day = d.record;
   return d;

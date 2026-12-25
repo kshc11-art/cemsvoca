@@ -1,4 +1,4 @@
-import type { Card, CardKey, Changes, Item, Mark, Pack, PackProgress, Stage } from './types.ts';
+import type { Card, CardKey, Changes, DayRecord, Group, Item, Mark, Pack, PackProgress, Stage } from './types.ts';
 
 /** 엔진이 스스로 만든 상태에서 꺼내는 값. 없으면 상태가 깨진 것이다 */
 export function must<T>(v: T | undefined | null): T {
@@ -117,3 +117,7 @@ export function lastByKey<T>(list: T[], key: (x: T) => string): T[] {
   for (const x of list) m.set(key(x), x);
   return [...m.values()];
 }
+
+/** 그날 그 덱이 한 것(0.9.0). 덱마다 적지 않은 기록(0.8.0까지)은 그날의 덱 하나로 읽는다. 그 덱을 하지 않은 날이면 undefined */
+export const deckDay = (r: DayRecord, deckId: string): { checked: number; deckNew: number; by?: Partial<Record<Group, number>> } | undefined =>
+  r.byDeck ? r.byDeck[deckId] : r.words === deckId ? { checked: r.checked ?? 0, deckNew: r.deckNew ?? 0 } : undefined;

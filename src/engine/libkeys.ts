@@ -1,6 +1,6 @@
 // 자료실의 열쇠, ID, 토막, 예문 속 기본형 찾기(자료실과 덱 계획 1.6, 1.8, 3장)
 import type { AttrBy, LibEntry } from './libraryTypes.ts';
-import type { Lang, Range } from './types.ts';
+import type { Group, Lang, Range } from './types.ts';
 
 /** 확인된 값의 출처(계획 1.2) */
 export const SURE: readonly AttrBy[] = ['source', 'calc', 'user'];
@@ -137,4 +137,15 @@ export function matchTags(tags: string[], q: TagQuery): boolean {
   if (!has.has(`lang:${q.lang}`) || !any('kind', q.kind) || !any('sheet', q.sheet)) return false;
   if ((q.not ?? []).some((t) => has.has(t))) return false;
   return Object.entries(q.attrs ?? {}).every(([name, values]) => any(q.sure ? `${name}!` : name, values));
+}
+
+/**
+ * 단어, 구동사, 표현(0.9.0). 구동사는 시트의 이름으로(`sheet:phrasalverb`), `sheet:word`는 단어, 그 밖은 종류로 가른다(word면 단어, 아니면 표현):
+ * 중국어 파일의 시트는 급수의 이름(`sheet:hsk`)이고 사용자가 올린 엑셀의 시트도 이름이 제각각이다. 대화·글·사전에서 온 것도 종류로 가른다.
+ * 올라온 항목은 행의 tags와 kind를 그대로 들므로(promote) 행과 항목의 구분이 같다. 행이 없어져도 항목의 것으로 가른다
+ */
+export function groupOf(x: { kind: string; tags?: string[] }): Group {
+  const sheet = (x.tags ?? []).find((t) => t.startsWith('sheet:'))?.slice(6);
+  if (sheet !== undefined && /phrasal/i.test(sheet)) return 'phrasal';
+  return sheet === 'word' || x.kind === 'word' ? 'word' : 'expr';
 }

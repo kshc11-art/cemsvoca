@@ -1,4 +1,4 @@
-import type { DayState, Pack, PackProgress, Stage, Tryout } from './types.ts';
+import type { DayState, PartId, Pack, PackProgress, Stage, Tryout } from './types.ts';
 import { HOLD_CANDIDATES, LINE_SECS, START_MIN_SECS } from './constants.ts';
 import { langOf } from '../lang/index.ts';
 import { fromText, must, newProgress, stageLabel } from './util.ts';
@@ -183,33 +183,61 @@ export function liveTargets(d: DayState, i: number): string[] {
 }
 
 /** 다음에 보여 줄 화면으로 옮긴다. 없으면 하루를 마친다 */
+/** 하루가 서 있는 부분(0.9.0). 마쳤으면 null */
+export const partOf = (d: DayState): PartId | null => (d.phase === 'done' ? null : d.phase === 'review' ? 'review' : d.phase === 'check' ? (d.check ? `words:${d.check.lang}` : null) : d.course ? `text:${d.course}` : null);
+
+/**
+ * 다음 자리로. 부분으로 연 하루(d.parts, 0.9.0)는 order에 든 부분만 하고 마친 부분을 하루 기록에 적는다. 부분 하나만 연 하루(only)는 그 부분에서 끝나고 완료한 날로 적지 않는다.
+ * parts가 없는 하루(0.8.0까지의 하다 만 하루)는 전과 같다
+ */
 export function settle(d: DayState): void {
+  settle0(d);
+  if (d.parts) d.parts = { ...d.parts, at: partOf(d), done: d.record.parts ?? [] };
+}
+
+function settle0(d: DayState): void {
+  const P = d.parts;
+  const on = (id: PartId) => !P || P.order.includes(id);
+  const fin = (id: PartId) => { if (P && !d.record.parts?.includes(id)) d.record.parts = [...(d.record.parts ?? []), id]; };
+  const end = () => { d.phase = 'done'; if (!P?.only) d.record.done = true; };
   for (;;) {
     if (d.phase === 'done') return;
     if (d.phase === 'review') {
       if (!d.reviewClosed) {
         while (d.screenAt < d.screens.length && liveTargets(d, d.screenAt).length === 0) d.screenAt++;
-        if (d.screenAt < d.screens.length) return;
+        if (on('review') && d.screenAt < d.screens.length) return;
       }
+      if (on('review')) fin('review');
+      if (P?.only && P.order[0] === 'review') return end();
       d.phase = 'check';
     }
     if (d.phase === 'check') {
-      if (checkOpen(d)) return;
-      if (d.check) d.record.checkDone = true;
+      const words = d.check ? (`words:${d.check.lang}` as const) : null;
+      if (words && on(words)) {
+        if (checkOpen(d)) return;
+        d.record.checkDone = true;
+        // 하나도 확인하지 못하고 끝난 새 단어(덱이 비었거나 후보가 한도에 닿아 있었다)는 마친 것이 아니다: 새 자료가 오면 그날 열 수 있다
+        if (d.check!.at > 0 || (d.record.byDeck?.[d.check!.deck.id]?.checked ?? 0) > 0) fin(words);
+      }
+      if (P?.only && P.order[0]?.startsWith('words:')) return end();
       d.phase = 'lesson';
     }
+    if (P && !(d.course && on(`text:${d.course}`))) return end();
     if (!d.stages.some((s, i) => s.sec === 'text' && stageValid(d, i)) && tryStartPack(d)) continue;
     const i = d.stages.findIndex((_, j) => stageValid(d, j) && inBudget(d, j));
     if (i < 0) {
       if (tryStartPack(d)) continue;
       setTones(d);
-      d.phase = 'done';
-      d.record.done = true;
-      return;
+      // 오늘 한 단계가 있어야 마친 것이다. 글이나 대화를 지워서 할 것이 없어진 날은 마친 것이 아니다
+      if (d.course && (d.doneStages.length > 0 || d.touched.length > 0)) fin(`text:${d.course}`);
+      return end();
     }
     if (i !== d.stageAt) {
       d.stageAt = i;
-      d.pos = 0;
+      // 오늘 하다가 다른 부분으로 옮긴 단계면 그 자리에서 잇는다(0.9.0)
+      const place = Object.entries(d.parts?.places ?? {}).find(([, x]) => JSON.stringify(x.stage) === JSON.stringify(d.stages[i]));
+      d.pos = place ? place[1].pos : 0;
+      if (place) d.parts = { ...d.parts!, places: Object.fromEntries(Object.entries(d.parts!.places!).filter(([k]) => k !== place[0])) };
     }
     const { st, pack } = current(d);
     // 맡을 줄이 없는 역할은 한 것으로 한다

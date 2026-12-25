@@ -1,5 +1,6 @@
-import type { Card, Changes, DayState, DrillState, LibEntry, LineFix, PracticeState } from './types.ts';
+import type { Card, Changes, DayState, DrillState, FlashState, LibEntry, LineFix, PracticeState } from './types.ts';
 import { foldDrill, refreshTones } from './drills.ts';
+import { foldFlash } from './flash.ts';
 import { readJoin, readSplit } from './fixes.ts';
 import { settle } from './lesson.ts';
 import { cardKey, courseOf, keyOf, lineRef, newProgress, notedIn, packItems } from './util.ts';
@@ -188,6 +189,13 @@ function withNewText(d0: DayState, ch: Changes): DayState {
   if (d.course === null) {
     d.course = course;
     d.record.course = course;
+    // 부분으로 연 하루: 차례로 하는 하루면 오늘의 글이 된 과정을 할 부분에 넣는다(내 조합이 뺀 것이 아니면)
+    if (course && d.parts && !d.parts.only && !d.parts.mix && !d.parts.order.includes(`text:${course}`)) d.parts = { ...d.parts, order: [...d.parts.order, `text:${course}`] };
+  }
+  // 닫혔던 하루가 이 글로 다시 열린다: 그 과정은 오늘 마친 부분이 아니다
+  if (course && d.record.parts?.includes(`text:${course}`) && !d.read?.length) {
+    d.record.parts = d.record.parts.filter((x) => x !== `text:${course}`);
+    if (d.parts) d.parts = { ...d.parts, done: d.record.parts };
   }
   d.packs[pack.id] = structuredClone(pack);
   d.progress[pack.id] = newProgress(pack.id);
@@ -303,11 +311,14 @@ export function applyToDay(d0: DayState, ch: Changes): DayState {
 }
 
 /** 진행 중인 연습에 접는다 */
-export function applyToPractice<T extends PracticeState | DrillState>(p0: T, ch: Changes): T {
+export function applyToPractice<T extends PracticeState | DrillState | FlashState>(p0: T, ch: Changes): T {
+  if (p0.kind === 'flash') return foldFlash(p0, ch) as T;
   // 채점하는 연습(0.8.0)도 같은 자리에 있다: 화면이 아니라 문제를 들고 있어 따로 접는다
   if ('drills' in p0) return foldDrill(p0, ch) as T;
-  const p: PracticeState = p0;
-  const r = fold(p, ch, p.at, p.outside);
-  if (!r) return p0;
+  // 하루가 열린 채 하는 연습(0.9.0): 하루가 쓴 하루 기록을 받는다. 받지 않으면 연습이 든 옛 사본이 하루의 수(쓴 시간, 복습한 수, 마친 부분)를 덮는다
+  const day = ch.day && ch.day.day === p0.record.day && ch.day !== p0.record ? ch.day : null;
+  const p: PracticeState = day ? { ...p0, record: { ...day, reviewed: Math.max(day.reviewed, p0.record.reviewed), ...(p0.record.extra ?? day.extra ? { extra: (p0.record.extra?.screens ?? 0) >= (day.extra?.screens ?? 0) ? p0.record.extra! : day.extra! } : {}), ...(p0.record.usedRefs ?? day.usedRefs ? { usedRefs: [...new Set([...(day.usedRefs ?? []), ...(p0.record.usedRefs ?? [])])] } : {}) } } : p0;
+  const r = fold(p, ch.day ? { ...ch, day: null } : ch, p.at, p.outside);
+  if (!r) return p as T;
   return { ...r.next, outside: r.ghosts, limit: Math.min(r.next.limit, r.next.screens.length) } as T;
 }

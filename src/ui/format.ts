@@ -1,5 +1,5 @@
 // 화면에 쓰는 날짜와 이름.
-import type { Clock, Dir, Item, Lang, Row, Status } from '../engine/index.ts';
+import type { Group, PartId, Quick, Clock, Dir, Item, Lang, Row, Status } from '../engine/index.ts';
 import { dateOf, dayOfYmd, ymd } from '../engine/index.ts';
 
 /** 12.24. */
@@ -41,8 +41,18 @@ export function courseName(course: string): string {
   return `${langName(course.slice(0, at))} ${KIND[course.slice(at + 1)] ?? ''}`.trim();
 }
 
+/** 하루의 부분의 이름 */
+export function partName(id: PartId): string {
+  if (id === 'review') return '복습';
+  const lang = id.slice(id.indexOf(':') + 1);
+  if (id.startsWith('words:')) return `새 단어 ${langName(lang)}`;
+  return lang.endsWith('.reading') ? `${langName(lang.slice(0, lang.lastIndexOf('.')))} 글` : courseName(lang);
+}
+
 export const DIR: Record<Dir, string> = { listen: '듣기', read: '읽기', produce: '말하기' };
 export const STATUS: Record<Status, string> = { due: '오늘 기한', waiting: '대기', weak: '약함', learning: '익히는 중', stable: '익힘', held: '보류', empty: '쓸 문장 없음', none: '복습 밖' };
+export const GROUP: Record<Group, string> = { word: '단어', phrasal: '구동사', expr: '표현' };
+export const QUICK: Record<Quick, string> = { due: '기한', weak: '약함', missed: '최근 틀림', star: '북마크', today: '오늘 넣음' };
 export const KIND_NAME: Record<Item['kind'], string> = { word: '단어', expr: '굳은 표현', pattern: '문형' };
 
 const POS: Record<string, string> = {

@@ -6,7 +6,8 @@ import { current, isReadStage, liveTargets, ownLines, settle, wordsIn } from './
 import { TEXT, cutsOf } from './reading.ts';
 import { canMore } from './session.ts';
 import { holdsOnMiss } from './grading.ts';
-import { cardsOn, returnDay, startDay, startedPacks, todayOf } from './plan.ts';
+import { cardsOn, planDay, returnDay, startedPacks, todayOf } from './plan.ts';
+import type { PlanOpt } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
 import { notebookCounts } from './notebook.ts';
 import { WORDS, deckOfDay, deckReviewSecs, finishOf, lateOf, libTally } from './decks.ts';
@@ -152,7 +153,7 @@ export function forecastOf(s: Snapshot, c: Clock): { day: number; count: number 
 }
 
 /** 홈 화면의 오늘 요약. 하루를 시작했을 때의 계획을 그대로 읽는다 */
-export function homeSummary(s: Snapshot, c: Clock): {
+export function homeSummary(s: Snapshot, c: Clock, o?: PlanOpt): {
   course: string | null;
   /** words: 낱말 확인의 예상 시간(분). 낱말 덱이 없으면 0 */
   minutes: { review: number; text: number; tryout: number; words: number };
@@ -168,9 +169,10 @@ export function homeSummary(s: Snapshot, c: Clock): {
   notebook: { all: number; due: number; lost: number };
   /** 오늘의 글·대화 덱과 켜진 낱말 덱(5.17). met은 만난 낱말 수 */
   deck: { id: string; name: string } | null;
-  words: { id: string; name: string; met: number; total: number; targetDay?: number; lateDays: number } | null;
+  /** ask: 오늘 낱말 확인이 물을 수(0.9.0). waiting: 기다리는 후보. 한도에 닿아 묻지 못하면 ask가 0이다 */
+  words: { id: string; name: string; met: number; total: number; targetDay?: number; lateDays: number; ask?: number; waiting?: number } | null;
 } {
-  const d = startDay(s, c);
+  const d = planDay(s, c, o);
   const day = todayOf(s, c);
   // 새 묶음은 복습과 낱말 확인 후에 시작하므로 아직 계획에 없다. 그 앞을 마친 것으로 보고 정한다
   const plan = d.phase === 'review' || d.phase === 'check' ? structuredClone(d) : d;
@@ -198,7 +200,7 @@ export function homeSummary(s: Snapshot, c: Clock): {
   const reviewSecs = d.screens.reduce((n, sc) => n + sc.est * d.scale, 0);
   const textDeck = (s.decks ?? []).find((x) => x.id === d.record.deck);
   const wd = (s.decks ?? []).find((x) => x.id === d.record.words && x.on) ?? deckOfDay(s, d.course);
-  let words: { id: string; name: string; met: number; total: number; targetDay?: number; lateDays: number } | null = null;
+  let words: { id: string; name: string; met: number; total: number; targetDay?: number; lateDays: number; ask?: number; waiting?: number } | null = null;
   let checkSecs = 0;
   if (wd?.query) {
     const k = d.check;
@@ -215,6 +217,7 @@ export function homeSummary(s: Snapshot, c: Clock): {
     if (k) {
       const need = Math.ceil(Math.max(0, (k.limit ?? 2 * Math.max(1, k.quota)) - k.pending) / Math.max(0.1, t.rate));
       checkSecs = Math.min(k.budget, Math.min(k.feed.length, need) * WORDS.checkSecs);
+      Object.assign(words, { ask: Math.min(k.feed.length, need, Math.floor(k.budget / WORDS.checkSecs)), waiting: k.pending });
     }
   }
   return {

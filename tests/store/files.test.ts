@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import type { Card, Changes, DayEvent, DrillAnswer, DrillState, Item, LogEntry, Pack, Settings } from '../../src/engine/index.ts';
+import type { Card, Changes, DayEvent, DayState, DrillAnswer, DrillState, FlashState, Item, LibEntry, LogEntry, Pack, Settings } from '../../src/engine/index.ts';
 import { answerDrill, applyToDay, askLater, dispatch, drillOf, findInText, lookup, markItem, parseWords, planText, promote, removeText, startDay, startDrill } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import type { Store } from '../../src/store/store.ts';
@@ -300,6 +300,48 @@ test('채점하는 연습을 하던 중에도 앱을 열 때 손질한다', asyn
   assert.equal(await left(openApp(idb)), 0, '처음 연 때 손질했다');
   assert.equal(said.mock.callCount(), 0, '실패해서 미룬 것이 아니다');
   assert.deepEqual(plain(await drillIn(openApp(idb))), plain(p));
+});
+
+/** 0.9.0이 새로 저장하는 것: 부분의 하루와 기록, 내 조합과 마지막 연습, 하던 플래시카드(연습의 자리) */
+async function parted(): Promise<{ idb: IDBFactory; app: Store; day: DayState; flash: FlashState; settings: Partial<Settings> }> {
+  const { idb, app } = await used();
+  const { snapshot, day: open } = await app.loadSnapshot();
+  const day: DayState = { ...open!, parts: { order: ['review', 'words:en', 'text:zh-TW.dialogue'], done: ['review'], begun: ['text:zh-TW.dialogue'], at: 'text:zh-TW.dialogue', only: true }, record: { ...open!.record, parts: ['review'] } };
+  const row: LibEntry = { ...entry1('ladder'), upload: 'u1', n: 0 };
+  const flash: FlashState = {
+    v: 1, kind: 'flash', dir: 'toKo', day: DAY, seq: 1, lastMs: at(DAY, 9).ms, logBase: at(DAY).ms, logN: 1, secs: 9, at: 1, known: [false],
+    flash: [{ itemId: row.id, lang: 'en', word: 'ladder', ko: row.ko, sentence: { ref: `v:${row.id}:1`, text: row.ex[0]!.text, ko: '', r: [[11, 17]] }, fresh: true }, { itemId: 'zh:杯:o1', lang: 'zh-TW', word: '杯', read: 'bēi', ko: '잔', sentence: { ref: `${p1.id}/L3`, text: '一杯', ko: '한 잔', r: [[1, 2]] } }],
+    cards: { 'zh:杯:o1|listen': snapshot.cards[0]! }, items: {}, fresh: { [row.id]: row }, added: [], record: day.record, changes: { ...NOTHING },
+  };
+  const settings: Partial<Settings> = {
+    mix: { weekday: ['review', 'words:en'], weekend: ['review', 'text:en.reading'] }, groups: { en: ['phrasal'], 'zh-TW': ['word', 'expr'] },
+    practice: { kind: 'flash', select: { lang: 'en', group: ['phrasal'], fresh: true }, size: 20, dir: 'fromKo' },
+  };
+  await app.saveChanges({ ...NOTHING, day: day.record, settings }, { day, ...running(flash as unknown as DrillState) });
+  return { idb, app, day, flash, settings };
+}
+
+test('부분의 하루, 내 조합, 하던 플래시카드: 앱을 닫거나 다른 설정을 바꾸거나 백업을 지나도 같고, 먼저 저장한 창이 이긴다', async () => {
+  const { idb, app, day, flash, settings } = await parted();
+  await app.saveSettings({ minutes: 30 });
+  const same = async (device: IDBFactory) => {
+    const now = await openApp(device).loadSnapshot();
+    assert.deepEqual([plain(now.day), plain(now.practice)], [plain(day), plain(flash)]);
+    assert.deepEqual(now.snapshot.days.map((r) => r.parts), [['review']]);
+    const { mix, groups, practice, minutes } = now.snapshot.settings;
+    assert.deepEqual([{ mix, groups, practice }, minutes], [settings, 30]);
+  };
+  await same(idb);
+  const next = newDevice();
+  assert.ok((await openApp(next).restoreBackup((await app.exportBackupFile()).bytes)).ok);
+  await same(next);
+  const [a, b] = [openApp(idb), openApp(idb)];
+  await a.loadSnapshot();
+  await b.loadSnapshot();
+  const further = { ...flash, at: 2, known: [false, true] };
+  await a.saveChanges(NOTHING, running(further as unknown as DrillState));
+  await assert.rejects(b.saveChanges(NOTHING, { day: { ...day, seq: day.seq + 1 } }), { code: 'stale' });
+  assert.deepEqual(plain((await b.loadSnapshot()).practice), plain(further));
 });
 
 test('여러 묶음 파일: 순서대로 검사해 통과한 것만 넣고 실패한 것은 사유를 돌려준다', async () => {

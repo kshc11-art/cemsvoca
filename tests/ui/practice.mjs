@@ -4,7 +4,7 @@ import test from 'node:test';
 import { LIMIT, reopen, use } from './lib/day.mjs';
 import { rowsIn } from './lib/harness.mjs';
 import { finishDay, press, settled, step } from './lib/learner.mjs';
-import { closeSheet, notebook, numberIn, practise, quick, rows, sheet, sheetGone } from './lib/notebook.mjs';
+import { closeSheet, notebook, numberIn, practise, quick, rows, sheet, sheetGone, startRound, kindOf } from './lib/notebook.mjs';
 import { dayOf, history, restore } from './lib/seed.mjs';
 
 const kit = use();
@@ -27,8 +27,11 @@ test('약함으로 걸러 연습하고 표현장으로 돌아온다', LIMIT, asy
   const n = await numberIn(quick(page, '약함'));
   assert.equal(await rows(page).count(), n);
   await page.getByRole('button', { name: `연습 ${n}` }).tap();
-  assert.match(await sheet(page).textContent(), new RegExp(`약함.*뜻 떠올리기.*?${n}성조`));
-  await sheet(page).getByRole('button', { name: '시작' }).tap();
+  await settled(page);
+  await page.getByRole('button', { name: '표현장의 조건 지우기' }).getByText('약함').waitFor();
+  assert.match(await kindOf(page, '뜻 떠올리기').innerText(), new RegExp(`${n}$`));
+  await kindOf(page, '뜻 떠올리기').tap();
+  await page.getByRole('button', { name: /^시작/ }).tap();
   await practise(page);
   await press(page, '닫기');
   await rows(page).first().waitFor();
@@ -45,8 +48,7 @@ test('기한 전 표현은 맞혀도 기한이 그대로이고, 틀리면 내일
   await sheet(page).getByRole('button', { name: /개 보기/ }).tap();
   await sheetGone(page);
   const before = new Map((await rowsIn(page, 'cards')).map((c) => [`${c.itemId}|${c.dir}`, c]));
-  await page.getByRole('button', { name: /^연습 / }).tap();
-  await sheet(page).getByRole('button', { name: '시작' }).tap();
+  await startRound(page);
   let missed = null;
   await practise(page, async (p) => {
     for (const row of await p.locator('.due').all()) assert.match(await row.textContent(), /기한 그대로/);
@@ -70,8 +72,7 @@ test('연습 도중에 닫으면 이어 하고, 그만두면 거기까지의 결
   const { phone, page: first } = await begin(nine);
   let page = first;
   await notebook(page);
-  await page.getByRole('button', { name: /^연습 / }).tap();
-  await sheet(page).getByRole('button', { name: '시작' }).tap();
+  await startRound(page);
   await settled(page);
   await step(page);
   await settled(page);
@@ -79,8 +80,8 @@ test('연습 도중에 닫으면 이어 하고, 그만두면 거기까지의 결
   await page.waitForFunction(() => document.querySelector('.count')?.textContent.startsWith('2'));
   page = await reopen(phone, page);
   await notebook(page);
-  await page.getByRole('button', { name: '연습 이어 하기 2 / 10' }).tap();
-  assert.equal(await page.locator('.count').textContent(), '2 / 10');
+  await page.getByRole('button', { name: /^연습 이어 하기 2 \/ \d+$/ }).tap();
+  assert.match(await page.locator('.count').textContent(), /^2 \/ /);
   await settled(page);
   await press(page, '연습 그만');
   await page.getByRole('heading', { name: '연습 완료' }).waitFor();

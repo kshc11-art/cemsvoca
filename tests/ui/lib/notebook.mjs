@@ -12,11 +12,32 @@ export const allRows = async (page) => page.waitForFunction((n) => document.quer
 export const sheet = (page) => page.getByRole('dialog');
 /** 시트가 다 내려가 뒤의 화면을 다시 쓸 수 있는 때 */
 export const sheetGone = (page) => page.waitForFunction(() => !document.querySelector('dialog[open]'));
-export const closeSheet = async (page) => { await sheet(page).getByRole('button', { name: '닫기' }).tap(); await sheetGone(page); };
+export const closeSheet = async (page) => {
+  await sheet(page).getByRole('button', { name: '닫기' }).tap();
+  await sheetGone(page);
+  // 덱 시트는 홈의 새 단어 안에 있다: 닫으면 홈까지 돌아온다
+  if (viaWords.delete(page)) { await press(page, '홈으로'); await settled(page); }
+};
+/** 홈에서 새 단어를 거쳐 덱 시트를 연 화면 */
+export const viaWords = new WeakSet();
+/** 홈의 주문서에서 점선 위에 있는 줄의 이름 */
+export const partsOf = (page) => page.locator('.today ol .today-name b').allTextContents();
+
+/** 연습을 정하는 화면에서 종류를 정한다 */
+export const kindOf = (page, name) => page.getByRole('radio', { name: new RegExp(`^${name}`) });
+/** 표현장의 [연습]에서 종류를 정해 시작 */
+export async function startRound(page, kind = '뜻 떠올리기') {
+  await page.getByRole('button', { name: /^연습 \d/ }).tap();
+  await settled(page);
+  await kindOf(page, kind).tap();
+  await page.getByRole('button', { name: /^시작/ }).tap();
+  await page.locator('.topbar .count').waitFor();
+  await settled(page);
+}
 
 /** 연습을 끝까지. miss: 답 화면마다 부름 */
 export async function practise(page, miss) {
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 90; i++) {
     await settled(page);
     if (await page.getByRole('heading', { name: '연습 완료' }).isVisible()) return;
     const at = await where(page);

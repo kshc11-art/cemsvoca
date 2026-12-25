@@ -1,5 +1,5 @@
 // 처음 듣기, 다시 듣기, 이어 따라 말하기: 글 없이 대화 전체를 듣는다.
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import type { Pack } from '../../engine/index.ts';
 import { langName } from '../format.ts';
@@ -19,12 +19,12 @@ type Props = {
   pack: Pack; kind: 'first' | 'again' | 'shadow'; next: string;
   /** 다시 들을 수 있는 횟수(5.7). 없으면 몇 번이든 */
   replays?: number;
-  leave?: string; onNext: () => void; onLeave: () => void;
+  leave?: string; /** 다른 것 하기 */ other?: ReactNode; onNext: () => void; onLeave: () => void;
 };
 
 const NAME = { first: '처음 듣기', again: '다시 듣기', shadow: '이어 따라 말하기' };
 
-export function Listen({ pack, kind, next, replays = Infinity, leave, onNext, onLeave }: Props) {
+export function Listen({ pack, kind, next, replays = Infinity, leave, other, onNext, onLeave }: Props) {
   const key = `whole:${pack.id}:${kind}`;
   const now = useSound(key);
   const [isChecking, setChecking] = useState(false);
@@ -57,6 +57,7 @@ export function Listen({ pack, kind, next, replays = Infinity, leave, onNext, on
       {trouble && <SoundNote>{trouble}</SoundNote>}
       {/* 신호는 왔는데 안 들린 것은 앱이 모른다. 다녀오면 이 화면의 들은 횟수를 처음부터 센다 */}
       <Button className="sound-help" label="소리 안 들림" variant="ghost" size="sm" onClick={() => { sound.reset(); setChecking(true); }} />
+      {other}
       {kind === 'shadow' && <Recorder maxMs={WHOLE_MS} />}
     </Frame>
   );
