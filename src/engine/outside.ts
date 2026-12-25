@@ -2,7 +2,7 @@ import type { Card, Changes, DayState, DrillState, LibEntry, LineFix, PracticeSt
 import { foldDrill, refreshTones } from './drills.ts';
 import { readJoin, readSplit } from './fixes.ts';
 import { settle } from './lesson.ts';
-import { cardKey, courseOf, keyOf, lineRef, newProgress, notedIn } from './util.ts';
+import { cardKey, courseOf, keyOf, lineRef, newProgress, notedIn, packItems } from './util.ts';
 import { lineSentence, variantSentence } from './sentences.ts';
 import { usablePack } from './plan.ts';
 
@@ -53,7 +53,7 @@ function fold<T extends Host>(h0: T, ch: Changes, at: number, ghosts: string[] =
   }
   const lines = new Map((ch.packs ?? []).filter((p) => p.source.type !== 'pasted').flatMap((p) => p.lines.map((l) => [lineRef(p.id, l.id), lineSentence(p, l)] as const)));
   for (const p of (ch.packs ?? []).filter((x) => x.source.type !== 'pasted')) {
-    for (const it of p.items) if (h.items[it.id] && !it.by && JSON.stringify(h.items[it.id]) !== JSON.stringify(it)) { h.items[it.id] = it; touched = true; }
+    for (const it of packItems([p]).values()) if (h.items[it.id] && !it.by && JSON.stringify(h.items[it.id]) !== JSON.stringify(it)) { h.items[it.id] = it; touched = true; }
     const held = (h as Partial<DayState>).packs;
     if (held?.[p.id] && JSON.stringify(held[p.id]) !== JSON.stringify(p)) { held[p.id] = structuredClone(p); touched = true; }
   }
