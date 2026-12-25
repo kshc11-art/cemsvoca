@@ -1,9 +1,9 @@
 // 단어(0.7.0, DESIGN 8.5): 단어 넣기, 모르는 단어와 문장을 기다리는 단어, 바깥 AI와 주고받기, 말하기로 넘어가기, 급수의 표.
 // 카드는 언제나 문장 속에서 나온다(원칙 4): 문장은 낱말 파일의 예문, 내 글의 줄, 사용자가 적은 문장, 받은 답에서 오고, 없으면 기다린다
-import type { Answer, Card, Changes, Clock, Deck, DictEntry, Item, Lang, LevelRow, LibEntry, Pack, Range, Snapshot, Variant, WordChoice, WordHit, WordLine, WordPlace } from './types.ts';
+import type { Card, Changes, Clock, Deck, DictEntry, Item, Lang, LevelRow, LibEntry, Pack, Range, Snapshot, Variant, WordChoice, WordHit, WordLine, WordPlace } from './types.ts';
 import { adopt, libCandidate, naturalDir } from './decks.ts';
 import { findForm, isZh, libKey } from './libkeys.ts';
-import { findInflected, lemmaKeys } from './forms.ts';
+import { findInflected, lemmaKeys, phraseKeys } from './forms.ts';
 import { cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence, speakable } from './sentences.ts';
 import { statusOf } from './notebook.ts';
@@ -11,28 +11,55 @@ import { aliasId, lineRef, packItems, sentenceId } from './util.ts';
 
 export const WORDS_IN = { lines: 200, places: 2, speakPerDay: 2, speakReps: 3, speakDays: 7 };
 
-const HAN = /[\u3400-\u9fff]/;
-const sameLang = (a: Lang, b: Lang) => isZh(a) === isZh(b);
-const keysOf = (l: Pick<WordLine, 'lang' | 'word'>): string[] => (isZh(l.lang) || /\s/.test(l.word) ? [libKey(l.lang, l.word)] : [...new Set([libKey(l.lang, l.word), ...lemmaKeys(l.lang, l.word)])]);
-const placeOf = (lang: Lang, lemma: string, text: string): Range[] | null => findForm(lang, lemma, text) ?? findInflected(lang, lemma, text);
+export const HAN = /[\u3400-\u9fff]/;
+export const sameLang = (a: Lang, b: Lang) => isZh(a) === isZh(b);
+/** 찾을 열쇠: 적은 꼴, 영어 단어의 기본형, 활용된 표현의 기본형(gave up → give up) */
+const keysOf = (l: Pick<WordLine, 'lang' | 'word'>): string[] => {
+  const own = libKey(l.lang, l.word);
+  if (isZh(l.lang)) return [own];
+  if (!/\s/.test(l.word)) return [...new Set([own, ...lemmaKeys(l.lang, l.word)])];
+  const whole = phraseKeys(l.lang, l.word, 0).filter((k) => k.r[0]![0] === 0 && k.r.at(-1)![1] === l.word.length).map((k) => k.key);
+  return [...new Set([own, ...whole])];
+};
+export const placeOf = (lang: Lang, lemma: string, text: string): Range[] | null => findForm(lang, lemma, text) ?? findInflected(lang, lemma, text);
 
-/** 붙여 넣은 글을 줄로: `단어`, `단어: 뜻`, `단어<탭>뜻`. 번호와 글머리표는 뗀다. 글자가 없는 줄과 겹친 단어는 빼고 200줄까지 */
+const HANGUL = /[\uac00-\ud7a3]/;
+const langOf = (word: string): Lang | null => (HAN.test(word) ? 'zh-TW' : /[A-Za-z]/.test(word) ? 'en' : null);
+/** 한 줄에서 단어와 뜻을 가른다. 공책에 적는 모양들: `단어: 뜻`, `단어<탭>뜻`, `단어 뜻`, `단어(뜻)`, 중국어는 사이의 병음을 뗀다 */
+function splitLine(body: string): { words: string[]; ko: string } {
+  const cut = /\t|\s*[:：=]\s*|\s+[-–—]\s+/.exec(body);
+  let word = (cut ? body.slice(0, cut.index) : body).trim();
+  let ko = cut ? body.slice(cut.index + cut[0].length).trim() : '';
+  // 한글로 끝나면 그것이 뜻이다
+  const h = cut ? -1 : word.search(HANGUL);
+  if (h > 0) {
+    ko = word.slice(h).replace(/[)\]）]\s*$/, '').trim();
+    word = word.slice(0, h).replace(/[([（,，]\s*$/, '').trim();
+  }
+  // 중국어 단어 뒤에 적은 병음은 뗀다
+  if (HAN.test(word) && !/[,，、;]/.test(word)) word = word.replace(/^([\u3400-\u9fff]+)\s+[A-Za-zāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜü\s'’]+$/, '$1');
+  // 쉼표로 이은 단어들: 뜻이 없고 모두 같은 언어의 단어일 때만 나눈다
+  const parts = ko ? [] : word.split(/\s*[,，、;]\s*/).filter(Boolean);
+  if (parts.length > 1 && parts.every((x) => langOf(x) === langOf(parts[0]!) && langOf(x) !== null && !(langOf(x) === 'en' && HAN.test(x)) && x.split(/\s+/).length <= 5) && !(langOf(parts[0]!) === 'zh-TW' && parts.some((x) => /[A-Za-z]/.test(x)))) return { words: parts, ko: '' };
+  return { words: [word], ko };
+}
+
+/** 붙여 넣은 글을 줄로. 번호와 글머리표는 뗀다. 글자가 없는 줄과 겹친 단어는 빼고 200줄까지. 모르겠으면 줄을 그대로 둔다(raw에 적은 그대로가 있다) */
 export function parseWords(text: string): WordLine[] {
   const out: WordLine[] = [];
   const seen = new Set<string>();
   for (const raw0 of text.split(/\r?\n/)) {
     const raw = raw0.trim();
-    const body = raw.replace(/^(?:[-*•·]|\d+[.)])\s*/, '');
-    const cut = /\t|\s*[:：=]\s*|\s+[-–—]\s+/.exec(body);
-    const word = (cut ? body.slice(0, cut.index) : body).trim();
-    const ko = cut ? body.slice(cut.index + cut[0].length).trim() : '';
-    const lang: Lang | null = HAN.test(word) ? 'zh-TW' : /[A-Za-z]/.test(word) ? 'en' : null;
-    if (!lang || word.length > 60) continue;
-    const key = `${isZh(lang) ? 'zh' : 'en'}:${libKey(lang, word)}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({ lang, word, ...(ko ? { ko } : {}), raw });
-    if (out.length >= WORDS_IN.lines) break;
+    const { words, ko } = splitLine(raw.replace(/^(?:[-*•·]|\d+[.)])\s*/, ''));
+    for (const word of words) {
+      const lang = langOf(word);
+      if (!lang || word.length > 60) continue;
+      const key = `${isZh(lang) ? 'zh' : 'en'}:${libKey(lang, word)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ lang, word, ...(ko ? { ko } : {}), raw });
+      if (out.length >= WORDS_IN.lines) return out;
+    }
   }
   return out;
 }
@@ -55,35 +82,46 @@ export function findWords(lines: WordLine[], s: Snapshot, lib: LibEntry[], dict:
   const texts = s.packs.filter((p) => p.source.type === 'pasted' && started.has(p.id));
   const byKey = new Map(dict.map((d) => [d.key, d]));
   return lines.map((line): WordHit => {
-    const keys = keysOf(line);
-    const choices: WordChoice[] = [];
-    let found: string | undefined;
-    const hit = (key: string, lemma: string) => { if (found === undefined && key !== keys[0]) found = lemma; };
-    if (line.ko) choices.push({ from: 'typed', ko: line.ko });
-    for (const it of mine) {
-      const k = it.lang ? libKey(it.lang, it.lemma) : '';
-      if (!it.lang || !sameLang(it.lang, line.lang) || !keys.includes(k)) continue;
-      choices.push({ from: 'mine', item: it, card: carded.has(it.id) });
-      hit(k, it.lemma);
-    }
-    for (const e of lib.filter((x) => sameLang(x.lang, line.lang) && keys.includes(x.key) && !have.has(x.id)).sort((a, b) => keys.indexOf(a.key) - keys.indexOf(b.key) || (a.sense ?? 1) - (b.sense ?? 1))) {
-      choices.push({ from: 'library', entry: e, usable: e.ex.some((x) => !x.bad) });
-      hit(e.key, e.lemma);
-    }
-    if (!isZh(line.lang)) {
-      for (const key of keys) {
-        const d = byKey.get(key);
-        (d?.ko ?? []).forEach((ko, i) => {
-          // 사전의 뜻이 항목이 될 때의 id는 읽다가 선택할 때와 같다. 그 id가 다른 뜻으로 쓰였으면 100씩 민다
-          let n = i + 1;
-          const used = (id: string) => s.items.find((it) => it.id === id);
-          while (used(`${line.lang}:${key}:d${n}`) && used(`${line.lang}:${key}:d${n}`)!.ko !== ko) n += 100;
-          if (used(`${line.lang}:${key}:d${n}`) || choices.some((x) => x.from === 'dict' && x.lemma === key && x.ko === ko)) return;
-          choices.push({ from: 'dict', newId: `${line.lang}:${key}:d${n}`, lemma: key, ko, ...(d!.band !== undefined ? { band: d!.band } : {}) });
-          hit(key, key);
-        });
+    const all = keysOf(line);
+    const typed = all[0]!;
+    // 확실한 기본형(불규칙 꼴: ran → run)은 적은 꼴보다 앞에 서고, 꼬리를 떼어 어림한 것은 적은 단어가 어디에도 없을 때만 쓴다(ladder를 lad로 보지 않게)
+    const sure = isZh(line.lang) || /\s/.test(line.word) ? all.slice(1) : lemmaKeys(line.lang, line.word).slice(0, Math.max(0, lemmaKeys(line.lang, line.word).indexOf(typed)));
+    const guessed = all.filter((k) => k !== typed && !sure.includes(k));
+    const collect = (keys: string[]): { choices: WordChoice[]; found?: string } => {
+      const choices: WordChoice[] = [];
+      let found: string | undefined;
+      const hit = (key: string, lemma: string) => { if (found === undefined && key !== typed) found = lemma; };
+      for (const key of keys) for (const it of mine) {
+        if (!it.lang || !sameLang(it.lang, line.lang) || libKey(it.lang, it.lemma) !== key) continue;
+        choices.push({ from: 'mine', item: it, card: carded.has(it.id) });
+        hit(key, it.lemma);
       }
-    }
+      for (const e of lib.filter((x) => sameLang(x.lang, line.lang) && keys.includes(x.key) && !have.has(x.id)).sort((a, b) => keys.indexOf(a.key) - keys.indexOf(b.key) || (a.sense ?? 1) - (b.sense ?? 1))) {
+        choices.push({ from: 'library', entry: e, usable: e.ex.some((x) => !x.bad) });
+        hit(e.key, e.lemma);
+      }
+      if (!isZh(line.lang)) {
+        // 사전이 바탕말을 알려 준 단어(organisational → organization)는 바탕말의 뜻을 낸다
+        const bases = keys.flatMap((k) => (byKey.get(k)?.base && !byKey.get(k)!.ko.length ? [byKey.get(k)!.base!] : []));
+        for (const key of [...keys, ...bases]) {
+          const d = byKey.get(key);
+          (d?.ko ?? []).forEach((ko, i) => {
+            // 사전의 뜻이 항목이 될 때의 id는 읽다가 선택할 때와 같다. 그 id가 다른 뜻으로 쓰였으면 100씩 민다
+            let n = i + 1;
+            const used = (id: string) => s.items.find((it) => it.id === id);
+            while (used(`${line.lang}:${key}:d${n}`) && used(`${line.lang}:${key}:d${n}`)!.ko !== ko) n += 100;
+            if (used(`${line.lang}:${key}:d${n}`) || choices.some((x) => x.from === 'dict' && x.lemma === key && x.ko === ko)) return;
+            choices.push({ from: 'dict', newId: `${line.lang}:${key}:d${n}`, lemma: key, ko, ...(d!.band !== undefined ? { band: d!.band } : {}) });
+            hit(key, key);
+          });
+        }
+      }
+      return { choices, ...(found !== undefined ? { found } : {}) };
+    };
+    let got = collect([...sure, typed]);
+    if (!got.choices.length && guessed.length) got = collect([...sure, typed, ...guessed]);
+    const found = got.found;
+    const choices: WordChoice[] = [...(line.ko ? [{ from: 'typed' as const, ko: line.ko }] : []), ...got.choices];
     // 내 글에서 그 단어가 든 줄(영어, 읽기 시작한 글)
     const places: WordPlace[] = [];
     if (!isZh(line.lang)) {
@@ -97,7 +135,7 @@ export function findWords(lines: WordLine[], s: Snapshot, lib: LibEntry[], dict:
   });
 }
 
-const merge = (a: Changes, b: Changes): Changes => {
+export const merge = (a: Changes, b: Changes): Changes => {
   const out = { ...a, cards: [...a.cards, ...b.cards], removedCards: [...a.removedCards, ...b.removedCards], marks: [...a.marks, ...b.marks], flags: [...a.flags, ...b.flags] };
   for (const k of ['items', 'variants', 'packs', 'removedVariants'] as const) if (b[k]) (out[k] as unknown[] | undefined) = [...((a[k] as unknown[] | undefined) ?? []), ...(b[k] as unknown[])];
   if (b.settings) out.settings = { ...a.settings, ...b.settings };
@@ -105,7 +143,7 @@ const merge = (a: Changes, b: Changes): Changes => {
 };
 const byId = <T extends { id: string }>(old: T[], add: T[] = []): T[] => [...new Map([...old, ...add].map((x) => [x.id, x])).values()];
 /** 변경을 넣은 모습(카드, 항목, 문장, 글, 설정만) */
-function after(s: Snapshot, ch: Changes): Snapshot {
+export function after(s: Snapshot, ch: Changes): Snapshot {
   const cards = new Map(s.cards.map((c) => [`${c.itemId}|${c.dir}`, c]));
   for (const c of ch.cards) cards.set(`${c.itemId}|${c.dir}`, c);
   return { ...s, cards: [...cards.values()], items: byId(s.items, ch.items), variants: byId(s.variants, ch.variants).filter((v) => !ch.removedVariants?.includes(v.id)), packs: byId(s.packs, ch.packs), settings: ch.settings ? { ...s.settings, ...ch.settings } : s.settings };
@@ -117,12 +155,13 @@ function ownSentence(s: Snapshot, item: Item, sentence: { text: string; ko?: str
   const r = item.lang && text ? placeOf(item.lang, item.lemma, text) : null;
   if (!r) return null;
   let n = 1;
-  while (s.variants.some((v) => v.id === `v:${item.id}:own-${n}`)) n++;
+  // 지운 문장의 번호는 다시 쓰지 않는다: 그 번호에 남은 제외 표시가 새 문장을 가리지 않게
+  while (s.variants.some((v) => v.id === `v:${item.id}:own-${n}`) || s.flags.some((f) => f.sentenceRef === `v:${item.id}:own-${n}`)) n++;
   return { id: `v:${item.id}:own-${n}`, item: item.id, text, ko: sentence.ko?.trim() ?? '', r, origin };
 }
 
 /** 항목에 직접 넣은 후보를 만든다(카드가 하나도 없을 때만). 처음 문장은 주어진 것 */
-function candidate(s: Snapshot, item: Item, day: number, srcRef: string | undefined): Card[] {
+export function candidate(s: Snapshot, item: Item, day: number, srcRef: string | undefined): Card[] {
   return s.cards.some((c) => c.itemId === item.id) || !item.lang ? [] : [libCandidate(item.id, naturalDir(item.lang), day, srcRef)];
 }
 
@@ -185,7 +224,7 @@ export function takeWords(s: Snapshot, picks: { hit: WordHit; choice: number; se
   return all;
 }
 
-const itemOf = (s: Snapshot, id: string): Item | undefined => s.items.find((it) => it.id === id && it.by && it.lang) ?? packItems(s.packs).get(id);
+export const itemOf = (s: Snapshot, id: string): Item | undefined => s.items.find((it) => it.id === id && it.by && it.lang) ?? packItems(s.packs).get(id);
 
 export function addSentence(s: Snapshot, itemId: string, sentence: { text: string; ko?: string }, c: Clock, origin: 'user' | 'ai' = 'user'): Changes {
   const item = itemOf(s, itemId);
@@ -205,107 +244,6 @@ export function removeSentence(s: Snapshot, sentenceRef: string, _c: Clock): Cha
   ch.removedVariants = [sentenceRef];
   ch.cards = s.cards.filter((k) => k.srcRef === sentenceRef).map(({ srcRef: _s, ...k }) => k);
   return ch;
-}
-
-export function askLater(s: Snapshot, lines: WordLine[], on: boolean): Changes {
-  const key = (x: { lang: Lang; word: string }) => `${isZh(x.lang) ? 'zh' : 'en'}:${libKey(x.lang, x.word)}`;
-  const drop = new Set(lines.map(key));
-  const rest = (s.settings.asked ?? []).filter((x) => !drop.has(key(x)));
-  return { ...emptyChanges(), settings: { asked: on ? [...rest, ...lines.map(({ lang, word }) => ({ lang, word }))] : rest } };
-}
-
-export function unknownWords(s: Snapshot): WordLine[] {
-  const out: WordLine[] = (s.settings.asked ?? []).map((x) => ({ lang: x.lang, word: x.word }));
-  const seen = new Set(out.map((x) => `${x.lang}:${libKey(x.lang, x.word)}`));
-  // 글에서 뜻 없이 표시만 한 단어
-  for (const p of s.progress) {
-    const pack = p.unknown?.length ? s.packs.find((x) => x.id === p.packId) : undefined;
-    for (const u of pack ? p.unknown! : []) {
-      const k = `${pack!.lang}:${libKey(pack!.lang, u.word)}`;
-      if (!seen.has(k)) { seen.add(k); out.push({ lang: pack!.lang, word: u.word }); }
-    }
-  }
-  // 뜻은 있는데 물을 문장이 없는 단어: 저장된 항목(낱말 파일, 사전, 직접 넣은 뜻) 가운데 카드가 있고 어느 카드에도 쓸 문장이 없는 것.
-  // 대화 묶음(교재)의 단어는 넣지 않는다: 그 뜻은 밖으로 보내지 않는다
-  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags, s.items);
-  const cards = new Map<string, Card[]>();
-  for (const k of s.cards) cards.set(k.itemId, [...(cards.get(k.itemId) ?? []), k]);
-  for (const it of s.items) {
-    const own = it.by && it.lang && !aliasId(it) ? cards.get(it.id) : undefined;
-    if (!own || own.some((k) => hasSentence(k, index)) || own.every((k) => k.status === 'suspended')) continue;
-    out.push({ lang: it.lang!, word: it.lemma, ko: it.ko, itemId: it.id });
-  }
-  return out;
-}
-
-export function askFor(lines: WordLine[]): string {
-  const zh = lines.some((x) => isZh(x.lang));
-  const en = lines.some((x) => !isZh(x.lang));
-  return [
-    '아래 단어마다 한 줄씩, 이 모양으로만 답해 주세요. 다른 말은 쓰지 않습니다.',
-    '단어 | 읽기 | 뜻 | 예문 | 예문의 번역',
-    '- 뜻과 번역은 한국어. 뜻은 짧게.',
-    "- '단어 = 뜻'으로 적힌 것은 그 뜻으로 쓰인 예문을 써 주세요. 뜻 칸에는 그 뜻을 그대로 적습니다.",
-    '- 예문은 짧고 쉬운 한 문장. 그 단어가 그대로 들어 있어야 합니다.',
-    ...(zh ? ['- 중국어: 번체자, 대만에서 쓰는 말과 읽기. 읽기는 성조 부호가 있는 병음(예: lèsè). 단어는 받은 글자 그대로 적습니다.'] : []),
-    ...(en ? ['- 영어: 읽기 칸은 비워 둡니다.'] : []),
-    '',
-    ...lines.map((x) => (x.ko ? `${x.word} = ${x.ko}` : x.word)),
-  ].join('\n');
-}
-
-export function readAnswer(text: string, asked: WordLine[]): Answer[] {
-  const out: Answer[] = [];
-  const done = new Set<WordLine>();
-  for (const raw of text.split(/\r?\n/)) {
-    if (!raw.includes('|') || /^[\s|:-]+$/.test(raw)) continue;
-    const cells = raw.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((x) => x.trim());
-    const [word = '', read = '', ko = '', ex = '', exKo = ''] = cells;
-    const lang: Lang = HAN.test(word) ? 'zh-TW' : 'en';
-    const line = asked.find((x) => !done.has(x) && sameLang(x.lang, lang) && libKey(x.lang, x.word) === libKey(lang, word.replace(/\s*=.*$/, '')));
-    // 묻지 않은 단어와 뜻이 빈 줄은 버린다. 뜻을 아는 단어는 사용자의 뜻을 둔다
-    if (!line || !(line.ko ?? ko)) continue;
-    done.add(line);
-    const dropped: Answer['dropped'] = [];
-    const a: Answer = { word: line.word, lang: line.lang, ko: line.ko ?? ko, dropped, ...(line.itemId !== undefined ? { itemId: line.itemId } : {}) };
-    if (isZh(line.lang) && read) {
-      if (syllables(line.word, read)) a.read = read;
-      else dropped.push('read: 음절 수');
-    }
-    if (ex) {
-      const r = placeOf(line.lang, line.word, ex);
-      if (r) a.ex = { text: ex, ...(exKo ? { ko: exKo } : {}), r };
-      else dropped.push('ex: 그 말 없음');
-    }
-    out.push(a);
-  }
-  return out;
-}
-
-export function takeAnswers(s: Snapshot, answers: Answer[], c: Clock): Changes {
-  let all = emptyChanges();
-  let now = s;
-  const day = todayOf(s, c);
-  answers.forEach((a, i) => {
-    let ch = emptyChanges();
-    let item = a.itemId !== undefined ? itemOf(now, a.itemId) : undefined;
-    if (a.itemId !== undefined && !item) return;
-    if (!item) {
-      // 받은 답으로 만든 항목: 직접 넣은 뜻이고 출처를 적는다(원칙 10)
-      item = { id: `${a.lang}:${libKey(a.lang, a.word)}:m${(c.ms + i).toString(36)}`, rev: 1, kind: /\s/.test(a.word) ? 'expr' : 'word', lemma: a.word, ko: a.ko, by: 'user', lang: a.lang, met: day, attrs: { from: { v: 'answer', by: 'source', src: '받은 답' } }, ...(a.read ? { read: a.read } : {}) };
-      ch.items = [item];
-    }
-    const mid = after(now, ch);
-    const more = a.ex ? addSentence(mid, item.id, a.ex, c, 'ai') : emptyChanges();
-    ch = merge(ch, more);
-    if (!ch.cards.length) ch.cards = candidate(after(now, ch), item, day, ch.variants?.[0]?.id);
-    all = merge(all, ch);
-    now = after(now, ch);
-  });
-  // 넣은 단어는 모르는 단어의 목록에서 빠진다
-  const took = answers.filter((a) => a.itemId === undefined);
-  if (took.length) all.settings = askLater(now, took.map((a) => ({ lang: a.lang, word: a.word })), false).settings;
-  return all;
 }
 
 /**
@@ -353,35 +291,4 @@ export function levelTable(s: Snapshot, _deck: Deck, m: { ids: string[]; keys: s
   });
   const rank = (x: string) => (x === '' ? [1, ''] : [0, x.replace(/\d+/g, (d) => d.padStart(3, '0'))]) as [number, string];
   return [...rows.values()].sort((a, b) => rank(a.level)[0] - rank(b.level)[0] || (rank(a.level)[1] < rank(b.level)[1] ? -1 : 1));
-}
-
-const INIT = 'zh|ch|sh|[bpmfdtnlgkhjqxrzcsyw]';
-const FIN = 'iang|iong|uang|ueng|ang|eng|ing|ong|iao|ian|uai|uan|van|ai|ei|ao|ou|an|en|er|ia|ie|iu|in|ua|uo|ui|un|ve|vn|ue|a|o|e|i|u|v';
-const SYL = new RegExp(`^(?:(?:${INIT})?(?:${FIN})|ng|m|n|r)$`);
-/** 성조 부호를 떼고 ü를 v로: 글자 수는 그대로다 */
-const bare = (x: string): string => [...x.toLowerCase()].map((ch) => { const d = ch.normalize('NFD'); return d.includes('\u0308') ? 'v' : d[0]!; }).join('');
-
-/** 병음을 글자마다의 음절로. 가장 긴 음절부터 맞추고, 모음 앞의 n과 g는 뒤 음절의 것이다(fāngàn은 fā-ngàn이 아니라 fān-gàn, 나눔표가 있으면 그대로) */
-export function syllables(lemma: string, read: string): string[] | null {
-  if (/[/…]/.test(read)) return null;
-  const out: string[] = [];
-  for (const chunk of read.trim().split(/[\s'’\-·]+/).filter(Boolean)) {
-    const plain = bare(chunk);
-    if (plain.length !== chunk.length) return null;
-    const rec = (i: number): number[] | null => {
-      if (i === plain.length) return [];
-      for (let j = Math.min(plain.length, i + 6); j > i; j--) {
-        const m = plain.slice(i, j);
-        if (!SYL.test(m) || (j < plain.length && 'aeiouv'.includes(plain[j]!) && m.length > 1 && 'ng'.includes(m.at(-1)!))) continue;
-        const rest = rec(j);
-        if (rest) return [j, ...rest];
-      }
-      return null;
-    };
-    const cuts = rec(0);
-    if (!cuts) return null;
-    let at = 0;
-    for (const j of cuts) { out.push(chunk.slice(at, j)); at = j; }
-  }
-  return out.length === [...lemma].filter((ch) => HAN.test(ch)).length ? out : null;
 }

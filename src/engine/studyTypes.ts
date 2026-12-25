@@ -42,8 +42,14 @@ export type Answer = {
   ko: string;
   read?: string;
   ex?: { text: string; ko?: string; r: Range[] };
-  dropped: ('read: 음절 수' | 'ex: 그 말 없음')[];
+  dropped: ('read: 음절 수' | 'read: 성조 없음' | 'ex: 그 말 없음' | 'ex: 간체')[];
 };
+
+/**
+ * 붙여 넣은 답을 읽은 것. 미리 보기는 셋을 모두 보인다: 넣을 답, 답이 오지 않은 단어, 넣지 못한 줄과 그 까닭
+ * (묻지 않은 단어, 같은 단어의 답이 더 있음, 어느 뜻인지 모름, 뜻 없음)
+ */
+export type AnswerSheet = { answers: Answer[]; missing: WordLine[]; extra: { raw: string; why: string }[] };
 
 /** 급수의 표 한 줄(덱 시트). 칸을 더하면 total이다 */
 export type LevelRow = { level: string; total: number; stable: number; learning: number; waiting: number; weak: number; unseen: number };
@@ -87,7 +93,7 @@ export type WordsEngine = {
    */
   askFor(lines: WordLine[]): string;
   /** 붙여 넣은 답을 읽는다. 묻지 않은 말과 뜻이 빈 줄은 버린다 */
-  readAnswer(text: string, asked: WordLine[]): Answer[];
+  readAnswer(text: string, asked: WordLine[]): AnswerSheet;
   /** 미리 보기에서 남긴 답을 넣는다: `by: 'user'`에 출처 '받은 답', 예문은 `origin: 'ai'`. 넣은 말은 목록에서 빠진다 */
   takeAnswers(s: Snapshot, answers: Answer[], c: Clock): Changes;
 

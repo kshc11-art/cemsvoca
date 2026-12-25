@@ -250,13 +250,21 @@ function withFeedFixes(d: DayState, ch: Changes): DayState {
 /** 밖에서 글의 줄에 단어를 걸었다(단어 넣기): 하루가 든 그 글의 줄에도 건다. 하루의 줄을 통째로 바꾸지 않는다(오늘 선택해 건 자리가 있다) */
 function withPlaces(d: DayState, ch: Changes): DayState {
   const mine = (ch.packs ?? []).filter((p) => p.source.type === 'pasted' && d.packs[p.id]);
-  if (!mine.length) return d;
+  if (!mine.length && !ch.progress.length) return d;
   let next: DayState | null = null;
   for (const p of mine) for (const l of p.lines) for (const sp of l.spans) {
     const line = (next ?? d).packs[p.id]!.lines.find((x) => x.id === l.id);
     if (!line || line.spans.some((x) => x.item === sp.item && x.r.join() === sp.r.join())) continue;
     next ??= structuredClone(d);
     next.packs[p.id]!.lines.find((x) => x.id === l.id)!.spans.push(sp);
+  }
+  // 답을 넣어 거둔 '뜻 없는 표시'는 하루가 든 진행에서도 거둔다(다음 저장이 되살리지 않게). 하루의 다른 칸은 그대로다
+  for (const p of ch.progress) {
+    const mine = (next ?? d).progress[p.packId];
+    if (!mine?.unknown?.length || !mine.unknown.some((u) => !(p.unknown ?? []).some((x) => x.line === u.line && x.r[0] === u.r[0]))) continue;
+    next ??= structuredClone(d);
+    const own = next.progress[p.packId]!;
+    own.unknown = own.unknown!.filter((u) => (p.unknown ?? []).some((x) => x.line === u.line && x.r[0] === u.r[0]));
   }
   return next ?? d;
 }

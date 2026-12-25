@@ -153,7 +153,9 @@ test('바깥 AI에 묻기: 단어만 보낸다. 뜻을 아는 단어는 그 뜻�
   assert.ok(!askFor(lines.filter((x) => x.lang === 'en')).includes('번체'), '영어뿐이면 중국어의 조건은 적지 않는다');
   // 답: 표의 줄, 머리글과 빈 줄, 묻지 않은 단어, 뜻이 빈 줄, 그 단어가 없는 예문, 음절 수가 다른 읽기
   const answer = `| 단어 | 읽기 | 뜻 | 예문 | 예문의 번역 |\n|---|---|---|---|---|\n| zebrafish | | 제브라피시 | Zebrafish are small. | 제브라피시는 작다. |\n垃圾 | lèsè | 쓰레기 | 請把垃圾拿出去。 | 쓰레기를 내다 놓아 주세요.\n一百塊 | yìbǎi | 백 원 | 這個東西很貴。 | 이것은 비싸다.\nlantern | | 랜턴 | He lit the lantern. | 그는 등불을 켰다.\nunasked | | 뜻 | An unasked word. | 번역\n垃圾桶 | lèsètǒng | | |`;
-  const got = readAnswer(answer, lines);
+  const sheet = readAnswer(answer, lines);
+  const got = sheet.answers;
+  assert.deepEqual([sheet.missing, sheet.extra.map((x) => [x.raw.split('|')[0]!.trim(), x.why])], [[], [['unasked', '묻지 않은 단어'], ['垃圾桶', '묻지 않은 단어']]]);
   assert.deepEqual(got.map((a) => [a.word, a.ko, a.read, a.ex?.text, a.dropped, a.itemId !== undefined]), [
     ['zebrafish', '제브라피시', undefined, 'Zebrafish are small.', [], false],
     ['垃圾', '쓰레기', 'lèsè', '請把垃圾拿出去。', [], false],
@@ -217,4 +219,119 @@ test('병음을 글자마다의 음절로 나눈다. 나눌 수 없으면 null',
 test('창구의 형(WordsEngine)과 내보낸 함수가 맞는다', () => {
   const api: WordsEngine = { parseWords, wordKeys, findWords, takeWord, takeWords, addSentence, removeSentence, askLater, unknownWords, askFor, readAnswer, takeAnswers, toSpeak, levelTable, syllables };
   assert.equal(Object.keys(api).length, 15);
+});
+
+test('찾기: 사전이 바탕말로 알려 준 단어, 활용된 표현', () => {
+  const w = reading();
+  // 저장 층이 주는 모양: 그 단어의 줄에는 뜻이 없고 바탕말이 적혀 있으며, 바탕말의 줄이 함께 온다
+  const dict: DictEntry[] = [{ key: 'organisational', ko: [], base: 'organization' }, { key: 'organization', ko: ['조직', '단체'] }, ...DICT];
+  const lib = [en('give up', '그만두다'), en('come up with', '생각해 내다')];
+  const lines = parseWords('organisational\nharbours\ngave up\ncame up with');
+  assert.deepEqual(wordKeys(lines).map((x) => x.keys), [['organisational'], ['harbours', 'harbour'], ['gave up', 'give up'], ['came up with', 'come up with']]);
+  const hits = findWords(lines, w.s, lib, dict);
+  assert.deepEqual(hits.map((h) => [h.found, h.choices.map((x) => (x.from === 'dict' ? `${x.newId}=${x.ko}` : x.from === 'library' ? x.entry.id : x.from))]), [
+    ['organization', ['en:organization:d1=조직', 'en:organization:d2=단체']],
+    ['harbour', ['en:harbour:d1=항구', 'en:harbour:d2=피난처']],
+    ['give up', ['en:give up:up1']],
+    ['come up with', ['en:come up with:up1']],
+  ]);
+});
+
+test('더한 문장을 제외한 뒤 지워도, 다음에 더한 문장은 그 번호를 다시 쓰지 않는다(옛 제외가 새 문장을 가리지 않는다)', () => {
+  const w = reading();
+  save(w, takeWord(w.s, findWords(parseWords('lantern: 등불'), w.s, [], [])[0]!, 0, at(DAY)));
+  const item = w.s.items.find((it) => it.lemma === 'lantern')!;
+  save(w, addSentence(w.s, item.id, { text: 'The lantern went out.' }, at(DAY)));
+  w.s.flags.push({ sentenceRef: `v:${item.id}:own-1`, at: 1, kind: 'odd', resolved: false });
+  save(w, removeSentence(w.s, `v:${item.id}:own-1`, at(DAY)));
+  save(w, addSentence(w.s, item.id, { text: 'A lantern hung by the door.' }, at(DAY)));
+  assert.deepEqual([w.s.variants.map((v) => v.id), unknownWords(w.s)], [[`v:${item.id}:own-2`], []]);
+});
+
+test('답 읽기: 바깥 AI가 실제로 주는 모양들을 읽는다(굵은 글씨, 글머리표와 번호, 전각 세로줄, 탭, 읽기 칸이 빠진 줄, 숫자 성조)', () => {
+  const zhw = (word: string, o = {}) => ({ lang: 'zh-TW' as const, word, ...o });
+  const enw = (word: string, o = {}) => ({ lang: 'en' as const, word, ...o });
+  const one = (text: string, asked: Parameters<typeof readAnswer>[1]) => readAnswer(text, asked).answers.map((a) => [a.word, a.read, a.ko, a.ex?.text, a.ex?.ko, a.dropped]);
+  const want = [['捷運', 'jiéyùn', '지하철', '我坐捷運。', '지하철을 탄다.', []]];
+  for (const text of [
+    '| **捷運** | jiéyùn | 지하철 | 我坐**捷運**。 | 지하철을 탄다. |',
+    '- 捷運 | jiéyùn | 지하철 | 我坐捷運。 | 지하철을 탄다.',
+    '3) `捷運` ｜ jiéyùn ｜ 지하철 ｜ 我坐捷運。 ｜ 지하철을 탄다.',
+    '捷運\tjiéyùn\t지하철\t我坐捷運。\t지하철을 탄다.',
+    '捷運 | jie2yun4 | 지하철 | 我坐捷運。 | 지하철을 탄다.',
+  ]) assert.deepEqual(one(text, [zhw('捷運')]), want, text);
+  // 영어: 읽기 칸이 빠졌거나 줄표만 있는 줄. 영어 문장을 뜻으로 받지 않는다
+  const ladder = [['ladder', undefined, '사다리', 'He climbed the ladder.', '그는 사다리를 올랐다.', []]];
+  for (const text of ['1. ladder | 사다리 | He climbed the ladder. | 그는 사다리를 올랐다.', 'ladder | - | 사다리 | He climbed the ladder. | 그는 사다리를 올랐다.', '**ladder** |  | 사다리 | He climbed the **ladder**. | 그는 사다리를 올랐다.']) assert.deepEqual(one(text, [enw('ladder')]), ladder, text);
+  // 성조가 없는 읽기는 받지 않고 그 이유를 적는다. 경성뿐인 한 글자는 받는다
+  assert.deepEqual(one('捷運 | jieyun | 지하철 | 我坐捷運。 | 탄다', [zhw('捷運')]), [['捷運', undefined, '지하철', '我坐捷運。', '탄다', ['read: 성조 없음']]]);
+  assert.deepEqual(one('嗎 | ma | 의문을 나타냄 | 你好嗎？ | 안녕하세요?', [zhw('嗎')])[0]!.slice(0, 2), ['嗎', 'ma']);
+});
+
+test('답 읽기: 같은 단어의 두 뜻은 뜻으로 가르고, 가르지 못하면 넣지 않고 이유를 낸다. 간체는 표시한다. 답이 없는 단어와 어디에도 속하지 않는 줄을 함께 돌려준다', () => {
+  const a = { lang: 'en' as const, word: 'pace', ko: '보조', itemId: 'A' };
+  const b = { lang: 'en' as const, word: 'pace', ko: '속도', itemId: 'B' };
+  // 물은 순서와 다르게 온 답, 둘째 뜻에만 온 답: 뜻으로 제 항목에 간다
+  const swapped = readAnswer('pace | | 속도 | He kept a good pace. | 좋은 속도를 유지했다.\npace | | 보조 | She fell out of pace. | 보조가 어긋났다.', [a, b]);
+  assert.deepEqual(swapped.answers.map((x) => [x.itemId, x.ko, x.ex?.text]), [['B', '속도', 'He kept a good pace.'], ['A', '보조', 'She fell out of pace.']]);
+  const second = readAnswer('pace | | 속도 | He kept a good pace. | 번역', [a, b]);
+  assert.deepEqual([second.answers.map((x) => x.itemId), second.missing.map((x) => x.itemId)], [['B'], ['A']]);
+  // 뜻 칸이 비었거나 어느 뜻과도 맞지 않으면: 틀린 문장을 붙이느니 넣지 않는다
+  const unclear = readAnswer('pace | | | He kept a good pace. | 번역\npace | | 걸음걸이의 폭 | A short pace. | 번역', [a, b]);
+  assert.deepEqual([unclear.answers, unclear.extra.map((x) => x.why), unclear.missing.map((x) => x.itemId)], [[], ['어느 뜻인지 모름', '어느 뜻인지 모름'], ['A', 'B']]);
+  // 그 단어로 물은 것이 하나뿐이면 뜻이 달라도 그 단어의 것이다
+  assert.deepEqual(readAnswer('pace | | 빠르기 | He kept a good pace. | 번역', [b]).answers.map((x) => [x.itemId, x.ko]), [['B', '속도']]);
+  // 간체: 단어가 간체로 돌아오면 번체의 그 단어로 받고, 간체가 든 예문은 받지 않고 적는다
+  const simp = readAnswer('捷运 | jiéyùn | 지하철 | 我坐捷运。 | 탄다\n垃圾 | lèsè | 쓰레기 | 这是垃圾。 | 쓰레기다', [{ lang: 'zh-TW', word: '捷運' }, { lang: 'zh-TW', word: '垃圾' }, { lang: 'zh-TW', word: '公車' }]);
+  assert.deepEqual(simp.answers.map((x) => [x.word, x.read, x.ex, x.dropped]), [['捷運', 'jiéyùn', undefined, ['ex: 간체']], ['垃圾', 'lèsè', undefined, ['ex: 간체']]]);
+  assert.deepEqual([simp.missing.map((x) => x.word), simp.extra], [['公車'], []]);
+  // 칸이 나뉜 줄은 읽지 못해도 돌려준다. 칸이 없는 줄(머리말)은 답이 아니다
+  assert.deepEqual(readAnswer('다음은 답입니다.\n公車 |', [{ lang: 'zh-TW', word: '公車' }]).extra, [{ raw: '公車 |', why: '뜻 없음' }]);
+});
+
+test('줄 읽기: 공책에 적은 모양들. 한글로 끝나면 그것이 뜻이고, 병음은 뗀다. 쉼표로 이은 단어들은 나눈다. 모르겠으면 줄을 그대로 둔다', () => {
+  const got = (text: string) => parseWords(text).map((x) => [x.lang, x.word, x.ko]);
+  assert.deepEqual(got('危險 wéixiǎn 위험하다\n捷運(지하철)\n公車 gōngchē\nladder 사다리\nlook after (돌보다)'), [['zh-TW', '危險', '위험하다'], ['zh-TW', '捷運', '지하철'], ['zh-TW', '公車', undefined], ['en', 'ladder', '사다리'], ['en', 'look after', '돌보다']]);
+  assert.deepEqual(got('捷運, 公車、火車\nladder, give up; quay'), [['zh-TW', '捷運', undefined], ['zh-TW', '公車', undefined], ['zh-TW', '火車', undefined], ['en', 'ladder', undefined], ['en', 'give up', undefined], ['en', 'quay', undefined]]);
+  assert.deepEqual(parseWords('捷運, 公車').map((x) => x.raw), ['捷運, 公車', '捷運, 公車'], '적은 줄은 그대로 남는다');
+  // 나누지 않는 것: 뜻이 붙은 줄, 두 언어가 섞인 줄
+  assert.deepEqual(got('however, 그러나\n捷運, ladder'), [['en', 'however', '그러나'], ['zh-TW', '捷運, ladder', undefined]]);
+});
+
+test('글에서 뜻 없이 표시만 한 단어: 답을 넣으면 목록에서 빠지고 그 자리가 그 뜻으로 걸려 그 줄로 묻는다. 빼면 물음만 빠지고 글의 표시는 남는다', () => {
+  const w = reading();
+  const id = w.s.packs[0]!.id;
+  const text = w.s.packs[0]!.lines[0]!.text;
+  const mark = (word: string) => ({ line: 'L1', r: [text.indexOf(word), text.indexOf(word) + word.length] as [number, number], word });
+  w.s.progress[0]!.unknown = [mark('grey'), mark('weather')];
+  assert.deepEqual(unknownWords(w.s).map((x) => x.word), ['grey', 'weather']);
+  // 빼기: 물음만 빠진다. 다시 넣을 수 있다
+  save(w, askLater(w.s, [{ lang: 'en', word: 'weather' }], false));
+  assert.deepEqual([unknownWords(w.s).map((x) => x.word), w.s.progress[0]!.unknown!.map((u) => u.word)], [['grey'], ['grey', 'weather']]);
+  save(w, askLater(w.s, [{ lang: 'en', word: 'weather' }], true));
+  assert.deepEqual(unknownWords(w.s).map((x) => x.word), ['weather', 'grey']);
+  save(w, askLater(w.s, [{ lang: 'en', word: 'weather' }], false));
+  // 답을 넣음: 예문이 없어도 글의 그 줄이 문장이다
+  let d = startDay(w.s, at(DAY));
+  save(w, d.changes);
+  const ch = takeAnswers(w.s, readAnswer('grey | | 회색의 | |', unknownWords(w.s)).answers, at(DAY, 3));
+  save(w, ch);
+  d = applyToDay(d, ch);
+  const item = w.s.items.find((it) => it.lemma === 'grey')!;
+  assert.deepEqual([unknownWords(w.s), w.s.progress[0]!.unknown!.map((u) => u.word), w.s.packs[0]!.lines[0]!.spans.map((sp) => sp.item), w.s.cards.map((c) => [c.itemId, c.srcRef])], [[], ['weather'], [item.id], [[item.id, `${id}/L1`]]]);
+  // 하루가 그 글을 들고 있어도 표시가 되살아나지 않는다
+  if (d.packs[id]) assert.deepEqual([d.progress[id]?.unknown?.map((u) => u.word), d.packs[id]!.lines[0]!.spans.map((sp) => sp.item)], [['weather'], [item.id]]);
+  // 그 열쇠의 항목이 생기면(다른 길로 뜻이 생겨도) 물을 목록에 다시 나오지 않는다
+  w.s.progress[0]!.unknown = [mark('grey')];
+  assert.deepEqual(unknownWords(w.s), []);
+});
+
+test('찾기: 꼬리를 떼어 어림한 기본형은 적은 단어가 어디에도 없을 때만 쓴다. 확실한 불규칙 꼴(ran → run)은 그 뜻이 먼저 나온다', () => {
+  const w = reading();
+  const dict: DictEntry[] = [{ key: 'ladder', ko: ['사다리'] }, { key: 'lad', ko: ['소년'] }, { key: 'ran', ko: ['란'] }, { key: 'run', ko: ['달리다', '운영하다'] }, { key: 'harbour', ko: ['항구'] }];
+  const hits = findWords(parseWords('ladder\nran\nharbours'), w.s, [en('run', '뛰다')], dict);
+  const shown = (i: number) => hits[i]!.choices.map((x) => (x.from === 'dict' ? `${x.lemma}=${x.ko}` : x.from === 'library' ? `${x.entry.lemma}=${x.entry.ko}` : x.from));
+  assert.deepEqual([hits[0]!.found, shown(0)], [undefined, ['ladder=사다리']]);
+  assert.deepEqual([hits[1]!.found, shown(1)], ['run', ['run=뛰다', 'run=달리다', 'run=운영하다', 'ran=란']]);
+  assert.deepEqual([hits[2]!.found, shown(2)], ['harbour', ['harbour=항구']]);
 });
