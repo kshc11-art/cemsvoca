@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, Drill, DrillEngine, LibEntry } from '../../src/engine/index.ts';
-import { answerDrill, dispatch, drillCount, drillOf, finished, markDrill, planText, promote, startDay, startDrill, stepOf, tagsOf, toneOf, tonesOf } from '../../src/engine/index.ts';
+import { answerDrill, applyToPractice, backDrill, dispatch, fixItem, fixLine, holdItem, markItem, removeText, drillCount, drillOf, finished, markDrill, planText, promote, startDay, startDrill, stepOf, tagsOf, toneOf, tonesOf } from '../../src/engine/index.ts';
 import { ace, at, builtin, runDay, save, world } from './helpers.ts';
 
 const DAY = 24_000;
@@ -20,7 +20,7 @@ function deckWorld() {
     const up = promote(e, '', DAY - 30);
     w.s.items.push(up.item);
     w.s.variants.push(...up.variants);
-    w.s.cards.push({ itemId: e.id, dir: 'listen', status: 'active', pinned: true, evidenceAt: [DAY - 30], srcRef: `v:${e.id}:1`, s: 20, d: 5, dueDay: DAY + 9, lastDay: DAY - 3, lastGrade: 3, reps: 2, lapses: 0, shown: {} });
+    if (e.lemma === '垃圾' || e.lemma === '這兒') w.s.cards.push({ itemId: e.id, dir: 'listen', status: 'active', pinned: true, evidenceAt: [DAY - 30], srcRef: `v:${e.id}:1`, s: 20, d: 5, dueDay: DAY + 9, lastDay: DAY - 3, lastGrade: 3, reps: 2, lapses: 0, shown: {} });
   }
   return w;
 }
@@ -30,6 +30,7 @@ test('성조: 읽기의 음절마다 성조를 채점한다. 3성이 이어질 �
   const tone = (word: string, read: string): Drill => ({ kind: 'tone', itemId: 'x', mode: 'see', word, read, syllables: [], tones: tonesOf(word, read)!, ko: '' });
   const mark = (d: Drill, tones: number[]) => markDrill(d, { kind: 'tone', tones });
   assert.deepEqual(mark(tone('垃圾', 'lèsè'), [4, 4]), { ok: true, right: 'lèsè' });
+  assert.deepEqual(mark(tone('你好', 'nǐhǎo'), [3, 3]), { ok: true, right: 'nǐhǎo', spoken: 'ní hǎo' });
   assert.deepEqual(mark(tone('垃圾', 'lèsè'), [4, 1]), { ok: false, wrongAt: 1, right: 'lèsè' });
   assert.deepEqual(mark(tone('垃圾', 'lèsè'), [4]), { ok: false, wrongAt: 1, right: 'lèsè' });
   // 3성 + 3성: 앞을 2성으로 들리는 대로 눌러도 맞다. 不要: 적힌 대로(2성)도 본래 성조(4성)도 맞다. 一: 1, 2, 4성
@@ -170,6 +171,182 @@ test('다시 열 수 있는 것: 마친 대화와 다 읽은 글, 최근에 마�
 });
 
 test('창구의 형(DrillEngine)과 내보낸 함수가 맞는다', () => {
-  const api: DrillEngine = { drillCount, startDrill, drillOf, answerDrill, markDrill, toneOf, tonesOf, finished };
-  assert.equal(Object.keys(api).length, 8);
+  const api: DrillEngine = { drillCount, startDrill, drillOf, answerDrill, backDrill, markDrill, toneOf, tonesOf, finished };
+  assert.equal(Object.keys(api).length, 9);
+});
+
+test('성조의 바뀜은 뒤의 음절에 달려 있다: 不은 4성 앞에서만 2성, 一은 4성 앞에서 2성, 1·2·3성 앞에서 4성, 끝과 第一, 수와 날짜에서는 1성', () => {
+  const ok = (word: string, read: string, tones: number[]) => markDrill({ kind: 'tone', itemId: 'x', mode: 'see', word, read, syllables: [], tones: tonesOf(word, read)!, ko: '' }, { kind: 'tone', tones }).ok;
+  // [단어, 읽기, 맞는 답들, 틀린 답들]
+  const cases: [string, string, number[][], number[][]][] = [
+    ['不好', 'bùhǎo', [[4, 3]], [[2, 3], [1, 3]]],
+    ['不對', 'búduì', [[2, 4], [4, 4]], [[1, 4], [3, 4]]],
+    ['不對', 'bùduì', [[2, 4], [4, 4]], [[1, 4]]],
+    ['第一', 'dìyī', [[4, 1]], [[4, 2], [4, 4]]],
+    ['一起', 'yìqǐ', [[4, 3], [1, 3]], [[2, 3]]],
+    ['一樣', 'yíyàng', [[2, 4], [1, 4]], [[4, 4]]],
+    ['一個', 'yíge', [[2, 5], [1, 5]], [[4, 5]]],
+    ['一月', 'yīyuè', [[1, 4]], [[2, 4], [4, 4]]],
+    ['十一', 'shíyī', [[2, 1]], [[2, 4], [2, 2]]],
+    ['一百', 'yìbǎi', [[4, 3], [1, 3]], [[2, 3]]],
+  ];
+  for (const [word, read, right, wrong] of cases) {
+    for (const x of right) assert.ok(ok(word, read, x), `${word} ${read} ${x} 맞다`);
+    for (const x of wrong) assert.ok(!ok(word, read, x), `${word} ${read} ${x} 틀리다`);
+  }
+  // 보여 줄 답: 적힌 것과 소리 나는 것이 다르면 둘 다
+  const shown = (word: string, read: string) => markDrill({ kind: 'tone', itemId: 'x', mode: 'see', word, read, syllables: ['a', 'b'], tones: tonesOf(word, read)!, ko: '' }, { kind: 'tone', tones: [] }).spoken;
+  assert.deepEqual([shown('不對', 'bùduì'), shown('不好', 'bùhǎo'), shown('一起', 'yīqǐ')], ['bú duì', undefined, 'yì qǐ']);
+  // 경성으로 적힌 不은 이미 소리 나는 대로다: 다른 소리를 덧붙이지 않는다. 그래도 2성과 4성은 맞다
+  assert.deepEqual([shown('對不起', 'duìbuqǐ'), shown('忘不掉', 'wàngbudiào')], [undefined, undefined]);
+  assert.ok(ok('忘不掉', 'wàngbudiào', [4, 5, 4]) && ok('忘不掉', 'wàngbudiào', [4, 2, 4]) && ok('忘不掉', 'wàngbudiào', [4, 4, 4]));
+});
+
+test('연습의 차례: 가장 오래전에 물은 것부터. 틀린 것은 다음 판에 다시 나오고, 같은 열 개만 되풀이하지 않는다', () => {
+  const w = world([]);
+  w.s.settings.courses = [];
+  const HAN = '甲乙丙丁戊己庚辛壬癸子丑';
+  for (const ch of HAN) { const up = promote(zh(`${ch}天`, 'jiǎtiān', `뜻${ch}`, { seg: ['我', `${ch}天`, '。'], ko: '' }), '', DAY - 30); w.s.items.push(up.item); w.s.variants.push(...up.variants); }
+  let p = startDrill(w.s, w.log, {}, 'tone', at(DAY))!;
+  const first = p.drills.map((d) => (d.kind === 'tone' ? d.word : ''));
+  assert.equal(first.length, 10);
+  // 처음 둘은 틀리고 나머지는 맞힌다
+  for (let i = 0; i < 10; i++) { const d = drillOf(p)!; p = answerDrill(p, { kind: 'tone', tones: i < 2 && d.kind === 'tone' ? [4, 4] : [3, 1] }, at(DAY, 10 + i)); save(w, p.changes); }
+  const p2 = startDrill(w.s, w.log, {}, 'tone', at(DAY, 100))!;
+  const second = p2.drills.map((d) => (d.kind === 'tone' ? d.word : ''));
+  const never = [...HAN].map((ch) => `${ch}天`).filter((x) => !first.includes(x));
+  assert.deepEqual(second.slice(0, 4), [first[0], first[1], ...never], '틀린 둘, 그다음 아직 묻지 않은 둘');
+  assert.deepEqual(second.slice(4), first.slice(2, 8), '그다음은 오래전에 물은 것부터');
+});
+
+test('듣고 누른 성조가 틀린 것은 기록만 한다: 잘못 들은 것은 잘못 말한 것이 아니다', () => {
+  const w = deckWorld();
+  let p = startDrill(w.s, [], {}, 'tone', at(DAY))!;
+  while (drillOf(p)) {
+    const d = drillOf(p)!;
+    assert.ok(d.kind === 'tone' && (d.mode === 'hear') === (d.word === '垃圾'));
+    p = answerDrill(p, { kind: 'tone', tones: [1, 1] }, at(DAY, 5 + p.at));
+    save(w, p.changes);
+  }
+  assert.deepEqual(w.s.cards.filter((c) => c.dir === 'produce').map((c) => c.itemId).sort(), [ROWS[1]!.id, ROWS[2]!.id].sort(), '보고 누른 둘만 말하기 쪽에 적힌다');
+  assert.equal(w.log.filter((e) => e.src === 'drill' && !e.drill!.ok).length, 3);
+});
+
+test('잘못 누른 답은 다음 답 전까지 거둘 수 있다: 카드가 전의 모습으로 돌아가고 그 문제를 다시 낸다(연습과 하루의 끝)', () => {
+  const w = deckWorld();
+  const produce: Card = { itemId: ROWS[1]!.id, dir: 'produce', status: 'active', pinned: true, evidenceAt: [DAY - 20], srcRef: `v:${ROWS[1]!.id}:1`, s: 30, d: 5, dueDay: DAY + 25, lastDay: DAY - 5, lastGrade: 3, reps: 4, lapses: 0, shown: {} };
+  w.s.cards.push(produce);
+  let p = startDrill(w.s, [], { q: '你好' }, 'tone', at(DAY))!;
+  assert.equal(backDrill(p, at(DAY, 1)), p, '거둘 답이 없으면 그대로다');
+  p = answerDrill(p, { kind: 'tone', tones: [1, 1] }, at(DAY, 5));
+  save(w, p.changes);
+  assert.equal(w.s.cards.find((c) => c.dir === 'produce')!.lastGrade, 1);
+  p = backDrill(p, at(DAY, 6));
+  save(w, p.changes);
+  assert.deepEqual([w.s.cards.find((c) => c.dir === 'produce'), p.at, p.results, drillOf(p)!.itemId], [produce, 0, [], ROWS[1]!.id]);
+  // 기록은 지우지 않고 되돌림 줄을 더한다: 최근 틀림과 다음 판의 차례가 그 답을 세지 않는다
+  assert.deepEqual(w.log.map((e) => e.src).sort(), ['drill', 'lookup', 'undo', 'undo']);
+  p = answerDrill(p, { kind: 'tone', tones: [3, 3] }, at(DAY, 7));
+  save(w, p.changes);
+  assert.deepEqual([w.s.cards.find((c) => c.dir === 'produce'), p.results.map((r) => r.ok)], [produce, [true]]);
+  // 한 번 거둔 뒤에는 더 거둘 것이 없다(마지막 답 하나만)
+  const once = backDrill(p, at(DAY, 8));
+  assert.deepEqual([once.at, backDrill(once, at(DAY, 9)) === once], [0, true]);
+  // 하루의 끝
+  const d0 = world(builtin().slice(0, 1));
+  let d = startDay(d0.s, at(DAY));
+  let n = 0;
+  const send = (e: object) => { const next = dispatch(d, { ...e, at: d.seq } as never, at(DAY, ++n * 5)); const moved = next !== d; if (moved) save(d0, next.changes); d = next; return moved; };
+  for (let guard = 0; guard < 300 && stepOf(d).kind !== 'done'; guard++) send(ace(stepOf(d), d).e);
+  const q = toneOf(d)!;
+  assert.equal(send({ type: 'tones', tones: [], back: true }), false);
+  assert.ok(q.kind === 'tone' && send({ type: 'tones', tones: q.tones.map((x) => (x === 1 ? 2 : 1)) }));
+  const cardsAfter = structuredClone(d0.s.cards);
+  assert.ok(send({ type: 'tones', tones: [], back: true }));
+  assert.deepEqual([d.tones!.at, d.tones!.results, toneOf(d)!.itemId, d0.s.cards.length <= cardsAfter.length], [0, [], q.itemId, true]);
+  assert.ok(send({ type: 'tones', tones: q.tones }));
+  assert.deepEqual(d.tones!.results.map((r) => r.ok), [true]);
+});
+
+test('문장 배열(중국어)은 마친 대화의 줄이 먼저다: 듣고 말해 본 문장. 없으면 낱말 파일의 예문', () => {
+  const w = deckWorld();
+  const talk = builtin()[0]!;
+  w.s.packs.push(talk);
+  w.s.progress.push({ packId: talk.id, status: 'done', step: 'END', startedDay: DAY - 9, endedDay: DAY - 8, days: 2, tryouts: {}, roles: {}, wpm: [], marked: [], lookups: 0, relookups: 0, metTokens: 0, tokens: 0 });
+  const p = startDrill(w.s, [], {}, 'order', at(DAY))!;
+  const refs = p.drills.map((d) => (d.kind === 'order' ? d.ref : ''));
+  const lines = refs.filter((r) => r.startsWith(`${talk.id}/`));
+  assert.ok(lines.length > 0 && new Set(lines).size === lines.length, '대화의 줄이 문제가 되고 같은 줄은 한 번만');
+  for (const d of p.drills) if (d.kind === 'order' && d.ref.startsWith(`${talk.id}/`)) {
+    const line = talk.lines.find((l) => `${talk.id}/${l.id}` === d.ref)!;
+    assert.deepEqual([d.right.join(''), d.ko, d.right.length >= 4], [line.text, line.ko, true]);
+  }
+  assert.ok(refs.indexOf(lines[0]!) < refs.findIndex((r) => r.startsWith('v:')) || !refs.some((r) => r.startsWith('v:')), '대화의 줄이 예문보다 앞이다');
+});
+
+test('빈칸과 덩어리는 읽은 줄에서만 나온다: 읽는 중인 글의 뒤쪽 줄은 보이지 않는다', () => {
+  const w = world([]);
+  w.s.settings.courses = ['en.reading'];
+  const long = 'When the old sailor came back to the harbour last spring, most of the neighbours believed that he would give up within a month, because nobody had stayed for long.';
+  w.s.packs.push(...planText(`${long}\n\n${long.replace('sailor', 'baker')}`, '', w.s, at(DAY - 3)).packs);
+  const id = w.s.packs[0]!.id;
+  assert.equal(drillCount(w.s, [], {}, 'order', at(DAY)), 0, '시작하지 않은 글');
+  // 첫 문단까지만 읽었다
+  runDay(w, DAY - 2, ace, { read: (r) => (r.kind === 'chunk' ? { e: { type: 'next' }, secs: 5 } : { e: { type: 'read', activeMs: 60_000, upTo: 1 }, secs: 60 }) });
+  assert.equal(w.s.progress[0]!.para, 2);
+  assert.deepEqual(startDrill(w.s, [], {}, 'order', at(DAY))!.drills.map((d) => d.kind === 'order' && d.ref), [`${id}/L1`]);
+  w.s.packs[0]!.lines[1]!.spans.push({ item: 'en:give up:d1', r: [[long.indexOf('give up'), long.indexOf('give up') + 7]] });
+  w.s.items.push({ id: 'en:give up:d1', rev: 1, kind: 'expr', lemma: 'give up', ko: '그만두다', by: 'dict', lang: 'en' });
+  assert.equal(drillCount(w.s, [], {}, 'cloze', at(DAY)), 0, '읽지 않은 줄의 표현');
+});
+
+test('연습 도중에 밖에서 생긴 변경을 연습이 받는다: 뺀 단어의 남은 문제는 빠지고, 고친 읽기는 열린 문제의 성조가 되며, 연습이 든 카드의 사본이 밖의 변경을 덮지 않는다', () => {
+  const w = deckWorld();
+  const produce: Card = { itemId: ROWS[1]!.id, dir: 'produce', status: 'active', pinned: true, evidenceAt: [DAY - 20], srcRef: `v:${ROWS[1]!.id}:1`, s: 30, d: 5, dueDay: DAY + 25, lastDay: DAY - 5, lastGrade: 3, reps: 4, lapses: 0, shown: {} };
+  w.s.cards.push(produce);
+  let p = startDrill(w.s, [], {}, 'tone', at(DAY))!;
+  const outside = (ch: ReturnType<typeof holdItem>) => { save(w, ch); const next = applyToPractice(p, ch) as typeof p; p = next; };
+  // 북마크: 연습과 상관없는 변경은 연습을 그대로 둔다
+  const same = p;
+  outside(markItem(w.s, ROWS[0]!.id, { star: true }, at(DAY, 1)));
+  assert.equal(p, same);
+  // 읽기를 고침: 아직 열린 그 단어의 문제는 고친 읽기로 채점한다
+  outside(fixItem(w.s, ROWS[2]!.id, { read: 'bùyào' }, at(DAY, 2)));
+  const fixed = p.drills.find((d) => d.kind === 'tone' && d.word === '不要')!;
+  assert.deepEqual(fixed.kind === 'tone' && [fixed.read, fixed.tones], ['bùyào', [4, 4]]);
+  // 그 단어를 뺌(보류): 남은 문제에서 빠지고, 연습이 든 카드의 사본이 보류를 되돌리지 않는다
+  outside(holdItem(w.s, ROWS[1]!.id, at(DAY, 3)));
+  assert.deepEqual(p.drills.map((d) => (d.kind === 'tone' ? d.word : '')).sort(), ['不要', '垃圾']);
+  while (drillOf(p)) { p = answerDrill(p, { kind: 'tone', tones: [1, 1] }, at(DAY, 10 + p.at)); save(w, p.changes); }
+  const held = w.s.cards.find((c) => c.itemId === ROWS[1]!.id && c.dir === 'produce')!;
+  assert.deepEqual([held.status, held.heldBy, held.s, held.lastGrade], ['suspended', 'user', 30, 3]);
+  // 답한 뒤에 밖에서 그 카드가 바뀌면, 그 답을 거두어도 밖의 변경은 남는다
+  const made = w.s.cards.find((c) => c.itemId === ROWS[2]!.id && c.dir === 'produce')!;
+  assert.equal(made.status, 'candidate');
+  outside({ ...holdItem(w.s, ROWS[2]!.id, at(DAY, 20)) });
+  p = backDrill(p, at(DAY, 21));
+  save(w, p.changes);
+  assert.equal(w.s.cards.find((c) => c.itemId === ROWS[2]!.id && c.dir === 'produce')!.status, 'suspended');
+});
+
+test('배열과 빈칸 도중: 그 문장을 제외하거나 고치거나 글을 지우면 열린 문제가 빠지거나 고친 문장이 된다', () => {
+  const w = deckWorld();
+  let p = startDrill(w.s, [], {}, 'order', at(DAY))!;
+  const [a, b] = p.drills as [Extract<Drill, { kind: 'order' }>, Extract<Drill, { kind: 'order' }>];
+  // 둘째 문제의 번역을 고침: 열린 문제에 보인다
+  let ch = fixLine(w.s, b.ref, { ko: '고친 번역' }, at(DAY, 1));
+  save(w, ch);
+  p = applyToPractice(p, ch) as typeof p;
+  assert.equal(p.drills[1]!.ko, '고친 번역');
+  // 둘째 문제의 문장을 제외: 빠진다. 지금 보이는 첫 문제는 그대로다
+  ch = { ...ch, flags: [{ sentenceRef: b.ref, at: 1, kind: 'odd', resolved: false }], variants: [] };
+  p = applyToPractice(p, ch) as typeof p;
+  assert.deepEqual(p.drills.map((d) => d.kind === 'order' && d.ref), [a.ref]);
+  // 영어: 글을 지우면 그 글의 열린 문제가 빠진다
+  const t = textWorld();
+  let q = startDrill(t.s, [], {}, 'cloze', at(DAY))!;
+  const gone = removeText(t.s, t.s.packs[0]!.id, at(DAY, 1));
+  save(t, gone);
+  q = applyToPractice(q, gone) as typeof q;
+  assert.deepEqual([q.drills, drillOf(q)], [[], null]);
 });

@@ -99,7 +99,7 @@ export type DayEvent = { at: number } & (
   | { type: 'next' }
   | { type: 'role'; ok: boolean }
   | { type: 'tryout'; result: 'stuck' | 'other' | 'ok' }
-  | { type: 'check'; known: boolean } | { type: 'tones'; tones: number[] }
+  | { type: 'check'; known: boolean } | { type: 'tones'; tones: number[]; back?: true }
   /** 읽기(0.4.0). pick: 뜻을 선택함(rank는 보인 순서, 0이 첫 뜻). gloss: 뜻을 직접 넣음, ko가 비면 표시만.
    * read: 다 읽음. activeMs는 화면을 떠난 시간과 뜻 풍선이 열린 시간을 뺀 읽은 시간, upTo는 멈춘 문단(그 문단까지 읽음) */
   | { type: 'pick'; line: number; sense: Sense; rank?: number }

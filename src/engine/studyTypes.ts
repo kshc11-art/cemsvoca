@@ -127,7 +127,8 @@ export type Drill =
 /** order의 답은 pieces의 번호를 놓은 순서 */
 export type DrillAnswer = { kind: 'tone'; tones: number[] } | { kind: 'order'; order: number[] } | { kind: 'cloze'; text: string };
 /** wrongAt: 처음 어긋난 자리(음절, 조각). right: 보여 줄 정답 */
-export type DrillResult = { ok: boolean; wrongAt?: number; right: string };
+/** spoken: 성조에서, 적힌 것과 소리 나는 것이 다를 때의 소리 나는 읽기(nǐhǎo → ní hǎo) */
+export type DrillResult = { ok: boolean; wrongAt?: number; right: string; spoken?: string };
 
 /**
  * 연습 하나의 기록(LogEntry에 실린다: `src: 'drill'`, `drill`). grade는 적지 않는다: 판정을 읽는 곳(기억 곡선, 최근 틀림의 옛 코드)이 건너뛴다.
@@ -144,10 +145,12 @@ export type DrillState = {
   v: 1; kind: Drill['kind']; day: number; seq: number; lastMs: number; logBase: number; logN: number;
   drills: Drill[]; at: number; results: DrillResult[];
   cards: Record<string, Card>; items: Record<string, Item>; speak: Record<string, string>; record: DayRecord; changes: Changes;
+  /** 마지막 답을 거둘 때 쓰는 것(그날의 선택과 되돌릴 모습, 하루의 것과 같다)과 그 답의 기록 */
+  looked: string[]; acts?: DayState['acts']; undo?: DayState['undo']; tally: DayState['tally']; lastLog?: string;
 };
 
 /** 대화를 한 날의 끝에 그 대화의 단어 셋까지 성조를 누른다(중국어). 하루 안에 있어 하루와 함께 저장된다 */
-export type DayTones = { pack: string; drills: Drill[]; at: number; results: DrillResult[] };
+export type DayTones = { pack: string; drills: Drill[]; at: number; results: DrillResult[]; lastLog?: string };
 
 export type DrillEngine = {
   /** 지금 필터의 결과로 만들 수 있는 문제의 수(종류마다) */
@@ -158,6 +161,8 @@ export type DrillEngine = {
   drillOf(p: DrillState): Drill | null;
   /** 채점하고 다음으로. 맞힌 것은 기록만, 성조를 틀리면 그 단어의 말하기 쪽에 적는다. 결과는 p.results의 마지막 */
   answerDrill(p: DrillState, a: DrillAnswer, c: Clock): DrillState;
+  /** 마지막 답을 거둔다(다음 답 전까지): 카드는 전의 모습으로 돌아가고 그 문제를 다시 낸다. 거둘 것이 없으면 넘겨받은 것 그대로. 하루의 끝에서는 사건 `{ type: 'tones', tones: [], back: true }` */
+  backDrill(p: DrillState, c: Clock): DrillState;
   /** 채점만(저장하지 않는다) */
   markDrill(drill: Drill, a: DrillAnswer): DrillResult;
   /** 하루의 끝의 성조: 지금 누를 문제. 없으면 null. 답은 사건 `{ type: 'tones', tones }`로 보낸다. 화면은 완료 화면 앞에 이것을 먼저 본다 */

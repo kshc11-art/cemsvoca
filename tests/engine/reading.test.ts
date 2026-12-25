@@ -2,12 +2,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import type { Card, DictEntry, LibEntry, Pack, ReadStep, Sense, Snapshot } from '../../src/engine/index.ts';
+import type { Card, Changes, DictEntry, Drill, DrillState, LibEntry, Pack, ReadStep, Sense, Snapshot } from '../../src/engine/index.ts';
 import { applyToDay, checkOf, deckOfDay, dispatch, homeSummary, makeDeck, markItem, promote, notebook, notebookCounts, readOf, removeText, restoreLost, setDeck, startDay, stepOf, tagsOf } from '../../src/engine/index.ts';
 import { TEXT, applyFound, chunkLines, cutsOf, findInText, lookup, lookupKeys, planText, sentencesOf } from '../../src/engine/reading.ts';
 import { countWords, lemmaKeys, phraseKeys, phraseKeysOf } from '../../src/engine/forms.ts';
 import { ZH, ace, at, beginner, builtin, rng, runDay, save, world } from './helpers.ts';
-import { adopt, cardKey, checkPack, dueOn, fixCsv, fixEntry, fixItem, fixLine, fixRows, memoryOf, refix, sentenceId, titleOf, unfix } from '../../src/engine/index.ts';
+import { answerDrill, applyToPractice, backDrill, drillOf, holdItem, resumeItem, startDrill, adopt, cardKey, checkPack, dueOn, fixCsv, fixEntry, fixItem, fixLine, fixRows, memoryOf, refix, sentenceId, titleOf, unfix } from '../../src/engine/index.ts';
 import { sameMeaning } from '../../src/engine/decks.ts';
 import { emptyChanges } from '../../src/engine/plan.ts';
 const NO_CHANGES = emptyChanges();
@@ -939,7 +939,7 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): Record<s
   const ownOf = (id: string) => { const mark = w.s.marks.find((m) => m.itemId === id); return { ...(mark ? { mark } : {}), flags: w.s.flags }; };
   const rowsNow = (list: LibEntry[]) => list.flatMap((e) => (cur.has(e.id) ? [fixEntry(cur.get(e.id)!, ownOf(e.id))] : []));
   const excluded = new Map<string, Set<string>>();
-  const seen = { absorbed: 0, changed: 0, gone: 0, moved: 0, kept: 0 };
+  const seen = { absorbed: 0, changed: 0, gone: 0, moved: 0, kept: 0, drills: 0 };
   /** 새 자료를 받음: 행마다 그대로, 고친 값이 됨, 다른 값으로 바뀜, 첫 예문이 빠짐, 행이 없어짐 */
   const newFile = (n: number) => {
     for (const [id, e] of [...cur]) {
@@ -973,6 +973,36 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): Record<s
     if (rows.length && next() < 0.15) { const r = rows[Math.floor(next() * rows.length)]!; save(w, unfix(w.s, r.field === 'ko' ? { itemId: r.id, field: 'ko' } : { sentenceRef: r.ref!, field: 'ko' }, at(day, 9102))); }
     w.s.flags = w.s.flags.map((f) => (f.of === undefined && sentenceId(f.sentenceRef).kind === 'example' && w.s.variants.some((v) => v.id === f.sentenceRef) ? { ...f, of: w.s.variants.find((v) => v.id === f.sentenceRef)!.text } : f));
     assert.equal(fixCsv(fixRows(w.s), 540).split('\n').length >= fixRows(w.s).filter((r) => !r.gone).length + 1, true);
+  };
+  /** 하루를 마친 뒤의 채점하는 연습(0.8.0): 답 사이에 밖의 변경(보류, 북마크, 뜻 고치기, 다시 복습)이 끼어든다. 연습이 든 사본이 밖의 변경을 덮지 않는다 */
+  const touchedByDrill = new Set<string>();
+  const drill = (i: number, day: number) => {
+    touchedByDrill.clear();
+    const kind = (['tone', 'order', 'cloze'] as const)[i % 3]!;
+    const p0 = startDrill(w.s, w.log, {}, kind, at(day, 9200));
+    if (!p0) return;
+    let p: DrillState = p0;
+    seen.drills++;
+    const heldNow = new Set<string>();
+    for (let n = 0; n < 30 && drillOf(p); n++) {
+      const d: Drill = drillOf(p)!;
+      const right = next() < 0.6;
+      const a = d.kind === 'tone' ? { kind: 'tone' as const, tones: right ? d.tones : d.tones.map(() => 5) } : d.kind === 'order' ? { kind: 'order' as const, order: right ? d.right.map((x) => d.pieces.indexOf(x)) : [0] } : { kind: 'cloze' as const, text: right ? d.right[0]! : 'x' };
+      p = answerDrill(p, a, at(day, 9210 + n * 3));
+      save(w, p.changes);
+      if (next() < 0.2) { p = backDrill(p, at(day, 9211 + n * 3)); save(w, p.changes); }
+      // 밖의 변경
+      const id: string | undefined = d.itemId || p.drills.find((x: Drill) => x.itemId)?.itemId;
+      const roll = next();
+      const ch: Changes | null = !id || roll > 0.5 ? null : roll < 0.15 ? holdItem(w.s, id, at(day, 9212 + n * 3)) : roll < 0.3 ? markItem(w.s, id, { star: true }, at(day, 9212 + n * 3)) : roll < 0.4 ? resumeItem(w.s, id, at(day, 9212 + n * 3)) : fixItem(w.s, id, { ko: `${(w.s.items.find((it) => it.id === id) ?? w.s.packs.flatMap((pk) => pk.items).find((it) => it.id === id))!.ko.split(' (')[0]} (고침 ${i}-${n})` }, at(day, 9212 + n * 3));
+      if (!ch || !id) continue;
+      save(w, ch);
+      p = applyToPractice(p, ch);
+      // 카드가 없는 단어의 '빼기'는 아무 일도 없다(뺄 카드가 없다)
+      if (roll < 0.15) { if (ch.cards.length) heldNow.add(id); touchedByDrill.add(id); } else if (roll >= 0.3 && roll < 0.4) { heldNow.delete(id); touchedByDrill.add(id); }
+    }
+    // 연습 도중에 뺀 단어는 연습이 끝난 뒤에도 빠져 있다
+    for (const id of heldNow) assert.ok(w.s.cards.filter((c) => c.itemId === id).every((c) => c.status === 'suspended'), `${i + 1}일째: 연습이 보류를 되돌림 ${id} ${JSON.stringify(w.s.cards.filter((c) => c.itemId === id).map((c) => [c.dir, c.status, c.heldBy, c.evidenceAt, c.srcRef]))} ${kind}`);
   };
   // 자리마다 지금 선택되어 있는 뜻: 같은 자리에 다른 뜻을 선택하면 바뀌고, 거두면 없어진다
   const placed: { pack: string; line: number; r: [number, number][]; id: string }[] = [];
@@ -1054,6 +1084,7 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): Record<s
       },
     });
     correct(i, day);
+    drill(i, day);
     // ⑤ 글은 항목을 들지 않는다 ⑥ 고친 값이 저장된 항목과 예문에 보인다
     assert.deepEqual(w.s.packs.filter((p) => p.source.type === 'pasted' && (p.items.length || p.variants?.length)).map((p) => p.id), [], `${i + 1}일째: 글이 항목을 들고 있다`);
     for (const m of w.s.marks) {
@@ -1086,7 +1117,8 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): Record<s
     }
     // ③ 복습 중이던 말에 오늘 한 선택이 서 있으면 그 판정도 서 있다(쉬어 가던 것은 풀려 있다)
     for (const x of placed) {
-      if (placedBefore.has(x) || !hadMemory.has(x.id)) continue;
+      // 연습 도중에 밖에서 빼거나 다시 넣은 단어는 그 뒤의 일이다
+      if (placedBefore.has(x) || !hadMemory.has(x.id) || touchedByDrill.has(x.id)) continue;
       const c = w.s.cards.find((k) => k.itemId === x.id && k.dir === 'read')!;
       assert.ok(c.s !== undefined && c.status === 'active' && (c.lastDay === day || c.dueDay === day + 1), `${i + 1}일째: 선 선택의 판정이 없다 ${x.id} ${JSON.stringify(c)}`);
     }
@@ -1106,7 +1138,7 @@ test('모의 실행: 자료실과 덱의 말이 든 글을 40일, 고치기와 �
   // 더 많은 씨앗으로 돌릴 때: SIM_SEEDS=4,5,6 (씨앗마다 60일)
   for (const s of (process.env.SIM_SEEDS ?? '').split(',').filter(Boolean).map(Number)) libraryRun(s, 60, ([10, 20, 30] as const)[s % 3]!);
   // 고침의 네 가지 삶과 자리 옮김이 실제로 일어났는지
-  for (const k of ['absorbed', 'changed', 'moved', 'kept', 'excluded']) assert.ok(runs.reduce((n, r) => n + r[k]!, 0) > 0, k);
+  for (const k of ['absorbed', 'changed', 'moved', 'kept', 'excluded', 'drills']) assert.ok(runs.reduce((n, r) => n + r[k]!, 0) > 0, k);
 });
 
 test('글을 넣은 뒤에 덱에서 배운 말을 그 글에서 찾아보면 그 카드에 몰랐음이 적히고 기억은 남는다. 빈 카드로 덮지 않는다', () => {

@@ -4,14 +4,14 @@ import type { Card, Changes, Clock, DayEvent, DayState, DayTones, Drill, DrillAn
 import { APP, PARAMS, STEP_MAX_SECS } from './constants.ts';
 import { ymd } from './day.ts';
 import { naturalDir } from './decks.ts';
-import { evidence } from './grading.ts';
+import { act, unact } from './grading.ts';
 import { isZh } from './libkeys.ts';
 import { selection } from './notebook.ts';
 import { blankRecord, cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { cutsOf } from './reading.ts';
 import { buildIndex, usableSentences } from './sentences.ts';
 import { keyOf, lineRef, sentenceId } from './util.ts';
-import { syllables } from './answers.ts';
+import { numberTones, syllables } from './answers.ts';
 
 export const DRILL = { round: 10, minPieces: 4, maxPieces: 9, minChunks: 3, dayTones: 3 };
 
@@ -27,19 +27,36 @@ const plain = (x: string): string => x.normalize('NFD').replace(/[\u0300\u0301\u
 
 const norm = (x: string): string => x.toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, ' ').replace(/\s+/g, ' ').trim();
 
+/**
+ * 그 자리에서 소리 나는 성조. 바뀜은 뒤의 음절에 달려 있다: 3성 앞의 3성은 2성, 不은 4성 앞에서 2성이고 그 밖에는 4성,
+ * 一은 4성 앞에서 2성, 1·2·3성 앞에서 4성, 끝과 第一, 이어 읽는 수와 날짜(一月, 一號, 十一, 一九九九)에서는 1성. 뒤가 경성이면 낱말 파일에 적힌 대로다
+ */
+function spokenTones(chars: string[], tones: number[]): number[] {
+  return tones.map((t, i) => {
+    const next = tones[i + 1];
+    if (chars[i] === '不') return next === 4 ? 2 : next === undefined || next === 5 ? t : 4;
+    if (chars[i] === '一') {
+      if (next === undefined || chars[i - 1] === '第' || /[一二三四五六七八九〇零十月號]/.test(chars[i + 1] ?? '')) return 1;
+      return next === 5 ? t : next === 4 ? 2 : 4;
+    }
+    return t === 3 && next === 3 ? 2 : t;
+  });
+}
+
 export function markDrill(drill: Drill, a: DrillAnswer): DrillResult {
   if (drill.kind === 'tone') {
     const got = a.kind === 'tone' ? a.tones : [];
     const chars = [...drill.word].filter((ch) => HAN.test(ch));
-    // 낱말 파일의 읽기대로가 맞고, 소리 나는 대로도 맞다: 3성 앞의 3성은 2성, 一은 1·2·4성, 不은 2·4성
-    const fits = (i: number): boolean => {
-      const want = drill.tones[i]!;
-      const also = chars[i] === '一' ? [1, 2, 4] : chars[i] === '不' ? [2, 4] : want === 3 && drill.tones[i + 1] === 3 ? [2] : [];
-      return got[i] === want || also.includes(got[i]!);
-    };
+    const spoken = spokenTones(chars, drill.tones);
+    // 맞는 것은 셋: 낱말 파일의 읽기, 본래 성조로 적은 것(一 yī, 不 bù), 그 자리에서 소리 나는 것
+    const fits = (i: number): boolean => got[i] === drill.tones[i] || got[i] === spoken[i] || (chars[i] === '一' && got[i] === 1) || (chars[i] === '不' && got[i] === 4);
     const wrong = drill.tones.findIndex((_, i) => !fits(i));
     const ok = wrong < 0 && got.length === drill.tones.length;
-    return { ok, ...(ok ? {} : { wrongAt: wrong < 0 ? drill.tones.length : wrong }), right: drill.read };
+    const syl = syllables(drill.word, drill.read);
+    // 경성으로 적힌 음절(想不到의 不)은 이미 소리 나는 대로다
+    const shown = drill.tones.map((t, i) => (t === 5 ? 5 : spoken[i]!));
+    const said = syl && shown.some((x, i) => x !== drill.tones[i]) ? syl.map((x, i) => numberTones(`${plain(x)}${shown[i]}`)).join(' ') : undefined;
+    return { ok, ...(ok ? {} : { wrongAt: wrong < 0 ? drill.tones.length : wrong }), right: drill.read, ...(said ? { spoken: said } : {}) };
   }
   if (drill.kind === 'order') {
     const got = a.kind === 'order' ? a.order.map((i) => drill.pieces[i]) : [];
@@ -85,7 +102,10 @@ function make(s: Snapshot, recent: LogEntry[], f: Filter, kind: Drill['kind'], c
   const today = todayOf(s, c);
   const rows = selection(s, recent, f, today).rows.filter((r) => !r.item.name);
   const started = startedPacks(s);
-  const texts = s.packs.filter((p) => p.source.type === 'pasted' && started.has(p.id));
+  const prog = new Map(s.progress.map((p) => [p.packId, p]));
+  // 글은 읽은 줄만 쓴다: 읽는 중인 글의 뒤쪽 줄을 미리 보이지 않는다
+  const readTo = (p: Pack): number => { const g = prog.get(p.id); return !g ? 0 : g.status === 'done' ? Infinity : g.para !== undefined ? g.para - 1 : g.step === 'READ' ? 0 : Infinity; };
+  const texts = s.packs.filter((p) => p.source.type === 'pasted' && started.has(p.id)).map((p) => ({ ...p, lines: p.lines.filter((l) => (l.para ?? 1) <= readTo(p)) }));
   const off = new Set(s.flags.filter((x) => !x.resolved).map((x) => x.sentenceRef));
   const out: Drill[] = [];
   const langOf = (it: Item, pack?: Pack): Lang | undefined => it.lang ?? pack?.lang;
@@ -99,12 +119,25 @@ function make(s: Snapshot, recent: LogEntry[], f: Filter, kind: Drill['kind'], c
     }
   }
   if (kind === 'order') {
-    // 중국어: 그 단어의 예문 하나(4~9조각)
+    // 중국어: 마친(시작한) 대화에서 그 단어가 든 줄이 먼저다(듣고 말해 본 문장). 없으면 낱말 파일의 예문 하나(4~9조각)
+    const fits = (seg: string[] | undefined): seg is string[] => { const n = seg ? piecesOf(seg).length : 0; return n >= DRILL.minPieces && n <= DRILL.maxPieces; };
+    const talks = s.packs.filter((p) => p.source.type !== 'pasted' && started.has(p.id) && isZh(p.lang)).sort((a, b) => Number(prog.get(b.id)?.status === 'done') - Number(prog.get(a.id)?.status === 'done'));
+    const usedLines = new Set<string>();
+    const lineOf = (id: string) => { for (const p of talks) for (const l of p.lines) { const ref = lineRef(p.id, l.id); if (!usedLines.has(ref) && !off.has(ref) && fits(l.seg) && l.spans.some((sp) => sp.item === id)) return { p, l, ref }; } return null; };
     const byItem = new Map<string, Variant[]>();
     for (const v of s.variants) if (v.seg && !off.has(v.id) && sentenceId(v.id).kind !== 'other') byItem.set(v.item, [...(byItem.get(v.item) ?? []), v]);
     for (const r of rows) {
-      const v = (byItem.get(r.item.id) ?? []).sort((a, b) => (a.id < b.id ? -1 : 1)).find((x) => { const n = piecesOf(x.seg!).length; return n >= DRILL.minPieces && n <= DRILL.maxPieces; });
-      if (!v || !r.item.lang || !isZh(r.item.lang)) continue;
+      const lang = langOf(r.item, packOf.get(r.item.id));
+      if (!lang || !isZh(lang)) continue;
+      const talk = lineOf(r.item.id);
+      if (talk) {
+        usedLines.add(talk.ref);
+        const right = piecesOf(talk.l.seg!);
+        out.push({ kind: 'order', ref: talk.ref, itemId: r.item.id, lang, pieces: shuffle(right, c.ms + out.length), right, ko: talk.l.ko });
+        continue;
+      }
+      const v = (byItem.get(r.item.id) ?? []).sort((a, b) => (a.id < b.id ? -1 : 1)).find((x) => fits(x.seg));
+      if (!v || !r.item.lang) continue;
       const right = piecesOf(v.seg!);
       out.push({ kind: 'order', ref: v.id, itemId: r.item.id, lang: r.item.lang, pieces: shuffle(right, c.ms + out.length), right, ko: v.ko });
     }
@@ -130,7 +163,18 @@ function make(s: Snapshot, recent: LogEntry[], f: Filter, kind: Drill['kind'], c
       }
     }
   }
-  return out;
+  // 차례: 지난 판에 틀린 것 셋까지(다시 나온다), 아직 묻지 않은 것, 그다음은 가장 오래전에 물은 것부터. 같은 열 개만 되풀이하지 않는다
+  const undone = new Set(recent.flatMap((e) => (e.src === 'undo' && e.undoes ? [e.undoes] : [])));
+  const last = new Map<string, { ts: number; ok: boolean }>();
+  for (const e of recent) {
+    if (e.src !== 'drill' || e.drill?.kind !== kind || undone.has(e.id)) continue;
+    const k = kind === 'order' ? e.sentenceRef ?? '' : e.itemId;
+    if ((last.get(k)?.ts ?? -Infinity) <= e.ts) last.set(k, { ts: e.ts, ok: e.drill.ok });
+  }
+  const seen = (d: Drill) => last.get(d.kind === 'order' ? d.ref : d.itemId);
+  const wrong = out.filter((d) => seen(d)?.ok === false).sort((a, b) => seen(a)!.ts - seen(b)!.ts).slice(0, 3);
+  const rest = out.filter((d) => !wrong.includes(d));
+  return [...wrong, ...rest.filter((d) => !seen(d)), ...rest.filter((d) => seen(d)).sort((a, b) => seen(a)!.ts - seen(b)!.ts)];
 }
 
 export function drillCount(s: Snapshot, recent: LogEntry[], f: Filter, kind: Drill['kind'], c: Clock): number {
@@ -156,19 +200,20 @@ export function startDrill(s: Snapshot, recent: LogEntry[], f: Filter, kind: Dri
       if (first && !cards[keyOf(id, 'produce')] && !s.cards.some((k) => k.itemId === id && k.dir === 'produce')) speak[id] = first.ref;
     }
   }
-  return { v: 1, kind, day, seq: 0, lastMs: c.ms, logBase: c.ms, logN: 0, drills, at: 0, results: [], cards, items, speak, record: rec ?? blankRecord(day), changes: emptyChanges() };
+  return { v: 1, kind, day, seq: 0, lastMs: c.ms, logBase: c.ms, logN: 0, drills, at: 0, results: [], cards, items, speak, record: rec ?? blankRecord(day), changes: emptyChanges(), looked: [], tally: { known: 0, missed: 0, added: 0, ok: 0, other: 0, stuck: 0 } };
 }
 
 export const drillOf = (p: DrillState): Drill | null => p.drills[p.at] ?? null;
 
 /** 연습 하나의 기록 한 줄. grade는 적지 않는다 */
-function drillLog(h: { day: number; logBase: number; logN: number; changes: Changes }, c: Clock, d: Drill, item: Item | undefined, res: DrillResult, said: string | undefined): void {
+function drillLog(h: { day: number; logBase: number; logN: number; changes: Changes }, c: Clock, d: Drill, item: Item | undefined, res: DrillResult | null, said: string | undefined, undoes?: string): string {
   const dir = d.kind === 'tone' ? 'produce' : d.kind === 'cloze' ? 'read' : naturalDir(d.lang);
   h.changes.log.push({
     id: `${h.day}:${h.logBase}:${++h.logN}`, ts: c.ms, day: h.day, ymd: ymd(h.day), tz: c.tz, itemId: d.itemId, dir, kind: item?.kind ?? 'word',
-    src: 'drill', drill: { kind: d.kind, ok: res.ok, ...(said !== undefined ? { said } : {}) }, changed: false, first: false,
+    ...(res ? { src: 'drill' as const, drill: { kind: d.kind, ok: res.ok, ...(said !== undefined ? { said } : {}) } } : { src: 'undo' as const, undoes }), changed: false, first: false,
     ...(d.kind !== 'tone' ? { sentenceRef: d.ref } : {}), app: APP, params: PARAMS,
   });
+  return `${h.day}:${h.logBase}:${h.logN}`;
 }
 
 export function answerDrill(p0: DrillState, a: DrillAnswer, c: Clock): DrillState {
@@ -178,17 +223,28 @@ export function answerDrill(p0: DrillState, a: DrillAnswer, c: Clock): DrillStat
   p.changes = emptyChanges();
   const res = markDrill(d, a);
   p.results.push(res);
-  drillLog(p, c, d, p.items[d.itemId], res, a.kind === 'cloze' ? a.text.trim() : undefined);
-  // 틀린 성조는 말하기의 '막힘'이다: 말하기 카드가 있으면 몰랐음, 없으면(말해 볼 문장이 있을 때) 후보
-  if (d.kind === 'tone' && !res.ok && (p.cards[keyOf(d.itemId, 'produce')] || p.speak[d.itemId])) {
-    const board = { ...p, tally: { known: 0, missed: 0, added: 0, ok: 0, other: 0, stuck: 0 } };
-    evidence(board, c, d.itemId, 'produce', 3, p.speak[d.itemId], 'lookup');
-    p.logN = board.logN;
-    delete p.speak[d.itemId];
-  }
+  p.lastLog = drillLog(p, c, d, p.items[d.itemId], res, a.kind === 'cloze' ? a.text.trim() : undefined);
+  // 보고 누른 성조가 틀린 것은 말하기의 '막힘'이다: 말하기 카드가 있으면 몰랐음, 없으면(말해 볼 문장이 있을 때) 후보.
+  // 듣고 누른 것은 기록만 한다: 잘못 들은 것은 잘못 말한 것이 아니고, 듣기 카드가 묻는 것(뜻을 알아듣기)과도 다르다
+  if (d.kind === 'tone' && d.mode === 'see' && !res.ok && (p.cards[keyOf(d.itemId, 'produce')] || p.speak[d.itemId])) act(p, c, d.itemId, 'produce', p.speak[d.itemId], { ref: `drill:${p.logBase}:${p.at}` });
   p.at++;
   p.seq++;
   p.lastMs = c.ms;
+  return p;
+}
+
+/** 마지막 답을 거둔다(잘못 누름). 다음 답을 하기 전까지만이다. 카드는 전의 모습으로 돌아가고 기록에는 되돌림 줄이 더해진다 */
+export function backDrill(p0: DrillState, c: Clock): DrillState {
+  if (!p0.lastLog || p0.at < 1) return p0;
+  const p: DrillState = structuredClone(p0);
+  p.changes = emptyChanges();
+  p.at--;
+  p.results.pop();
+  const d = p.drills[p.at]!;
+  if (d.kind === 'tone') unact(p, c, keyOf(d.itemId, 'produce'), (x) => x.ref === `drill:${p.logBase}:${p.at}`);
+  drillLog(p, c, d, p.items[d.itemId], null, undefined, p.lastLog);
+  delete p.lastLog;
+  p.seq++;
   return p;
 }
 
@@ -211,20 +267,33 @@ export function toneOf(d: DayState): Drill | null {
 
 /** 사건 `tones`: 채점하고 기록한다. 틀리면 그 단어의 말하기 쪽에 적는다(하루가 든 카드, 또는 그 대화에 말해 볼 줄이 있을 때의 후보) */
 export function toneEvent(d: DayState, e: Extract<DayEvent, { type: 'tones' }>, c: Clock, stayMs: number): boolean {
-  const drill = toneOf(d);
   const t = d.tones;
-  if (!drill || !t) return false;
+  if (!t || d.phase !== 'done') return false;
+  const key = (drill: Drill) => keyOf(drill.itemId, 'produce');
+  if (e.back) {
+    // 마지막 답을 거둔다(다음 답 전까지)
+    if (!t.lastLog || t.at < 1) return false;
+    t.at--;
+    t.results.pop();
+    const drill = t.drills[t.at]!;
+    unact(d, c, key(drill), (x) => x.ref === `tone:${t.pack}:${t.at}`);
+    drillLog(d, c, drill, d.items[drill.itemId], null, undefined, t.lastLog);
+    delete t.lastLog;
+    d.seq++;
+    return true;
+  }
+  const drill = toneOf(d);
+  if (!drill) return false;
   const res = markDrill(drill, { kind: 'tone', tones: e.tones });
   t.results.push(res);
-  t.at++;
   d.record.secs.tryout += Math.min(STEP_MAX_SECS, stayMs / 1000);
-  drillLog(d, c, drill, d.items[drill.itemId], res, undefined);
-  const key = keyOf(drill.itemId, 'produce');
-  if (!res.ok && !d.elsewhere?.includes(key)) {
+  t.lastLog = drillLog(d, c, drill, d.items[drill.itemId], res, undefined);
+  if (!res.ok && !d.elsewhere?.includes(key(drill))) {
     const pack = d.packs[t.pack];
     const line = pack?.lines.find((l) => l.spans.some((sp) => sp.item === drill.itemId && sp.cue));
-    if (d.cards[key] || line) evidence(d, c, drill.itemId, 'produce', 3, line && pack ? lineRef(pack.id, line.id) : undefined, 'lookup');
+    if (d.cards[key(drill)] || line) act(d, c, drill.itemId, 'produce', line && pack ? lineRef(pack.id, line.id) : undefined, { ref: `tone:${t.pack}:${t.at}` });
   }
+  t.at++;
   d.seq++;
   return true;
 }
@@ -235,4 +304,78 @@ export function finished(s: Snapshot): { pack: Pack; endedDay: number }[] {
   return s.progress
     .flatMap((p) => { const pack = p.status === 'done' && p.endedDay !== undefined ? packs.get(p.packId) : undefined; return pack ? [{ pack, endedDay: p.endedDay! }] : []; })
     .sort((a, b) => b.endedDay - a.endedDay || (a.pack.id < b.pack.id ? -1 : 1));
+}
+
+// ── 연습 도중에 밖에서 생긴 변경 ────────────────────────────
+
+/** 변경에 든 항목(저장된 것과 대화 묶음의 것) */
+function changedItems(ch: Changes): Map<string, Item> {
+  const out = new Map<string, Item>();
+  for (const p of ch.packs ?? []) if (p.source.type !== 'pasted') for (const it of p.items) out.set(it.id, { ...it, lang: it.lang ?? p.lang });
+  for (const it of ch.items ?? []) out.set(it.id, it);
+  return out;
+}
+
+/** 아직 열린 성조 문제(at부터)를 고친 읽기로 다시 만든다. 바뀐 것이 없으면 null. 읽기를 음절로 나눌 수 없게 됐으면 그 문제는 뺀다 */
+export function refreshTones(drills: Drill[], at: number, ch: Changes): Drill[] | null {
+  const items = changedItems(ch);
+  let touched = false;
+  const out = drills.flatMap((d, i) => {
+    const it = i >= at && d.kind === 'tone' ? items.get(d.itemId) : undefined;
+    if (!it || d.kind !== 'tone' || (it.read === d.read && it.ko === d.ko)) return [d];
+    touched = true;
+    const next = toneDrill(it, d.mode);
+    return next ? [next] : [];
+  });
+  return touched ? out : null;
+}
+
+/**
+ * 진행 중인 연습에 밖의 변경을 접는다. 답한 문제는 그대로 두고 아직 열린 문제만 고친다:
+ * 뺀(보류한) 단어, 제외했거나 지워진 문장, 지운 글의 문제는 빠지고, 고친 읽기·뜻·문장은 문제에 들어간다.
+ * 연습이 든 말하기 카드는 밖의 것으로 바꾼다: 다음 답이 사용자가 그사이에 한 변경(보류, 다시 복습)을 덮지 않게.
+ * 바뀐 것이 없으면 넘겨받은 것 그대로다
+ */
+export function foldDrill(p0: DrillState, ch: Changes): DrillState {
+  const p: DrillState = structuredClone(p0);
+  let touched = false;
+  const mine = new Set(p.drills.map((d) => d.itemId));
+  for (const k of ch.cards) {
+    if (k.dir !== 'produce' || !mine.has(k.itemId) || JSON.stringify(p.cards[keyOf(k.itemId, 'produce')]) === JSON.stringify(k)) continue;
+    p.cards[keyOf(k.itemId, 'produce')] = k;
+    delete p.speak[k.itemId];
+    touched = true;
+  }
+  for (const k of ch.removedCards) if (k.dir === 'produce' && p.cards[keyOf(k.itemId, 'produce')]) { delete p.cards[keyOf(k.itemId, 'produce')]; touched = true; }
+  // 직전 답의 changes를 다시 써도 옛 사본이 덮지 않게 한다
+  const fresh = new Map(ch.cards.map((k) => [keyOf(k.itemId, k.dir), k]));
+  const gone = new Set(ch.removedCards.map((k) => keyOf(k.itemId, k.dir)));
+  p.changes.cards = p.changes.cards.filter((k) => !gone.has(keyOf(k.itemId, k.dir))).map((k) => fresh.get(keyOf(k.itemId, k.dir)) ?? k);
+  const items = changedItems(ch);
+  for (const [id, it] of items) if (p.items[id] && JSON.stringify(p.items[id]) !== JSON.stringify(it)) { p.items[id] = it; touched = true; }
+  // 열린 문제에서 뺄 것: 사용자가 뺀 단어, 제외한 문장, 지워진 문장과 글
+  const held = new Set(ch.cards.filter((k) => k.status === 'suspended' && k.heldBy === 'user').map((k) => k.itemId));
+  const offRefs = new Set([...ch.flags.filter((f) => !f.resolved).map((f) => f.sentenceRef), ...(ch.removedVariants ?? [])]);
+  const texts = ch.removedPacks ?? [];
+  const variants = new Map((ch.variants ?? []).map((v) => [v.id, v]));
+  const lines = new Map((ch.packs ?? []).flatMap((pk) => pk.lines.map((l) => [lineRef(pk.id, l.id), l] as const)));
+  const open = (refreshTones(p.drills, p.at, ch) ?? p.drills).flatMap((d, i): Drill[] => {
+    if (i < p.at) return [d];
+    const ref = d.kind === 'tone' ? undefined : d.ref;
+    if ((d.itemId && held.has(d.itemId)) || (ref !== undefined && (offRefs.has(ref) || texts.some((id) => ref.startsWith(`${id}/`))))) return [];
+    if (d.kind === 'order' && ref !== undefined) {
+      // 고친 문장: 번역은 그대로 바꾸고, 조각이 달라졌으면(글을 고침) 그 문제는 뺀다
+      const src = variants.get(ref) ?? lines.get(ref);
+      if (!src) return [d];
+      if (isZh(d.lang) && (!src.seg || piecesOf(src.seg).join('|') !== d.right.join('|'))) return [];
+      return src.ko === d.ko ? [d] : [{ ...d, ko: src.ko }];
+    }
+    if (d.kind === 'cloze') {
+      const it = items.get(d.itemId);
+      return it && it.ko !== d.ko ? [{ ...d, ko: it.ko }] : [d];
+    }
+    return [d];
+  });
+  if (JSON.stringify(open) !== JSON.stringify(p.drills)) { p.drills = open; touched = true; }
+  return touched ? p : p0;
 }

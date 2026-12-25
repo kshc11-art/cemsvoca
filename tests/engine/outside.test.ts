@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, Changes, Dir, Pack } from '../../src/engine/index.ts';
 import {
-  addToReview, applyToDay, applyToPractice, holdItem, homeSummary, markItem, memoryOf, notebook, peekItem, practiceDispatch, practicePreview,
+  addToReview, applyToDay, applyToPractice, fixItem, holdItem, homeSummary, markItem, memoryOf, notebook, peekItem, practiceDispatch, practicePreview,
   practiceStep, resumeItem, startDay, startPractice, stepOf,
 } from '../../src/engine/index.ts';
 import { grade } from '../../src/engine/memory.ts';
@@ -210,4 +210,13 @@ test('6.4 문장이 다시 생기면 카드가 스스로 돌아오고, 없어진
   assert.equal(notebook(back.s, [], {}, 'due', at(T)).rows.find((r) => r.item.lemma === '六十')!.status, 'due');
   assert.equal(homeSummary(back.s, at(T)).dueItems, 1);
   assert.equal(grade(due('zh:六十:o1', 'L5'), 3, T).changed, true);
+});
+
+test('대화의 단어 하나를 고침: 하루가 든 단어 가운데 그것만 바뀌고, 어느 단어도 언어를 잃지 않는다', () => {
+  const w = three();
+  const day = open(w, T);
+  const before = structuredClone(day.d.items);
+  assert.ok(Object.keys(before).length > 2 && Object.values(before).every((it) => it.lang === 'zh-TW'));
+  outside(w, day, fixItem(w.s, 'zh:喝:o1', { ko: '들이켜다' }, at(T, 1)));
+  assert.deepEqual(day.d.items, { ...before, 'zh:喝:o1': { ...before['zh:喝:o1'], ko: '들이켜다' } });
 });
