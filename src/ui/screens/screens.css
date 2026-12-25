@@ -557,7 +557,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 [data-text='large'] .foot-pair[data-slow] > :last-child { grid-column: 1 / -1; }
 [data-text='large'] .check-word > .speak { flex-wrap: wrap; margin-inline: -10px 0; }
 [data-text='large'] :is(.card-top, .card-ko, .card-ko:has(> .fix-open), .partner, .uses li) { grid-template-columns: minmax(0, 1fr); justify-items: start; }
-[data-text='large'] .uses .speak { flex-direction: row; margin-inline-start: -10px; }
+[data-text='large'] .uses .speak { flex-flow: row wrap; margin-inline-start: -10px; }
 /* 병음은 조각보다 길면 줄을 바꾼다 */
 [data-text='large'] .piece { max-inline-size: 100%; }
 [data-text='large'] .piece-read { white-space: normal; text-align: center; }

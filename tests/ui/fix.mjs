@@ -219,7 +219,8 @@ test('새 자료가 고친 곳을 바꾸면 내 것과 새 것 가운데 하나�
   await sheet(page).getByText('동틀 녘 항구는 조용했다.').waitFor();
 });
 
-for (const [name, look] of [['밝은 화면', {}], ['어두운 화면', { colorScheme: 'dark' }], ['가장 큰 글자', { text: 53 }]]) test(`고치기의 화면: ${name}`, LIMIT, async () => {
+const LOOKS = [['밝은 화면', {}], ['어두운 화면', { colorScheme: 'dark' }], ['가장 큰 글자', { text: 53 }]];
+for (const [name, look] of LOOKS) test(`고치기의 화면: ${name}`, { timeout: 90_000 }, async () => {
   const { text, ...options } = look;
   const phone = await kit.phone(options);
   if (text) await setTextSize(phone, text);
@@ -240,4 +241,33 @@ for (const [name, look] of [['밝은 화면', {}], ['어두운 화면', { colorS
   await topSheet(page).getByLabel('로마자').fill('nali');
   await topSheet(page).locator('.fix-word').first().tap();
   await audit(page, '표현의 칸');
+  await topSheet(page).getByRole('button', { name: '닫기' }).tap();
+  await fixGone(page);
+  await page.getByRole('button', { name: /자세히$/ }).first().tap();
+  await sheet(page).locator('.uses').waitFor();
+  await audit(page, '자세히');
+});
+
+/** 대화의 첫날: 줄 보기, 따라 말하기, 역할의 답에 있다 */
+for (const [name, look] of LOOKS) test(`대화에서 고치기가 있는 자리: ${name}`, { timeout: 90_000 }, async () => {
+  const { text, ...options } = look;
+  const phone = await kit.phone(options);
+  if (text) await setTextSize(phone, text);
+  const page = await phone.open();
+  await firstRun(page);
+  await press(page, '오늘 시작');
+  const seen = new Set();
+  for (let i = 0; i < 80 && seen.size < 3; i++) {
+    await settled(page);
+    const at = await where(page);
+    if (at === 'done') break;
+    const name = at === 'judge' ? (await page.locator('.partner').count() ? '역할' : null) : ['lines', 'shadow'].includes(at) ? at : null;
+    if (name && !seen.has(name)) {
+      seen.add(name);
+      assert.equal(await page.getByRole('button', { name: '고치기', exact: true }).count(), 1, name);
+      await audit(page, name);
+    }
+    await step(page, { wrong: true });
+  }
+  assert.deepEqual([...seen].sort(), ['lines', 'shadow', '역할'].sort());
 });
