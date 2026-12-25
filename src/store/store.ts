@@ -176,9 +176,12 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
   async function tidied(all: Awaited<ReturnType<typeof readAll>>): Promise<typeof all> {
     const changes = tidy(all.snapshot);
     if (![changes.packs, changes.items, changes.variants].some((list) => list?.length)) return all;
-    // 접지 못하는 것(손상된 하루, 이 앱이 모르는 연습)이 있어도 앱은 연다: 접는 일도 try 안에 있어야 한다
+    /** 접지 못하는 연습(손상된 것, 이 앱이 모르는 종류)은 버린다. 답은 누를 때마다 저장했으므로 없어지는 것은 남은 문제뿐이다 */
+    const folded = (practice: PracticeState): PracticeState | null => {
+      try { return applyToPractice(practice, changes); } catch (error) { console.error('접지 못한 연습을 버림', error); return null; }
+    };
     try {
-      const running = { ...(all.day && { day: applyToDay(all.day, changes) }), ...(all.practice && { practice: applyToPractice(all.practice, changes) }) };
+      const running = { ...(all.day && { day: applyToDay(all.day, changes) }), ...(all.practice && { practice: folded(all.practice) }) };
       await run('readwrite', SAVED, async (tx) => {
         const rev = await readRev(tx);
         if (rev !== all.rev) return; // 그 사이 다른 창이 저장했다. 그 창도 열 때 옮긴다
@@ -187,7 +190,7 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
       });
       return await readAll();
     } catch (error) {
-      console.error('앱을 열 때의 손질을 미룸', error); // 저장 공간이 찬 것 말고는 고쳐야 할 결함이다
+      console.error('앱을 열 때의 손질을 미룸', error); // 저장 공간이 찬 것이 아니면 결함이다
       return all;
     }
   }

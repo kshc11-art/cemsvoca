@@ -282,17 +282,23 @@ async function untidyDrill(): Promise<{ idb: IDBFactory; p: DrillState; left: (a
   return { idb, p, left: async (here) => (await here.loadSnapshot()).snapshot.packs.find((x) => x.id === pack.id)!.items.length };
 }
 
-test('앱을 열 때 손질할 것이 있어도 하던 채점하는 연습은 그대로이고 앱은 열린다', async () => {
+test('접을 수 없는 연습(더 새 앱의 것, 손상된 것)은 버리고 까닭을 콘솔에 남긴다. 앱은 열리고 손질도 되며 기록은 그대로다', async (t) => {
   const { idb, p, left } = await untidyDrill();
+  await rows(idb, 'readwrite', (tx) => tx.objectStore('running').put({ name: 'practice', state: { v: 1, kind: 'later', day: p.day } }));
+  const said = t.mock.method(console, 'error', () => {});
+  const log = await rows(idb, 'readonly', (tx) => tx.objectStore('log').getAll());
   const app = openApp(idb);
-  assert.deepEqual(plain(await drillIn(app)), plain(p));
-  await app.saveChanges(NOTHING, running(null));
-  assert.equal(await left(app), 0, '연습을 마치면 손질한다');
+  assert.equal(await drillIn(app), null);
+  assert.deepEqual([said.mock.callCount(), await left(app)], [1, 0]);
+  assert.deepEqual(plain(await app.logSince(0)), plain(log.result));
+  await app.saveChanges(NOTHING, {});
 });
 
-test('채점하는 연습을 하던 중에도 앱을 열 때 손질한다', { todo: '엔진의 applyToPractice가 채점하는 연습을 모른다' }, async () => {
+test('채점하는 연습을 하던 중에도 앱을 열 때 손질한다', async (t) => {
   const { idb, p, left } = await untidyDrill();
-  assert.equal(await left(openApp(idb)), 0, '처음 연 때 손질했다: 실패해서 미룬 것이 아니다');
+  const said = t.mock.method(console, 'error', () => {});
+  assert.equal(await left(openApp(idb)), 0, '처음 연 때 손질했다');
+  assert.equal(said.mock.callCount(), 0, '실패해서 미룬 것이 아니다');
   assert.deepEqual(plain(await drillIn(openApp(idb))), plain(p));
 });
 
