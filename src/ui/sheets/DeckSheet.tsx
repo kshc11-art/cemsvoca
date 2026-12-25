@@ -124,7 +124,7 @@ function Detail({ deck, status: st, turn, today, isBusy, onChange, children }: D
   const isLate = st.lateDays > 0 && st.finishDay !== null;
   return (
     <div className="deck-more">
-      <p className="deck-what">{queryText(deck, snapshot.uploads ?? [])}{turn === 'later' ? ' · 내일부터' : turn === 'rest' && ' · 오늘 쉼'}</p>
+      <p className="deck-what">{queryText(deck, snapshot.uploads ?? [])}{turn === 'later' && ' · 내일부터'}</p>
       <Facts>
         {st.cards > 0 && <Fact name="복습" value={num(st.cards)} />}
         {st.waiting > 0 && <Fact name="대기" value={num(st.waiting)} />}

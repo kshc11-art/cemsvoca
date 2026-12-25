@@ -12,7 +12,16 @@ export const allRows = async (page) => page.waitForFunction((n) => document.quer
 export const sheet = (page) => page.getByRole('dialog');
 /** 시트가 다 내려가 뒤의 화면을 다시 쓸 수 있는 때 */
 export const sheetGone = (page) => page.waitForFunction(() => !document.querySelector('dialog[open]'));
-export const closeSheet = async (page) => { await sheet(page).getByRole('button', { name: '닫기' }).tap(); await sheetGone(page); };
+export const closeSheet = async (page) => {
+  await sheet(page).getByRole('button', { name: '닫기' }).tap();
+  await sheetGone(page);
+  // 덱 시트는 홈의 새 단어 안에 있다: 닫으면 홈까지 돌아온다
+  if (viaWords.delete(page)) { await press(page, '홈으로'); await settled(page); }
+};
+/** 홈에서 새 단어를 거쳐 덱 시트를 연 화면 */
+export const viaWords = new WeakSet();
+/** 홈의 주문서에서 점선 위에 있는 줄의 이름 */
+export const partsOf = (page) => page.locator('.today ol .today-name b').allTextContents();
 
 /** 연습을 정하는 화면에서 종류를 정한다 */
 export const kindOf = (page, name) => page.getByRole('radio', { name: new RegExp(`^${name}`) });

@@ -174,7 +174,7 @@ test('복원하는 동안 [오늘 시작]을 눌러도 화면이 비지 않는�
   await page.waitForTimeout(300);
   assert.equal(await page.locator('.home-date').count(), 1, '기다리는 동안 홈');
   await audit(page, '복원을 기다리는 홈');
-  await page.waitForFunction(() => /[1-9]/.test([...document.querySelectorAll('.leader')].find((l) => l.textContent.startsWith('표현장'))?.textContent ?? ''));
+  await page.waitForFunction(() => /[1-9]/.test([...document.querySelectorAll('.home-head button')].find((l) => l.textContent.startsWith('표현장'))?.textContent ?? ''));
   assert.equal(await page.locator('.home-date').count(), 1);
   await start.tap();
   await settled(page);

@@ -6,7 +6,7 @@ import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/Segme
 import { Switch } from '@astryxdesign/core/Switch';
 import type { Drill, Group, HomeRow, Lang, Quick, Round, Select } from '../../engine/index.ts';
 import { drillCount, flashCount, home, notebook, practicePreview, selectCounts, selectFilter } from '../../engine/index.ts';
-import { isOpen, type PracticeChoice, roundOf, useApp, useAppState } from '../app.ts';
+import { deckTurn, isOpen, type PracticeChoice, roundOf, useApp, useAppState } from '../app.ts';
 import { queryText } from '../decks.ts';
 import { chipsOf } from '../filters.ts';
 import { GROUP, langName, num, QUICK } from '../format.ts';
@@ -152,6 +152,8 @@ export function PickWords() {
   const [group] = snapshot.settings.groups?.[lang] ?? [];
   const deck = snapshot.decks?.find((d) => d.id === row?.deck?.id);
   const left = useFresh(lang, deck?.id);
+  const status = deck && snapshot.status?.[deck.id];
+  const turn = deck && deckTurn({ day, snapshot, now }, deck, deck.id);
   const n = Math.min(row?.count ?? 0, sumOf(left, group));
   const choose = (g: Group | undefined) => app.saveSettings({ groups: { ...snapshot.settings.groups, [lang]: g ? [g] : undefined } });
   const foot = !deck ? <Button label="덱 켜기" size="lg" variant="primary" width="100%" onClick={() => setDecks(true)} />
@@ -168,7 +170,7 @@ export function PickWords() {
               {row.groups.map((g) => <GroupRow key={g.group} name={GROUP[g.group]} isOn={group === g.group} met={g.learned} left={left && sumOf(left, g.group)} onPress={() => choose(g.group)} />)}
             </div>
             {row.blocked !== undefined && <p className="note" role="status">복습 {row.blocked}개가 먼저</p>}
-            <Leader label="덱" value={<span data-learn>{deck.name}</span>} onPress={() => setDecks(true)} />
+            <Leader label="덱" value={<span data-learn>{deck.name}</span>} note={turn === 'later' ? '내일부터' : status?.total === 0 ? '자료 없음' : status?.lateDays ? `${status.lateDays}일 늦음` : undefined} onPress={() => setDecks(true)} />
             <p className="note pick-deck">{queryText(deck, snapshot.uploads ?? [])}</p>
           </>
         ) : <div className="empty"><h2>켠 덱 없음</h2></div>}

@@ -4,7 +4,7 @@ import { FEED } from '../../../src/engine/index.ts';
 import { REPO } from '../../store/github.ts';
 import { entry, file } from '../../store/lib.ts';
 import { workbook } from '../../store/xlsx.ts';
-import { sheet } from './notebook.mjs';
+import { sheet, viaWords } from './notebook.mjs';
 import { firstRun, press, settled } from './learner.mjs';
 
 const EXPR = [
@@ -104,7 +104,14 @@ export async function begin(page, ...libs) {
 }
 export const inSheet = (page, name, exact = true) => sheet(page).getByRole('button', { name, exact });
 export const target = (page) => sheet(page).getByLabel('목표일', { exact: true });
-export const deckSheet = async (page) => { await page.getByRole('button', { name: /^덱,/ }).tap(); await sheet(page).getByRole('heading', { name: '덱', exact: true }).waitFor(); };
+/** 홈 → 새 단어 → 덱(처음에는 [덱 켜기]) */
+export const openDecks = async (page) => {
+  await page.getByRole('button', { name: /^새 단어/ }).tap();
+  await settled(page);
+  await page.getByRole('button', { name: /^덱/ }).tap();
+  viaWords.add(page);
+};
+export const deckSheet = async (page) => { await openDecks(page); await sheet(page).getByRole('heading', { name: '덱', exact: true }).waitFor(); };
 /** 홈에서 새 덱을 만들고 덱 시트에 머문다 */
 export async function newDeck(page, { preset, lang } = {}) {
   await deckSheet(page);

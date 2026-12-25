@@ -25,7 +25,7 @@ test('내일 기한은 연습 후에도 내일 물을 표현의 수와 같다', 
     const rest = s.cards.find((c) => c.status === 'active' && !both.has(c.itemId));
     Object.assign(rest, { status: 'suspended', heldBy: 'misses', heldDay: TODAY - 13, lapses: 4 });
   } }));
-  const said = async () => Number(/내일 기한 (\d+)/.exec(await page.locator('.home-sum').textContent())?.[1] ?? 0);
+  const said = async () => Number(/내일 기한 (\d+)/.exec(await page.locator('.today').textContent())?.[1] ?? 0);
   const real = async () => new Set((await rowsIn(page, 'cards')).filter((c) => (c.status === 'active' && Math.min(c.dueDay, c.checkDay ?? Infinity) <= TODAY + 1) || (c.heldBy === 'misses' && c.heldDay <= TODAY - 13)).map((c) => c.itemId)).size;
   await press(page, '오늘 시작');
   await finishDay(page);

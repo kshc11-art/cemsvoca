@@ -5,7 +5,7 @@ import { LIMIT, reopen, use } from './lib/day.mjs';
 import { rowsIn, setTime } from './lib/harness.mjs';
 import { finishDay, press, settled, step, where } from './lib/learner.mjs';
 import { begin, chinese, deckSheet, english, inSheet, newDeck } from './lib/library.mjs';
-import { closeSheet, notebook, sheet, sheetGone } from './lib/notebook.mjs';
+import { closeSheet, notebook, sheet, sheetGone, partsOf } from './lib/notebook.mjs';
 
 const kit = use();
 const count = (page) => sheet(page).locator('.deck-count');
@@ -66,9 +66,8 @@ test('새 덱: 첫 제안, 조건과 수, 확인된 값만, 만든 후 홈의 �
   await sheet(page).getByText('0 / 10').first().waitFor();
   await sheet(page).getByText('표현 · 파일순').waitFor();
   await closeSheet(page);
-  await page.getByRole('button', { name: /여행 표현.*0 \/ 10/ }).waitFor();
-  assert.deepEqual(await page.locator('.timebar b').allTextContents(), ['복습', '단어', '대화', '써 보기']);
-  assert.equal(await page.locator('.scene .tag-title').textContent(), '買飲料', '대화 과정은 그대로 오늘의 물건이다');
+  assert.deepEqual(await partsOf(page), ['새 단어', '중국어 대화']);
+  await page.locator('.today').getByText('買飲料').waitFor();
   assert.deepEqual(await page.locator('.frame-foot button').allTextContents(), ['오늘 시작']);
   const [deck] = await rowsIn(page, 'decks');
   assert.deepEqual([deck.name, deck.kind, deck.on, deck.query.not], ['여행 표현', 'words', true, ['tw:other']]);
@@ -113,7 +112,7 @@ test('단어 확인: 몰랐던 단어만 다음 날 복습에 나오고, 이어�
   assert.equal(await page.getByText('낱말').count(), 0);
   await press(page, '닫기');
   // 홈의 수는 처음부터 새 수다.
-  await page.getByRole('button', { name: /영어 표현.*10 \/ 10/ }).waitFor();
+  await page.getByRole('button', { name: /^새 단어 10/ }).waitFor();
 
   await setTime(phone, '2026-12-25T09:00');
   page = await reopen(phone, page);

@@ -2,8 +2,8 @@
 import { useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
-import type { Home as Today, HomeRow, Pack, PartId, Settings, Snapshot } from '../../engine/index.ts';
-import { home } from '../../engine/index.ts';
+import type { Clock, Home as Today, HomeRow, Pack, PartId, Settings, Snapshot } from '../../engine/index.ts';
+import { courseOf, dueOn, home } from '../../engine/index.ts';
 import { stepLabel } from '../../engine/util.ts';
 import { isOpen, isUnderway, READING, roundOf, todayIn, useApp, useAppState } from '../app.ts';
 import { dateText, GROUP, langName, num, partName, titleTag, weekdayText } from '../format.ts';
@@ -17,7 +17,7 @@ import { KIND_NAMES } from './Pick.tsx';
 type PartRow = Exclude<HomeRow, { part: 'practice' }>;
 type WordsRow = Extract<HomeRow, { part: 'words' }>;
 /** 홈의 한 줄. 두 언어의 새 단어는 한 줄이다. ids: 그 줄의 부분들 */
-type Line = { ids: PartId[]; name: string; count: number; note: string; lang?: string; minutes: number; isDone: boolean; isBegun: boolean; act?: string; onPress: () => void };
+type Line = { ids: PartId[]; name: string; count: number; /** 오늘의 대화나 글 */ title?: string; note: string; minutes: number; isDone: boolean; isBegun: boolean; act?: string; onPress: () => void };
 
 export function Home() {
   const app = useApp();
@@ -26,7 +26,7 @@ export function Home() {
   // 하루를 과정마다 짜 보는 일이라, 저장된 것이 바뀔 때만 센다
   const view = useMemo(() => home(snapshot, isOpen(day) ? day : null, recent, now), [snapshot, day, recent, now]);
   const [isMix, setMix] = useState(false);
-  const lines = linesOf(view, app);
+  const lines = linesOf(view, snapshot, now, app);
   const above = lines.filter((l) => l.isDone || l.ids.some((id) => view.all.parts.includes(id)));
   const below = lines.filter((l) => !above.includes(l));
   const isDone = view.all.parts.length === 0 && above.some((l) => l.isDone);
@@ -36,7 +36,7 @@ export function Home() {
   const texts = textsOf(snapshot).length;
   const met = view.rows.find((r) => r.part === 'practice')?.count ?? 0;
   const last = snapshot.settings.practice;
-  const doing = practice ? `하던 것 ${Math.min(practice.at + 1, roundOf(practice))} / ${roundOf(practice)}` : last ? [KIND_NAMES[last.kind], last.select.group?.map((g) => GROUP[g]).join(', '), `${last.size}개`].filter(Boolean).join(' · ') : '';
+  const doing = practice ? `하던 것 ${Math.min(practice.at + 1, roundOf(practice))} / ${roundOf(practice)}` : last ? [KIND_NAMES[last.kind], last.select.group?.map((g) => GROUP[g]).join(', '), `${last.size}개`].filter(Boolean).join(' · ') : '플래시카드 · 성조 · 빈칸';
   const pack = scenePack(view, snapshot);
   let n = 0;
 
@@ -61,22 +61,22 @@ export function Home() {
               <IconButton label="설정" icon={<Icon name="settings" />} size="sm" variant="on-scene-quiet" onClick={() => app.show('settings')} />
             </nav>
           </header>
-          <Behind pack={pack} />
+          <Behind pack={pack} days={pack && daysOf(snapshot, pack.id, today)} />
         </section>
-        <section className="slip-box" aria-label="오늘">
-          <div className="slip">
+        <section className="today-box" aria-label="오늘">
+          <div className="today">
             <ol>
-              {above.map((l) => <li key={l.ids.join()}><Row line={l} mark={l.isDone ? <Icon name="right" size={20} /> : <span className="num">{++n}</span>} /></li>)}
+              {above.map((l) => <li key={l.name}><Row line={l} mark={l.isDone ? <Icon name="right" size={20} /> : <span className="num" aria-hidden="true">{++n}</span>} /></li>)}
             </ol>
-            <div className="slip-sum">
+            <div className="today-sum">
               <h2>{isDone ? `오늘 ${view.used}분` : `${some ? '남은' : '차례로'} ${view.all.minutes}분`}</h2>
               <Button label={view.weekend ? '주말에 할 것' : '평일에 할 것'} variant="ghost" size="sm" endContent={<Icon name="next" size={16} />} onClick={() => setMix(true)} />
               {isDone && <Stamp day={dateText(today)} />}
             </div>
           </div>
         </section>
-        <ul className="home-more" aria-label="따로">
-          {below.map((l) => <li key={l.ids.join()}><Row line={l} /></li>)}
+        <ul className="home-more" aria-label="그 밖에 할 것">
+          {below.map((l) => <li key={l.name}><Row line={l} /></li>)}
           <li><Row line={{ ids: [], name: '연습', count: 0, note: doing, minutes: 0, isDone: false, isBegun: practice !== null, onPress: () => app.openPick() }} /></li>
         </ul>
       </Frame>
@@ -87,17 +87,17 @@ export function Home() {
 
 function Row({ line: l, mark }: { line: Line; mark?: React.ReactNode }) {
   return (
-    <button type="button" className="slip-row" data-done={l.isDone || undefined} data-begun={l.isBegun || undefined} onClick={l.onPress}>
+    <button type="button" className="today-row" data-done={l.isDone || undefined} data-begun={l.isBegun || undefined} onClick={l.onPress}>
       {mark}
-      <span className="slip-name"><b>{l.name}</b>{l.count > 0 && <span className="num">{num(l.count)}</span>}<i aria-hidden="true" />{l.note && <small lang={l.lang} data-learn>{l.note}</small>}</span>
-      <span className="slip-end num">{l.act ?? (l.minutes ? `${l.minutes}분` : '')}</span><Icon name="next" size={16} />
+      <span className="today-name"><b>{l.name}</b>{l.count > 0 && <span className="num">{num(l.count)}</span>}<i aria-hidden="true" />{(l.title || l.note) && <small>{l.title && <span lang={titleTag(l.title)} data-learn>{l.title}</span>}{l.title && l.note && ' · '}{l.note}</small>}</span>
+      <span className="today-end num">{l.act ?? (l.minutes ? `${l.minutes}분` : '')}{l.isDone && <span className="vh"> 마침</span>}</span><Icon name="next" size={16} />
     </button>
   );
 }
 
 const join = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' · ');
 
-function linesOf(view: Today, app: ReturnType<typeof useApp>): Line[] {
+function linesOf(view: Today, s: Snapshot, now: Clock, app: ReturnType<typeof useApp>): Line[] {
   const inOrder = new Set(view.all.parts);
   const parts = view.rows.filter((r): r is PartRow => r.part !== 'practice');
   const base = (r: PartRow) => ({ ids: [r.id], minutes: r.minutes, isDone: r.state === 'done', isBegun: r.state === 'begun', onPress: () => { app.startPart(r.id); } });
@@ -105,26 +105,39 @@ function linesOf(view: Today, app: ReturnType<typeof useApp>): Line[] {
   const words = parts.filter((r): r is WordsRow => r.part === 'words');
   for (const r of parts) {
     if (r.part === 'review') {
-      out.push({ ...base(r), name: '복습', count: r.count || r.done, note: r.state === 'done' ? '' : join(r.overdueDays > 0 && `가장 오래 ${r.overdueDays}일 밀림`, r.speak > 0 && `말하기 ${r.speak}`, r.waiting > 0 && `대기 ${r.waiting}`) });
+      out.push({ ...base(r), name: '복습', count: r.count || r.done, note: r.state === 'done' ? `내일 기한 ${dueOn(s, now, 1)}` : join(r.overdueDays > 0 && `가장 오래 ${r.overdueDays}일 밀림`, r.speak > 0 && `말하기 ${r.speak}`) || (r.waiting > 0 ? `대기 ${r.waiting}` : '') });
     } else if (r.part === 'words') {
       if (r !== words[0]) continue;
       // 두 언어를 한 줄로. 차례에 든 언어가 이 줄의 수와 시간이고, 다른 언어는 곁에 적는다
       const main = words.find((x) => inOrder.has(x.id)) ?? words.find((x) => x.state === 'done') ?? words.find((x) => x.count > 0) ?? r;
+      const late = (main.deck && s.status?.[main.deck.id]?.lateDays) || 0;
       const other = words.find((x) => x !== main && x.count > 0);
-      out.push({ ...base(main), ids: words.map((x) => x.id), name: '새 단어', count: main.count || main.done, note: main.blocked ? `복습 ${main.blocked}개가 먼저` : join(langName(main.lang), other && `${langName(other.lang)} ${other.count}`), onPress: () => app.show('new') });
+      out.push({ ...base(main), ids: words.map((x) => x.id), name: '새 단어', count: main.count || main.done, note: main.blocked ? `복습 ${main.blocked}개가 먼저` : join(langName(main.lang), other && `${langName(other.lang)} ${other.count}`, late > 0 && `${late}일 늦음`), onPress: () => app.show('new') });
     } else {
       const { pack } = r;
       const isText = r.course === READING;
       out.push({
-        ...base(r), name: partName(r.id), count: 0, lang: pack ? titleTag(pack.title) : undefined,
-        note: pack ? join(pack.title, pack.again ? (isText ? '다시 읽기' : '다시 듣기') : (pack.step && stepLabel(pack.step)) || undefined) : '',
+        ...base(r), name: partName(r.id), count: 0, title: r.state === 'done' ? doneTitles(s, r.course, view.day) || pack?.title : pack?.title,
+        note: pack && r.state !== 'done' ? join(daysOf(s, pack.id, view.day), pack.again ? (isText ? '다시 읽기' : '다시 듣기') : (pack.step && stepLabel(pack.step)) || undefined) : '',
         ...(!pack && r.state !== 'done' && { act: isText ? '글 넣기' : '자료 가져오기', onPress: () => app.show(isText ? 'texts' : 'settings') }),
       });
     }
   }
+  if (!words.length) out.splice(1, 0, { ids: [], name: '새 단어', count: 0, note: '', minutes: 0, isDone: false, isBegun: false, act: '덱 켜기', onPress: () => app.show('new') });
   if (!parts.some((r) => r.id === `text:${READING}`)) out.push({ ids: [`text:${READING}`], name: '영어 글', count: 0, note: '', minutes: 0, isDone: false, isBegun: false, act: '글 넣기', onPress: () => app.show('texts') });
-  return out.filter((l) => l.isDone || l.isBegun || l.count > 0 || l.act || l.note);
+  // 할 것이 없는 줄은 뺀다. 새 단어는 덱으로 가는 길이라 언제나 있다
+  return out.filter((l) => l.isDone || l.isBegun || l.count > 0 || l.act || l.title || l.note || l.name === '새 단어');
 }
+
+/** 그 대화나 글을 하는 몇째 날인지. 첫날은 적지 않는다 */
+function daysOf(s: Snapshot, packId: string, today: number): string | undefined {
+  const p = s.progress.find((x) => x.packId === packId);
+  const n = p ? p.days + (p.lastDay === today ? 0 : 1) : 1;
+  return n > 1 ? `${n}일째` : undefined;
+}
+/** 오늘 한 대화나 글. 하나를 마치고 다음 것을 시작했으면 둘이다 */
+const doneTitles = (s: Snapshot, course: string, today: number): string =>
+  s.packs.filter((p) => courseOf(p) === course && s.progress.some((x) => x.packId === p.id && x.lastDay === today)).map((p) => p.title).join(', ');
 
 /** 주문서 뒤에 보이는 것: 오늘 차례인 대화나 글, 없으면 다른 것, 그것도 없으면 단어 카드 */
 function scenePack(view: Today, s: Snapshot): Pack | undefined {
@@ -132,9 +145,9 @@ function scenePack(view: Today, s: Snapshot): Pack | undefined {
   const row = rows.find((r) => view.all.parts.includes(r.id)) ?? rows.find((r) => r.state === 'done') ?? rows.find((r) => r.pack);
   return s.packs.find((p) => p.id === row?.pack?.id);
 }
-function Behind({ pack }: { pack: Pack | undefined }) {
+function Behind({ pack, days }: { pack: Pack | undefined; days?: string }) {
   if (!pack || hasArt(pack.scene)) return <div className="scene"><SceneArt scene={pack?.scene ?? 'cards'} /></div>;
-  return <PageScene pack={pack} label={{ lang: titleTag(pack.title), title: pack.title, titleKo: pack.titleKo ?? null, left: null, right: null }} isHidden={pack.kind === 'dialogue'} stamp={null} />;
+  return <PageScene pack={pack} label={{ lang: titleTag(pack.title), title: pack.title, titleKo: pack.titleKo ?? null, left: days ?? null, right: null }} isHidden={pack.kind === 'dialogue' && !days} stamp={null} />;
 }
 
 /** 내 조합: [오늘 시작]이 할 것을 평일과 주말마다. 누르는 대로 저장된다 */

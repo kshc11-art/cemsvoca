@@ -25,7 +25,6 @@ const third = await history({ days: 5, edit: (s) => { for (const c of s.cards) i
 
 test('네 번째 몰랐음은 날짜 대신 보류로 보이고, 영수증은 따로 세고, 표현장에서 되돌린다', LIMIT, async () => {
   const page = await begin(third);
-  assert.equal(await page.locator('.home-sum').count(), 1);
   await press(page, '오늘 시작');
   while ((await where(page)) !== 'review') await step(page);
   await settled(page);

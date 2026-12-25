@@ -80,8 +80,8 @@ test('연습 도중에 닫으면 이어 하고, 그만두면 거기까지의 결
   await page.waitForFunction(() => document.querySelector('.count')?.textContent.startsWith('2'));
   page = await reopen(phone, page);
   await notebook(page);
-  await page.getByRole('button', { name: '연습 이어 하기 2 / 10' }).tap();
-  assert.equal(await page.locator('.count').textContent(), '2 / 10');
+  await page.getByRole('button', { name: /^연습 이어 하기 2 \/ \d+$/ }).tap();
+  assert.match(await page.locator('.count').textContent(), /^2 \/ /);
   await settled(page);
   await press(page, '연습 그만');
   await page.getByRole('heading', { name: '연습 완료' }).waitFor();

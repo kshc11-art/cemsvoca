@@ -7,12 +7,12 @@ import { LIMIT, reopen, use } from './lib/day.mjs';
 import { overflowX, rowsIn, setTextSize, setTime, waitForOffline } from './lib/harness.mjs';
 import { finishDay, firstRun, press, settled, step, where } from './lib/learner.mjs';
 import { begin, bring, chinese, deckSheet, english, newDeck } from './lib/library.mjs';
-import { closeSheet, notebook, sheet, sheetGone } from './lib/notebook.mjs';
+import { closeSheet, notebook, sheet, sheetGone, partsOf } from './lib/notebook.mjs';
 import { ARTICLE, addText, LONG, onlyReading, readTo, tapWord, wordBox } from './lib/reading.mjs';
 
 const kit = use();
 const slip = (page) => page.locator('.slip');
-const texts = async (page) => { await page.getByRole('button', { name: /^읽을 글/ }).tap(); await settled(page); };
+const texts = async (page) => { await page.getByRole('button', { name: /^(읽을 글|영어 글 글 넣기)/ }).first().tap(); await settled(page); };
 const erase = async (page, title) => {
   await texts(page);
   await page.locator('.nb-row', { hasText: title }).locator('button').first().tap();
@@ -48,7 +48,7 @@ test('붙여 넣기부터 영수증까지: 제목은 첫 줄, 뜻을 선택하�
   await settled(page);
   await page.getByRole('button', { name: /^읽을 글.*1$/ }).waitFor();
   await onlyReading(page);
-  assert.deepEqual(await page.locator('.timebar b').allTextContents(), ['복습', '읽기', '다시 읽기']);
+  assert.deepEqual(await partsOf(page), ['복습', '영어 글']);
   assert.equal(await page.locator('.page-title').textContent(), ARTICLE.title);
   await audit(page, '읽는 날의 홈');
   await press(page, '오늘 시작');
@@ -346,7 +346,7 @@ test('다음 읽는 날: 전에 읽은 글을 다시 읽고 지난번과의 차�
   await setTime(phone, '2026-12-25T09:00');
   page = await reopen(phone, page);
   await page.locator('.home-date').waitFor();
-  await page.getByRole('button', { name: /^읽을 글.*글 넣기$/ }).waitFor();
+  await page.getByRole('button', { name: /^영어 글 글 넣기/ }).waitFor();
   await press(page, '오늘 시작');
   await settled(page);
   assert.equal(await where(page), 'front');
@@ -525,7 +525,7 @@ test('잘못 넣은 글을 지우고 다시 넣으면 그 글이 오늘의 글�
   await press(page, '홈으로');
   await settled(page);
   await erase(page, ARTICLE.title);
-  await page.locator('.home-scene').getByText('읽을 글 없음', { exact: true }).waitFor();
+  await page.getByRole('button', { name: /^영어 글 글 넣기/ }).waitFor();
   await audit(page, '글이 없는 홈');
   const right = 'The Right One';
   await addText(page, { title: right, text: ARTICLE.text.replace(ARTICLE.title, right) });
@@ -719,13 +719,11 @@ test('언어마다 단어 덱 하나: 읽는 날은 영어 덱, 대화하는 날
   await newDeck(page, { lang: '중국어' });
   assert.deepEqual(await sheet(page).locator('.group h3').allTextContents(), ['대화·글', '영어 단어', '중국어 단어']);
   assert.deepEqual(await sheet(page).locator('.deck[data-on]').count(), 2, '두 언어의 덱이 함께 켜져 있다');
-  await sheet(page).getByText(/오늘 쉼/).waitFor();
   await audit(page, '덱 둘');
   await closeSheet(page);
   await addText(page, ARTICLE);
-  const rest = () => page.locator('.leader', { hasText: '오늘 쉼' }).locator('span').first().textContent();
-  assert.equal(await rest(), '영어 표현', '첫날은 중국어 대화');
-  assert.deepEqual((await page.locator('.leader > span:first-child').allTextContents()).slice(0, 2), ['중국어 자주 쓰는 단어', '영어 표현'], '오늘 하는 덱이 먼저');
+  const first = async () => (await page.locator('.today-row', { hasText: '새 단어' }).locator('small').innerText()).split(' ')[0];
+  assert.equal(await first(), '중국어', '첫날은 중국어 대화');
   await audit(page, '덱 둘의 홈');
   await press(page, '오늘 시작');
   await settled(page);
@@ -736,7 +734,7 @@ test('언어마다 단어 덱 하나: 읽는 날은 영어 덱, 대화하는 날
   await setTime(phone, '2026-12-25T09:00');
   page = await reopen(phone, page);
   await page.locator('.home-date').waitFor();
-  assert.equal(await rest(), '중국어 자주 쓰는 단어', '다음 날은 영어 읽기');
+  assert.equal(await first(), '영어', '다음 날은 영어 읽기');
   await press(page, '오늘 시작');
   await settled(page);
   assert.equal(await page.locator('.words[data-script="latin"]').count(), 1);
