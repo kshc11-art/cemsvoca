@@ -126,7 +126,8 @@ export function refix(id: string, e: LibEntry | undefined, own: Own, stored: Var
     if (at >= 0) moved.set(v.id, exRef(id, at));
     else lost.push(v);
   }
-  const off = (ref: string, list: Iterable<Flag>) => [...list].some((f) => f.sentenceRef === ref && !f.resolved);
+  // 지운 글에서 남긴 문장은 그 줄의 제외도 따른다(buildIndex와 같다)
+  const off = (ref: string, list: Iterable<Flag>) => { const k = sentenceId(ref); return [...list].some((f) => !f.resolved && (f.sentenceRef === ref || (k.kind === 'kept' && f.sentenceRef === k.line))); };
   const usable = next.some((v) => !off(v.id, final.values())) || stored.some((v) => !isMine(v.id) && !off(v.id, own.flags));
   const needed = new Set(cards.map((c) => c.srcRef));
   const taken = new Set([...stored.map((v) => v.id), ...ids, ...flags.map((f) => f.sentenceRef)]);
