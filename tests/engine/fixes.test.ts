@@ -640,3 +640,17 @@ test('낱말 확인 도중에 그 예문과 뜻을 고치면 보이는 화면이
   outside(unfix(w.s, { itemId: k().entry.id, field: 'ko' }, at(DAY, 11)));
   assert.equal(k().item.ko, '부두');
 });
+
+test('고친 것의 줄: 자료에서 없어진 문장의 제외는 내지 않는다. 자료에 없는 고침은 목록에는 나오고 내보내는 표에는 넣지 않는다', () => {
+  const w = world([]);
+  const id = 'en:harbour:uw1';
+  w.s.flags = [
+    { sentenceRef: `v:${id}:gone-1`, at: 1, kind: 'odd', resolved: false, of: '원본에서 지운 문장' },
+    { sentenceRef: `v:${id}:gone-2`, at: 1, kind: 'fix', resolved: true, of: '없어진 문장', fix: { ko: { v: '내 번역', old: '', at: 1, gone: true } } },
+    { sentenceRef: `v:${id}:1`, at: 1, kind: 'odd', resolved: false, of: '아직 있는 문장' },
+  ];
+  w.s.marks = [{ itemId: id, at: 1, fix: { ko: { v: '내 뜻', old: '항구', at: 1, gone: true } } }, { itemId: 'en:quay:uw1', at: 1, fix: { ko: { v: '선창', old: '부두', at: 1 } } }];
+  const rows = fixRows(w.s);
+  assert.deepEqual(rows.map((r) => [r.id, r.field, r.ref, r.gone]), [[id, 'ko', undefined, true], ['en:quay:uw1', 'ko', undefined, undefined], [id, 'ex.ko', `v:${id}:gone-2`, true], [id, 'ex.removed', `v:${id}:1`, undefined]]);
+  assert.deepEqual(fixCsv(rows, 540).split('\n').slice(1).map((l) => l.split(',').slice(0, 4).join()), ['en:quay:uw1,en,,ko', `${id},en,,ex.removed`]);
+});
