@@ -14,7 +14,7 @@ import { reopen, use, wake } from './lib/day.mjs';
 import { APP, ROOT, rowsIn, setTime, soon, waitForOffline } from './lib/harness.mjs';
 import { finishDay, press, settled, step, where } from './lib/learner.mjs';
 import { toGithub } from './lib/library.mjs';
-import { notebook, sheet } from './lib/notebook.mjs';
+import { sheet } from './lib/notebook.mjs';
 
 const LIMIT = { timeout: 90_000 };
 const VERSION = '0.3.0';
@@ -62,51 +62,50 @@ async function phoneWith(version, time = LEFT_AT) {
 
 /**
  * 앞 버전의 기록을 지금 앱으로 이어 하며 새 기능을 쓴다. 이렇게 이어진 것이 다음 버전이 열어야 할 기록이라, 내보내기 직전에 한 번 적어 두고 다시 고치지 않는다.
- * RECORD=0.8.0 node --test --test-name-pattern=이어 tests/ui/upgrade.mjs
- * (0.7.0의 기록을 만든 방법은 7082e22의 이 파일에, 0.6.0은 82405e4, 0.5.0까지는 7a7f020의 이 파일에 있다)
+ * RECORD=0.9.0 node --test --test-name-pattern=이어 tests/ui/upgrade.mjs
+ * (0.8.0의 기록을 만든 방법은 788a465의 이 파일에, 0.7.0은 7082e22, 0.6.0은 82405e4, 0.5.0까지는 7a7f020의 이 파일에 있다)
  */
-test('0.7.0의 기록을 이어 하며 하루의 끝의 성조와 채점하는 연습을 하다 만다. 기록은 그대로다', LIMIT, async () => {
+test('0.8.0의 기록을 이어 하며 부분을 하나씩 열고, 내 조합과 구분을 정하고, 플래시카드를 하다 만다. 기록은 그대로다', LIMIT, async () => {
   kit.site.appDir = APP;
-  const before = recorded('0.7.0');
-  const phone = await phoneWith('0.7.0', '2026-12-28T09:30');
+  const before = recorded('0.8.0');
+  const phone = await phoneWith('0.8.0', '2026-12-29T09:00');
   const page = await phone.open();
   await home(page);
-  await press(page, '이어 하기');
-  // 대화를 마치면 성조 셋. 하나만 답하고 건너뛴다: 하루가 답하지 않은 성조를 들고 있다
-  await finishDay(page, { tones: 'stop' });
+  await settled(page);
   const stateOf = (name) => soon(async () => { const row = (await rowsIn(page, 'running')).find((r) => r.name === name); assert.ok(row?.state); return row.state; });
-  const day = await soon(async () => { const x = await stateOf('day'); assert.ok(x.tones); return x; });
-  const names = ['1성', '2성', '3성', '4성', '경성'];
-  const tap = async (tones) => { await settled(page); for (const t of tones) await page.getByRole('button', { name: names[t - 1], exact: true }).tap(); };
-  await tap(day.tones.drills[0].tones);
-  await page.locator('.topbar .count', { hasText: /^2 \// }).waitFor();
-  await settled(page);
-  await press(page, '건너뛰기');
-  await settled(page);
-  await press(page, '닫기');
-  await settled(page);
-  // 채점하는 연습: 하나는 맞히고 하나는 틀린 채로 멈춘다
-  await notebook(page);
-  await page.getByRole('button', { name: /^연습 / }).tap();
-  await sheet(page).getByRole('radio', { name: /^성조/ }).tap();
-  await sheet(page).getByRole('button', { name: '시작' }).tap();
+  const line = (name) => page.locator('.today-row').filter({ has: page.locator('b', { hasText: new RegExp(`^${name}$`) }) });
+  await press(page, '평일에 할 것');
+  await sheet(page).getByRole('checkbox', { name: '주말 복습' }).tap();
+  await sheet(page).getByRole('button', { name: '닫기' }).tap();
   await page.waitForFunction(() => !document.querySelector('dialog[open]'));
-  const { drills } = await stateOf('practice');
-  assert.ok(drills.length > 2);
-  await tap(drills[0].tones);
-  await page.locator('.topbar .count', { hasText: /^2 \// }).waitFor();
-  await tap(drills[1].tones.map((t) => (t % 4) + 1));
-  await page.locator('.tone-said b').waitFor();
-  await setTime(phone, '2026-12-28T10:30');
+  // 복습은 마치고, 대화는 열었다가 그 자리에 둔다
+  await line('복습').tap();
+  for (let i = 0; i < 60; i++) { await settled(page); if ((await where(page)) === 'home') break; await step(page); }
+  await line('중국어 대화').tap();
+  await settled(page);
+  await press(page, '홈으로');
+  await settled(page);
+  // 아직 만나지 않은 표현의 플래시카드: 하나는 알았음, 하나는 몰랐음에서 멈춘다
+  await line('연습').tap();
+  await settled(page);
+  await page.getByRole('radio', { name: /^영어/ }).tap();
+  await page.getByRole('radio', { name: /^플래시카드/ }).tap();
+  await page.getByRole('switch', { name: /^안 배운/ }).tap();
+  await page.getByRole('button', { name: /^시작/ }).tap();
+  for (const say of ['알았음', '몰랐음']) { await settled(page); await press(page, '뜻 보기'); await settled(page); await press(page, say); }
+  await page.locator('.topbar .count', { hasText: /^3 \// }).waitFor();
   await soon(async () => assert.equal((await stateOf('practice')).at, 2));
   const made = await page.evaluate(dump);
-  const { log, running } = Object.fromEntries(Object.entries(made.stores).map(([name, { rows: list }]) => [name, list]));
+  const { log, running, days, settings, cards } = Object.fromEntries(Object.entries(made.stores).map(([name, { rows: list }]) => [name, list]));
   const { state: kept } = running.find((r) => r.name === 'day');
   const { state: practice } = running.find((r) => r.name === 'practice');
   assert.deepEqual(log.slice(0, before.stores.log.rows.length), before.stores.log.rows);
-  assert.deepEqual([kept.phase, kept.record.done, kept.tones.at, kept.tones.drills.length > 1], ['done', true, 1, true], '성조가 남은 하루');
-  assert.deepEqual([practice.kind, practice.at, practice.results.map((r) => r.ok)], ['tone', 2, [true, false]], '하던 연습');
-  assert.equal(log.filter((e) => e.src === 'drill').length, 3);
+  assert.deepEqual([days.at(-1).parts, kept.parts.at ?? kept.parts.begun.at(-1), kept.phase], [['review'], 'text:zh-TW.dialogue', 'lesson'], '복습은 마치고 대화는 하다 만 하루');
+  assert.deepEqual([practice.kind, practice.at, practice.known], ['flash', 2, [true, false]], '하던 플래시카드');
+  const main = settings.find((r) => r.name === 'main');
+  assert.deepEqual([main.mix.weekend.includes('review'), main.mix.weekday.includes('review'), main.practice.kind, main.practice.select.fresh], [false, true, 'flash', true]);
+  const had = new Set(before.stores.cards.rows.map((c) => `${c.itemId}|${c.dir}`));
+  assert.ok(cards.length >= had.size && [...had].every((k) => cards.some((c) => `${c.itemId}|${c.dir}` === k)), '카드가 줄지 않는다');
   if (process.env.RECORD) await writeFile(path.join(ROOT, `tests/store/fixtures/db-${process.env.RECORD}.json.gz`), gzipSync(JSON.stringify(made), { level: 9 }));
 });
 
@@ -145,7 +144,7 @@ for (const [name, dir, version] of [['지금 앱', () => APP, DB_VERSION], ['판
   await renewed(page);
   const after = await page.evaluate(dump);
   assert.equal(after.version, version);
-  for (const [name, { rows: kept }] of Object.entries(before.stores)) if (name !== 'packs' && name !== 'items') assert.deepEqual(after.stores[name].rows, kept, name);
+  for (const [name, { rows: kept }] of Object.entries(before.stores)) if (name !== 'packs' && name !== 'items') assert.deepEqual(after.stores[name].rows.filter((r) => r.name !== 'groups'), kept, name); // groups: 0.9.0이 세어 적어 두는 단어 자료의 수
 
   await press(page, '이어 하기');
   assert.equal(await where(page), 'lines');

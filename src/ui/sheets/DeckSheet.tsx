@@ -7,8 +7,8 @@ import { Spinner } from '@astryxdesign/core/Spinner';
 import { Switch } from '@astryxdesign/core/Switch';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import type { Changes, Clock, Deck, DeckStatus, Lang, LevelRow, Snapshot } from '../../engine/index.ts';
-import { deckQuery, deckStatus, homeSummary, levelTable, notebook, removeDeck, resumeItem, setDeck } from '../../engine/index.ts';
-import { deckTurn, todayIn, useApp, useAppState } from '../app.ts';
+import { deckQuery, deckStatus, levelTable, notebook, removeDeck, resumeItem, setDeck } from '../../engine/index.ts';
+import { todayIn, useApp, useAppState } from '../app.ts';
 import { attrName, valueName } from '../attrs.ts';
 import { NO_CHANGES } from '../changes.ts';
 import { queryText } from '../decks.ts';
@@ -36,7 +36,7 @@ export function DeckSheet(props: Props) {
 
 function Body({ isOpen, onClose, newIn, onImport }: Props) {
   const app = useApp();
-  const { snapshot, day, now } = useAppState();
+  const { snapshot, now } = useAppState();
   const [isNew, setNew] = useState(newIn !== undefined);
   const [editing, setEditing] = useState<string | null>(null);
   const today = todayIn(snapshot, now);
@@ -53,7 +53,6 @@ function Body({ isOpen, onClose, newIn, onImport }: Props) {
   };
   const started = snapshot.days.find((r) => r.day === today && r.started);
   const courseNote = (id: string) => (!started ? '' : chosen.includes(id) ? (started.course === null ? ' · 내일부터' : '') : started.course === id ? ' · 오늘까지' : '');
-  const ofToday = useMemo(() => (isOpen ? homeSummary(snapshot, now).words?.id : undefined), [isOpen, snapshot, now]);
   // 덱은 언어마다 하나씩 켠다. 언어별로 묶어 두면 어느 덱이 꺼지는지가 보인다.
   const byLang = [...new Set(decks.map((d) => d.query?.lang ?? 'en'))].map((lang) => ({ lang, list: decks.filter((d) => (d.query?.lang ?? 'en') === lang) }));
 
@@ -102,7 +101,7 @@ function Body({ isOpen, onClose, newIn, onImport }: Props) {
                     />
                     <IconButton label={`${deck.name} 수정`} icon={<Icon name="more" size={20} />} variant="ghost" size="sm" onClick={() => setEditing(deck.id)} />
                   </div>
-                  {deck.on && (status ? <Detail deck={deck} status={status} turn={deckTurn({ day, snapshot, now }, deck, ofToday)} today={today} isBusy={busy !== null} onChange={(patch) => { void change(deck.id, patch); }}>{m && <Levels deck={deck} members={m} onClose={onClose} />}</Detail> : <Spinner size="sm" />)}
+                  {deck.on && (status ? <Detail deck={deck} status={status} today={today} isBusy={busy !== null} onChange={(patch) => { void change(deck.id, patch); }}>{m && <Levels deck={deck} members={m} onClose={onClose} />}</Detail> : <Spinner size="sm" />)}
                 </li>
               );
             })}
@@ -113,9 +112,9 @@ function Body({ isOpen, onClose, newIn, onImport }: Props) {
   );
 }
 
-type DetailProps = { deck: Deck; status: DeckStatus; turn: ReturnType<typeof deckTurn>; today: number; isBusy: boolean; onChange: (patch: Parameters<typeof setDeck>[2]) => void; children: ReactNode };
+type DetailProps = { deck: Deck; status: DeckStatus; today: number; isBusy: boolean; onChange: (patch: Parameters<typeof setDeck>[2]) => void; children: ReactNode };
 
-function Detail({ deck, status: st, turn, today, isBusy, onChange, children }: DetailProps) {
+function Detail({ deck, status: st, today, isBusy, onChange, children }: DetailProps) {
   const app = useApp();
   const { snapshot, recent, now } = useAppState();
   const { minutes, courses } = snapshot.settings;
@@ -124,7 +123,7 @@ function Detail({ deck, status: st, turn, today, isBusy, onChange, children }: D
   const isLate = st.lateDays > 0 && st.finishDay !== null;
   return (
     <div className="deck-more">
-      <p className="deck-what">{queryText(deck, snapshot.uploads ?? [])}{turn === 'later' ? ' · 내일부터' : turn === 'rest' && ' · 오늘 쉼'}</p>
+      <p className="deck-what">{queryText(deck, snapshot.uploads ?? [])}</p>
       <Facts>
         {st.cards > 0 && <Fact name="복습" value={num(st.cards)} />}
         {st.waiting > 0 && <Fact name="대기" value={num(st.waiting)} />}

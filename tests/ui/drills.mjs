@@ -7,7 +7,7 @@ import { LIMIT, reopen, use } from './lib/day.mjs';
 import { overflowX, rowsIn, setTextSize, setTime, soon } from './lib/harness.mjs';
 import { finishDay, firstRun, press, settled } from './lib/learner.mjs';
 import { begin, chinese, english } from './lib/library.mjs';
-import { notebook, sheet, sheetGone } from './lib/notebook.mjs';
+import { kindOf, notebook, startRound } from './lib/notebook.mjs';
 import { ARTICLE, addText, onlyReading, readTo, tapWord } from './lib/reading.mjs';
 import { history, restore } from './lib/seed.mjs';
 
@@ -21,16 +21,12 @@ const at = (page, n, of) => page.locator('.topbar .count', { hasText: new RegExp
 const TONES = ['1성', '2성', '3성', '4성', '경성'];
 const tap = async (page, tones) => { for (const t of tones) await page.locator('.tone-keys').getByRole('button', { name: TONES[t - 1], exact: true }).tap(); };
 const wrongOf = (tones) => tones.map((t) => (t % 4) + 1);
-const kind = (page, name) => sheet(page).getByRole('radio', { name: new RegExp(`^${name}`) });
+const kind = kindOf;
 const said = (page) => page.evaluate(() => window.__said);
 
 /** 표현장의 연습에서 종류를 정해 시작 */
 async function start(page, name) {
-  await page.getByRole('button', { name: /^연습 / }).tap();
-  await kind(page, name).tap();
-  await sheet(page).getByRole('button', { name: '시작' }).tap();
-  await sheetGone(page);
-  await settled(page);
+  await startRound(page, name);
 }
 /** 며칠을 한 사람의 표현장 */
 async function learned(phone) {
@@ -309,10 +305,12 @@ test('빈칸과 영어의 긴 문장: 읽은 글의 표현을 쳐 넣고, 덩어
   await press(page, 'ladder 넣기');
   await page.getByRole('searchbox').fill('');
   await page.getByRole('button', { name: /^연습 / }).tap();
+  await settled(page);
   assert.ok(await kind(page, '빈칸').isDisabled());
-  await sheet(page).getByText('글에서 표현을 찾아보면').waitFor();
-  await sheet(page).getByRole('button', { name: '닫기' }).tap();
-  await sheetGone(page);
+  await page.getByText('글에서 표현을 찾아보면').waitFor();
+  assert.equal(await kind(page, '성조').count(), 0, '영어에는 성조가 없다');
+  await press(page, '뒤로');
+  await settled(page);
   await press(page, '홈으로');
   await settled(page);
   await addText(page, ARTICLE);
@@ -421,10 +419,11 @@ for (const [name, options, prepare] of [
     for (const word of ['一模一樣', '雨傘']) { await page.getByRole('searchbox').fill(word); await press(page, `${word} 넣기`); }
     await page.getByRole('searchbox').fill('');
     await page.getByRole('button', { name: /^연습 / }).tap();
+    await settled(page);
     await kind(page, '성조').tap();
     await check('연습의 종류');
-    await sheet(page).getByRole('button', { name: '시작' }).tap();
-    await sheetGone(page);
+    await page.getByRole('button', { name: /^시작/ }).tap();
+    await page.locator('.topbar .count').waitFor();
     await settled(page);
     const { drills } = await round(page);
     const four4 = drills.findIndex((d) => d.syllables.length === 4);

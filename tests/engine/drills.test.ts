@@ -69,10 +69,10 @@ test('성조 연습: 맞힌 것은 어떤 카드도 움직이지 않고 기록�
   assert.deepEqual(drills.map((e) => [e.drill!.kind, e.grade, e.changed, e.dir]), [['tone', undefined, false, 'produce'], ['tone', undefined, false, 'produce'], ['tone', undefined, false, 'produce']]);
   assert.deepEqual(drills.map((e) => e.drill!.ok).sort(), [false, false, true]);
   assert.equal(w.log.filter((e) => e.src !== 'drill' && e.grade === 1).length, 1, '말하기 카드의 몰랐음은 따로 한 줄');
-  // 하루가 진행 중이면 연습을 시작하지 않는다(지금의 연습과 같다)
+  // 0.9.0부터 하루가 열려 있어도 연습을 시작한다. 한 판의 양은 10, 20, 30
   w.s.cards[0] = { ...w.s.cards[0]!, dueDay: DAY };
   save(w, startDay(w.s, at(DAY, 100)).changes);
-  assert.equal(startDrill(w.s, [], {}, 'tone', at(DAY, 101)), null);
+  assert.ok(startDrill(w.s, [], {}, 'tone', at(DAY, 101), { size: 20 })!.drills.length <= 20);
 });
 
 test('문장 배열(중국어): 번역을 보고 조각을 차례로 놓는다. 문장부호는 앞 조각에 붙고, 같은 조각끼리는 바꿔 놓아도 맞다. 틀려도 카드는 그대로다', () => {

@@ -15,8 +15,7 @@ test('첫날 처음부터 완료까지, 둘째 날에는 어제 뜻을 연 표�
   let page = await phone.open();
   await firstRun(page, 10);
   assert.equal((await rowsIn(page, 'settings'))[0].minutes, 10);
-  assert.match(await page.locator('.tag-title').textContent(), /買飲料/);
-  assert.match(await page.locator('.tag-foot').textContent(), /1일째.*처음 듣기/);
+  assert.match(await page.locator('.today').textContent(), /중국어 대화買飲料 · 처음 듣기/);
   await press(page, '오늘 시작');
 
   // 셋째 줄에서 '還是'의 뜻을 연다: 문형이 먼저 나오고 내일부터 복습 대상이 된다.
@@ -42,7 +41,7 @@ test('첫날 처음부터 완료까지, 둘째 날에는 어제 뜻을 연 표�
   await setTime(phone, '2026-12-25T08:00');
   page = await reopen(phone, page);
   await page.getByText('12.25.').first().waitFor();
-  assert.match(await page.locator('.home-sum').textContent(), /새 표현 1/);
+  assert.match(await page.locator('.today').textContent(), /복습.*대기 1/);
   await press(page, '오늘 시작');
   assert.equal(await where(page), 'front');
   assert.equal(await page.locator('.words').count(), 0, '앞면에 글자가 없다');
@@ -104,8 +103,7 @@ test('한 대화를 마치고 같은 날 다음 대화를 시작하면 홈과 �
   const phone = await kit.phone();
   const page = await phone.open();
   await restore(page, await history({ days: 1 }));
-  assert.equal(await page.locator('.tag-title').textContent(), '買飲料');
-  assert.equal(await page.locator('.tag-also').textContent(), '第一次見面', '시간이 남으면 이어서 시작할 것');
+  await page.locator('.today').getByText('買飲料', { exact: true }).waitFor();
   await press(page, '오늘 시작');
   await finishDay(page, { look: lookAll });
   const talks = page.locator('.entry', { hasText: '완료' });
@@ -113,5 +111,5 @@ test('한 대화를 마치고 같은 날 다음 대화를 시작하면 홈과 �
   assert.match(await talks.nth(0).textContent(), /다시 듣기/);
   assert.match(await talks.nth(1).textContent(), /처음 듣기/);
   await press(page, '닫기');
-  assert.deepEqual([await page.locator('.tag-title').textContent(), await page.locator('.tag-also').textContent()], ['買飲料', '第一次見面']);
+  await page.locator('.today').getByText('買飲料, 第一次見面').waitFor();
 });

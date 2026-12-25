@@ -5,7 +5,7 @@ import { forecastOf } from '../../src/engine/index.ts';
 import { LIMIT, use } from './lib/day.mjs';
 import { rowsIn } from './lib/harness.mjs';
 import { finishDay, press, settled, step, where } from './lib/learner.mjs';
-import { quick } from './lib/notebook.mjs';
+import { quick, startRound } from './lib/notebook.mjs';
 import { dayOf, history, restore } from './lib/seed.mjs';
 
 const kit = use();
@@ -25,7 +25,7 @@ test('내일 기한은 연습 후에도 내일 물을 표현의 수와 같다', 
     const rest = s.cards.find((c) => c.status === 'active' && !both.has(c.itemId));
     Object.assign(rest, { status: 'suspended', heldBy: 'misses', heldDay: TODAY - 13, lapses: 4 });
   } }));
-  const said = async () => Number(/내일 기한 (\d+)/.exec(await page.locator('.home-sum').textContent())?.[1] ?? 0);
+  const said = async () => Number(/내일 기한 (\d+)/.exec(await page.locator('.today').textContent())?.[1] ?? 0);
   const real = async () => new Set((await rowsIn(page, 'cards')).filter((c) => (c.status === 'active' && Math.min(c.dueDay, c.checkDay ?? Infinity) <= TODAY + 1) || (c.heldBy === 'misses' && c.heldDay <= TODAY - 13)).map((c) => c.itemId)).size;
   await press(page, '오늘 시작');
   await finishDay(page);
@@ -34,8 +34,7 @@ test('내일 기한은 연습 후에도 내일 물을 표현의 수와 같다', 
   await page.getByText('내일 기한').waitFor();
   assert.equal(await said(), await real());
   await page.getByRole('button', { name: /^표현장/ }).tap();
-  await page.getByRole('button', { name: /^연습 / }).tap();
-  await page.getByRole('dialog').getByRole('button', { name: '시작' }).tap();
+  await startRound(page);
   for (let i = 0; i < 6; i++) {
     await settled(page);
     if (await page.locator('.receipt').count()) break;
@@ -82,8 +81,7 @@ test('마친 후 연습에서 답한 표현이 영수증의 날짜별 수에 들
   await page.getByRole('button', { name: /^표현장/ }).tap();
   await settled(page);
   await page.getByRole('searchbox').fill(left.itemId.split(':')[1]);
-  await page.getByRole('button', { name: /^연습 \d$/ }).tap();
-  await page.getByRole('dialog').getByRole('button', { name: '시작' }).tap();
+  await startRound(page);
   for (let i = 0; i < 24; i++) {
     await settled(page);
     if (await page.locator('.receipt').count()) break;

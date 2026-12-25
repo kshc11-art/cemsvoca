@@ -5,6 +5,7 @@ import { LIMIT, use, wake } from './lib/day.mjs';
 import { rowsIn, setTime } from './lib/harness.mjs';
 import { finishDay, press, settled, step, where } from './lib/learner.mjs';
 import { dayOf, history, restore } from './lib/seed.mjs';
+import { startRound } from './lib/notebook.mjs';
 
 const kit = use();
 const TODAY = dayOf('2026-12-24');
@@ -101,8 +102,7 @@ test('쉬지 않고 04시를 넘기면 시작한 날로 이어 간다', LIMIT, a
 test('연습도 날이 바뀌면 닫고 홈으로 간다', LIMIT, async () => {
   const { phone, page } = await begin(nine);
   await page.getByRole('button', { name: /^표현장/ }).tap();
-  await page.getByRole('button', { name: /^연습 / }).tap();
-  await page.getByRole('dialog').getByRole('button', { name: '시작' }).tap();
+  await startRound(page);
   await settled(page);
   await step(page);
   await setTime(phone, '2026-12-26T09:00');

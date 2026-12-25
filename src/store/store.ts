@@ -1,7 +1,7 @@
 // 저장의 창구(설계서 6.4, 6.6, 6.7). 규칙은 엔진이 정하고 여기서는 받은 값을 그대로 넣고 꺼낸다.
 // 저장소의 문제는 StoreError로 던지고, 파일의 문제(틀린 묶음, 틀린 백업)는 값으로 돌려준다.
 import { applyToDay, applyToPractice, cardKey, fixCsv, fixRows, guardRemovals, studyDay, tidy, ymd } from '../engine/index.ts';
-import type { Card, Changes, Clock, DayState, DrillState, FixRow, LogEntry, Pack, PracticeState, Settings, Snapshot, Upload } from '../engine/index.ts';
+import type { Card, Changes, Clock, DayState, DrillState, FixRow, FlashState, LogEntry, Pack, PracticeState, Settings, Snapshot, Upload } from '../engine/index.ts';
 import type { FeedState, Secrets } from '../engine/feedTypes.ts';
 import { ALL, ask, LONG_WORK_MS, StoreError, transact, type StoreName } from './db.ts';
 import { itemsIn, PACK_STORES, packsIn, putChecked, putNewer, type ImportResult, type ItemRow } from './packs.ts';
@@ -11,7 +11,7 @@ import { textOf } from './libfile.ts';
 
 /** 도중에 앱이 닫혀도 이어 갈 하루와 연습. 지난 날의 것일 수 있다 */
 /** practice: 표현장의 연습 하나. 스스로 판정하는 것과 채점하는 것(0.8.0)이 같은 자리에 있다 */
-export type Running = { day: DayState | null; practice: PracticeState | DrillState | null };
+export type Running = { day: DayState | null; practice: PracticeState | DrillState | FlashState | null };
 export type Loaded = Running & { snapshot: Snapshot };
 export type RestoreResult = { ok: true; exportedAt: string } | { ok: false; error: BackupError };
 
@@ -149,7 +149,7 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
       settings: await readSettings(tx),
     };
     const state = async <T>(name: keyof Running) => (await ask<{ state: T } | undefined>(tx.objectStore('running').get(name)))?.state ?? null;
-    return { snapshot, day: await state<DayState>('day'), practice: await state<PracticeState | DrillState>('practice'), rev: await readRev(tx) };
+    return { snapshot, day: await state<DayState>('day'), practice: await state<PracticeState | DrillState | FlashState>('practice'), rev: await readRev(tx) };
   }, LONG_WORK_MS);
 
   const save = (changes: Changes, running: Partial<Running>) => inOrder(async () => {
@@ -178,7 +178,7 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     const changes = tidy(all.snapshot);
     if (![changes.packs, changes.items, changes.variants].some((list) => list?.length)) return all;
     /** 접지 못하는 연습(손상된 것, 이 앱이 모르는 종류)은 버린다. 답은 누를 때마다 저장했으므로 없어지는 것은 남은 문제뿐이다 */
-    const folded = (practice: PracticeState | DrillState): PracticeState | DrillState | null => {
+    const folded = (practice: PracticeState | DrillState | FlashState): PracticeState | DrillState | FlashState | null => {
       try { return applyToPractice(practice, changes); } catch (error) { console.error('접지 못한 연습을 버림', error); return null; }
     };
     try {
@@ -195,7 +195,11 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
       return all;
     }
   }
-  const flush = async () => { if (unsaved) await save(NOTHING, {}); };
+  /** 앞에 부른 저장이 끝나기를 기다리고, 저장하지 못한 것이 있으면 다시 저장한다. 읽는 일은 모두 이 뒤에 한다: 읽은 것에 앞의 변경이 빠져 있으면 한 일을 되풀이한다 */
+  const flush = async () => {
+    await last;
+    if (unsaved) await save(NOTHING, {});
+  };
 
   const logBy = (index: 'day' | 'itemId', range: () => IDBKeyRange) =>
     run('readonly', ['log'], (tx) => ask<LogEntry[]>(tx.objectStore('log').index(index).getAll(range())), LONG_WORK_MS);
@@ -274,7 +278,8 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
         }
         const { rev, ...loaded } = await tidied(all);
         seen = rev;
-        return loaded;
+        const groups = await library.groups().catch(() => undefined); // 세지 못해도 앱은 연다
+        return groups ? { ...loaded, snapshot: { ...loaded.snapshot, groups } } : loaded;
       });
     },
 

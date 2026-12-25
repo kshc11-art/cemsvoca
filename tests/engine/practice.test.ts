@@ -212,12 +212,12 @@ test('5.16 연습은 한 번에 10화면, 하루 시간과 복습 상한 밖이�
   assert.equal(new Set(pr.p.screens.map((s) => s.sentence.ref)).size, pr.p.screens.length, '한 문장은 한 번');
 });
 
-test('5.16 하루가 진행 중이면 연습을 시작할 수 없음, 대상이 없어도 없음', () => {
+test('5.16 대상이 없으면 연습을 시작할 수 없음. 하루가 열려 있어도 시작한다(0.9.0)', () => {
   const w = met([first(ID)]);
   assert.equal(startPractice(w.s, w.log, { q: '없는 말' }, at(3)), null);
   const day = open(w, 3);
-  assert.equal(startPractice(w.s, w.log, one, at(3, 50)), null);
-  assert.equal(practicePreview(w.s, w.log, one, at(3, 50)).blocked, 'dayInProgress');
+  assert.notEqual(startPractice(w.s, w.log, one, at(3, 50)), null);
+  assert.equal(practicePreview(w.s, w.log, one, at(3, 50)).blocked, null);
   day.finish();
   assert.notEqual(startPractice(w.s, w.log, {}, at(3, 900)), null, '하루를 마친 후에는 가능');
 });

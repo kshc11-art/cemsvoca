@@ -6,7 +6,7 @@ import { LIMIT, reopen, use } from './lib/day.mjs';
 import { rowsIn, setTime } from './lib/harness.mjs';
 import { finishDay, press, settled, step, where } from './lib/learner.mjs';
 import { begin as beginWith, deckSheet, english, fact, inSheet, newDeck } from './lib/library.mjs';
-import { closeSheet, notebook, quick, sheet } from './lib/notebook.mjs';
+import { closeSheet, notebook, quick, sheet, startRound } from './lib/notebook.mjs';
 import { dayOf, history, restore } from './lib/seed.mjs';
 
 const kit = use();
@@ -25,7 +25,6 @@ const third = await history({ days: 5, edit: (s) => { for (const c of s.cards) i
 
 test('네 번째 몰랐음은 날짜 대신 보류로 보이고, 영수증은 따로 세고, 표현장에서 되돌린다', LIMIT, async () => {
   const page = await begin(third);
-  assert.equal(await page.locator('.home-sum').count(), 1);
   await press(page, '오늘 시작');
   while ((await where(page)) !== 'review') await step(page);
   await settled(page);
@@ -74,8 +73,7 @@ test('연습에서도 기한이 된 표현의 네 번째 몰랐음은 보류이�
   await page.getByRole('button', { name: /^표현장/ }).tap();
   await settled(page);
   await quick(page, '오늘 기한').tap();
-  await page.getByRole('button', { name: /^연습 / }).tap();
-  await page.getByRole('dialog').getByRole('button', { name: '시작' }).tap();
+  await startRound(page);
   await settled(page);
   while ((await where(page)) !== 'review') { await step(page); await settled(page); }
   await page.locator('.due-main').first().tap();

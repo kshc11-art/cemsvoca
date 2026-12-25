@@ -480,7 +480,7 @@ test('0.4.0과 0.5.0의 기록: 같은 자료를 다시 받아도 아무것도 �
         await app.library.saveLibFile(file(entries, { lang: u.lang, name: u.name, attrs: u.attrs ?? {} }), 1, 'again', 9);
       }
     };
-    const without = (d: typeof old, ...names: string[]) => Object.fromEntries(Object.entries(d.stores).filter(([n]) => !names.includes(n)).map(([n, s]) => [n, s.rows]));
+    const without = (d: typeof old, ...names: string[]) => Object.fromEntries(Object.entries(d.stores).filter(([n]) => !names.includes(n)).map(([n, s]) => [n, n === 'settings' ? (s.rows as { name: string }[]).filter((r) => r.name !== 'groups') : s.rows])); // groups: 자료마다 다시 세는 줄
     await again();
     // 글에서 옮겨 온 항목에는 자료의 이름(src)이 비어 있었다. 받을 때 채워진다
     const named = (d: typeof old) => JSON.parse(JSON.stringify(without(d, 'uploads'), (k, v) => (k === 'src' ? undefined : v)));

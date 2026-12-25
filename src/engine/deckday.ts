@@ -4,6 +4,7 @@ import { libCandidate, naturalDir, promote } from './decks.ts';
 import { putCard } from './grading.ts';
 import { variantSentence } from './sentences.ts';
 import { keyOf, must } from './util.ts';
+import { groupOf } from './libkeys.ts';
 
 /** 낱말 확인을 이어 갈지: 확인할 낱말이 있고, 기다리는 후보가 하루 몫의 2배가 안 되고, 시간이 남았을 때 */
 export function checkOpen(d: DayState): boolean {
@@ -42,6 +43,13 @@ export function checkEvent(d: DayState, e: DayEvent, _c: Clock): boolean {
   }
   k.at++;
   d.record.checked = (d.record.checked ?? 0) + 1;
+  // 덱마다, 구분마다(0.9.0). 0.8.0에서 하다 만 하루는 적지 않는다(그 하루는 0.8.0과 같은 기록을 남긴다)
+  if (d.parts) {
+    const mine = ((d.record.byDeck ??= {})[k.deck.id] ??= { checked: 0, deckNew: 0 });
+    const g = groupOf(entry);
+    mine.checked++;
+    mine.by = { ...mine.by, [g]: (mine.by?.[g] ?? 0) + 1 };
+  }
   if (!d.doneLabels.includes('낱말 확인')) d.doneLabels.push('낱말 확인');
   return true;
 }

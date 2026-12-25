@@ -1,6 +1,7 @@
 // 읽기의 시험이 함께 쓰는 글과 손짓. 글은 모두 이 시험을 위해 지은 것이다.
 import { settled, press, where } from './learner.mjs';
 import { closeSheet, sheet } from './notebook.mjs';
+import { openDecks } from './library.mjs';
 
 const PARAS = [
   'The ferry had been out of service since March, and most people in the village gave up waiting for it. They bought a second boat instead, a small grey one that smelled of diesel and oranges, and took turns at the wheel.',
@@ -14,7 +15,7 @@ export const LONG = { title: 'A Longer Crossing', text: ['A Longer Crossing', ..
 
 /** 홈에서 글 하나를 넣고 홈으로 돌아온다 */
 export async function addText(page, { title, text }) {
-  await page.getByRole('button', { name: /^읽을 글/ }).tap();
+  await page.getByRole('button', { name: /^(읽을 글|영어 글 글 넣기)/ }).first().tap();
   await settled(page);
   await press(page, '글 넣기');
   await settled(page);
@@ -28,7 +29,7 @@ export async function addText(page, { title, text }) {
 
 /** 중국어 대화를 끄고 영어 읽기만 남긴다 */
 export async function onlyReading(page) {
-  await page.getByRole('button', { name: /^덱,/ }).tap();
+  await openDecks(page);
   await sheet(page).getByRole('switch', { name: '중국어 대화' }).tap();
   await closeSheet(page);
   await settled(page);

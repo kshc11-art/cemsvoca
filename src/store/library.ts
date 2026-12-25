@@ -1,7 +1,8 @@
 // 자료실(자료실과 덱 계획 3장의 LibraryStore). 행은 library에, 올린 파일은 uploads에 있고 엔진에 넘기는 Snapshot에는 행을 싣지 않는다.
 // 덱의 조건은 tags 색인으로 찾는다. 한 번 읽은 것은 이 창이 들고 있다가 자료실이 바뀌면 버린다.
-import { promote, refix, sumOf } from '../engine/index.ts';
-import type { Card, Deck, DeckQuery, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Upload, UploadPlan, Variant } from '../engine/index.ts';
+import { groupOf, nextUnseen, promote, refix, sumOf } from '../engine/index.ts';
+import { coveredKeys } from '../engine/decks.ts';
+import type { Card, Deck, DeckQuery, Group, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Snapshot, Upload, UploadPlan, Variant } from '../engine/index.ts';
 import { ask, LONG_WORK_MS, type StoreName } from './db.ts';
 import { readLibFile } from './libfile.ts';
 import { dropEmpty, exampleOf, FIXED, fixesIn, ownsIn, putOwn, withFixes } from './owns.ts';
@@ -20,6 +21,8 @@ const USABLE = 'use:deck';
 /** 속성이 아닌 토막. kind와 sheet는 덱의 조건이므로 facets에 함께 준다 */
 const NOT_FACETS = new Set(['lang', 'use', 'tw']);
 const SEARCH_KEEP = 200;
+/** 구분마다의 수를 적어 두는 줄의 이름(settings 저장소) */
+const GROUPS = 'groups';
 /** 누른 자리 하나의 열쇠는 많아야 3백 개다 */
 const MANY_KEYS = 1000;
 /** 한 언어의 행을 모두 훑을 때 한 번에 읽는 수. 한 열쇠의 행(뜻마다 하나)보다 훨씬 많아야 한다 */
@@ -28,7 +31,7 @@ const BATCH = 1000;
 /** 순서를 정하는 데 필요한 것만 */
 type Light = Pick<LibEntry, 'key' | 'attrs' | 'z' | 'n' | 'upload'>;
 type Folded = { id: string; lang: Lang; lemma: string; read: string; ko: string; rest: string; rank: number };
-type Cache = { stamp: string; pool: Map<string, string>; tags: Map<string, Set<string>>; light: Map<string, Light>; names: string[] | null; search: Folded[] | null };
+type Cache = { stamp: string; pool: Map<string, string>; tags: Map<string, Set<string>>; light: Map<string, Light>; names: string[] | null; search: Folded[] | null; groups: Map<string, Group> | null };
 
 /** 성조, 띄어쓰기, 대소문자 없이 찾는다. ü는 u로도 v로도 찾는다(표현장의 검색과 같은 규칙) */
 const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, '').toLowerCase().replace(/v/g, 'u');
@@ -42,7 +45,7 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
   async function fresh(tx: IDBTransaction): Promise<{ held: Cache; uploads: LibUpload[] }> {
     const uploads = await uploadsIn(tx);
     const stamp = JSON.stringify(uploads.map((u) => [u.id, u.at, u.sha256]));
-    if (cache?.stamp !== stamp) cache = { stamp, pool: new Map(), tags: new Map(), light: new Map(), names: null, search: null };
+    if (cache?.stamp !== stamp) cache = { stamp, pool: new Map(), tags: new Map(), light: new Map(), names: null, search: null, groups: null };
     return { held: cache, uploads };
   }
   const reading = <T>(work: (tx: IDBTransaction, held: Cache, uploads: LibUpload[]) => Promise<T>) =>
@@ -61,6 +64,22 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
       held.tags.set(name, ids);
     }
     return ids;
+  }
+
+  /** 시트와 종류의 짝마다의 구분. 무엇이 어느 구분인지는 엔진의 groupOf가 정한다 */
+  async function rulesIn(tx: IDBTransaction): Promise<{ kind: string; sheet: string; group: Group }[]> {
+    const [sheets, kinds] = [['', ...await tagNames(tx, 'sheet:')], await tagNames(tx, 'kind:')];
+    return kinds.flatMap((kind) => sheets.map((sheet) => ({ kind, sheet, group: groupOf({ kind: kind.slice(5), tags: sheet ? [sheet] : [] }) })));
+  }
+  /** 행 → 구분. 행을 읽지 않고 색인으로 안다 */
+  async function groupsIn(tx: IDBTransaction, held: Cache): Promise<Map<string, Group>> {
+    if (held.groups) return held.groups;
+    const rules = new Map((await rulesIn(tx)).map((r) => [`${r.kind} ${r.sheet}`, r.group]));
+    const sheets = new Map<string, string>();
+    for (const sheet of await tagNames(tx, 'sheet:')) for (const id of await having(tx, held, sheet)) if (!sheets.has(id)) sheets.set(id, sheet);
+    const out = new Map<string, Group>();
+    for (const kind of await tagNames(tx, 'kind:')) for (const id of await having(tx, held, kind)) out.set(id, rules.get(`${kind} ${sheets.get(id) ?? ''}`)!);
+    return held.groups = out;
   }
 
   /** 조건의 묶음들. 묶음 안은 '또는', 묶음 사이는 '그리고'(엔진의 matchTags와 같은 뜻). skip은 뺄 속성 */
@@ -165,6 +184,24 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     return withFixes(tx, rows.filter((row) => row !== undefined));
   });
 
+  /** 조건에 맞는 행 가운데 쓸 예문이 있는 것과, 없어 빠진 수 */
+  async function usableOf(tx: IDBTransaction, held: Cache, q: DeckQuery): Promise<{ ids: string[]; noExample: number }> {
+    const all = await matching(tx, held, q);
+    const usable = await having(tx, held, USABLE);
+    const ids = all.filter((id) => usable.has(id));
+    return { ids, noExample: all.length - ids.length };
+  }
+
+  const members: LibraryStore['members'] = (deck) => reading(async (tx, held, uploads) => {
+    if (!deck.query) return { ids: [], keys: [], levels: [], noExample: 0 };
+    const { ids, noExample } = await usableOf(tx, held, deck.query);
+    const light = await lightOf(tx, held, ids);
+    ids.sort(sorter(deck, light, uploads));
+    const rows = ids.map((id) => light.get(id)!);
+    const name = levelOf(deck.query, rows);
+    return { ids, keys: rows.map((e) => e.key), levels: rows.map((e) => (e.attrs[name] ? `${name}:${e.attrs[name].split('|')[0]}` : '')), noExample };
+  });
+
   /**
    * 한 언어의 행을 열쇠의 순서로 모두 훑는다. 한꺼번에 들지 않고 나누어 읽는다. 하나씩 넘기는 cursor보다 훨씬 빠르다.
    * 다음 묶음은 앞 묶음의 마지막 열쇠부터 다시 읽는다: 열쇠가 같은 행(뜻이 여럿인 말)이 묶음 사이에서 갈라질 수 있다
@@ -266,19 +303,53 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
       return entries(ids);
     },
 
-    members: (deck) => reading(async (tx, held, uploads) => {
-      if (!deck.query) return { ids: [], keys: [], levels: [], noExample: 0 };
-      const all = await matching(tx, held, deck.query);
-      const usable = await having(tx, held, USABLE);
-      const ids = all.filter((id) => usable.has(id));
-      const light = await lightOf(tx, held, ids);
-      ids.sort(sorter(deck, light, uploads));
-      const rows = ids.map((id) => light.get(id)!);
-      const name = levelOf(deck.query, rows);
-      return { ids, keys: rows.map((e) => e.key), levels: rows.map((e) => (e.attrs[name] ? `${name}:${e.attrs[name].split('|')[0]}` : '')), noExample: all.length - ids.length };
-    }),
+    members,
 
     entries,
+
+    flashRows: async (s, want) => {
+      if (!want) return [];
+      const deck = s.decks?.find((d) => d.id === want.deck);
+      const asked = { query: want.query, sort: deck ? deck.sort : ['priority'] } as Deck;
+      const m = await members(asked);
+      const group = want.group && await reading((tx, held) => groupsIn(tx, held));
+      const at = m.ids.map((_, i) => i).filter((i) => !group || want.group!.includes(group.get(m.ids[i]!)!));
+      return entries(nextUnseen(s, asked, { ids: at.map((i) => m.ids[i]!), keys: at.map((i) => m.keys[i]!) }, want.n));
+    },
+
+    flashCount: (s, want) => (!want ? Promise.resolve(0) : reading(async (tx, held) => {
+      const group = want.group && await groupsIn(tx, held);
+      const ids = (await usableOf(tx, held, want.query)).ids.filter((id) => !group || want.group!.includes(group.get(id)!));
+      // 규칙(nextUnseen)은 열쇠를 '이미 배우는 말인가'에만 쓴다. 행을 읽어 열쇠를 얻는 대신, 배우는 말의 행을 열쇠로 찾아 그 열쇠만 준다
+      const index = tx.objectStore('library').index('lang+key');
+      const known = new Map((await Promise.all([...coveredKeys(s, want.query.lang)].map(async (key) =>
+        ((await ask(index.getAllKeys(IDBKeyRange.only([want.query.lang, key])))) as string[]).map((id) => [id, key] as const)))).flat());
+      return nextUnseen(s, { query: want.query } as Deck, { ids, keys: ids.map((id) => known.get(id) ?? '') }, Infinity).length;
+    })),
+
+    /**
+     * 앱을 열 때마다 부르므로 센 것을 적어 둔다(settings 저장소의 제 줄. 설정도 백업도 아니다). 자료와 구분의 규칙이 그때와 같을 때만 쓴다.
+     * 적지 못해도 된다: 다음에 다시 센다
+     */
+    async groups() {
+      const { stamp, isKept, groups } = await run('readonly', [...FIXED, 'uploads', 'settings'], async (tx) => {
+        const { held, uploads } = await fresh(tx);
+        if (!uploads.length) return { stamp: '', isKept: true, groups: undefined };
+        const stamp = JSON.stringify([held.stamp, await rulesIn(tx)]);
+        const old = await ask<{ stamp: string; groups: Snapshot['groups'] } | undefined>(tx.objectStore('settings').get(GROUPS));
+        if (old?.stamp === stamp) return { stamp, isKept: true, groups: old.groups };
+        const [group, english] = [await groupsIn(tx, held), await having(tx, held, 'lang:en')];
+        const out: NonNullable<Snapshot['groups']> = {};
+        for (const id of await having(tx, held, USABLE)) {
+          const of = (out[english.has(id) ? 'en' : 'zh-TW'] ??= {});
+          const name = group.get(id)!;
+          of[name] = (of[name] ?? 0) + 1;
+        }
+        return { stamp, isKept: false, groups: out };
+      }, LONG_WORK_MS);
+      if (!isKept) await run('readwrite', ['settings'], async (tx) => { tx.objectStore('settings').put({ name: GROUPS, stamp, groups }); }).catch(() => {});
+      return groups;
+    },
 
     readingsOf: async (asked) => {
       const chars = new Set(asked.flatMap(({ lang, word }) => (lang === 'en' ? [] : word.match(/\p{Script=Han}/gu) ?? [])));
@@ -358,11 +429,11 @@ function countIn(ids: Set<string>, rows: Set<string>): number {
   return n;
 }
 
-/** 쓰인 토막의 이름 모두 */
-function tagNames(tx: IDBTransaction): Promise<string[]> {
+/** 쓰인 토막의 이름 모두. start를 주면 그렇게 시작하는 것만 */
+function tagNames(tx: IDBTransaction, start = ''): Promise<string[]> {
   return new Promise((resolve, reject) => {
     const names: string[] = [];
-    const request = tx.objectStore('library').index('tags').openKeyCursor(null, 'nextunique');
+    const request = tx.objectStore('library').index('tags').openKeyCursor(start ? IDBKeyRange.bound(start, `${start}\uffff`) : null, 'nextunique');
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
       const cursor = request.result;

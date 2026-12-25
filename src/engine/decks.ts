@@ -4,7 +4,7 @@ import { NEW_CARDS_PER_DAY } from './constants.ts';
 import { cardsOn, emptyChanges, startedPacks, textChoice, todayOf } from './plan.ts';
 import { findForm, isZh, libKey, tonelessRead } from './libkeys.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
-import { aliasId, cardKey, ownItems, packItems } from './util.ts';
+import { aliasId, cardKey, ownItems, packItems, deckDay } from './util.ts';
 import { findInflected } from './forms.ts';
 
 /** 낱말 덱이 켜진 날의 배분과 어림값(계획 1.9) */
@@ -152,11 +152,11 @@ export function quotaOf(x: { waiting: number; unseen: number; rate: number; targ
 
 /** 최근에 실제로 카드가 된 수의 하루 평균. 덱을 한 날이 7일이 되기 전에는 복습 시간으로 어림한다 */
 export function paceOf(days: DayRecord[], deckId: string, today: number, reviewSecs: number): number {
-  const own = days.filter((r) => r.words === deckId && r.day < today).sort((a, b) => b.day - a.day);
+  const own = days.filter((r) => deckDay(r, deckId) !== undefined && r.day < today).sort((a, b) => b.day - a.day);
   const guess = Math.max(1, Math.min(NEW_CARDS_PER_DAY, Math.floor(reviewSecs / WORDS.secsPerNew)));
   if (own.length < WORDS.paceDays) return guess;
   const recent = own.slice(0, WORDS.paceDays);
-  return Math.max(0.1, recent.reduce((n, r) => n + (r.deckNew ?? 0), 0) / recent.length);
+  return Math.max(0.1, recent.reduce((n, r) => n + deckDay(r, deckId)!.deckNew, 0) / recent.length);
 }
 
 /** 남은 낱말이 모두 카드가 될 것으로 보는 날 */
