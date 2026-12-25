@@ -158,7 +158,7 @@ export function readAnswer(text: string, asked: WordLine[], mainland?: MainlandR
     const open = asked.filter((x) => same(x) && !done.has(x));
     if (!open.length) { sheet.extra.push({ raw, why: asked.some(same) ? '같은 단어의 답이 더 있음' : '묻지 않은 단어' }); continue; }
     // 같은 단어를 여러 뜻으로 물었으면 뜻으로 가른다. 맞는 뜻이 없으면 뜻 없이 물은 줄, 그것도 아니면 그 단어로 물은 것이 하나뿐일 때만 받는다
-    // 글자 그대로 같은 뜻이 먼저다(한 뜻이 다른 뜻을 품을 때: 연기 / 훈제하다; 연기로 보존하다)
+    // 글자 그대로 같은 뜻이 먼저다(한 뜻이 다른 뜻을 품을 때: 연기 / 고기를 그을리다; 연기를 쐬다)
     const exact = ko ? open.filter((x) => x.ko?.replace(/\s+/g, '') === ko.replace(/\s+/g, '')) : [];
     const byMeaning = exact.length === 1 ? exact : ko ? open.filter((x) => x.ko && sameMeaning(x.ko, ko)) : [];
     const bare = open.filter((x) => !x.ko);

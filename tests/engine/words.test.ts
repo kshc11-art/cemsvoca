@@ -546,8 +546,8 @@ test('사전의 뜻을 고친 뒤 선택을 거두고 다시 선택해도 고친
 
 test('답 읽기의 작은 것들: 뜻이 글자 그대로 같은 쪽이 먼저다. 숫자 성조의 ü(lve4 → lüè)', () => {
   const a = { lang: 'en' as const, word: 'smoke', ko: '연기', itemId: 'A' };
-  const b = { lang: 'en' as const, word: 'smoke', ko: '훈제하다; 연기로 보존하다', itemId: 'B' };
-  assert.deepEqual(readAnswer('smoke | | 연기 | Smoke rose. | 번역\nsmoke | | 훈제하다; 연기로 보존하다 | They smoke fish. | 번역', [a, b]).answers.map((x) => x.itemId), ['A', 'B']);
+  const b = { lang: 'en' as const, word: 'smoke', ko: '고기를 그을리다; 연기를 쐬다', itemId: 'B' };
+  assert.deepEqual(readAnswer('smoke | | 연기 | Smoke rose. | 번역\nsmoke | | 고기를 그을리다; 연기를 쐬다 | They smoke fish. | 번역', [a, b]).answers.map((x) => x.itemId), ['A', 'B']);
   assert.deepEqual(readAnswer('侵略 | qin1lve4 | 침략 | |\n女 | nv3 | 여자 | |', [{ lang: 'zh-TW', word: '侵略' }, { lang: 'zh-TW', word: '女' }]).answers.map((x) => x.read), ['qīnlüè', 'nǚ']);
 });
 
