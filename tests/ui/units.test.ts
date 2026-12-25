@@ -16,6 +16,8 @@ import type { FeedFile, FeedState } from '../../src/engine/feedTypes.ts';
 import { StoreError, type Received } from '../../src/store/index.ts';
 import { checkStep, checkText, iosVersion, type SoundAsk, type SoundTry } from '../../src/ui/sound.ts';
 import { fixChanges, hasFix, placesOf, sentenceAt, withItemRead, withPiece, type Draft } from '../../src/ui/fix.ts';
+import { backForAnswer, clearChoice, countPicks, foundAs, groupOf, groupsIn, keepWordDraft, leaveForAnswer, picksOf, togglePick, wordDraft } from '../../src/ui/words.ts';
+import type { WordChoice, WordHit } from '../../src/engine/studyTypes.ts';
 import { plainOf, retyped, syllables, withTone, type Tone } from '../../src/lang/pinyin.ts';
 import { createReceiver, keyProblem, NOT_RECEIVED, type ReceiveState, rowsOf, tokenUrl } from '../../src/ui/receive.ts';
 import { ace, runDay, save, world, type World } from '../engine/helpers.ts';
@@ -894,3 +896,74 @@ test('뜻, 번역, 글, 대만에서 쓰지 않는 말을 한 번에. 그 말이
   assert.deepEqual([hasFix(s, off), fixChanges(s, off, fixClock), hasFix(next, off), hasFix(next, { items: { 'zh:危險:uw1': { tw: true } } })], [false, NO_CHANGES, true, false]);
   assert.equal(fixChanges(s, { ref, text: ' We will not give up now. ', ko: '우리는 포기하지 않는다.', items: { 'en:give up:up1': { ko: '포기하다' } } }, fixClock), NO_CHANGES);
 });
+
+// ── 단어 넣기: 무엇이 저절로 선택되고, 무엇을 물어야 하는지 ──────────────
+
+const hitOf = (word: string, choices: WordChoice[], ko?: string): WordHit => ({ line: { lang: /\p{Script=Han}/u.test(word) ? 'zh-TW' : 'en', word, ...(ko && { ko }) }, choices, places: [] });
+const inLib = (id: string, ko: string, usable = true): WordChoice => ({ from: 'library', entry: { id, ko, lemma: id } as LibEntry, usable });
+const inDict = (ko: string, lemma = 'x'): WordChoice => ({ from: 'dict', newId: `en:x:${ko}`, lemma, ko });
+const inMine = (card: boolean, ko = '내 뜻'): WordChoice => ({ from: 'mine', item: { id: 'en:mine:uw1', lemma: 'mine', ko } as Item, card });
+
+test('물을 것이 없는 줄은 저절로 선택된다: 쓸 예문이 있는 뜻 하나, 사전의 뜻 하나, 적어 온 뜻', () => {
+  const of = (...choices: WordChoice[]) => { const h = hitOf('x', choices); return [groupOf(h), clearChoice(h)]; };
+  assert.deepEqual(of(inLib('a', '사다리')), ['ready', 0]);
+  assert.deepEqual(of(inLib('a', '항구', false), inLib('b', '마음에 품다'), inDict('항만')), ['ready', 1], '쓸 예문이 있는 것이 하나뿐');
+  assert.deepEqual(of(inLib('a', '할 줄 알다'), inLib('b', '회의')), ['choose', null]);
+  assert.deepEqual(of(inLib('a', '뜻', false)), ['ready', 0], '예문이 없어도 하나뿐이면 그것이다');
+  assert.deepEqual(of(inDict('독감')), ['ready', 0]);
+  assert.deepEqual(of(inDict('보조'), inDict('속도')), ['choose', null]);
+  assert.deepEqual(of(inMine(true), inDict('다른 뜻')), ['have', null]);
+  assert.deepEqual(of(inMine(false), inLib('a', '사다리')), ['ready', 0], '만났지만 복습에 없는 내 것');
+  assert.deepEqual(of(), ['unknown', null]);
+  // 적어 온 뜻: 낱말 파일에 같은 뜻이 있으면 예문이 있는 그 행, 없으면 적어 온 것
+  const typed: WordChoice = { from: 'typed', ko: '위험하다, 위태롭다' };
+  assert.deepEqual([clearChoice(hitOf('危險', [typed, inLib('a', '위험하다')], typed.ko)), clearChoice(hitOf('危險', [typed, inLib('a', '위험성')], typed.ko)), clearChoice(hitOf('危險', [typed], typed.ko))], [1, 0, 0]);
+  assert.equal(groupOf(hitOf('x', [typed, inMine(true)], typed.ko)), 'have', '이미 복습에 있는 말은 뜻을 적어 왔어도 있음이다');
+});
+
+test('할 일의 차례로 묶는다. 한 단어의 뜻을 둘 넣을 수 있고, 선택은 자료가 바뀌어도 그 뜻을 가리킨다', () => {
+  const hits = [hitOf('ladder', [inLib('ladder', '사다리')]), hitOf('pace', [inDict('보조'), inDict('속도'), inDict('행보')]), hitOf('mine', [inMine(true)]), hitOf('zzz', []), hitOf('會', [inLib('hui1', '할 줄 알다'), inLib('hui2', '회의')])];
+  const g = groupsIn(hits);
+  assert.deepEqual([g.choose, g.ready, g.have, g.unknown].map((l) => l.map((h) => h.line.word)), [['pace', '會'], ['ladder'], ['mine'], ['zzz']]);
+  assert.deepEqual(hits.map((h) => picksOf(h, {})), [[0], [], [], [], []], '처음에는 저절로 선택된 것만');
+  let picks = togglePick(hits[1]!, {}, 1);
+  picks = togglePick(hits[1]!, picks, 0);
+  assert.deepEqual(picksOf(hits[1]!, picks), [0, 1]);
+  picks = togglePick(hits[0]!, picks, 0);
+  assert.deepEqual([picksOf(hits[0]!, picks), countPicks(hits, picks)], [[], { words: 1, senses: 2 }], '저절로 선택된 것도 끌 수 있다');
+  assert.deepEqual(picksOf(hitOf('pace', [inDict('행보'), inDict('속도'), inDict('보조')]), picks), [1, 2]);
+  assert.deepEqual(picksOf(hitOf('ladder', [inLib('other', '사다리꼴')]), { ladder: ['library:ladder'] }), [], '없어진 뜻은 다른 뜻으로 바뀌지 않는다');
+});
+
+test('적은 꼴과 찾은 꼴이 다르면 둘 다 안다', () => {
+  assert.equal(foundAs(hitOf('ran', [inDict('달리다', 'run'), inDict('운영하다', 'run')])), 'run');
+  assert.equal(foundAs(hitOf('Pace', [inDict('속도', 'pace')])), null, '대문자만 다른 것은 같은 꼴이다');
+  assert.equal(foundAs(hitOf('zzz', [])), null);
+  assert.equal(foundAs(hitOf('ran', [{ from: 'typed', ko: '뛰었다' }, inDict('달리다', 'run')])), 'run');
+});
+
+test('적던 글과 답은 앱이 닫혀도 남고, 다 넣으면 없어진다. 저장이 막힌 기기에서도 멈추지 않는다', () => {
+  const notes = new Map<string, string>();
+  const real = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const put = (value: unknown) => Object.defineProperty(globalThis, 'localStorage', { value, configurable: true, writable: true });
+  try {
+    put({ getItem: (k: string) => notes.get(k) ?? null, setItem: (k: string, v: string) => { notes.set(k, v); }, removeItem: (k: string) => { notes.delete(k); } });
+    assert.deepEqual(wordDraft(), { step: 'write', text: '', picks: {}, answer: '', off: [] });
+    keepWordDraft({ step: 'found', text: '危險\npace', picks: { pace: ['dict:속도'] }, answer: '', off: [] });
+    assert.deepEqual([wordDraft().step, wordDraft().text, wordDraft().picks], ['found', '危險\npace', { pace: ['dict:속도'] }]);
+    keepWordDraft(null);
+    assert.equal(notes.size, 0);
+    notes.set('cems.words', '{');
+    assert.equal(wordDraft().text, '');
+    // 바깥 AI에 다녀오는 한 시간
+    leaveForAnswer(true, 1000);
+    assert.deepEqual([backForAnswer(1000 + 3_500_000), backForAnswer(1000 + 3_700_000)], [true, false]);
+    leaveForAnswer(false);
+    assert.equal(backForAnswer(2000), false);
+    put(undefined);
+    keepWordDraft({ step: 'write', text: 'a', picks: {}, answer: '', off: [] });
+    leaveForAnswer(true);
+    assert.deepEqual([wordDraft().text, backForAnswer()], ['', false]);
+  } finally { if (real) Object.defineProperty(globalThis, 'localStorage', real); else delete (globalThis as { localStorage?: unknown }).localStorage; }
+});
+
