@@ -9,7 +9,7 @@ import type { Changes, FixPatch, LibEntry, LinePatch, Pack, Snapshot } from '../
 import { createFeed } from '../../src/store/feed.ts';
 import type { Store } from '../../src/store/store.ts';
 import { at } from '../engine/helpers.ts';
-import { dump, failAt, newDevice, openApp } from './device.ts';
+import { dump, failAt, fill, newDevice, openApp, recorded } from './device.ts';
 import { DIR, KEY, REPO, startGithub } from './github.ts';
 import { entry, file } from './lib.ts';
 
@@ -347,4 +347,49 @@ test('고친 것의 목록과 내보내는 표: 만난 적 없는 말도 기본�
   assert.deepEqual(table!.rows.find((r) => r[0] === badoki.id)!.slice(0, 7), [badoki.id, 'en', 'badoki', 'ko', '', badoki.ko, '물레방아, "큰" 것']);
   assert.ok(text.startsWith('\ufeff'));
   assert.deepEqual(await dump(idb), before, '내보내기는 아무것도 바꾸지 않는다');
+});
+
+// ── 쓰던 기록 ─────────────────────────────────
+
+test('0.4.0과 0.5.0의 기록: 같은 자료를 다시 받아도 아무것도 바뀌지 않고, 고친 뒤에도 고친 말 말고는 그대로다', async () => {
+  for (const version of ['0.4.0', '0.5.0']) {
+    const idb = newDevice();
+    await fill(recorded(version), idb);
+    const app = openApp(idb);
+    await app.loadSnapshot();
+    const old = await dump(idb);
+    const rows = old.stores.library!.rows as LibEntry[];
+    /** 그 기기에 든 자료를 파일로. 뜻을 바꿔 새 판을 만들 수 있다 */
+    const again = async (change: (e: LibEntry) => Partial<LibEntry> = () => ({})) => {
+      for (const u of old.stores.uploads!.rows as { id: string; name: string; lang: 'en' | 'zh-TW'; attrs?: ReturnType<typeof file>['attrs'] }[]) {
+        const entries = rows.filter((e) => e.upload === u.id).sort((a, b) => a.n - b.n).map(({ upload: _u, n: _n, sum: _s, clean: _c, ...e }) => ({ ...e, ...change(e as LibEntry) }));
+        await app.library.saveLibFile(file(entries, { lang: u.lang, name: u.name, attrs: u.attrs ?? {} }), 1, 'again', 9);
+      }
+    };
+    const without = (d: typeof old, ...names: string[]) => Object.fromEntries(Object.entries(d.stores).filter(([n]) => !names.includes(n)).map(([n, s]) => [n, s.rows]));
+    await again();
+    assert.deepEqual(without(await dump(idb), 'uploads'), without(old, 'uploads'), version);
+    // 만난 말 하나를 고치고, 모든 뜻이 바뀐 새 판을 받는다
+    const mine = (await snap(app)).items.find((it) => it.by === 'library')!;
+    await fixing(app, mine.id, { ko: '내가 고친 뜻' });
+    await again((e) => ({ ko: `${e.ko} 새 판` }));
+    const now = await dump(idb);
+    assert.deepEqual(without(now, 'uploads', 'library', 'items', 'marks', 'running'), without(old, 'uploads', 'library', 'items', 'marks', 'running'), `${version} 고친 뒤`);
+    const s = await snap(app);
+    assert.deepEqual(s.items.map((it) => it.ko), (old.stores.items!.rows as typeof s.items).filter((it) => it.by).map((it) => (it.id === mine.id ? '내가 고친 뜻' : `${it.ko} 새 판`)), version);
+    assert.deepEqual([s.marks.length, s.marks.find((m) => m.itemId === mine.id)!.fix!.ko!.old], [(old.stores.marks!.rows as { itemId: string }[]).filter((m) => m.itemId !== mine.id).length + 1, `${mine.ko} 새 판`]);
+  }
+});
+
+test('고친 것은 백업과 함께 옮겨 가고, 옮긴 기기에서도 새 자료와 견준다', async () => {
+  const { app } = await device();
+  await fixing(app, LADDER, { ko: '사다리' });
+  await fixingLine(app, ref(LADDER, 1), { ko: '고친 번역' });
+  await fixing(app, 'en:badoki:uw1', { ko: '물레방아' }, (await row(app, 'en:badoki:uw1'))!);
+  const other = openApp(newDevice(), { builtins: [] });
+  assert.ok((await other.restoreBackup((await app.exportBackup()).text)).ok);
+  assert.deepEqual([await told(other, LADDER), await other.fixes()], [await told(app, LADDER), await app.fixes()]);
+  assert.equal((await row(other, 'en:badoki:uw1'))!.ko, '물레방아');
+  await ways.파일!(other, file([ladder({ ko: '사다리' }), entry('badoki')]));
+  assert.equal((await told(other, LADDER)).fix, undefined);
 });
