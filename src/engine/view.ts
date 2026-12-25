@@ -6,7 +6,7 @@ import { current, isReadStage, liveTargets, ownLines, settle, wordsIn } from './
 import { TEXT, cutsOf } from './reading.ts';
 import { canMore } from './session.ts';
 import { holdsOnMiss } from './grading.ts';
-import { cardsOn, returnDay, startDay, startedPacks, todayOf } from './plan.ts';
+import { cardsOn, planDay, returnDay, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
 import { notebookCounts } from './notebook.ts';
 import { WORDS, deckOfDay, deckReviewSecs, finishOf, lateOf, libTally } from './decks.ts';
@@ -170,7 +170,7 @@ export function homeSummary(s: Snapshot, c: Clock): {
   deck: { id: string; name: string } | null;
   words: { id: string; name: string; met: number; total: number; targetDay?: number; lateDays: number } | null;
 } {
-  const d = startDay(s, c);
+  const d = planDay(s, c);
   const day = todayOf(s, c);
   // 새 묶음은 복습과 낱말 확인 후에 시작하므로 아직 계획에 없다. 그 앞을 마친 것으로 보고 정한다
   const plan = d.phase === 'review' || d.phase === 'check' ? structuredClone(d) : d;

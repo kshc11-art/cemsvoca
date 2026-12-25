@@ -188,6 +188,8 @@ function withNewText(d0: DayState, ch: Changes): DayState {
   if (d.course === null) {
     d.course = course;
     d.record.course = course;
+    // 부분으로 연 하루: 차례로 하는 하루면 오늘의 글이 된 과정을 할 부분에 넣는다(내 조합이 뺀 것이 아니면)
+    if (course && d.parts && !d.parts.only && !d.parts.mix && !d.parts.order.includes(`text:${course}`)) d.parts = { ...d.parts, order: [...d.parts.order, `text:${course}`] };
   }
   d.packs[pack.id] = structuredClone(pack);
   d.progress[pack.id] = newProgress(pack.id);
