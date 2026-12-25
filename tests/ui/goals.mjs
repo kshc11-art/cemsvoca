@@ -36,7 +36,7 @@ test('늦은 덱: 세 가지 방법이 나오고, 목표일을 바꾸면 사라�
   assert.equal(await sheet(page).getByRole('switch', { name: '중국어 대화' }).isChecked(), false);
   await closeSheet(page);
   // 단어 덱만 켠 날의 홈: 대화가 없다
-  assert.deepEqual(await partsOf(page), ['복습', '새 단어']);
+  assert.deepEqual(await partsOf(page), ['새 단어']);
   await press(page, '오늘 시작');
   await finishDay(page);
   await page.getByRole('heading', { name: '오늘 완료' }).waitFor();
@@ -51,7 +51,7 @@ test('늦은 덱: 세 가지 방법이 나오고, 목표일을 바꾸면 사라�
   assert.deepEqual([await sheet(page).getByText(/늦음|예상/).count(), await late().count()], [0, 0]);
 });
 
-test('단어 덱은 언어마다 하나씩 켜지고, 오늘을 시작한 후에 켠 덱은 내일부터다', LIMIT, async () => {
+test('단어 덱은 언어마다 하나씩 켜지고, 오늘을 시작한 후에 켠 덱도 그날 새 단어로 할 수 있다', LIMIT, async () => {
   const phone = await kit.phone();
   let page = await phone.open();
   await begin(page, english(), chinese());
@@ -78,9 +78,14 @@ test('단어 덱은 언어마다 하나씩 켜지고, 오늘을 시작한 후에
   await press(page, '홈으로');
   await deckSheet(page);
   await sheet(page).getByRole('switch', { name: '영어 표현' }).tap();
-  await sheet(page).getByText('표현 · 파일순 · 내일부터').waitFor();
+  await sheet(page).locator('.deck[data-on]', { hasText: '영어 표현' }).waitFor();
   assert.deepEqual([await on('영어 표현'), await on('영어 자주 쓰는 단어')], [true, false]);
   await closeSheet(page);
+  await page.getByRole('button', { name: /^새 단어/ }).tap();
+  await page.getByRole('button', { name: /^\d+개 시작$/ }).tap();
+  await settled(page);
+  assert.match(await page.locator('.words .vh').textContent(), /give up/);
+  await press(page, '홈으로');
   await press(page, '오늘은 여기까지');
   await page.locator('.receipt').waitFor();
   await setTime(phone, '2026-12-25T09:00');
@@ -154,7 +159,10 @@ test('덱 수정: 이름을 바꾸고, 지우면 끈 것과 같으며 복습은 
   await save.tap();
   await sheet(page).getByRole('switch', { name: '여행 표현' }).waitFor();
   await closeSheet(page);
-  await page.getByRole('button', { name: /여행 표현.*1 \/ 10/ }).waitFor();
+  await page.getByRole('button', { name: /^새 단어/ }).tap();
+  await page.getByRole('button', { name: /^덱.*여행 표현/ }).waitFor();
+  await press(page, '홈으로');
+  await settled(page);
 
   // 하루의 줄에는 남은 확인을 하지 않는다는 표시만 는다.
   const kept = async () => {
@@ -214,7 +222,7 @@ test('자료를 지운 후에도 남은 덱을 끄거나 지울 수 있다', LIM
   assert.deepEqual(await rowsIn(page, 'decks'), []);
 });
 
-test('단어 확인 도중에 덱을 끄면 그날은 더 묻지 않는다. 다시 켜면 내일부터다', LIMIT, async () => {
+test('단어 확인 도중에 덱을 끄면 그날은 더 묻지 않는다. 다시 켜면 다시 할 것에 나온다', LIMIT, async () => {
   const phone = await kit.phone();
   const page = await phone.open();
   await begin(page, english());
@@ -227,18 +235,18 @@ test('단어 확인 도중에 덱을 끄면 그날은 더 묻지 않는다. 다�
   await page.getByRole('button', { name: /^몰랐음/ }).tap();
   await settled(page);
   await press(page, '홈으로');
-  assert.deepEqual(await partsOf(page), ['복습', '새 단어', '중국어 대화']);
+  assert.deepEqual(await partsOf(page), ['새 단어', '중국어 대화']);
   await deckSheet(page);
   await sheet(page).getByRole('switch', { name: '영어 표현' }).tap();
   await sheet(page).locator('.deck[data-on] .deck-more').waitFor({ state: 'detached' });
   await closeSheet(page);
-  assert.deepEqual(await partsOf(page), ['복습', '중국어 대화']);
+  assert.deepEqual(await partsOf(page), ['중국어 대화']);
   await press(page, '이어 하기');
   assert.equal(await where(page), 'listen', '남은 단어를 묻지 않고 대화로 간다');
   await press(page, '홈으로');
   await deckSheet(page);
   await sheet(page).getByRole('switch', { name: '영어 표현' }).tap();
-  await sheet(page).getByText('표현 · 파일순 · 내일부터').waitFor();
+  await sheet(page).locator('.deck[data-on]', { hasText: '영어 표현' }).waitFor();
   await closeSheet(page);
-  assert.deepEqual(await partsOf(page), ['복습', '중국어 대화']);
+  assert.deepEqual(await partsOf(page), ['새 단어', '중국어 대화']);
 });

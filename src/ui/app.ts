@@ -1,12 +1,12 @@
 // 화면이 읽는 상태와 사건. 규칙은 엔진, 저장은 store가 맡고 여기서는 둘을 잇기만 한다.
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import type {
-  Changes, CheckStep, Clock, DayEvent, DayState, Deck, DictStore, DrillAnswer, DrillState, Filter, FixRow, FlashDir, FlashState, Group, Lang, PartId, Select, LibEntry, LibFile, LogEntry, Lookup, Pack, PracticeEvent, PracticeState, ReadStep, ReviewScreen, Settings, Snapshot, Step,
+  Changes, CheckStep, Clock, DayEvent, DayState, DictStore, DrillAnswer, DrillState, Filter, FixRow, FlashDir, FlashState, Group, Lang, PartId, Select, LibEntry, LibFile, LogEntry, Lookup, Pack, PracticeEvent, PracticeState, ReadStep, ReviewScreen, Settings, Snapshot, Step,
   UploadPlan, WordLine,
 } from '../engine/index.ts';
 import {
   addToReview, answerDrill, answerFlash, backFlash, flashAdd, flashAgain, flashMissed, flashOf, flashWant, selectFilter, startFlash, startPart, applyFound, applyToDay, applyToPractice, backDrill, checkOf, dispatch, drillOf, findInText, fixItem, fixLine, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, readOf,
-  readSplit, removeText, resumeItem, startDay, startDrill, startPractice, stepOf, studyDay, unfix, unflag, wordDecks, wordKeys,
+  readSplit, removeText, resumeItem, startDay, startDrill, startPractice, stepOf, studyDay, unfix, unflag, wordKeys,
 } from '../engine/index.ts';
 import { requestPersistence } from '../device/index.ts';
 import type { ImportResult, RestoreResult, StoreErrorCode } from '../store/index.ts';
@@ -72,19 +72,6 @@ export const isOpen = (day: DayState | null): day is DayState => day !== null &&
 export function isUnderway({ day, snapshot, now }: Pick<AppState, 'day' | 'snapshot' | 'now'>): boolean {
   const record = snapshot.days.find((r) => r.day === todayIn(snapshot, now));
   return isOpen(day) || (record?.started === true && !record.done);
-}
-
-/**
- * 켜진 단어 덱의 오늘 차례. later: 오늘을 시작한 후에 켜서 다음 학습일부터 나옴.
- * rest: 언어마다 덱이 하나씩 둘일 때 오늘은 다른 언어의 차례(엔진의 deckOfDay)
- */
-export function deckTurn({ day, snapshot, now }: Pick<AppState, 'day' | 'snapshot' | 'now'>, deck: Deck, ofToday: string | undefined): 'today' | 'later' | 'rest' {
-  const today = todayIn(snapshot, now);
-  const record = snapshot.days.find((r) => r.day === today && r.started);
-  if (!record) return deck.id === ofToday ? 'today' : 'rest';
-  if (record.words === deck.id) return day?.day === today && day.check?.deck.id !== deck.id && !record.done ? 'later' : 'today';
-  const other = wordDecks(snapshot).find((d) => d.id === record.words);
-  return other && other.query?.lang !== deck.query?.lang ? 'rest' : 'later';
 }
 
 export type AnyStep = Step | CheckStep | ReadStep;

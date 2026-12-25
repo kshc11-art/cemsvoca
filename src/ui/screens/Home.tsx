@@ -3,8 +3,7 @@ import { useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import type { Clock, Home as Today, HomeRow, Pack, PartId, Settings, Snapshot } from '../../engine/index.ts';
-import { courseOf, dueOn, home } from '../../engine/index.ts';
-import { stepLabel } from '../../engine/util.ts';
+import { courseOf, dueOn, home, stepLabel } from '../../engine/index.ts';
 import { isOpen, isUnderway, READING, roundOf, todayIn, useApp, useAppState } from '../app.ts';
 import { dateText, GROUP, langName, num, partName, titleTag, weekdayText } from '../format.ts';
 import { Icon } from '../icons.tsx';
@@ -27,9 +26,12 @@ export function Home() {
   const view = useMemo(() => home(snapshot, isOpen(day) ? day : null, recent, now), [snapshot, day, recent, now]);
   const [isMix, setMix] = useState(false);
   const lines = linesOf(view, snapshot, now, app);
-  const above = lines.filter((l) => l.isDone || l.ids.some((id) => view.all.parts.includes(id)));
+  // 차례에 들어 있어도 할 것이 없는 부분(빈 덱, 글이 없는 읽기)은 세지 않는다
+  const has = (id: PartId) => view.rows.some((r) => r.part !== 'practice' && r.id === id && (r.state === 'open' || r.state === 'begun'));
+  const left = view.all.parts.filter(has);
+  const above = lines.filter((l) => l.isDone || l.ids.some((id) => left.includes(id)));
   const below = lines.filter((l) => !above.includes(l));
-  const isDone = view.all.parts.length === 0 && above.some((l) => l.isDone);
+  const isDone = left.length === 0 && above.some((l) => l.isDone);
   const isGoing = isUnderway({ day, snapshot, now });
   const open = isOpen(day) ? day : null;
   const some = above.some((l) => l.isDone);
@@ -47,7 +49,7 @@ export function Home() {
         foot={
           <div className="foot-stack">
             {isDone ? <Button label={day ? '오늘 기록' : '더 하기'} size="lg" variant="secondary" width="100%" isLoading={isOutdated} onClick={() => app.openDay()} />
-              : <Button label={isGoing ? '이어 하기' : '오늘 시작'} size="lg" variant="primary" width="100%" isDisabled={!view.all.parts.length && !open} isLoading={isOutdated} onClick={() => app.openDay()} />}
+              : <Button label={isGoing ? '이어 하기' : '오늘 시작'} size="lg" variant="primary" width="100%" isDisabled={!left.length && !open} isLoading={isOutdated} onClick={() => app.openDay()} />}
             {open && !open.parts?.only && <Button label="오늘은 여기까지" size="md" variant="ghost" width="100%" onClick={() => app.endDay(open.seq)} />}
           </div>
         }
@@ -61,7 +63,7 @@ export function Home() {
               <IconButton label="설정" icon={<Icon name="settings" />} size="sm" variant="on-scene-quiet" onClick={() => app.show('settings')} />
             </nav>
           </header>
-          <Behind pack={pack} days={pack && daysOf(snapshot, pack.id, today)} />
+          <Behind pack={pack} days={pack && daysOf(snapshot, pack.id, today)} isHeard={snapshot.progress.some((x) => x.packId === pack?.id && x.days > 0)} />
         </section>
         <section className="today-box" aria-label="오늘">
           <div className="today">
@@ -105,6 +107,8 @@ function linesOf(view: Today, s: Snapshot, now: Clock, app: ReturnType<typeof us
   const words = parts.filter((r): r is WordsRow => r.part === 'words');
   for (const r of parts) {
     if (r.part === 'review') {
+      // 물을 것이 없던 날에는 마쳤다고 적지 않는다
+      if (r.state === 'done' && !r.done) continue;
       out.push({ ...base(r), name: '복습', count: r.count || r.done, note: r.state === 'done' ? `내일 기한 ${dueOn(s, now, 1)}` : join(r.overdueDays > 0 && `가장 오래 ${r.overdueDays}일 밀림`, r.speak > 0 && `말하기 ${r.speak}`) || (r.waiting > 0 ? `대기 ${r.waiting}` : '') });
     } else if (r.part === 'words') {
       if (r !== words[0]) continue;
@@ -118,7 +122,7 @@ function linesOf(view: Today, s: Snapshot, now: Clock, app: ReturnType<typeof us
       const isText = r.course === READING;
       out.push({
         ...base(r), name: partName(r.id), count: 0, title: r.state === 'done' ? doneTitles(s, r.course, view.day) || pack?.title : pack?.title,
-        note: pack && r.state !== 'done' ? join(daysOf(s, pack.id, view.day), pack.again ? (isText ? '다시 읽기' : '다시 듣기') : (pack.step && stepLabel(pack.step)) || undefined) : '',
+        note: pack && r.state !== 'done' ? join(daysOf(s, pack.id, view.day), pack.again ? (isText ? '다시 읽기' : '다시 듣기') : (pack.step && stepLabel(pack.step)) || (isText ? '처음 읽기' : '처음 듣기')) : '',
         ...(!pack && r.state !== 'done' && { act: isText ? '글 넣기' : '자료 가져오기', onPress: () => app.show(isText ? 'texts' : 'settings') }),
       });
     }
@@ -145,9 +149,10 @@ function scenePack(view: Today, s: Snapshot): Pack | undefined {
   const row = rows.find((r) => view.all.parts.includes(r.id)) ?? rows.find((r) => r.state === 'done') ?? rows.find((r) => r.pack);
   return s.packs.find((p) => p.id === row?.pack?.id);
 }
-function Behind({ pack, days }: { pack: Pack | undefined; days?: string }) {
+/** isHeard: 한 날이라도 했는지. 그 전에는 대화의 글을 보이지 않는다 */
+function Behind({ pack, days, isHeard }: { pack: Pack | undefined; days?: string; isHeard: boolean }) {
   if (!pack || hasArt(pack.scene)) return <div className="scene"><SceneArt scene={pack?.scene ?? 'cards'} /></div>;
-  return <PageScene pack={pack} label={{ lang: titleTag(pack.title), title: pack.title, titleKo: pack.titleKo ?? null, left: days ?? null, right: null }} isHidden={pack.kind === 'dialogue' && !days} stamp={null} />;
+  return <PageScene pack={pack} label={{ lang: titleTag(pack.title), title: pack.title, titleKo: pack.titleKo ?? null, left: days ?? null, right: null }} isHidden={pack.kind === 'dialogue' && !isHeard} stamp={null} />;
 }
 
 /** 내 조합: [오늘 시작]이 할 것을 평일과 주말마다. 누르는 대로 저장된다 */

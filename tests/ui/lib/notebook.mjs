@@ -37,7 +37,7 @@ export async function startRound(page, kind = '뜻 떠올리기') {
 
 /** 연습을 끝까지. miss: 답 화면마다 부름 */
 export async function practise(page, miss) {
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 90; i++) {
     await settled(page);
     if (await page.getByRole('heading', { name: '연습 완료' }).isVisible()) return;
     const at = await where(page);

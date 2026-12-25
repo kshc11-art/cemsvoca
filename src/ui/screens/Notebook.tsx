@@ -111,7 +111,7 @@ export function Notebook() {
     return row.lost ? { label: '되돌리기', onPress: () => restore([row.item.id]) } : null;
   };
   /** 조건에 두 언어가 섞여 있으면 많은 쪽부터 */
-  const mostLang = rows.filter((r) => langs.get(r.item.id) === 'en').length * 2 > rows.length ? 'en' : 'zh-TW';
+  const mostLang = rows.filter((r) => (langs.get(r.item.id) ?? itemLang(r.item)) === 'en').length * 2 > rows.length ? 'en' : 'zh-TW';
   const isLostView = filter.lost === true && rows.length > 0;
 
   const isEmpty = counts.all === 0 && !typed;

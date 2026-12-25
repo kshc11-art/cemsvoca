@@ -48,7 +48,7 @@ test('붙여 넣기부터 영수증까지: 제목은 첫 줄, 뜻을 선택하�
   await settled(page);
   await page.getByRole('button', { name: /^읽을 글.*1$/ }).waitFor();
   await onlyReading(page);
-  assert.deepEqual(await partsOf(page), ['복습', '영어 글']);
+  assert.deepEqual(await partsOf(page), ['영어 글']);
   assert.equal(await page.locator('.page-title').textContent(), ARTICLE.title);
   await audit(page, '읽는 날의 홈');
   await press(page, '오늘 시작');
@@ -346,7 +346,8 @@ test('다음 읽는 날: 전에 읽은 글을 다시 읽고 지난번과의 차�
   await setTime(phone, '2026-12-25T09:00');
   page = await reopen(phone, page);
   await page.locator('.home-date').waitFor();
-  await page.getByRole('button', { name: /^영어 글 글 넣기/ }).waitFor();
+  // 새 글이 없는 날에는 읽은 글을 다시 읽는다
+  await page.getByRole('button', { name: /^영어 글.*다시 읽기/ }).waitFor();
   await press(page, '오늘 시작');
   await settled(page);
   assert.equal(await where(page), 'front');
