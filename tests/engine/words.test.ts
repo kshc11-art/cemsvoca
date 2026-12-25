@@ -285,6 +285,8 @@ test('답 읽기: 같은 단어의 두 뜻은 뜻으로 가르고, 가르지 못
   const simp = readAnswer('捷运 | jiéyùn | 지하철 | 我坐捷运。 | 탄다\n垃圾 | lèsè | 쓰레기 | 这是垃圾。 | 쓰레기다', [{ lang: 'zh-TW', word: '捷運' }, { lang: 'zh-TW', word: '垃圾' }, { lang: 'zh-TW', word: '公車' }]);
   assert.deepEqual(simp.answers.map((x) => [x.word, x.read, x.ex, x.dropped]), [['捷運', 'jiéyùn', undefined, ['ex: 간체']], ['垃圾', 'lèsè', undefined, ['ex: 간체']]]);
   assert.deepEqual([simp.missing.map((x) => x.word), simp.extra], [['公車'], []]);
+  // 번체에서도 쓰는 글자(后, 几, 据)는 간체로 보지 않는다
+  assert.deepEqual(readAnswer('皇后 | huánghòu | 황후 | 皇后在茶几旁邊。 | 번역', [{ lang: 'zh-TW', word: '皇后' }]).answers.map((x) => [x.ex?.text, x.dropped]), [['皇后在茶几旁邊。', []]]);
   // 칸이 나뉜 줄은 읽지 못해도 돌려준다. 칸이 없는 줄(머리말)은 답이 아니다
   assert.deepEqual(readAnswer('다음은 답입니다.\n公車 |', [{ lang: 'zh-TW', word: '公車' }]).extra, [{ raw: '公車 |', why: '뜻 없음' }]);
 });
