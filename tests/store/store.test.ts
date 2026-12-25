@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import test, { mock } from 'node:test';
-import { addToReview, cardKey, checkLibFile, dispatch, holdItem, markItem, practiceDispatch, practiceStep, promote, startDay, startPractice, stepOf } from '../../src/engine/index.ts';
+import { addToReview, cardKey, checkLibFile, dispatch, holdItem, markItem, practiceDispatch, practiceStep, promote, readOf, startDay, startPractice, stepOf } from '../../src/engine/index.ts';
 import type { Changes, DayEvent, DayState, Filter, Item, LibEntry, LibFile, LogEntry, Pack, PracticeEvent } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import { DB_VERSION, type StoreErrorCode } from '../../src/store/db.ts';
@@ -375,7 +375,10 @@ test('내보낸 버전에서 하던 하루를 이어 마치고, 덱과 자료실
     const learner = beginner(new Set());
     let ms = day.lastMs;
     for (let i = 0; i < 300 && day.phase !== 'done'; i += 1) {
-      const { e, secs } = learner(stepOf(day), day);
+      // 단어 확인과 읽기는 Step에 없다
+      const reading = readOf(day);
+      const { e, secs } = day.phase === 'check' ? { e: { type: 'check', known: false }, secs: 8 }
+        : reading ? { e: reading.kind === 'read' ? { type: 'read', activeMs: 60_000 } : { type: 'next' }, secs: 60 } : learner(stepOf(day), day);
       ms += secs * 1000;
       day = dispatch(day, { ...e, at: day.seq } as DayEvent, { ms, tz: day.tz });
       await app.saveChanges(day.changes, { day });
