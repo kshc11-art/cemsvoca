@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import type { Card, Changes, DayEvent, Item, LogEntry, Pack, Settings } from '../../src/engine/index.ts';
-import { applyToDay, dispatch, findInText, lookup, markItem, planText, promote, removeText, startDay } from '../../src/engine/index.ts';
+import { applyToDay, askLater, dispatch, findInText, lookup, markItem, parseWords, planText, promote, removeText, startDay } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import type { Store } from '../../src/store/store.ts';
 import { DB_VERSION } from '../../src/store/db.ts';
@@ -191,6 +191,40 @@ test('백업 → 새 기기에 복원: 붙여 넣은 글, 표시만 한 곳, 빠
   assert.equal(s.progress[0]!.unknown![0]!.word, 'vain');
   assert.equal(s.marks[0]!.lost![0]!.ref, `${pack.id}/L2`);
   assert.equal(s.variants[0]!.more![0]!.item, 'en:harbour:u1');
+});
+
+test('모르는 단어의 목록과 채점하는 연습의 기록: 다른 설정을 바꿔도 남고, 백업과 복원을 지나도 같다', async () => {
+  const idb = newDevice();
+  const app = openApp(idb);
+  await app.loadSnapshot();
+  const lines = parseWords('doomscrolling\n蘿蔔\nstaycation');
+  await app.saveChanges(askLater((await app.loadSnapshot()).snapshot, lines, true));
+  const drill = (n: number, itemId: string, more: Partial<LogEntry>): LogEntry => ({
+    id: `21000:1:${n}`, ts: n, day: 21_000, ymd: 20270701, tz: 540, itemId, dir: 'read', kind: 'word', src: 'drill', changed: false, first: false, app: '0.8.0', params: '', ...more,
+  });
+  const log = [
+    drill(1, 'zh:杯:u1', { dir: 'produce', drill: { kind: 'tone', ok: false, said: '4' } }), drill(2, 'zh:杯:u1', { sentenceRef: 'zh.d.orig-0001/L1', drill: { kind: 'order', ok: true } }),
+    drill(3, 'en:quiet:d1', { drill: { kind: 'cloze', ok: false, said: 'quite' } }), drill(4, '', { sentenceRef: 'en.r.pasted-1/L3', drill: { kind: 'order', ok: false, said: '2 1 3' } }),
+  ];
+  await app.saveChanges({ ...NOTHING, log });
+  await app.saveSettings({ minutes: 30 });
+  await app.updateFeed((old) => ({ ...old, repo: 'someone/data' }));
+  const same = async (device: IDBFactory) => {
+    const here = openApp(device);
+    const { snapshot } = await here.loadSnapshot();
+    assert.deepEqual(snapshot.settings.asked, lines.map(({ lang, word }) => ({ lang, word })));
+    assert.deepEqual([plain(await here.logSince(0)), plain(await here.recentLog(1, at(21_000)))], [plain(log), plain(log)]);
+    assert.deepEqual((await here.itemLog('zh:杯:u1')).map((e) => e.id), ['21000:1:1', '21000:1:2']);
+    assert.ok((await here.itemLog('en:quiet:d1')).every((e) => e.grade === undefined));
+  };
+  await same(idb);
+  const next = newDevice();
+  assert.ok((await openApp(next).restoreBackup((await openApp(idb).exportBackupFile()).bytes)).ok);
+  await same(next);
+  // 하나를 빼고, 모두 빼면 빈 목록이다
+  await app.loadSnapshot();
+  await app.saveChanges(askLater((await app.loadSnapshot()).snapshot, lines.slice(1), false));
+  assert.deepEqual((await app.loadSnapshot()).snapshot.settings.asked, [{ lang: 'en', word: 'doomscrolling' }]);
 });
 
 test('여러 묶음 파일: 순서대로 검사해 통과한 것만 넣고 실패한 것은 사유를 돌려준다', async () => {

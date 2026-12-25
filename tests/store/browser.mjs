@@ -284,6 +284,10 @@ test('자료실: 지어낸 20,000행의 저장, 찾기, 덱의 시간과 도중�
     out.dict = (await timed('dictFirstMs', () => store.dict(['give up', 'gave', 'give']))).map((e) => e.key).join();
     await timed('dictAgainMs', () => store.dict(['give up', 'gave', 'give', 'garden']));
     out.lookup = (await timed('lookupMs', () => library.lookup('en', [made.entries[12_345].key]))).length;
+    // 단어 넣기: 200줄. 절반은 낱말 파일의 말, 나머지는 사전의 말과 어디에도 없는 말
+    const lines = window.cems.engine.parseWords(Array.from({ length: 200 }, (_, i) => (i % 2 ? made.entries[(i * 97) % 20_000].lemma : i % 4 ? `x${made.entries[i].lemma}x` : ['gave', 'harbours', 'organisational', 'quickly', 'walnuts'][(i / 4) % 5] + (i > 16 ? `-${i}` : ''))).join('\n'));
+    const found = await timed('wordsMs', () => store.lookupWords(window.cems.engine.wordKeys(lines)));
+    out.words = [lines.length, new Set(found.lib.map((e) => e.key)).size, found.dict.length, found.noDict ?? false];
     out.entries = (await timed('entriesMs', () => library.entries(made.entries.slice(500, 560).map((e) => e.id)))).length;
     await timed('facetsMs', () => library.facets(deck.query));
     out.search = (await timed('searchMs', () => library.search('en', 'badoki', 20))).length;
@@ -296,6 +300,7 @@ test('자료실: 지어낸 20,000행의 저장, 찾기, 덱의 시간과 도중�
   const slow = process.env.CI ? 3 : 1; // 한도는 개발 기기에서 잰 값의 것이다.
   assert.equal(time.dict, 'give up,give');
   assert.ok(time.phraseKeys > 1000 && time.phrasesMs < 1000 * slow && time.tapMs < 100 * slow && time.dictFirstMs < 600 * slow && time.dictAgainMs < 30 * slow, JSON.stringify(time));
+  assert.ok(time.words[0] === 200 && time.words[1] === 100 && time.words[2] >= 5 && !time.words[3] && time.wordsMs < 1000 * slow, JSON.stringify(time));
   assert.ok(time.save < 10_000 * slow && time.membersMs < 300 * slow && time.lookupMs < 50 * slow, JSON.stringify(time));
   await page.evaluate(() => window.press());
   assert.deepEqual(phone.errors, []);
