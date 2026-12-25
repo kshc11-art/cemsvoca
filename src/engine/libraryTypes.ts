@@ -173,6 +173,8 @@ export type LibraryStore = {
   /** 덱의 조건에 맞는 행의 id, 열쇠, 급수(순서대로. 급수는 Filter.exam의 모양 'tocfl:L1', 없으면 ''), 쓸 예문이 없어 빠진 수 */
   members(deck: Deck): Promise<{ ids: string[]; keys: string[]; levels: string[]; noExample: number }>;
   entries(ids: string[]): Promise<LibEntry[]>;
+  /** 물은 단어 가운데 중국어의 글자가 하나라도 든 행 모두(mainlandReads에 넘긴다: 읽기마다의 수를 세므로 일부만 주면 안 된다). 읽기는 고친 것 */
+  readingsOf(asked: { lang: Lang; word: string }[]): Promise<{ lemma: string; read?: string; extra?: Record<string, string> }[]>;
   /** 값이 있는 속성과 값별 수 */
   facets(q: DeckQuery): Promise<Record<string, Record<string, { all: number; sure: number }>>>;
   uploads(): Promise<Upload[]>;

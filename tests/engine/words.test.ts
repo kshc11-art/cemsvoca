@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, Deck, DictEntry, LibEntry, WordsEngine } from '../../src/engine/index.ts';
 import {
-  addSentence, applyToDay, askFor, askLater, dispatch, findWords, fixLine, fixRows, levelTable, notebook, parseWords, planText, promote, readAnswer, readOf, removeSentence, sentenceId, startDay,
+  addSentence, applyToDay, askFor, askLater, mainlandReads, dispatch, findWords, fixLine, fixRows, levelTable, notebook, parseWords, planText, promote, readAnswer, readOf, removeSentence, sentenceId, startDay,
   stepOf, syllables, tagsOf, takeAnswers, takeWord, takeWords, toSpeak, unknownWords, wordKeys,
 } from '../../src/engine/index.ts';
 import { emptyChanges } from '../../src/engine/plan.ts';
@@ -217,8 +217,8 @@ test('병음을 글자마다의 음절로 나눈다. 나눌 수 없으면 null',
 });
 
 test('창구의 형(WordsEngine)과 내보낸 함수가 맞는다', () => {
-  const api: WordsEngine = { parseWords, wordKeys, findWords, takeWord, takeWords, addSentence, removeSentence, askLater, unknownWords, askFor, readAnswer, takeAnswers, toSpeak, levelTable, syllables };
-  assert.equal(Object.keys(api).length, 15);
+  const api: WordsEngine = { parseWords, wordKeys, findWords, takeWord, takeWords, addSentence, removeSentence, askLater, unknownWords, askFor, readAnswer, mainlandReads, takeAnswers, toSpeak, levelTable, syllables };
+  assert.equal(Object.keys(api).length, 16);
 });
 
 test('찾기: 사전이 바탕말로 알려 준 단어, 활용된 표현', () => {
@@ -338,4 +338,17 @@ test('찾기: 꼬리를 떼어 어림한 기본형은 적은 단어가 어디에
   assert.deepEqual([hits[0]!.found, shown(0)], [undefined, ['ladder=사다리']]);
   assert.deepEqual([hits[1]!.found, shown(1)], ['run', ['run=뛰다', 'run=달리다', 'run=운영하다', 'ran=란']]);
   assert.deepEqual([hits[2]!.found, shown(2)], ['harbour', ['harbour=항구']]);
+});
+
+test('대륙의 읽기로 돌아온 답은 받되 표시한다: 낱말 파일이 그 글자의 대륙 읽기를 알고 있고, 그 읽기가 파일에서 드물 때', () => {
+  const row = (lemma: string, read: string, readCN?: string) => ({ lemma, read, ...(readCN ? { extra: { readCN } } : {}) });
+  // 지어낸 파일의 줄: 垃圾과 期는 대만 읽기와 다른 대륙 읽기가 적혀 있다. 說은 한 단어에서만 다르고 그 읽기(shuō)는 다른 단어에서 흔하다. 地方은 경성만 다르다
+  const rows = [row('垃圾', 'lèsè', 'lājī'), row('星期', 'xīngqí', 'xīngqī'), row('日期', 'rìqí', 'rìqī'), row('學期', 'xuéqí'), row('期末', 'qīmò'), row('說服', 'shuìfú', 'shuōfú'), row('說', 'shuō'), row('說話', 'shuōhuà'), row('小說', 'xiǎoshuō'), row('地方', 'dìfāng', 'dìfang'), row('不對', 'búduì', 'bùduì')];
+  const table = mainlandReads(rows);
+  assert.deepEqual(table, { 垃: ['la1'], 圾: ['ji1'], 期: ['qi1'] });
+  const asked = [{ lang: 'zh-TW' as const, word: '垃圾' }, { lang: 'zh-TW' as const, word: '期待' }, { lang: 'zh-TW' as const, word: '說明' }, { lang: 'zh-TW' as const, word: '捷運' }];
+  const got = readAnswer('垃圾 | lājī | 쓰레기 | |\n期待 | qídài | 기대하다 | |\n說明 | shuōmíng | 설명하다 | |\n捷運 | jiéyùn | 지하철 | |', asked, table).answers;
+  assert.deepEqual(got.map((a) => [a.word, a.read, a.twCheck, a.dropped]), [['垃圾', 'lājī', '垃圾', []], ['期待', 'qídài', undefined, []], ['說明', 'shuōmíng', undefined, []], ['捷運', 'jiéyùn', undefined, []]]);
+  // 표가 없으면 전과 같다
+  assert.equal(readAnswer('垃圾 | lājī | 쓰레기 | |', asked).answers[0]!.twCheck, undefined);
 });
