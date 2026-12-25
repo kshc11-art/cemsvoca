@@ -192,6 +192,11 @@ function withNewText(d0: DayState, ch: Changes): DayState {
     // 부분으로 연 하루: 차례로 하는 하루면 오늘의 글이 된 과정을 할 부분에 넣는다(내 조합이 뺀 것이 아니면)
     if (course && d.parts && !d.parts.only && !d.parts.mix && !d.parts.order.includes(`text:${course}`)) d.parts = { ...d.parts, order: [...d.parts.order, `text:${course}`] };
   }
+  // 닫혔던 하루가 이 글로 다시 열린다: 그 과정은 오늘 마친 부분이 아니다
+  if (course && d.record.parts?.includes(`text:${course}`) && !d.read?.length) {
+    d.record.parts = d.record.parts.filter((x) => x !== `text:${course}`);
+    if (d.parts) d.parts = { ...d.parts, done: d.record.parts };
+  }
   d.packs[pack.id] = structuredClone(pack);
   d.progress[pack.id] = newProgress(pack.id);
   d.nextPack = pack.id;
