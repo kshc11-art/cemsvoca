@@ -6,6 +6,7 @@ import { studyDay } from './day.ts';
 import { nextDay } from './memory.ts';
 import { aliasId, cardKey, courseOf, fromText, guardRemovals, metIds, must, newProgress, notedIn, ownItems, packItems, sentenceId } from './util.ts';
 import { tidy as tidyAll } from './fixes.ts';
+import { WORDS_IN, toSpeak } from './words.ts';
 import { buildIndex, hasSentence, usableSentences } from './sentences.ts';
 import { expired, reviewQueue } from './candidates.ts';
 import { buildReview } from './review.ts';
@@ -168,6 +169,11 @@ export function startDay(s0: Snapshot, c: Clock): DayState {
       cards.push(now);
     }
   }
+
+  // 익은 듣기 카드의 단어는 말하기 후보가 된다(중국어, 하루 2개까지. 후보이므로 그날의 새 카드 몫 안에서 카드가 된다)
+  const speak = toSpeak({ ...s, items: known, cards }, day, WORDS_IN.speakPerDay);
+  cards.push(...speak);
+  changes.cards.push(...speak);
 
   const courseOfCard = (card: Card) => {
     const p = packById.get(card.srcRef?.split('/')[0] ?? '');

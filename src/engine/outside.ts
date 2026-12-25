@@ -247,8 +247,22 @@ function withFeedFixes(d: DayState, ch: Changes): DayState {
   return touched ? { ...d, check: { ...k, feed, ...(twins ? { twins } : {}), fixes } } : d;
 }
 
+/** 밖에서 글의 줄에 단어를 걸었다(단어 넣기): 하루가 든 그 글의 줄에도 건다. 하루의 줄을 통째로 바꾸지 않는다(오늘 선택해 건 자리가 있다) */
+function withPlaces(d: DayState, ch: Changes): DayState {
+  const mine = (ch.packs ?? []).filter((p) => p.source.type === 'pasted' && d.packs[p.id]);
+  if (!mine.length) return d;
+  let next: DayState | null = null;
+  for (const p of mine) for (const l of p.lines) for (const sp of l.spans) {
+    const line = (next ?? d).packs[p.id]!.lines.find((x) => x.id === l.id);
+    if (!line || line.spans.some((x) => x.item === sp.item && x.r.join() === sp.r.join())) continue;
+    next ??= structuredClone(d);
+    next.packs[p.id]!.lines.find((x) => x.id === l.id)!.spans.push(sp);
+  }
+  return next ?? d;
+}
+
 export function applyToDay(d0: DayState, ch: Changes): DayState {
-  const d = withFeedFixes(withTidied(d0, ch), ch);
+  const d = withPlaces(withFeedFixes(withTidied(d0, ch), ch), ch);
   // 복습이 닫힌 후에는 남은 화면이 '더 하기'로만 나온다. 그때도 앞의 화면만 고친다
   const folded = withNewText(withoutPacks(withNoted(fold(d, ch, d.phase === 'review' ? d.screenAt : d.screenAt - 1)?.next ?? d, ch), ch), ch);
   // 하루 도중에 낱말 덱을 끄거나 지우면 남은 낱말 확인을 내지 않는다. 이미 모른다고 한 낱말은 그대로 복습에 들어온다

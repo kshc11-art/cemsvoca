@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, Deck, DictEntry, LibEntry, WordsEngine } from '../../src/engine/index.ts';
 import {
-  addSentence, applyToDay, askFor, askLater, dispatch, findWords, fixLine, fixRows, levelTable, notebook, parseWords, planText, promote, readAnswer, removeSentence, sentenceId, startDay,
+  addSentence, applyToDay, askFor, askLater, dispatch, findWords, fixLine, fixRows, levelTable, notebook, parseWords, planText, promote, readAnswer, readOf, removeSentence, sentenceId, startDay,
   stepOf, syllables, tagsOf, takeAnswers, takeWord, takeWords, toSpeak, unknownWords, wordKeys,
 } from '../../src/engine/index.ts';
 import { emptyChanges } from '../../src/engine/plan.ts';
@@ -96,7 +96,12 @@ test('여럿을 한 변경으로: 같은 단어의 두 뜻, 같은 기본형으�
   assert.deepEqual(w.s.packs[0]!.lines[0]!.spans.map((sp) => sp.item).sort(), ['en:harbour:d1', 'en:harbour:d2']);
   // 하루는 이어진다: 싣지 않은 카드의 열쇠를 알고, 끝까지 간다
   assert.ok(d.elsewhere?.includes('en:weather:uw1|read'));
-  for (let guard = 0; guard < 300 && stepOf(d).kind !== 'done'; guard++) { d = dispatch(d, { ...ace(stepOf(d), d).e, at: d.seq } as never, at(DAY, 10 + guard)); save(w, d.changes); }
+  for (let guard = 0; guard < 300; guard++) {
+    const r = readOf(d);
+    if (!r && stepOf(d).kind === 'done') break;
+    d = dispatch(d, { ...(r ? (r.kind === 'chunk' ? { type: 'next' } : { type: 'read', activeMs: 60_000 }) : ace(stepOf(d), d).e), at: d.seq } as never, at(DAY, 10 + guard));
+    save(w, d.changes);
+  }
   assert.equal(stepOf(d).kind, 'done');
   assert.equal(w.s.cards.length, 201);
 });
@@ -168,7 +173,8 @@ test('바깥 AI에 묻기: 단어만 보낸다. 뜻을 아는 단어는 그 뜻�
 test('말하기로 넘어가기(중국어): 익은 듣기 카드의 단어에 말하기 후보가 생긴다. 하루 2개까지, 예문의 번역이 상황 문구가 된다', () => {
   const w = world(builtin().slice(0, 1));
   w.s.settings.courses = [];
-  const rows = ['甲子', '乙丑', '丙寅', '丁卯'].map((x, i) => zh(x, ['jiǎzǐ', 'yǐchǒu', 'bǐngyín', 'dīngmǎo'][i]!, `뜻${i}`));
+  // 순서는 가장 오래전에 물은 것부터, 같으면 ID의 순서다
+  const rows = ['丙寅', '乙丑', '甲子', '丁卯'].map((x, i) => zh(x, ['bǐngyín', 'yǐchǒu', 'jiǎzǐ', 'dīngmǎo'][i]!, `뜻${i}`));
   const listen = (id: string, o: Partial<Card> = {}): Card => ({ itemId: id, dir: 'listen', status: 'active', pinned: true, evidenceAt: [DAY - 30], srcRef: `v:${id}:1`, s: 20, d: 5, dueDay: DAY + 9, lastDay: DAY - 3, lastGrade: 3, reps: 3, lapses: 0, shown: {}, ...o });
   for (const e of rows) { const up = promote(e, '', DAY - 30); w.s.items.push(up.item); w.s.variants.push(...up.variants); }
   w.s.cards = [listen(rows[0]!.id), listen(rows[1]!.id), listen(rows[2]!.id), listen(rows[3]!.id, { reps: 2 })];
@@ -179,7 +185,6 @@ test('말하기로 넘어가기(중국어): 익은 듣기 카드의 단어에 �
   save(w, startDay(w.s, at(DAY)).changes);
   assert.deepEqual(w.s.cards.filter((c) => c.dir === 'produce').map((c) => c.itemId), [rows[0]!.id, rows[1]!.id]);
   // 다음 날: 말하기로 묻는다. 앞면은 예문의 번역이다. 같은 단어를 듣기로는 그날 묻지 않는다
-  w.s.cards = w.s.cards.map((c) => (c.dir === 'listen' ? { ...c, dueDay: DAY + 1 } : c));
   const r = runDay(w, DAY + 1, ace);
   const said = r.steps.flatMap((s) => (s.kind === 'review' && s.screen.dir === 'produce' ? [[s.screen.targets[0]!.item.id, s.screen.cue]] : []));
   assert.deepEqual(said, [[rows[0]!.id, '이 뜻0은 좋다.'], [rows[1]!.id, '이 뜻1은 좋다.']]);
