@@ -7,14 +7,18 @@ import path from 'node:path';
 import test, { after, before } from 'node:test';
 import { githubFeed } from '../../src/device/feed.ts';
 import type { FeedIndex } from '../../src/engine/feedTypes.ts';
+import { adopt, fixItem, fixLine } from '../../src/engine/index.ts';
+import type { Changes, FixRow, Snapshot } from '../../src/engine/index.ts';
 import { createFeed } from '../../src/store/feed.ts';
 import { readLibFile } from '../../src/store/libfile.ts';
+import { at } from '../engine/helpers.ts';
 import { newDevice, openApp } from '../store/device.ts';
 import { DIR, KEY, REPO, startGithub } from '../store/github.ts';
 import { readTable } from '../../src/store/table.ts';
 import { editWorkbook } from '../../tools/xlsx.ts';
 import { book, unzipped, workbook } from '../store/xlsx.ts';
 
+const NOTHING: Changes = { cards: [], removedCards: [], progress: [], day: null, log: [], flags: [], marks: [], settings: null };
 let root = '';
 before(() => { root = mkdtempSync(path.join(tmpdir(), 'cems-tools-')); });
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -109,6 +113,126 @@ test('엑셀의 칸 고치기: 그 칸만 바뀌고 서식, 다른 칸, 다른 �
   assert.deepEqual((await readTable(new Uint8Array(bare), 'y.xlsx')).map((t) => t.rows), [[['a', 'b'], ['c', 'D']], [['e', '', 'g']]]);
   assert.throws(() => editWorkbook(workbook({ 가: [['a']] }), [{ sheet: '없음', row: 1, column: 0, value: 'x' }], '2027-01-03'), /없음/);
   assert.throws(() => editWorkbook(workbook({ 가: [['a']] }), [{ sheet: '가', row: 9, column: 0, value: 'x' }], '2027-01-03'), /9/);
+});
+
+test('앱에서 고친 것(CSV)을 엑셀에 넣는다: 고친 칸, 전의 값, 고친 내용. 어긋난 줄은 넣지 않고 말한다', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cems-fixes-'));
+  const save = (name: string, data: string | Buffer) => { mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); writeFileSync(path.join(dir, name), data); };
+  const tables = async (name: string) => Object.fromEntries((await readTable(new Uint8Array(readFileSync(path.join(dir, 'library', name))), name)).map((t) => {
+    const names = t.rows[0]!.map((c) => c.split(' ')[0]!);
+    return [t.name, t.rows.slice(1).map((r) => Object.fromEntries(names.map((n, i) => [n, r[i] ?? '']).filter(([, v]) => v)))];
+  }));
+  type Line = [id: string, lemma: string, field: FixRow['field'], n: number | string, sentence: string, old: string, now: string, day: number];
+  const cell = (x: string) => (/[",\n]/.test(x) ? `"${x.replaceAll('"', '""')}"` : x);
+  const csv = (...lines: Line[]) => [['id', 'lang', 'lemma', 'field', 'ref', 'old', 'now', 'date', 'of'], ...lines.map(([id, lemma, field, n, sentence, old, now, day]) => [id, id.startsWith('zh') ? 'zh-TW' : 'en', lemma, field, n ? (typeof n === 'number' ? `v:${id}:${n}` : n) : '', old, now, `2027-01-0${day}`, sentence])].map((r) => r.map(cell).join(',')).join('\n');
+  const enHead = ['Head (낱말)', 'Meaning (뜻)', 'Check', 'Example1', 'Example1_KO', 'Example1_AI', 'Example1_Form', 'Example2', 'Example2_KO', 'Example2_Form', 'ID', 'Changed', 'Old_Meaning_KO', 'Old_Example1'];
+  const ladder = ['ladder', '사다리차', 'Y', 'He bought two ladders.', '그는 사다리를 샀다.', 'AI', 'ladders', 'The ladder fell.', '', '', 'en:ladder:uw1', '앞의 일', '', ''];
+  save('library/설정.json', JSON.stringify(SETTINGS));
+  save('library/a.xlsx', workbook({
+    One: [enHead, ladder, ['kettle', '주전자', '', 'The kettle is hot.', '주전자가 뜨겁다.', '', '', 'Nobody filled the kettle.', '', '', 'en:kettle:uw1', '', '원래 뜻', ''], ['spoon', '숟가락', '', 'A spoon is here.', '', '', '', '', '', '', 'en:spoon:uw1']],
+    Many: [['Head', 'Meaning', 'Example1', 'ID', 'Changed'], ['get up', '일어나다', 'He gets up early.', 'en:get up:up1', '']],
+    Gone: [['Removed_ID'], ['en:fork:uw1']],
+  }));
+  const zhHead = ['Zi', 'Pinyin', 'Meaning_KO', 'Example_CHT', 'Example_KO', 'Example_Read', 'Example_Read_By', 'Example_Read_Check', 'Taiwan_Other', 'ID', 'Changed', 'Old_Pinyin'];
+  save('library/b.xlsx', workbook({ Zh: [zhHead, ['垃圾', 'lājī', '쓰레기', '這是一百五十個垃圾嗎？', '이것은 쓰레기인가요?', '這/zhè 是/shì 一百五十/yìbǎi_wǔshí 個/ge 垃圾/lājī 嗎/ma ？', '자동', '垃', '', 'zh:垃圾:uw1', '', ''], ['打的', 'dǎdī', '택시를 타다', '我們打的去吧。', '', '', '', '', '', 'zh:打的:uw1', '', '']], Gone: [['Removed_ID']] }));
+  assert.equal(runIn(dir, 'library').status, 0);
+  const said = ['He bought two ladders.', 'The ladder fell.', 'The kettle is hot.', 'A spoon is here.', '這是一百五十個垃圾嗎？'];
+  save('고침.csv', csv(
+    ['en:ladder:uw1', 'ladder', 'ko', 0, '', '사다리차', '사다리, "발판"', 2],
+    ['en:ladder:uw1', 'ladder', 'ex.text', 1, said[0]!, said[0]!, 'He carried two old ladders, slowly.', 2],
+    ['en:ladder:uw1', 'ladder', 'ex.ko', 1, said[1]!, '', '사다리가 넘어졌다.', 2], // 앱의 자리는 이제 다르다: 글로 찾는다
+    ['en:kettle:uw1', 'kettle', 'ko', 0, '', '주전자', '물 끓이는 주전자', 3],
+    ['en:kettle:uw1', 'kettle', 'ex.removed', 1, said[2]!, said[2]!, '', 3],
+    ['en:spoon:uw1', 'spoon', 'ko', 0, '', '국자', '수저', 3],
+    ['en:spoon:uw1', 'spoon', 'ex.text', 1, said[3]!, said[3]!, 'A fork is here.', 3],
+    ['en:fork:uw1', 'fork', 'ko', 0, '', '포크', '쇠스랑', 3],
+    ['zh:垃圾:uw1', '垃圾', 'read', 0, '', 'lājī', 'lèsè', 3],
+    ['zh:垃圾:uw1', '垃圾', 'ex.read', 1, said[4]!, 'zhè shì yìbǎi_wǔshí ge lājī ma ', 'zhè shì yìbǎi_wǔshí ge lèsè ma ', 3],
+    ['zh:打的:uw1', '打的', 'tw', 0, '', '', 'other', 3],
+    // 둘째 시트에는 번역과 형태의 열이 없다
+    ['en:get up:up1', 'get up', 'ex.ko', 1, 'He gets up early.', '', '그는 일찍 일어난다.', 3], ['en:get up:up1', 'get up', 'ex.text', 1, 'He gets up early.', 'He gets up early.', 'Nobody was getting up early.', 3],
+    ['en:quiet:d1', 'quiet', 'ko', 0, '', '조용하다', '고요하다', 3],
+    ['zh:對:t1', '對', 'ko', 0, '', '맞다', '그렇다', 3], ['zh:喝:o1', '喝', 'ko', 0, '', '마시다', '들이켜다', 3],
+    ['zh.d.bok1-0111/L3', '', 'ex.ko', 'zh.d.bok1-0111/L3', '外面下雨嗎？', '밖에 비 와요?', '지금 밖에 비 와요?', 3],
+  ));
+  save('textbook/등록부.json', JSON.stringify({ items: { 'zh:對:t1': { rev: 1, kind: 'word', lemma: '對', read: 'duì', ko: '맞다', pos: 'Vs' } }, packs: {} }));
+  save('textbook/판단.txt', '[BOK1-L01-D1]\n');
+  const done = runIn(dir, 'library', path.join(dir, '고침.csv'));
+  assert.equal(done.status, 0, done.said);
+  assert.match(done.said, /엑셀에 넣음 10, 이미 있음 0, 넣지 않음 3/);
+  assert.match(done.said, /en:spoon:uw1 뜻: 엑셀은 '숟가락', 앱이 본 것은 '국자'/);
+  assert.match(done.said, /en:spoon:uw1 예문 1: 'A fork is here\.'에서 단어를 찾지 못함/);
+  assert.match(done.said, /en:fork:uw1 뜻: 없앤 줄/);
+  assert.match(done.said, /사전에서 선택하거나 직접 넣은 뜻 1/);
+  assert.match(done.said, /판단\.txt에 넣을 것 2\n.*\[단어\] 對:t1 \| duì \| 그렇다 \| Vs\n.*\[BOK1-L01-D1\] 고침 \| 3 \| 번역 \| 밖에 비 와요\? \| 지금 밖에 비 와요\?/);
+  assert.match(done.said, /앱에 든 대화 .*1\n.*zh:喝:o1/);
+  const { One, Many } = await tables('a.xlsx');
+  assert.deepEqual(Many, [{ Head: 'get up', Meaning: '일어나다', Example1: 'Nobody was getting up early.', ID: 'en:get up:up1', Changed: "직접 고침 2027-01-03: 예문 1 번역 더함; 직접 고침 2027-01-03: 예문 1('He gets up early.' 에서)", Example1_KO: '그는 일찍 일어난다.' }]);
+  assert.deepEqual(One, [
+    { Head: 'ladder', Meaning: '사다리, "발판"', Example1: 'He carried two old ladders, slowly.', Example1_KO: '그는 사다리를 샀다.', Example1_AI: 'AI', Example1_Form: 'ladders', Example2: 'The ladder fell.', Example2_KO: '사다리가 넘어졌다.', ID: 'en:ladder:uw1',
+      Changed: "앞의 일; 직접 고침 2027-01-02: 뜻(확인 표시 뺌); 직접 고침 2027-01-02: 예문 1; 직접 고침 2027-01-02: 예문 2 번역 더함", Old_Meaning_KO: '사다리차', Old_Example1: 'He bought two ladders.' },
+    { Head: 'kettle', Meaning: '물 끓이는 주전자', Example2: 'Nobody filled the kettle.', ID: 'en:kettle:uw1', Changed: "직접 고침 2027-01-03: 뜻('주전자' 에서); 직접 고침 2027-01-03: 예문 1 뺌", Old_Meaning_KO: '원래 뜻', Old_Example1: 'The kettle is hot.\n주전자가 뜨겁다.' },
+    { Head: 'spoon', Meaning: '숟가락', Example1: 'A spoon is here.', ID: 'en:spoon:uw1' },
+  ]);
+  assert.deepEqual((await tables('b.xlsx')).Zh, [
+    { Zi: '垃圾', Pinyin: 'lèsè', Meaning_KO: '쓰레기', Example_CHT: said[4], Example_KO: '이것은 쓰레기인가요?', Example_Read: '這/zhè 是/shì 一百五十/yìbǎi_wǔshí 個/ge 垃圾/lèsè 嗎/ma ？', Example_Read_By: '직접', ID: 'zh:垃圾:uw1',
+      Changed: "직접 고침 2027-01-03: 병음; 직접 고침 2027-01-03: 예문 1 병음('垃圾/lājī' 에서)", Old_Pinyin: 'lājī' },
+    { Zi: '打的', Pinyin: 'dǎdī', Meaning_KO: '택시를 타다', Example_CHT: '我們打的去吧。', Taiwan_Other: 'Y', ID: 'zh:打的:uw1', Changed: '직접 고침 2027-01-03: 대만에서 쓰지 않음' },
+  ]);
+  const words = await readLibFile(new Uint8Array(readFileSync(path.join(dir, DIR, 'words-en.cemslib'))));
+  assert.deepEqual(words.entries.slice(0, 3).map((e) => [e.ko, e.check, e.ex.map((x) => x.text)]), [['사다리, "발판"', undefined, ['He carried two old ladders, slowly.', 'The ladder fell.']], ['물 끓이는 주전자', undefined, ['Nobody filled the kettle.']], ['숟가락', undefined, ['A spoon is here.']]]);
+  // 같은 표를 다시 넣으면 엑셀도 자료도 그대로다
+  const names = ['library/a.xlsx', 'library/b.xlsx', `${DIR}/words-en.cemslib`, `${DIR}/words-zh.cemslib`];
+  const files = () => names.map((name) => readFileSync(path.join(dir, name)));
+  const first = files();
+  assert.match(runIn(dir, 'library', path.join(dir, '고침.csv')).said, /엑셀에 넣음 0, 이미 있음 10, 넣지 않음 3/);
+  assert.deepEqual(files(), first);
+  // 고친 것 때문에 자료의 검사에 걸리면 엑셀도 그대로다
+  save('나쁨.csv', csv(['en:spoon:uw1', 'spoon', 'ko', 0, '', '숟가락', '<b>숟가락</b>', 4]));
+  assert.equal(runIn(dir, 'library', path.join(dir, '나쁨.csv')).status, 1);
+  assert.deepEqual(files(), first);
+  assert.match(runIn(dir, 'library', path.join(dir, 'library/설정.json')).said, /고친 것의 표가 아님/);
+  rmSync(dir, { recursive: true });
+});
+
+test('고리 한 바퀴: 앱에서 고친 것을 내보내 도구에 넣고, 만든 파일을 받으면 고침이 모두 지워지고 값은 그대로다', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cems-loop-'));
+  const save = (name: string, data: string | Buffer) => { mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); writeFileSync(path.join(dir, name), data); };
+  save('library/설정.json', JSON.stringify(SETTINGS));
+  save('library/a.xlsx', workbook({
+    One: [['Head', 'Meaning', 'Example1', 'Example1_KO', 'Example2', 'Example2_KO', 'ID', 'Changed'], ['ladder', '사다리차', 'The ladder is old.', '사다리가 낡았다.', 'She held the ladder.', '그녀는 사다리를 잡았다.', 'en:ladder:uw1', ''], ['kettle', '주전자', 'The kettle is hot.', '', 'Fill the kettle, please.', '', 'en:kettle:uw1', '']],
+    Gone: [['Removed_ID']],
+  }));
+  save('library/b.xlsx', workbook({ Zh: [['Zi', 'Pinyin', 'Meaning_KO', 'Example_CHT', 'Example_KO', 'Example_Read', 'Taiwan_Other', 'ID', 'Changed'], ['垃圾', 'lājī', '쓰레기', '這是一百五十個垃圾嗎？', '번역', '這/zhè 是/shì 一百五十/yìbǎi_wǔshí 個/ge 垃圾/lājī 嗎/ma ？', '', 'zh:垃圾:uw1', ''], ['打的', 'dǎdī', '택시를 타다', '我們打的去吧。', '', '', '', 'zh:打的:uw1', '']], Gone: [['Removed_ID']] }));
+  assert.equal(runIn(dir, 'library').status, 0);
+  const app = openApp(newDevice(), { builtins: [] });
+  await app.loadSnapshot();
+  const bring = async () => { for (const name of ['words-en', 'words-zh']) { const bytes = new Uint8Array(readFileSync(path.join(dir, DIR, `${name}.cemslib`))); await app.library.saveLibFile(await readLibFile(bytes), bytes.length, 's', Date.now()); } };
+  await bring();
+  const c = at(21_000);
+  const change = async (make: (s: Snapshot) => Changes) => app.saveChanges(make((await app.loadSnapshot()).snapshot));
+  for (const id of ['en:ladder:uw1', 'zh:垃圾:uw1']) { const [e] = await app.library.entries([id]); await change((s) => adopt(s, e!, c)); }
+  const [kettle, taxi] = [(await app.library.entries(['en:kettle:uw1']))[0]!, (await app.library.entries(['zh:打的:uw1']))[0]!];
+  await change((s) => fixItem(s, 'en:ladder:uw1', { ko: '사다리' }, c));
+  await change((s) => fixLine(s, 'v:en:ladder:uw1:1', { text: 'That ladder is old, "very" old.', ko: '저 사다리는 아주 낡았다.' }, c));
+  await change((s) => ({ ...NOTHING, flags: [{ sentenceRef: 'v:en:ladder:uw1:2', at: c.ms, kind: 'odd', resolved: false }], marks: s.marks }));
+  await change((s) => fixItem(s, 'zh:垃圾:uw1', { read: 'lèsè' }, c));
+  await change((s) => fixLine(s, 'v:zh:垃圾:uw1:1', { read: ['zhè', 'shì', 'yìbǎi wǔshí', 'ge', 'lèsè', 'ma', ''] }, c));
+  await change((s) => fixItem(s, kettle.id, { ko: '물 끓이는 주전자' }, c, kettle));
+  await change((s) => fixItem(s, taxi.id, { tw: true }, c, taxi));
+  const seen = async () => { const { snapshot: s } = await app.loadSnapshot(); const out = new Set(s.flags.filter((x) => !x.resolved).map((x) => x.sentenceRef)); return [s.items.map((i) => [i.id, i.ko, i.read]).sort(), s.variants.filter((v) => !out.has(v.id)).map((v) => [v.text, v.ko, v.read?.join(' ')]).sort(), (await app.library.entries([kettle.id]))[0]!.ko]; };
+  const before = await seen();
+  assert.equal((await app.fixes()).length, 8);
+  const { name, text } = await app.exportFixes();
+  save(name, text);
+  const done = runIn(dir, 'library', path.join(dir, name));
+  assert.match(done.said, /엑셀에 넣음 8, 이미 있음 0, 넣지 않음 0/, done.said);
+  await bring();
+  assert.deepEqual(await seen(), before);
+  const { snapshot } = await app.loadSnapshot();
+  assert.deepEqual([snapshot.marks, snapshot.flags.filter((x) => x.fix)], [[], []]);
+  assert.ok((await app.library.entries([taxi.id]))[0]!.tags.includes('tw:other'));
+  rmSync(dir, { recursive: true });
 });
 
 // ── 지어낸 책 ────────────────────────────────
