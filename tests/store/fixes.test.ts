@@ -5,10 +5,10 @@ import test from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { builtinPacks } from '../../src/content/index.ts';
 import { githubFeed } from '../../src/device/feed.ts';
-import { adopt, fixItem, fixLine, markItem, readJoin, unfix } from '../../src/engine/index.ts';
-import type { Changes, DayState, FixPatch, LibEntry, LinePatch, Pack, Snapshot } from '../../src/engine/index.ts';
+import { adopt, applyToDay, dispatch, fixItem, fixLine, markItem, readJoin, startDay, unfix } from '../../src/engine/index.ts';
+import type { Changes, DayEvent, DayState, FixPatch, LibEntry, LinePatch, Pack, Snapshot } from '../../src/engine/index.ts';
 import { createFeed } from '../../src/store/feed.ts';
-import type { Store } from '../../src/store/store.ts';
+import { changedSince, type Store } from '../../src/store/store.ts';
 import { at, rng } from '../engine/helpers.ts';
 import { dump, failAt, fill, newDevice, openApp, plain, recorded } from './device.ts';
 import { DIR, KEY, REPO, startGithub } from './github.ts';
@@ -466,6 +466,30 @@ test('옮기다 실패해도 앱은 열리고 앞의 것이 그대로이며, 다
   assert.ok(pasted((await other.loadSnapshot()).snapshot).every((p) => !p.items.length));
 });
 
+test('고침을 모르는 옛 앱이 자료를 넣어 어긋난 값은 앱을 열 때 고침대로 맞는다: 자료실의 말과 예문, 대화의 말과 줄', async () => {
+  const idb = newDevice();
+  const app = openApp(idb);
+  await app.loadSnapshot();
+  await ways.파일!(app, file([ladder()]));
+  const e = (await row(app, LADDER))!;
+  await change(app, (s) => adopt(s, e, at(DAY)));
+  await fixing(app, LADDER, { ko: '사다리' });
+  await fixingLine(app, ref(LADDER, 1), { ko: '고친 번역' });
+  await fixing(app, CUP, { ko: '한 잔 두 잔' });
+  await fixingLine(app, `${p1.id}/L1`, { ko: '고친 줄' });
+  const good = await dump(idb);
+  // 0.5.0의 앱이 새 자료를 넣으면 고침을 입히지 않고 자료의 값을 쓴다
+  const { variants } = await snap(app);
+  await app.saveChanges({ ...NOTHING, items: [{ ...(await snap(app)).items.find((it) => it.id === LADDER)!, ko: '사다리차' }], variants: [{ ...variants.find((v) => v.id === ref(LADDER, 1))!, ko: '번역 1' }], packs: [structuredClone(p1)] });
+  assert.notDeepEqual((await dump(idb)).stores.items!.rows, good.stores.items!.rows);
+  await openApp(idb).loadSnapshot();
+  const now = await dump(idb);
+  for (const name of ['items', 'variants', 'packs', 'marks', 'flags', 'cards']) assert.deepEqual(now.stores[name], good.stores[name], name);
+  const writes = failAt(0, 'full');
+  await openApp(idb).loadSnapshot();
+  assert.equal(writes(), 0);
+});
+
 test('옮긴 뒤에 열려 있던 다른 창의 저장은 옛 사본을 되살리지 않는다', async () => {
   const { idb, old } = await texts('0.5.0');
   const stop = failAt(1, 'full'); // 이 창은 옮기지 못한 채로 열렸다
@@ -475,6 +499,31 @@ test('옮긴 뒤에 열려 있던 다른 창의 저장은 옛 사본을 되살�
   await openApp(idb, { builtins: [] }).loadSnapshot();
   await assert.rejects(late.saveChanges({ ...NOTHING, packs: [pasted(old.s)[0]!] }), { code: 'stale' });
   assert.ok(pasted((await late.loadSnapshot()).snapshot).every((p) => !p.items.length));
+});
+
+test('하루가 열려 있는 동안 받은 자료: 바뀐 것을 하루에 접으면 옮겨 간 처음 문장과 새 뜻이 다음 저장에 덮이지 않는다', async () => {
+  const { app } = await device();
+  await change(app, (s) => ({ ...NOTHING, settings: { courses: ['en.reading'] }, cards: s.cards.map((c) => ({ ...c, status: 'active' as const, dir: c.itemId === LADDER ? 'read' as const : c.dir, srcRef: ref(c.itemId, c.itemId === LADDER ? 2 : 1), reps: 1, s: 3, d: 5, lastDay: DAY, dueDay: DAY + 1 })) }));
+  const { snapshot } = await app.loadSnapshot();
+  let day = startDay(snapshot, at(DAY + 1));
+  await app.saveChanges(day.changes, { day });
+  assert.ok(day.cards[`${LADDER}|read`]);
+  await fixing(app, RUBBISH, { ko: '버릴 것' });
+  const old = await snap(app);
+  await ways.파일!(app, file([ladder({ ko: '접사다리', ex: ladder().ex.slice(1) })]));
+  const now = await snap(app);
+  assert.equal(now.cards.find((c) => c.itemId === LADDER)!.srcRef, ref(LADDER, 1));
+  const ch = changedSince(old, now);
+  assert.deepEqual([ch.cards.map((c) => c.itemId), ch.items!.map((i) => i.ko), ch.removedVariants, ch.marks], [[LADDER], ['접사다리'], [ref(LADDER, 3)], []]);
+  day = applyToDay(day, ch);
+  assert.equal(day.items[LADDER]!.ko, '접사다리');
+  for (let i = 0; i < 30 && day.phase === 'review'; i += 1) {
+    day = dispatch(day, { type: 'review', missed: [], replayed: false, at: day.seq } as DayEvent, at(DAY + 1, 10 * (i + 1)));
+    await app.saveChanges(day.changes, { day });
+  }
+  const card = (await snap(app)).cards.find((c) => c.itemId === LADDER)!;
+  assert.deepEqual([card.reps, (await snap(app)).variants.find((v) => v.id === card.srcRef)!.text], [2, EX[1]]);
+  assert.deepEqual(changedSince(now, now), { ...NOTHING, items: [], removedItems: [], variants: [], removedVariants: [], packs: [], removedPacks: [] });
 });
 
 // ── 무작위 ──────────────────────────────────────
