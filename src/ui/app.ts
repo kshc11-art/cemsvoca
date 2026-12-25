@@ -5,13 +5,13 @@ import type {
   UploadPlan,
 } from '../engine/index.ts';
 import {
-  addToReview, applyFound, applyToDay, applyToPractice, checkOf, dispatch, findInText, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, readOf,
+  addToReview, applyFound, applyToDay, applyToPractice, checkOf, dispatch, findInText, fixEntry, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, readOf,
   removeText, resumeItem, startDay, startPractice, stepOf, studyDay, wordDecks,
 } from '../engine/index.ts';
 import { requestPersistence } from '../device/index.ts';
 import type { ImportResult, RestoreResult, StoreErrorCode } from '../store/index.ts';
 import type { Store } from '../store/store.ts';
-import { StoreError } from '../store/index.ts';
+import { changedSince, StoreError } from '../store/index.ts';
 import { allowReload } from '../pwa.ts';
 import { addLog, applyChanges, NO_CHANGES } from './changes.ts';
 import { createFeeder, type Feed } from './feed.ts';
@@ -388,11 +388,15 @@ export function createApp(store: Store) {
       void freshen();
     },
     /** 고치기: 모아 둔 것을 한 번에 저장한다. word: 고친 글에 그 말이 없음. busy: 다시 읽는 중이라 받지 않음 */
-    fix(draft: Draft, entry?: LibEntry): 'done' | 'word' | 'busy' {
+    fix(draft: Draft): 'done' | 'word' | 'busy' {
       if (state.isOutdated) return 'busy';
-      const changes = fixChanges(state.snapshot, draft, clock(), entry);
+      const changes = fixChanges(state.snapshot, draft, clock());
       if (!changes) return 'word';
-      if (changes !== NO_CHANGES) this.outside(() => changes);
+      if (changes === NO_CHANGES) return 'done';
+      const { day, practice } = state;
+      const next = day && withFixed(applyToDay(day, changes), applyChanges(state.snapshot, changes), draft.entry);
+      commit(changes, { ...(next && { day: next }), ...(practice && { practice: applyToPractice(practice, changes) }) });
+      void freshen();
       return 'done';
     },
     saveSettings(settings: Partial<Settings>): void {
@@ -536,6 +540,13 @@ export function createApp(store: Store) {
     };
   }
 
+  /** 단어 확인 도중에 고친 단어: 하루가 든 자료실의 행에도 입힌다(그 단어는 아직 저장된 항목이 아니다) */
+  function withFixed(day: DayState, s: Snapshot, entry?: LibEntry): DayState {
+    if (!entry || !day.check?.feed.some((e) => e.id === entry.id)) return day;
+    const own = { mark: s.marks.find((m) => m.itemId === entry.id), flags: s.flags.filter((f) => f.sentenceRef.startsWith(`v:${entry.id}:`)) };
+    return { ...day, check: { ...day.check, feed: day.check.feed.map((e) => (e.id === entry.id ? fixEntry(e, own) : e)) } };
+  }
+
   /** 저장소에 넣은 뒤에 다시 읽는다. 넣은 것은 이미 들어갔으므로 던지지 않는다: 읽지 못하면 한 번 더 해 보고, 그래도 안 되면 처음부터 연다 */
   function reread(): Promise<void> { return refresh().catch(refresh).catch(() => load()); }
 
@@ -546,8 +557,12 @@ export function createApp(store: Store) {
       const next = await read();
       return isOpen(next.day) ? { ...next, day: await withNewRows(next.day, next.snapshot) } : next;
     }, (next) => {
-      fill(next);
-      if (isOpen(state.day)) commit(NO_CHANGES, { day: state.day });
+      // 하루와 연습이 든 옛 사본이 다음 저장에 새 값(옮겨 간 처음 문장 등)을 덮지 않게, 달라진 것을 접어 함께 저장한다
+      const changes = changedSince(state.snapshot, next.snapshot);
+      const day = next.day && (isOpen(next.day) ? applyToDay(next.day, changes) : next.day);
+      const practice = next.practice && applyToPractice(next.practice, changes);
+      fill({ ...next, day, practice });
+      if (isOpen(state.day) || (state.practice && practice !== next.practice)) commit(NO_CHANGES, { ...(state.day && { day: state.day }), ...(state.practice && { practice: state.practice }) });
     });
   }
 }

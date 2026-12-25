@@ -24,7 +24,8 @@ const save = async (page) => {
   await top(page).getByRole('button', { name: '저장' }).tap();
   await page.waitForFunction((was) => document.querySelectorAll('dialog[open]').length < was, n);
 };
-const readings = (page) => page.locator('.frame-main .piece-read').allTextContents();
+/** 시트 밖의 문장 */
+const readings = (page) => page.locator('.frame-main .piece-read').evaluateAll((list) => list.filter((el) => !el.closest('dialog')).map((el) => el.textContent));
 const toAnswer = async (page) => { for (let i = 0; i < 12 && (await where(page)) !== 'review'; i++) await step(page); await settled(page); };
 
 test('복습 도중에 성조 하나를 네 번 눌러 고친다: 그 문장이 바뀌고 하던 자리에서 이어 한다', LIMIT, async () => {
@@ -67,14 +68,14 @@ test('로마자를 고치면 성조는 남고, 병음이 아니면 저장하지 
   await top(page).locator('button.word').first().tap();
   await top(page).getByRole('button', { name: '글자 고치기' }).tap();
   const latin = top(page).getByLabel('로마자');
-  assert.equal(await latin.inputValue(), 'nihao');
-  await latin.fill('nihq');
+  assert.equal(await latin.inputValue(), 'ni hao');
+  await latin.fill('ni haq');
   await top(page).getByText('병음 아님').waitFor();
   assert.equal(await top(page).getByRole('button', { name: '저장' }).isEnabled(), false);
-  await latin.fill('ninhao');
+  await latin.fill('nin hao');
   await top(page).getByLabel('번역').fill('어서 오세요. 무엇을 드릴까요?');
   await save(page);
-  assert.equal((await page.locator('.turn-now .piece-read').first().textContent()), 'nínhǎo'.normalize('NFC').replace('í', 'ǐ'), '성조는 앞의 것 그대로다');
+  assert.equal((await readings(page))[0], 'nǐn hǎo', '성조는 앞의 것 그대로다');
   await press(page, '줄 뜻');
   await page.getByText('어서 오세요. 무엇을 드릴까요?').waitFor();
 });

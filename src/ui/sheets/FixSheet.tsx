@@ -9,7 +9,7 @@ import type { Item, LibEntry, Mark, Snapshot } from '../../engine/index.ts';
 import { attrsOf, libKey } from '../../engine/index.ts';
 import { plainOf, retyped, syllables, withTone, type Tone } from '../../lang/pinyin.ts';
 import { clock, useApp, useAppState } from '../app.ts';
-import { fixChanges, itemsOf, placesOf, sentenceAt, withItemRead, withPiece, type Draft, type FixSentence } from '../fix.ts';
+import { fixChanges, itemIn, itemsOf, placesOf, sentenceAt, withItemRead, withPiece, type Draft, type FixSentence } from '../fix.ts';
 import { langTag } from '../format.ts';
 import { NO_CHANGES } from '../changes.ts';
 import { Icon } from '../icons.tsx';
@@ -40,8 +40,10 @@ export function FixButton({ target }: { target: FixTarget }) {
   );
 }
 
+const CLOSED_MS = 500;
+
 export function FixSheet({ target, onClose }: { target: FixTarget | null; onClose: () => void }) {
-  // 닫히는 동안에도 내용이 남아 있게 마지막 것을 둔다. 열 때마다 새로 시작한다.
+  // 닫히는 동안에는 내용이 남아 있고, 닫힌 뒤에 치운다. 열 때마다 새로 시작한다.
   const [kept, setKept] = useState<{ target: FixTarget; n: number } | null>(null);
   const [wasOpen, setWasOpen] = useState(false);
   const isOpen = target !== null;
@@ -49,6 +51,11 @@ export function FixSheet({ target, onClose }: { target: FixTarget | null; onClos
     setWasOpen(isOpen);
     if (target) setKept({ target, n: (kept?.n ?? 0) + 1 });
   }
+  useEffect(() => {
+    if (isOpen) return;
+    const timer = setTimeout(setKept, CLOSED_MS, null);
+    return () => clearTimeout(timer);
+  }, [isOpen]);
   if (!kept) return null;
   return <Form key={kept.n} target={kept.target} isOpen={isOpen} onClose={onClose} />;
 }
@@ -59,8 +66,8 @@ function Form({ target, isOpen, onClose }: { target: FixTarget; isOpen: boolean;
   const app = useApp();
   const announce = useAnnounce();
   const [s] = useState(() => app.get().snapshot);
-  const base = useMemo(() => (target.ref === undefined ? null : sentenceAt(s, target.ref)), [s, target.ref]);
-  const [draft, setDraft] = useState<Draft>({ ...(base && { ref: base.ref }), items: {} });
+  const base = useMemo(() => (target.ref === undefined ? null : sentenceAt(s, target.ref, target.entry)), [s, target]);
+  const [draft, setDraft] = useState<Draft>({ ...(base && { ref: base.ref }), ...(target.entry && { entry: target.entry }), items: {} });
   /** 성조 단추를 연 자리: 문장의 조각 번호나 표현 */
   const [open, setOpen] = useState<number | string | null>(null);
   /** 표현이 여럿이면 한 줄씩이고, 누른 것만 칸이 나온다 */
@@ -69,12 +76,11 @@ function Form({ target, isOpen, onClose }: { target: FixTarget; isOpen: boolean;
   const [refused, setRefused] = useState<'word' | 'busy' | null>(null);
   const change = (next: Draft) => { setRefused(null); setDraft(next); };
 
-  const all = useMemo(() => itemsOf(s), [s]);
   const ids = [...new Set([...target.itemIds, ...(base && typeof open === 'number' ? under(base, open) : []), ...Object.keys(draft.items)])];
-  const words = ids.flatMap((id): Word[] => { const it = all.get(id) ?? (target.entry?.id === id ? target.entry : undefined); return it ? [it] : []; });
+  const words = ids.flatMap((id): Word[] => { const it = itemIn(s, draft, id); return it ? [it] : []; });
   const isZh = (base?.lang ?? target.entry?.lang ?? (words[0]?.id.startsWith('zh:') ? 'zh-TW' : 'en')) === 'zh-TW';
   const places = useMemo(() => placesOf(s, draft), [s, draft]);
-  const isSame = useMemo(() => fixChanges(s, draft, clock(), target.entry) === NO_CHANGES, [s, draft, target.entry]);
+  const isSame = useMemo(() => fixChanges(s, draft, clock()) === NO_CHANGES, [s, draft]);
   const placeOf = (text: string) => {
     const place = places.find((p) => p.text === text);
     return place && <Switch label={`같은 말의 다른 문장 ${place.refs.length}`} labelPosition="start" labelSpacing="spread" width="100%" value={place.isOn} onChange={(on) => change({ ...draft, also: { ...draft.also, [text]: on } })} />;
@@ -82,7 +88,7 @@ function Form({ target, isOpen, onClose }: { target: FixTarget; isOpen: boolean;
   const toggle = (what: number | string) => { setWrong(false); setOpen(open === what ? null : what); };
 
   const save = () => {
-    const how = app.fix(draft, target.entry);
+    const how = app.fix(draft);
     if (how !== 'done') return setRefused(how);
     announce('고침');
     onClose();
@@ -137,7 +143,7 @@ function Form({ target, isOpen, onClose }: { target: FixTarget; isOpen: boolean;
                   <span className="fix-label">읽기</span><span data-learn>{read}</span><Icon name="next" size={18} />
                 </button>
                 {open === it.id && (
-                  <Reading text={it.lemma} was={it.read} read={read} extra={it.extra?.readCN} onChange={(v) => change(withItemRead(s, draft, it.id, v, target.entry))} onWrong={setWrong}>
+                  <Reading text={it.lemma} was={it.read} read={read} extra={it.extra?.readCN} onChange={(v) => change(withItemRead(s, draft, it.id, v))} onWrong={setWrong}>
                     {placeOf(it.lemma)}
                   </Reading>
                 )}

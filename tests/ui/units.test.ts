@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { builtinPacks } from '../../src/content/index.ts';
-import { adopt, checkOf, dayOfYmd, deckStatus, fixRows, homeSummary, type Item, type Pack, type Variant, lineSentence, makeDeck, markItem, practiceStep, type PracticeState, removeDeck, setDeck, stepOf, wordsDeck, type Clock, type LibFile, type LogEntry, type Snapshot, type Upload } from '../../src/engine/index.ts';
+import { adopt, checkOf, dayOfYmd, deckStatus, fixEntry, fixRows, homeSummary, type Item, type LibEntry, type Pack, type Variant, lineSentence, makeDeck, markItem, practiceStep, type PracticeState, removeDeck, setDeck, stepOf, wordsDeck, type Clock, type LibFile, type LogEntry, type Snapshot, type Upload } from '../../src/engine/index.ts';
 import { createApp, isUnderway, todayIn, type View } from '../../src/ui/app.ts';
 import { applyChanges, NO_CHANGES } from '../../src/ui/changes.ts';
 import { groupsOf as attrGroups, partsOf, registerParts } from '../../src/ui/attrs.ts';
@@ -841,6 +841,18 @@ test('문장의 한 단어를 고치면 같은 읽기의 표현이 따라오고,
   assert.equal(fixChanges(s, withPiece(s, withPiece(s, { ref, items: {} }, 3, 'wēixiǎn'), 3, 'wéixiǎn'), fixClock), NO_CHANGES);
 });
 
+test('아직 만나지 않은 단어: 예문을 고쳐도 만난 것이 되지 않고, 고친 값은 그 행에 입혀진다', () => {
+  const s = fixWorld();
+  const row = { ...entry('lantern', { ko: '등', ex: [{ text: 'A lantern hung over the door.', ko: '문 위에 등이 걸려 있었다.' }] }), upload: 'u' } as unknown as LibEntry;
+  const ref = `v:${row.id}:1`;
+  assert.equal(sentenceAt(s, ref), null);
+  const next = fixedTo(s, { ref, entry: row, text: 'Two lanterns hung over the door.', ko: '문 위에 등이 둘 걸려 있었다.', items: { [row.id]: { ko: '등불' } } });
+  assert.deepEqual([next.items.length, next.variants.length], [s.items.length, s.variants.length]);
+  const shown = fixEntry(row, { mark: next.marks.find((m) => m.itemId === row.id), flags: next.flags });
+  assert.deepEqual([shown.ko, shown.ex[0]!.text, shown.ex[0]!.ko], ['등불', 'Two lanterns hung over the door.', '문 위에 등이 둘 걸려 있었다.']);
+  assert.equal(fixChanges(s, { ref, entry: row, text: 'Nothing hung there.', items: {} }, fixClock), null);
+});
+
 test('표현의 읽기를 고치면 보고 있는 문장의 그 단어도 따라온다', () => {
   const s = fixWorld();
   const d = withItemRead(s, { ref: 'zh.d.t1/l1', items: {} }, 'zh:危險:uw1', 'wēixiǎn');
@@ -858,4 +870,3 @@ test('뜻, 번역, 글, 대만에서 쓰지 않는 말을 한 번에. 그 말이
   assert.equal(fixChanges(s, { ref, text: 'They went home.', ko: '집에 갔다.', items: {} }, fixClock), null, '하나도 저장하지 않는다');
   assert.equal(fixChanges(s, { ref, text: ' We will not give up now. ', ko: '우리는 포기하지 않는다.', items: { 'en:give up:up1': { ko: '포기하다' } } }, fixClock), NO_CHANGES);
 });
-

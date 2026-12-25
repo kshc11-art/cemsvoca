@@ -435,7 +435,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 
 .fix-part { display: grid; gap: 12px; padding-block: 8px 16px; }
 .fix-part + .fix-part { border-block-start: 1px solid var(--color-border); padding-block-start: 16px; }
-.fix-part textarea { field-sizing: content; }
+.fix-part textarea { field-sizing: content; min-block-size: 44px; padding-block: 9px; }
 .fix-lemma { font-weight: 700; }
 .fix-lemma[lang|="zh"] { font-size: var(--font-size-zh-md); }
 .fix-lemma[lang='en'] { font-size: var(--font-size-lg); }
