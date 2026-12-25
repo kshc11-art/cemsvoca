@@ -17,7 +17,7 @@ import { StoreError, type Received } from '../../src/store/index.ts';
 import { checkStep, checkText, iosVersion, type SoundAsk, type SoundTry } from '../../src/ui/sound.ts';
 import { fixChanges, hasFix, placesOf, sentenceAt, withItemRead, withPiece, type Draft } from '../../src/ui/fix.ts';
 import { backForAnswer, clearChoice, countPicks, groupOf, groupsIn, keepWordDraft, leaveForAnswer, picksOf, togglePick, wordDraft } from '../../src/ui/words.ts';
-import type { WordChoice, WordHit } from '../../src/engine/studyTypes.ts';
+import type { WordChoice, WordHit } from '../../src/engine/index.ts';
 import { plainOf, retyped, syllables, withTone, type Tone } from '../../src/lang/pinyin.ts';
 import { createReceiver, keyProblem, NOT_RECEIVED, type ReceiveState, rowsOf, tokenUrl } from '../../src/ui/receive.ts';
 import { ace, runDay, save, world, type World } from '../engine/helpers.ts';
@@ -357,7 +357,7 @@ function clockAt(iso: string): { go: (iso: string) => void; back: () => void } {
 }
 
 test('볼 것이 없어진 화면은 비지 않고 홈으로 간다: 하루 없는 하루 화면, 연습 없는 연습 화면', async () => {
-  const views: Record<View, true> = { home: true, day: true, notebook: true, practice: true, settings: true, texts: true, key: true };
+  const views: Record<View, true> = { home: true, day: true, notebook: true, words: true, practice: true, settings: true, texts: true, key: true };
   const { app, store, midway } = openMidway();
   await app.load();
   app.saveSettings({ courses: ['zh-TW.dialogue'], minutes: 20, levels: {} });
@@ -930,7 +930,7 @@ test('할 일의 차례로 묶는다. 한 단어의 뜻을 둘 넣을 수 있고
   picks = togglePick(hits[1]!, picks, 0);
   assert.deepEqual(picksOf(hits[1]!, picks), [0, 1]);
   picks = togglePick(hits[0]!, picks, 0);
-  assert.deepEqual([picksOf(hits[0]!, picks), countPicks(hits, picks)], [[], { words: 1, senses: 2 }], '저절로 선택된 것도 끌 수 있다');
+  assert.deepEqual([picksOf(hits[0]!, picks), countPicks(hits, picks)], [[], 2], '저절로 선택된 것도 끌 수 있다');
   assert.deepEqual(picksOf(hitOf('pace', [inDict('행보'), inDict('속도'), inDict('보조')]), picks), [1, 2]);
   assert.deepEqual(picksOf(hitOf('ladder', [inLib('other', '사다리꼴')]), { ladder: ['library:ladder'] }), [], '없어진 뜻은 다른 뜻으로 바뀌지 않는다');
 });

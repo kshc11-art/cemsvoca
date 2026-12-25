@@ -1,5 +1,5 @@
 // 단어 넣기의 화면이 쓰는 셈: 물을 것이 없는 줄은 저절로 선택하고, 적던 글은 앱이 닫혀도 남긴다. 찾고 넣는 규칙은 엔진이 정한다.
-import type { WordChoice, WordHit } from '../engine/studyTypes.ts';
+import type { WordChoice, WordHit } from '../engine/index.ts';
 
 const meanings = (ko: string) => ko.split(/[,;/]/).map((x) => x.replace(/\s+/g, '')).filter(Boolean);
 const isSame = (a: string, b: string) => { const have = new Set(meanings(a)); return meanings(b).some((x) => have.has(x)); };
@@ -53,10 +53,8 @@ export function togglePick(hit: WordHit, picks: Picks, i: number): Picks {
   const next = now.includes(i) ? now.filter((x) => x !== i) : [...now, i];
   return { ...picks, [hit.line.word]: next.map((x) => nameOf(hit.choices[x]!)) };
 }
-export function countPicks(hits: WordHit[], picks: Picks): { words: number; senses: number } {
-  const each = hits.map((h) => picksOf(h, picks).length);
-  return { words: each.filter((n) => n > 0).length, senses: each.reduce((a, b) => a + b, 0) };
-}
+/** 넣을 뜻의 수: 한 단어의 뜻 둘은 둘로 센다 */
+export const countPicks = (hits: WordHit[], picks: Picks): number => hits.reduce((n, h) => n + picksOf(h, picks).length, 0);
 
 // ── 적던 글: 이 기기에만, 다 넣을 때까지 ──
 
@@ -68,6 +66,7 @@ const memory = () => { try { return globalThis.localStorage as Storage | undefin
 export function wordDraft(): WordDraft {
   try { return { ...EMPTY, ...JSON.parse(memory()?.getItem(DRAFT) ?? '{}') as Partial<WordDraft> }; } catch { return EMPTY; }
 }
+export const isBlank = (d: WordDraft): boolean => d.step === 'write' && !d.text.trim() && !d.answer.trim();
 export function keepWordDraft(draft: WordDraft | null): void {
   try { if (draft) memory()?.setItem(DRAFT, JSON.stringify(draft)); else memory()?.removeItem(DRAFT); } catch { /* 저장이 막힌 기기 */ }
 }
