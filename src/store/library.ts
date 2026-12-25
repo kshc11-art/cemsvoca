@@ -1,10 +1,10 @@
 // 자료실(자료실과 덱 계획 3장의 LibraryStore). 행은 library에, 올린 파일은 uploads에 있고 엔진에 넘기는 Snapshot에는 행을 싣지 않는다.
 // 덱의 조건은 tags 색인으로 찾는다. 한 번 읽은 것은 이 창이 들고 있다가 자료실이 바뀌면 버린다.
 import { promote, refix, sumOf } from '../engine/index.ts';
-import type { Card, Deck, DeckQuery, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Upload, UploadPlan, Variant } from '../engine/index.ts';
+import type { Card, Deck, DeckQuery, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Mark, Upload, UploadPlan, Variant } from '../engine/index.ts';
 import { ask, LONG_WORK_MS, type StoreName } from './db.ts';
 import { readLibFile } from './libfile.ts';
-import { exampleOf, FIXED, ownsIn, putOwn, withFixes } from './owns.ts';
+import { dropEmpty, exampleOf, FIXED, ownsIn, putOwn, withFixes } from './owns.ts';
 import { readTable } from './table.ts';
 
 /** 정리본은 속성의 화면 이름과 값의 순서를 함께 둔다 */
@@ -25,7 +25,7 @@ const MANY_KEYS = 1000;
 
 /** 순서를 정하는 데 필요한 것만 */
 type Light = Pick<LibEntry, 'key' | 'attrs' | 'z' | 'n' | 'upload'>;
-type Folded = { id: string; lang: Lang; names: string[]; rest: string; rank: number };
+type Folded = { id: string; lang: Lang; lemma: string; read: string; ko: string; rest: string; rank: number };
 type Cache = { stamp: string; pool: Map<string, string>; tags: Map<string, Set<string>>; light: Map<string, Light>; names: string[] | null; search: Folded[] | null };
 
 /** 성조, 띄어쓰기, 대소문자 없이 찾는다. ü는 u로도 v로도 찾는다(표현장의 검색과 같은 규칙) */
@@ -128,6 +128,7 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     const sentences = grouped((await ask<Variant[]>(variants.getAll())).filter((v) => met.has(v.item)), (v) => v.item);
     // 대화의 항목으로 합쳐진 말의 카드도 이 행의 예문을 처음 문장으로 가리킨다
     const learning = grouped((await ask<Card[]>(cards.getAll())), (c) => exampleOf(c.srcRef) ?? c.itemId);
+    await dropEmpty(tx);
     const owns = await ownsIn(tx);
     const settle = (id: string, now: LibEntry | undefined) => {
       const [old, own, stored] = [met.get(id), owns.get(id) ?? { flags: [] }, sentences.get(id) ?? []];
@@ -228,14 +229,14 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
       const ids = await reading(async (tx, held) => {
         held.search ??= (await ask<LibEntry[]>(tx.objectStore('library').getAll())).map(foldedOf);
         // 고친 말은 고친 뜻과 읽기로 찾는다. 고침은 자료실과 따로 바뀌므로 찾을 때마다 본다
-        const fixed = [...(await ownsIn(tx)).values()].flatMap(({ mark }) => (mark?.fix ? [mark.itemId] : []));
-        const over = new Map((await withFixes(tx, (await Promise.all(fixed.map((id) => ask<LibEntry | undefined>(tx.objectStore('library').get(id))))).filter((e) => e !== undefined))).map((e) => [e.id, foldedOf(e)]));
+        const fixed = new Map((await ask<Mark[]>(tx.objectStore('marks').getAll())).flatMap((m) => (m.fix ? [[m.itemId, m.fix] as const] : [])));
         const hits: { id: string; near: number; rank: number; size: number }[] = [];
-        for (const raw of held.search) {
-          const e = over.get(raw.id) ?? raw;
+        for (const e of held.search) {
           if (lang !== null && e.lang !== lang) continue;
-          const near = e.names.includes(want) ? 0 : e.names.some((n) => n.startsWith(want)) ? 1 : e.names.some((n) => n.includes(want)) ? 2 : e.rest.includes(want) ? 3 : -1;
-          if (near >= 0) hits.push({ id: e.id, near, rank: e.rank, size: e.names[0]!.length });
+          const fix = fixed.get(e.id);
+          const names = [e.lemma, fix?.read ? fold(fix.read.v) : e.read];
+          const near = names.includes(want) ? 0 : names.some((n) => n.startsWith(want)) ? 1 : names.some((n) => n.includes(want)) ? 2 : (fix?.ko ? fold(fix.ko.v) : e.ko).includes(want) || e.rest.includes(want) ? 3 : -1;
+          if (near >= 0) hits.push({ id: e.id, near, rank: e.rank, size: e.lemma.length });
         }
         // 같은 것, 앞부분이 같은 것, 가운데에 든 것, 뜻에 든 것. 그 안에서는 자주 쓰는 것과 짧은 것
         return hits.sort((a, b) => a.near - b.near || b.rank - a.rank || a.size - b.size || compareText(a.id, b.id)).slice(0, Math.min(limit, SEARCH_KEEP)).map((h) => h.id);
@@ -300,8 +301,7 @@ function grouped<T>(list: T[], keyOf: (x: T) => string): Map<string, T[]> {
 
 /** 찾기에 쓰는 모양 */
 const foldedOf = (e: LibEntry): Folded => ({
-  id: e.id, lang: e.lang, names: [fold(e.lemma), fold(e.read ?? '')], rest: [e.ko, e.extra?.koAlt ?? '', e.extra?.simp ?? ''].map(fold).join('\n'),
-  rank: (e.sense ?? 1) > 1 ? -1 : e.z ?? 0,
+  id: e.id, lang: e.lang, lemma: fold(e.lemma), read: fold(e.read ?? ''), ko: fold(e.ko), rest: [e.extra?.koAlt ?? '', e.extra?.simp ?? ''].map(fold).join('\n'), rank: (e.sense ?? 1) > 1 ? -1 : e.z ?? 0,
 });
 
 const compareText = (a: string, b: string) => (a === b ? 0 : a < b ? -1 : 1);

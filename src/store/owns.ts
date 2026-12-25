@@ -41,6 +41,15 @@ export function putFlag(tx: IDBTransaction, flag: Flag): void {
   else tx.objectStore('flags').delete(flag.sentenceRef);
 }
 
+/**
+ * 고침을 버리거나 제외를 되돌려 남은 말이 없는데 문장(of)이 적혀 있는 줄을 지운다. 새 자료에서 예문의 자리가 옮겨 가기 전에 부른다:
+ * 두면 그 자리에 온 다른 문장을 고칠 때 앞 문장의 줄에 적힌다
+ */
+export async function dropEmpty(tx: IDBTransaction): Promise<void> {
+  const flags = tx.objectStore('flags');
+  for (const f of await ask<Flag[]>(flags.getAll())) if (!isSaying(f) && f.of !== undefined) flags.delete(f.sentenceRef);
+}
+
 /** refix가 정한 것을 쓴다. 두 문장이 자리를 맞바꿀 수 있으므로 옛 열쇠를 지운 뒤에 쓴다 */
 export function putOwn(tx: IDBTransaction, { marks, flags, dropFlags }: Pick<Refixed, 'marks' | 'flags' | 'dropFlags'>): void {
   for (const m of marks) putMark(tx, m);

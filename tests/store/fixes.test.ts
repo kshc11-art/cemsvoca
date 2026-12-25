@@ -9,7 +9,7 @@ import { adopt, fixItem, fixLine, markItem, readJoin, unfix } from '../../src/en
 import type { Changes, DayState, FixPatch, LibEntry, LinePatch, Pack, Snapshot } from '../../src/engine/index.ts';
 import { createFeed } from '../../src/store/feed.ts';
 import type { Store } from '../../src/store/store.ts';
-import { at } from '../engine/helpers.ts';
+import { at, rng } from '../engine/helpers.ts';
 import { dump, failAt, fill, newDevice, openApp, plain, recorded } from './device.ts';
 import { DIR, KEY, REPO, startGithub } from './github.ts';
 import { entry, file } from './lib.ts';
@@ -475,4 +475,112 @@ test('옮긴 뒤에 열려 있던 다른 창의 저장은 옛 사본을 되살�
   await openApp(idb, { builtins: [] }).loadSnapshot();
   await assert.rejects(late.saveChanges({ ...NOTHING, packs: [pasted(old.s)[0]!] }), { code: 'stale' });
   assert.ok(pasted((await late.loadSnapshot()).snapshot).every((p) => !p.items.length));
+});
+
+// ── 무작위 ──────────────────────────────────────
+
+test('무작위로 섞어도: 고친 값이 보이고, 제외한 문장은 나오지 않고, 배우던 말은 물을 문장을 잃지 않으며, 카드는 처음 만난 문장을 따라간다', async () => {
+  const words = ['ladder', 'kettle', 'lantern'];
+  const pool = (w: string) => [`The ${w} is old.`, `She held the ${w}.`, `Nobody saw the ${w} again.`, `A ${w} stood by the door.`, `He sold the ${w} last year.`];
+  const kos = ['뜻 가', '뜻 나', '뜻 다'];
+  const trs = ['번역 가', '번역 나', '번역 다'];
+  let steps = 0;
+  const did: Record<string, number> = {};
+  for (let seed = 1; seed <= 12; seed += 1) {
+    const random = rng(seed);
+    const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
+    const app = openApp(newDevice(), { builtins: [] });
+    await app.loadSnapshot();
+    type Row = { ko: string; ex: { text: string; ko: string }[] };
+    /** 자료가 말하는 것, 사용자가 말한 것. 앱과 따로 적어 견준다 */
+    let data = new Map<string, Row>(words.map((w) => [w, { ko: '뜻 가', ex: pool(w).slice(0, 3).map((text) => ({ text, ko: '번역 가' })) }]));
+    const mine = new Map<string, string>(); // 말 → 고친 뜻
+    const lines = new Map<string, string>(); // 자료의 문장 → 고친 번역
+    const out = new Set<string>(); // 제외한 자료의 문장
+    const first = new Map<string, string>(); // 말 → 카드가 처음 만난 문장
+    let isThere = true;
+    const idOf = (w: string) => `en:${w}:uw1`;
+    const bring = async () => {
+      await ways.파일!(app, file([...data].map(([w, r]) => entry(w, { ko: r.ko, ex: r.ex }))));
+      isThere = true;
+      for (const [w, r] of data) {
+        if (mine.get(w) === r.ko) mine.delete(w);
+        for (const x of r.ex) if (lines.get(x.text) === x.ko) lines.delete(x.text);
+      }
+    };
+    await bring();
+    for (const w of words.slice(0, 2)) { const e = (await row(app, idOf(w)))!; await change(app, (s) => adopt(s, e, at(DAY))); first.set(w, e.ex[0]!.text); }
+    for (let n = 0; n < 60; n += 1) {
+      const [w, s] = [pick(words), await snap(app)];
+      const id = idOf(w);
+      const examples = s.variants.filter((v) => v.item === id);
+      const x = examples.length ? pick(examples) : undefined;
+      const usableBefore = new Set(s.cards.map((c) => c.itemId).filter((k) => s.variants.some((v) => v.item === k && !s.flags.some((g) => g.sentenceRef === v.id && !g.resolved))));
+      const op = pick(['판', '판', '판', '판', '지움', '뜻', '뜻', '번역', '번역', '제외', '되돌림', '버림']);
+      did[op] = (did[op] ?? 0) + 1;
+      if (op === '판') {
+        data = new Map(words.filter(() => random() > 0.12).map((k) => [k, { ko: pick(kos), ex: pool(k).filter(() => random() > 0.45).sort(() => random() - 0.5).slice(0, 3).map((text) => ({ text, ko: pick(trs) })) }]));
+        if (!data.size) data.set('ladder', { ko: '뜻 가', ex: [] });
+        await bring();
+      } else if (op === '지움') {
+        if (isThere) await app.library.removeUpload('lib:en:시험 자료');
+        isThere = false;
+      } else if (op === '뜻') {
+        const e = await row(app, id);
+        if (!e && !s.items.some((it) => it.id === id)) continue;
+        const ko = pick([...kos, '내 뜻']);
+        const ch = fixItem(s, id, { ko }, at(DAY, n), e);
+        await app.saveChanges(ch);
+        const source = (await snap(app)).marks.find((m) => m.itemId === id)?.fix?.ko;
+        if (source) mine.set(w, ko);
+        else mine.delete(w);
+      } else if (op === '번역' && x) {
+        const ko = pick([...trs, '내 번역']);
+        await app.saveChanges(fixLine(s, x.id, { ko }, at(DAY, n)));
+        if ((await snap(app)).flags.find((g) => g.of === x.text)?.fix?.ko) lines.set(x.text, ko);
+        else lines.delete(x.text);
+      } else if (op === '제외' && x) {
+        const old = s.flags.find((g) => g.sentenceRef === x.id);
+        await app.saveChanges({ ...NOTHING, flags: [{ ...(old ?? { sentenceRef: x.id, kind: 'odd' }), at: n, resolved: false }] });
+        out.add(x.text);
+      } else if (op === '되돌림' && x && out.has(x.text)) {
+        await app.saveChanges({ ...NOTHING, flags: [{ ...s.flags.find((g) => g.sentenceRef === x.id)!, resolved: true }] });
+        out.delete(x.text);
+      } else if (op === '버림' && mine.has(w)) {
+        await app.saveChanges(unfix(s, { itemId: id, field: 'ko' }, at(DAY, n)));
+        mine.delete(w);
+      }
+
+      const now = await snap(app);
+      const where = `씨앗 ${seed}, ${n}번째 ${op} ${w}`;
+      steps += 1;
+      for (const k of words) {
+        const kid = idOf(k);
+        const item = now.items.find((it) => it.id === kid);
+        const raw: Row | undefined = isThere ? data.get(k) : undefined;
+        const lib = await row(app, kid);
+        assert.equal(lib?.ko, raw && (mine.get(k) ?? raw.ko), `${where}: ${k}의 행`);
+        if (item && raw) assert.equal(item.ko, mine.get(k) ?? raw.ko, `${where}: ${k}의 항목`);
+        if (item && !raw && mine.has(k)) assert.equal(item.ko, mine.get(k), `${where}: 자료에 없는 ${k}`);
+        const stored = now.variants.filter((v) => v.item === kid);
+        assert.equal(new Set(stored.map((v) => v.text)).size, stored.length, `${where}: 같은 문장이 둘`);
+        for (const v of stored) {
+          const isOut = now.flags.some((g) => g.sentenceRef === v.id && !g.resolved);
+          assert.equal(isOut, out.has(v.text), `${where}: '${v.text}'의 제외`);
+          const source = raw?.ex.find((y) => y.text === v.text);
+          if (lines.has(v.text)) assert.equal(v.ko, lines.get(v.text), `${where}: '${v.text}'의 고친 번역`);
+          else if (source) assert.equal(v.ko, source.ko, `${where}: '${v.text}'의 번역`);
+        }
+        if (raw && item) assert.ok(raw.ex.every((y) => stored.some((v) => v.text === y.text)), `${where}: ${k}의 새 예문`);
+      }
+      for (const c of now.cards) {
+        const k = c.itemId.split(':')[1]!;
+        assert.equal(now.variants.find((v) => v.id === c.srcRef)?.text, first.get(k), `${where}: ${k}의 처음 문장`);
+        if (usableBefore.has(c.itemId) && op !== '제외') assert.ok(now.variants.some((v) => v.item === c.itemId && !out.has(v.text)), `${where}: ${k}에 물을 문장이 없음`);
+      }
+      assert.equal(new Set(now.flags.map((g) => g.sentenceRef)).size, now.flags.length);
+      assert.deepEqual(now.flags.filter((g) => !g.resolved && g.of !== undefined && !out.has(g.of)).map((g) => g.of), [], `${where}: 풀린 제외가 남음`);
+    }
+  }
+  assert.ok(steps > 500 && Object.keys(did).length === 7, JSON.stringify(did));
 });
