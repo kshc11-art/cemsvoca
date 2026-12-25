@@ -98,12 +98,18 @@ export const overflowX = (page) => page.evaluate(() => document.documentElement.
 
 /**
  * 기기 음성의 대역. openPhone 뒤, open 앞에 부름. 읽은 글은 page.evaluate(() => window.__said)로, 그 빠르기는 window.__rates로 본다.
+ * window.__calls: 소리에 관한 부름을 온 차례대로 [무엇, 그때의 사건]. 누름 안에서 불렀으면 사건이 click이다.
  * mode: 'ok' 읽고 종료 신호를 줌, 'none' 그 언어의 음성이 없음, 'silent' 시작도 종료도 알리지 않음.
  */
 export async function setVoice(phone, mode = 'ok', ms = 40) {
   await phone.context.addInitScript(([how, length]) => {
     const said = (window.__said = []);
     const rates = (window.__rates = []);
+    const calls = (window.__calls = []);
+    const call = (window.__call = (what) => calls.push([what, window.event?.type ?? null]));
+    let type = 'auto';
+    Object.defineProperty(navigator, 'audioSession', { configurable: true, value: { get type() { return type; }, set type(to) { type = to; call(`type ${to}`); } } });
+    let current = null;
     const voices = (how === 'none' ? ['en-US'] : ['zh-TW', 'en-US']).map((lang) => ({ lang, name: `시험 ${lang}`, voiceURI: `test.${lang}`, localService: true, default: false }));
     let timers = [];
     const clear = () => { timers.forEach(clearTimeout); timers = []; };
@@ -112,12 +118,16 @@ export async function setVoice(phone, mode = 'ok', ms = 40) {
       configurable: true,
       value: {
         paused: false, speaking: false, pending: false,
-        getVoices: () => voices, resume() {}, pause() {}, cancel: clear, addEventListener() {}, removeEventListener() {},
+        getVoices: () => voices, resume() { call('resume'); }, pause() {},
+        // WebKit은 cancel()이 돌아오기 전에 error를 부른다
+        cancel() { call('cancel'); clear(); const cut = current; current = null; cut?.onerror?.({ error: 'interrupted' }); }, addEventListener() {}, removeEventListener() {},
         speak(u) {
+          call('speak');
+          current = u;
           said.push(u.text);
           rates.push(u.rate);
           if (how === 'silent') return;
-          timers.push(setTimeout(() => u.onstart?.({}), 1), setTimeout(() => u.onend?.({}), length));
+          timers.push(setTimeout(() => u.onstart?.({}), 1), setTimeout(() => { current = null; u.onend?.({}); }, length));
         },
       },
     });
@@ -127,9 +137,10 @@ export async function setVoice(phone, mode = 'ok', ms = 40) {
 /** 녹음의 대역: 마이크를 허용하고 짧은 소리를 돌려줌. openPhone 뒤, open 앞에 부름. */
 export async function setMicrophone(phone, mode = 'ok') {
   await phone.context.addInitScript((how) => {
-    const track = () => Object.assign(new EventTarget(), { stop() {} });
+    const track = () => { let isOpen = true; return Object.assign(new EventTarget(), { stop() { if (isOpen) window.__call?.('mic off'); isOpen = false; } }); };
     const getUserMedia = async () => {
       if (how === 'denied') throw new DOMException('막힘', 'NotAllowedError');
+      window.__call?.('mic');
       const tracks = [track()];
       return { getTracks: () => tracks };
     };
@@ -147,7 +158,7 @@ export async function setMicrophone(phone, mode = 'ok') {
         });
       }
     };
-    window.HTMLMediaElement.prototype.play = async function play() { setTimeout(() => this.dispatchEvent(new Event('ended')), 60); };
+    window.HTMLMediaElement.prototype.play = async function play() { window.__call?.('audio'); setTimeout(() => this.dispatchEvent(new Event('playing')), 1); setTimeout(() => this.dispatchEvent(new Event('ended')), 60); };
   }, mode);
 }
 

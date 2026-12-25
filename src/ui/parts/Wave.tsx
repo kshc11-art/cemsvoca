@@ -1,5 +1,5 @@
 // 소리의 모양. 막대 수는 읽는 시간의 어림, 높이는 문장마다 정해진 무늬다. 실제 소리를 잰 값이 아니다.
-import { readSecs, type SoundState } from '../sound.ts';
+import { isOn, readSecs, type SoundState } from '../sound.ts';
 
 const COUNT: [number, number] = [14, 26];
 
@@ -17,7 +17,7 @@ export function Wave({ text, lang, now }: { text: string; lang: string; now: Sou
   const list = heights(text, readSecs(text, lang));
   const secs = readSecs(text, lang, now.rate);
   return (
-    <div className="wave" key={now.turn} data-state={now.playing ? 'playing' : now.heard > 0 ? 'heard' : 'idle'} aria-hidden="true">
+    <div className="wave" key={now.turn} data-state={isOn(now) ? 'playing' : now.heard > 0 ? 'heard' : 'idle'} aria-hidden="true">
       {list.map((h, i) => <i key={i} style={{ blockSize: `${Math.round(h * 100)}%`, animationDelay: `${((secs * i) / list.length).toFixed(2)}s` }} />)}
     </div>
   );

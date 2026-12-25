@@ -47,6 +47,34 @@
       </div>
     </section>
 
+    <section id="ways" aria-labelledby="ways-title" hidden>
+      <h1 id="ways-title" tabindex="-1">소리 방식</h1>
+      <p>무음 모드 끄기, 음량 올리기. 위에서부터 하나씩</p>
+      <div class="work">
+        <ol class="ways">
+          <li><button type="button" class="btn" id="way-plain">1 기본</button><span class="said" id="way-plain-said" aria-hidden="true"></span></li>
+          <li><button type="button" class="btn" id="way-tone">2 신호음</button><span class="said" id="way-tone-said" aria-hidden="true"></span></li>
+          <li><button type="button" class="btn" id="way-type">3 재생 방식</button><span class="said" id="way-type-said" aria-hidden="true"></span></li>
+          <li><button type="button" class="btn" id="way-clip">4 짧은 무음</button><span class="said" id="way-clip-said" aria-hidden="true"></span></li>
+          <li><button type="button" class="btn" id="way-again">5 기본 다시</button><span class="said" id="way-again-said" aria-hidden="true"></span></li>
+        </ol>
+        <div class="ask off" id="ways-ask" role="group" aria-labelledby="ways-ask-title">
+          <p id="ways-ask-title">들린 소리</p>
+          <div class="options">
+            <button type="button" class="option">들림</button>
+            <button type="button" class="option">앞만 들림</button>
+            <button type="button" class="option">뒤만 들림</button>
+            <button type="button" class="option">안 들림</button>
+          </div>
+        </div>
+        <p class="status" id="ways-status" role="status" aria-live="polite"></p>
+      </div>
+      <div class="foot">
+        <button type="button" class="btn next" hidden>다음</button>
+        <button type="button" class="btn skip">건너뛰기</button>
+      </div>
+    </section>
+
     <section id="zh" aria-labelledby="zh-title" hidden>
       <h1 id="zh-title" tabindex="-1">중국어 음성</h1>
       <div class="work">

@@ -1,5 +1,5 @@
 import {
-  VERSION, ZH_LINES, EN_LINE, STEPS, VERDICT_KO,
+  VERSION, ZH_LINES, EN_LINE, STEPS, WAYS, VERDICT_KO,
   pickVoice, lineTimeoutMs, reopenOk, testFileText, checkFileText, iosVersion, resultRows, resultText,
 } from './logic.js';
 import * as store from './store.js';
@@ -193,7 +193,7 @@ function leave() {
   stopSpeech();
   stopMic();
   stopAudio();
-  closeSound();
+  setType('auto');
 }
 
 function showProgress(step) {
@@ -213,41 +213,11 @@ async function askPersist() {
 
 // ---------- 음성 ----------
 
-// iOS는 무음 모드에서 음성 합성만 막는다. 재생 방식을 미디어로 바꾸고, 바꿀 수 없는 옛 iOS를 위해 소리 없는 파일을 함께 튼다.
-let silence = null;
-
-function setSession(type) {
-  try {
-    if (navigator.audioSession) navigator.audioSession.type = type;
-  } catch { /* 지원하지 않는 값이면 그대로 둔다. */ }
-}
-
-function silentFile() {
-  const size = 8000;
-  const wav = new DataView(new ArrayBuffer(44 + size));
-  const text = (at, value) => [...value].forEach((char, i) => wav.setUint8(at + i, char.charCodeAt(0)));
-  text(0, 'RIFF'); wav.setUint32(4, 36 + size, true); text(8, 'WAVEfmt ');
-  wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 1, true);
-  wav.setUint32(24, 8000, true); wav.setUint32(28, 8000, true); wav.setUint16(32, 1, true); wav.setUint16(34, 8, true);
-  text(36, 'data'); wav.setUint32(40, size, true);
-  new Uint8Array(wav.buffer, 44).fill(128);
-  return URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }));
-}
-
-function openSound() { // 누른 순간에 불러야 한다.
-  setSession('playback');
-  silence ??= Object.assign(new Audio(silentFile()), { loop: true });
-  silence.play().catch(() => {});
-}
-
-function closeSound() {
-  silence?.pause();
-  setSession('auto');
-}
-
+// 0.1.1의 방식: 누른 순간의 speak()뿐이다. 이 아이폰에서 들은 유일한 방식이라 재생 방식과 소리 없는 파일은 '소리 방식' 단계에서만 쓴다.
 const synth = window.speechSynthesis;
 let utterance = null; // 붙들어 두지 않으면 iOS가 종료 신호를 잃는다.
 let cancelledAt = 0;
+let tell = () => {}; // '소리 방식' 단계에서 온 신호를 적는다.
 
 const voiceNow = (lang) => pickVoice(synth?.getVoices() ?? [], lang);
 
@@ -268,22 +238,23 @@ function stopSpeech() {
 function speakLine(text, lang) {
   return new Promise((resolve) => {
     const mine = new SpeechSynthesisUtterance(text);
+    mine.onstart = () => tell('시작');
     const finish = (played) => {
       clearTimeout(timer);
       if (utterance === mine) utterance = null;
       resolve(played);
     };
     const timer = setTimeout(() => {
+      tell('끝 신호 없음');
       stopSpeech();
       finish(false);
     }, lineTimeoutMs(text));
     mine.lang = lang;
     const voice = voiceNow(lang);
     if (voice) mine.voice = voice;
-    mine.onend = () => finish(true);
-    mine.onerror = () => finish(false);
+    mine.onend = () => { tell('끝'); finish(true); };
+    mine.onerror = (event) => { tell(`오류 ${event.error}`); finish(false); };
     utterance = mine;
-    if (synth.paused) synth.resume(); // 앱을 오갔다 오면 멈춘 채일 수 있다.
     synth.speak(mine);
   });
 }
@@ -292,7 +263,6 @@ function speakLine(text, lang) {
 async function playLines(texts, lang, onLine = () => {}) {
   const mine = turn;
   let played = 0;
-  openSound();
   const rest = cancelledAt + 250 - Date.now(); // cancel() 직후의 speak()는 삼켜질 수 있다.
   if (rest > 0) await sleep(rest);
   for (const [i, text] of texts.entries()) {
@@ -302,9 +272,7 @@ async function playLines(texts, lang, onLine = () => {}) {
     if (await speakLine(text, lang)) played += 1;
     onLine(-1);
   }
-  if (mine !== turn) return null;
-  closeSound();
-  return played;
+  return mine === turn ? played : null;
 }
 
 const VOICE_STEPS = { zh: 'zh-TW', en: 'en-US' };
@@ -354,6 +322,112 @@ function setUpVoiceStep(step, texts, onLine) {
   });
 }
 
+// ---------- 소리 방식 ----------
+
+// 읽는 소리는 앱의 자리, <audio>와 audioSession은 다른 자리라 서로를 끊을 수 있다. 하나씩 들어 보고 까닭을 가른다.
+let type = 'auto';
+function setType(next) {
+  if (type === next) return;
+  type = next;
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = next;
+  } catch { /* 지원하지 않는 값이면 그대로 둔다. */ }
+}
+
+function wavFile(secs, at) {
+  const size = Math.round(8000 * secs);
+  const wav = new DataView(new ArrayBuffer(44 + size));
+  const text = (to, value) => [...value].forEach((char, i) => wav.setUint8(to + i, char.charCodeAt(0)));
+  text(0, 'RIFF'); wav.setUint32(4, 36 + size, true); text(8, 'WAVEfmt ');
+  wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 1, true);
+  wav.setUint32(24, 8000, true); wav.setUint32(28, 8000, true); wav.setUint16(32, 1, true); wav.setUint16(34, 8, true);
+  text(36, 'data'); wav.setUint32(40, size, true);
+  for (let i = 0; i < size; i += 1) wav.setUint8(44 + i, Math.round(128 + 127 * at(i)));
+  return URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }));
+}
+
+let clip = null;
+function playClip() { // 소리 없는 0.05초를 한 번
+  clip ??= new Audio(wavFile(0.05, () => 0));
+  clip.onplaying = () => tell('무음 재생');
+  clip.play().catch(() => tell('무음 거절'));
+}
+
+async function playTone() {
+  const tone = new Audio(wavFile(0.6, (i) => 0.6 * Math.min(1, i / 200) * Math.sin((2 * Math.PI * 440 * i) / 8000)));
+  const ended = new Promise((resolve) => { tone.onended = tone.onerror = resolve; });
+  tone.onplaying = () => tell('재생');
+  await tone.play().catch((error) => tell(`오류 ${error.name}`));
+  await Promise.race([ended, sleep(2000)]);
+  tone.pause();
+  tone.removeAttribute('src');
+  tone.load();
+}
+
+// 첫 speak()까지 await 없이 간다.
+const WAY_START = {
+  plain: () => setType('auto'),
+  type: () => setType('playback'),
+  clip: () => { setType('playback'); playClip(); },
+  again: () => setType('auto'),
+};
+
+function setUpWaysStep() {
+  const ask = $('ways-ask');
+  let last = null; // 마지막으로 들은 방식과 그때 온 신호
+
+  const show = () => {
+    for (const { id, name } of WAYS) $(`way-${id}`).setAttribute('aria-label', `${name}${state.ways?.[id] ? `, ${state.ways[id].answer}` : ''}`);
+    for (const { id } of WAYS) $(`way-${id}-said`).textContent = state.ways?.[id]?.answer ?? '';
+  };
+  enter.ways = () => {
+    delete state.ways;
+    last = null;
+    resetAsk(ask);
+    setNext('ways', false);
+    say('ways', '');
+    show();
+  };
+
+  let busy = false;
+  for (const { id, name } of WAYS) {
+    $(`way-${id}`).addEventListener('click', async () => {
+      if (busy) return;
+      if (id !== 'tone' && !synth) return say('ways', '음성 재생 기능 없음', { problem: true });
+      busy = true;
+      const mine = turn;
+      const from = performance.now();
+      const heard = [];
+      tell = (signal) => heard.push(`${signal} ${((performance.now() - from) / 1000).toFixed(1)}`);
+      last = { id, heard };
+      for (const way of WAYS) $(`way-${way.id}`).classList.toggle('main', way.id === id);
+      say('ways', '재생 중', { quiet: true });
+      if (id === 'tone') await playTone();
+      else {
+        WAY_START[id]();
+        const rest = cancelledAt + 250 - Date.now();
+        if (rest > 0) await sleep(rest);
+        await speakLine(ZH_LINES[0], 'zh-TW');
+        if (mine === turn) await sleep(LINE_GAP_MS);
+        if (mine === turn) await speakLine(EN_LINE, 'en-US');
+      }
+      busy = false;
+      tell = () => {};
+      if (mine !== turn) return;
+      for (const option of ask.querySelectorAll('.option')) option.setAttribute('aria-pressed', 'false');
+      $('ways-ask-title').textContent = `${name}, 들린 소리`;
+      say('ways', '재생 완료. 들린 소리 선택', { quiet: true });
+      reveal(ask);
+    });
+  }
+  onAnswer(ask, (answer) => {
+    if (!last) return;
+    update('ways', { [last.id]: { answer, signals: last.heard.join(', ') } });
+    show();
+    setNext('ways', true);
+  });
+}
+
 // ---------- 녹음 ----------
 
 let mic = null;
@@ -386,8 +460,6 @@ function recordProblem(error) {
 async function recordVoice() {
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw 'unsupported';
   const mine = turn;
-  silence?.pause();
-  setSession('play-and-record');
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   if (mine !== turn) {
     stream.getTracks().forEach((track) => track.stop());
@@ -416,10 +488,7 @@ async function recordVoice() {
     if (!blob.size) throw new Error('빈 녹음');
     return mine === turn ? blob : null;
   } finally {
-    if (mine === turn) {
-      stopMic();
-      setSession('auto');
-    }
+    if (mine === turn) stopMic();
   }
 }
 
@@ -710,6 +779,7 @@ async function boot() {
   fillLines($('zh-lines'), ZH_LINES);
   fillLines($('record-lines'), ZH_LINES.slice(0, 1));
 
+  setUpWaysStep();
   setUpVoiceStep('zh', ZH_LINES, (i) => markLine($('zh-lines'), i));
   setUpVoiceStep('en', [EN_LINE]);
   setUpRecordStep();

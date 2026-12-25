@@ -9,7 +9,7 @@ import { Frame } from '../parts/Frame.tsx';
 import { Recorder } from '../parts/Recorder.tsx';
 import { PlayIcon, Slow, SoundNote, Speaker } from '../parts/Turns.tsx';
 import { Words } from '../parts/Words.tsx';
-import { sound, soundTrouble, useSound } from '../sound.ts';
+import { isOn, sound, soundTrouble, useSound } from '../sound.ts';
 import { StepTop } from './StepTop.tsx';
 
 const TIMES = 2;
@@ -39,7 +39,7 @@ export function Shadow({ pack, at, onNext, onLeave }: Props) {
         <Speaker pack={pack} line={line} isOn />
         <Words sentence={line.seg ? { lang: pack.lang, text: line.text, seg: line.seg, read: line.read } : { lang: pack.lang, text: line.text }} />
         <p className="ko" data-learn>{line.ko}</p>
-        <p className="rounds" data-playing={now.playing || undefined}>
+        <p className="rounds" data-playing={isOn(now) || undefined}>
           <span>듣고 2회 따라 말하기</span>
           <span className="rounds-marks" aria-hidden="true">
             {Array.from({ length: TIMES }, (_, i) => <i key={i} data-on={i < rounds || undefined}>{i < rounds && <Icon name="check" size={14} />}</i>)}

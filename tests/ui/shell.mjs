@@ -103,11 +103,18 @@ test('열어 둔 앱이 다시 보이면 새 판으로 바뀌고, 다른 앱의 
   await other.close();
   const page = await phone.open();
   await waitForOffline(page);
+  const sound = JSON.stringify({ way: 'clip', isHeard: true, at: Date.parse('2026-12-25T09:00:00+09:00') });
+  await page.evaluate((kept) => localStorage.setItem('cems.sound', kept), sound);
   const before = await page.evaluate(() => caches.keys());
 
   site.appDir = path.join(scratch, 'next');
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await version(page, NEXT);
+  // 이 기기에서 들린 방식은 새 버전에서도 그대로다
+  assert.equal(await page.evaluate(() => localStorage.getItem('cems.sound')), sound);
+  await page.getByRole('button', { name: '시작', exact: true }).tap();
+  await page.getByRole('button', { name: '설정' }).tap();
+  await page.getByText('들림 · 짧은 무음 · 12.25.').waitFor();
 
   const dict = (list) => list.filter((url) => url.includes('/app/dict/') && url.endsWith('.json')).length;
   assert.equal(dict(site.requests), 28, '사전은 처음에 한 번만 받고 새 판에서 다시 받지 않는다');

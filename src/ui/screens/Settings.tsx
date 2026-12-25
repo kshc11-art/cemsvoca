@@ -5,7 +5,7 @@ import { List, ListItem } from '@astryxdesign/core/List';
 import type { Lang, Upload } from '../../engine/index.ts';
 import type { BackupError, ImportResult } from '../../store/index.ts';
 import { fileKind, StoreError } from '../../store/index.ts';
-import { pickFile } from '../../device/index.ts';
+import { pickFile, soundCheck } from '../../device/index.ts';
 import { APP_VERSION } from '../../version.ts';
 import { clock, useApp, useAppState } from '../app.ts';
 import { useBackup } from '../backup.ts';
@@ -17,7 +17,9 @@ import { DeckSheet } from '../sheets/DeckSheet.tsx';
 import { MinutesControl } from './FirstRun.tsx';
 import { Import, PackReports } from './Import.tsx';
 import { FeedList, KeyRow } from './Receive.tsx';
+import { SoundCheck } from './SoundCheck.tsx';
 import { rowsOf } from '../receive.ts';
+import { sound, wayName } from '../sound.ts';
 
 const BACKUP_TROUBLE: Record<BackupError, string> = {
   'not-json': '백업 파일 아님', format: '백업 파일 아님', newer: '더 새 앱의 백업 · 앱을 다시 연 후 복원', checksum: '손상된 파일 · 기록 그대로', broken: '빠진 내용 있음 · 기록 그대로',
@@ -38,6 +40,7 @@ export function Settings() {
   const [removing, setRemoving] = useState<{ upload: Upload; isOpen: boolean } | null>(null);
   const [opened, setOpened] = useState<{ file: Opened; n: number } | null>(null);
   const [deckSheet, setDeckSheet] = useState<{ newIn?: Lang } | null>(null);
+  const [isSound, setSound] = useState(false);
   /** 읽거나 저장하는 중인 줄 */
   const [busy, setBusy] = useState<Row | null>(null);
 
@@ -93,6 +96,7 @@ export function Settings() {
   };
   const sheet = <DeckSheet isOpen={deckSheet !== null} newIn={deckSheet?.newIn} onClose={closeDecks} onImport={() => { setDeckSheet(null); onImport(); }} />;
   if (opened) return <><Import key={opened.n} file={opened.file} onClose={() => setOpened(null)} onPick={onImport} onNewDeck={(newIn) => setDeckSheet({ newIn })} />{sheet}</>;
+  if (isSound) return <SoundCheck onClose={() => setSound(false)} />;
   return (
     <>
       <Frame step="settings" className="frame-settings" top={<TopBar leave={{ label: '홈으로', icon: 'back', onPress: () => app.show('home') }}><Title className="step-title">설정</Title></TopBar>}>
@@ -103,6 +107,11 @@ export function Settings() {
         <section className="set">
           <h2>하루 시간</h2>
           <MinutesControl value={minutes} onChange={(m) => app.saveSettings({ minutes: m })} />
+        </section>
+        <section className="set">
+          <h2>소리</h2>
+          <List className="set-list"><ListItem label="소리 확인" description={soundText()} onClick={() => { sound.reset(); setSound(true); }} /></List>
+          <p className="note">무음 모드에서는 읽는 소리 없음</p>
         </section>
         <section className="set">
           <h2 className="set-head">자료{fresh > 0 && <b>새 자료 {fresh}</b>}</h2>
@@ -144,6 +153,13 @@ export function Settings() {
       {sheet}
     </>
   );
+}
+
+/** 이 기기에서 확인한 결과. 기본이 아닌 방식이면 그 이름도 */
+function soundText(): string {
+  const checked = soundCheck();
+  if (!checked) return '확인 전';
+  return [checked.isHeard ? '들림' : '안 들림', checked.way !== 'plain' && wayName(checked.way), dateText(studyDay({ ...clock(), ms: checked.at }))].filter(Boolean).join(' · ');
 }
 
 const backupDay = (iso: string) => {
