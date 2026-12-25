@@ -5,7 +5,8 @@ import test from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { builtinPacks } from '../../src/content/index.ts';
 import { githubFeed } from '../../src/device/feed.ts';
-import { addSentence, adopt, applyToDay, checkOf, dispatch, fixItem, fixLine, makeDeck, markItem, readJoin, removeSentence, sentenceId, startDay, unfix } from '../../src/engine/index.ts';
+import { addSentence, adopt, applyToDay, checkOf, dispatch, fixItem, fixLine, makeDeck, markItem, promote, readJoin, removeSentence, sentenceId, startDay, unfix } from '../../src/engine/index.ts';
+import { buildIndex, hasSentence } from '../../src/engine/sentences.ts';
 import type { Changes, DayEvent, DayState, FixPatch, LibEntry, LinePatch, Pack, Snapshot } from '../../src/engine/index.ts';
 import { createFeed } from '../../src/store/feed.ts';
 import { changedSince, type Store } from '../../src/store/store.ts';
@@ -391,6 +392,8 @@ for (const [way, bring] of Object.entries(ways)) test(`더한 문장은 사용�
     assert.deepEqual(await own(app), before, where);
     assert.deepEqual([s.cards.find((c) => c.itemId === LADDER)!.srcRef, s.flags.filter((f) => !f.resolved).map((f) => f.sentenceRef)], [before[0]!.id, [before[1]!.id]], where);
   };
+  await bring(app, ...books([ladder(), entry('badoki')], [rubbish()]));
+  await same('같은 자료');
   await bring(app, ...books([ladder({ ko: '접사다리', ex: ladder().ex.slice(1).reverse() })], [rubbish()]));
   await same('새 자료');
   // 자료에 같은 문장이 생겨도 두 문장이다
@@ -404,6 +407,37 @@ for (const [way, bring] of Object.entries(ways)) test(`더한 문장은 사용�
   for (const u of await app.library.uploads()) await app.library.removeUpload(u.id);
   await same('지운 자료');
   assert.deepEqual((await openApp(idb, { builtins: [] }).loadSnapshot()).snapshot.variants.filter((v) => sentenceId(v.id).kind === 'own'), before, '앱을 다시 열어도');
+});
+
+test('더한 문장의 ID는 0.5.1이 자료를 받을 때 지우는 것에 들지 않는다: 같은 자료와 바뀐 자료', async () => {
+  const { app } = await withOwn();
+  // 0.5.1의 규칙: 그 행의 예문(`v:<행>:…`)을 모두 지우고 자료의 예문을 쓴다. 되돌린 앱이나 옛 앱에 넣은 백업에서 돈다
+  const kept = (row: LibEntry) => async () => [...(await snap(app)).variants.filter((v) => v.item === LADDER && !v.id.startsWith(`v:${LADDER}:`)), ...promote(row, '').variants].map((v) => v.text);
+  const e = (await row(app, LADDER))!;
+  for (const now of [e, { ...e, ex: [e.ex[2]!] }]) assert.deepEqual((await kept(now)()).filter((text) => MINE.includes(text)), MINE);
+});
+
+for (const [name, out] of [
+  ['더한 문장을 제외', async (app: Store) => {
+    await change(app, (s) => addSentence(s, LADDER, { text: MINE[0]! }, at(DAY)));
+    await exclude(app, (await own(app))[0]!.id);
+  }],
+  ['지운 글에서 남긴 문장을 제외', async (app: Store) => {
+    await app.saveChanges({ ...NOTHING, variants: [{ id: `v:en.r.pasted-1/L2:${LADDER}`, item: LADDER, text: MINE[1]!, ko: '', r: [[3, 9]], origin: 'user' }] });
+    await exclude(app, `v:en.r.pasted-1/L2:${LADDER}`);
+  }],
+  ['지운 글의 그 줄을 제외', async (app: Store) => {
+    await app.saveChanges({ ...NOTHING, variants: [{ id: `v:en.r.pasted-1/L2:${LADDER}`, item: LADDER, text: MINE[1]!, ko: '', r: [[3, 9]], origin: 'user' }] });
+    await exclude(app, 'en.r.pasted-1/L2');
+  }],
+] as const) test(`${name}한 것은 쓸 문장이 아니다: 새 자료에 예문이 없으면 전의 예문을 남긴다`, name === '지운 글의 그 줄을 제외' ? { todo: '엔진의 refix' } : {}, async () => {
+  const { app } = await device();
+  await change(app, (s) => ({ ...NOTHING, cards: s.cards.filter((c) => c.itemId === LADDER).map(({ srcRef: _s, ...c }) => c) }));
+  await out(app);
+  await ways.파일!(app, file([ladder({ ex: [] })]));
+  const s = await snap(app);
+  const index = buildIndex(s.packs, s.variants, new Set(), s.flags, s.items);
+  assert.ok(hasSentence(s.cards.find((c) => c.itemId === LADDER)!, index), JSON.stringify(s.variants.filter((v) => v.item === LADDER).map((v) => v.id)));
 });
 
 test('더한 문장의 고침과 제외는 고친 것의 목록과 표에 나가지 않는다. 고치면 문장이 바로 바뀌고, 지우면 없어진다. 백업에는 있다', async () => {
