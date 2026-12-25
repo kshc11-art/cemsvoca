@@ -7,6 +7,7 @@ import { overflowX, rowsIn, setTextSize, setTime } from './lib/harness.mjs';
 import { press, settled, step, where } from './lib/learner.mjs';
 import { begin, chinese, english } from './lib/library.mjs';
 import { notebook, sheet, sheetGone, topSheet } from './lib/notebook.mjs';
+import { ARTICLE, addText, onlyReading, readTo, tapWord } from './lib/reading.mjs';
 
 const kit = use();
 const search = (page) => page.getByRole('searchbox', { name: '검색' });
@@ -163,6 +164,70 @@ test('AI에 묻기: 보낼 글이 다 보이고 복사된다. 앱이 닫혀도 �
   // 그 후에 앱을 열면 홈이다
   page = await reopen(phone, page);
   await page.getByRole('button', { name: /^표현장/ }).waitFor();
+});
+
+test('받은 답에는 답 없는 단어와 못 넣는 줄이 까닭과 함께 보이고, 간체로 온 예문은 넣지 않는다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await open(phone);
+  await find(page, 'pace\nqvostik\n量販店\n門鈴');
+  for (const name of ['보조', '행보']) await page.getByRole('group', { name: 'pace 뜻' }).getByRole('button', { name }).tap();
+  await take(page);
+  await page.getByRole('button', { name: /^모르는 단어/ }).tap();
+  await settled(page);
+  await press(page, '답 붙여 넣기');
+  await settled(page);
+  // 그려진 표를 복사한 것, 굵은 글씨, 뒤바뀐 두 뜻
+  await answerBox(page).fill('단어\t읽기\t뜻\t예문\t예문의 번역\npace\t\t행보\tHis next pace surprised the town.\t그의 다음 행보가 마을을 놀라게 했다.\n**pace**\t\t보조\tShe kept pace with the dog.\t그녀는 개와 보조를 맞추었다.\n門鈴\tménlíng\t초인종\t谁按了門鈴？\t누가 초인종을 눌렀지?\n量販店\tliangfandian\t대형 마트\t那家量販店十點半關門。\t그 대형 마트는 10시 반에 닫는다.\nlantern\t\t등불\tA lantern.\t등불.');
+  await page.getByRole('button', { name: '4개 넣기' }).waitFor();
+  assert.match(await part(page, '넣을 것').innerText(), /행보[\s\S]*His next pace[\s\S]*보조[\s\S]*kept pace[\s\S]*예문 제외 · 간체[\s\S]*읽기 제외 · 성조 없음/);
+  assert.match(await part(page, '답 없음 1').innerText(), /qvostik/);
+  assert.match(await part(page, '못 넣는 줄 1').innerText(), /lantern[\s\S]*묻지 않은 단어/);
+  await take(page);
+  const own = (await rowsIn(page, 'variants')).filter((v) => v.origin === 'ai' && v.item.startsWith('en:pace'));
+  assert.deepEqual(own.map((v) => [v.item, v.text]).sort(), [['en:pace:d1', 'She kept pace with the dog.'], ['en:pace:d4', 'His next pace surprised the town.']]);
+});
+
+test('읽는 도중에 표시만 한 단어의 답을 넣어도 글은 보던 자리에 있고, 그 단어에는 뜻이 걸린다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await begin(page, english());
+  await addText(page, ARTICLE);
+  await onlyReading(page);
+  await press(page, '오늘 시작');
+  await settled(page);
+  await tapWord(page, 'fennick');
+  await press(page, '표시만');
+  await tapWord(page, 'skerrils');
+  await press(page, '표시만');
+  const at = () => page.locator('.frame-main').evaluate((m) => Math.round(m.scrollTop));
+  await page.locator('.frame-main').evaluate((m) => m.scrollTo(0, m.scrollHeight));
+  await page.waitForTimeout(300);
+  const [before, marks] = [await at(), await page.locator('.mark').count()];
+  assert.ok(before > 0, '글이 한 화면보다 길다');
+  await press(page, '홈으로');
+  await settled(page);
+  await notebook(page);
+  await page.getByRole('button', { name: /^모르는 단어/ }).tap();
+  await settled(page);
+  await press(page, '답 붙여 넣기');
+  await settled(page);
+  await answerBox(page).fill('fennick | | 배를 매는 줄 | | ');
+  await page.getByRole('button', { name: '1개 넣기' }).tap();
+  await heading(page, '1개 넣음').waitFor();
+  await settled(page);
+  await press(page, '닫기');
+  await settled(page);
+  assert.deepEqual(await leaders(page), ['모르는 단어 AI에 묻기 1']);
+  await press(page, '오늘 학습 이어 하기');
+  await settled(page);
+  assert.equal(await where(page), 'read');
+  assert.ok(Math.abs(await at() - before) <= 2, `보던 자리 ${before}, 돌아온 자리 ${await at()}`);
+  assert.equal(await page.locator('.mark').count(), marks);
+  assert.deepEqual([await page.locator('.mark[data-look="picked"]').allTextContents(), await page.locator('.mark[data-look="unknown"]').allTextContents()], [['fennick'], ['skerrils']]);
+  await readTo(page, 'done');
+  await press(page, '닫기');
+  await notebook(page);
+  assert.equal(await page.locator('.nb-row', { hasText: 'fennick' }).locator('.nb-when').textContent(), '대기');
 });
 
 test('사전을 읽지 못하면 영어 단어를 모르는 단어로 넘기지 않는다', LIMIT, async () => {
