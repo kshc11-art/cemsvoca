@@ -420,7 +420,7 @@ test('더한 문장의 고침과 제외는 고친 것의 목록과 표에 나가
   assert.deepEqual((await own(app)).map((v) => v.id), [b]);
 });
 
-test('제외한 문장을 지운 뒤 새로 더한 문장은 제외된 채로 시작하지 않는다', { todo: '엔진의 removeSentence' }, async () => {
+test('제외한 문장을 지운 뒤 새로 더한 문장은 제외된 채로 시작하지 않는다', async () => {
   const { app } = await withOwn();
   const [a] = await own(app);
   await exclude(app, a!.id);
