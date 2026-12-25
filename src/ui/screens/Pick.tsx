@@ -46,15 +46,15 @@ export function PickPractice() {
   const all = (g?: Group) => of(g).reduce((n, c) => n + c.all, 0);
   const quickOf = (q: Quick) => of(group).reduce((n, c) => n + c.quick[q], 0);
   const met: Select = { ...select, fresh: undefined };
-  const filter = useMemo(() => selectFilter(met, now), [JSON.stringify(met), now]);
+  const filter = useMemo(() => selectFilter(met), [JSON.stringify(met)]);
   const has = useMemo(() => Object.fromEntries(KINDS.map(({ kind }) => [kind, kind === 'flash' ? flashCount(snapshot, recent, met, now) : kind === 'recall' ? practicePreview(snapshot, recent, filter, now).items : drillCount(snapshot, recent, filter, kind as Drill['kind'], now)])) as Record<Kind, number>, [snapshot, recent, filter, now]);
-  const fresh = useFresh(select);
+  const fresh = sumOf(useFresh(lang), group);
   const kinds = KINDS.filter((k) => k.langs.includes(lang));
   const wanted = kinds.find((k) => k.kind === choice.kind) ?? kinds[0]!;
   const isFresh = select.fresh === true && wanted.kind === 'flash';
   // 고른 종류에 낼 것이 없으면 낼 것이 있는 첫 종류
   const kind = isFresh || has[wanted.kind] ? wanted : kinds.find((k) => has[k.kind]) ?? wanted;
-  const n = Math.min(size, isFresh ? fresh ?? 0 : has[kind.kind]);
+  const n = Math.min(size, isFresh ? fresh : has[kind.kind]);
   const [isBusy, setBusy] = useState(false);
   const start = async () => {
     setBusy(true);
@@ -103,8 +103,8 @@ export function PickPractice() {
               <button type="button" role="radio" className="kind" aria-checked={isOn} disabled={!has[k.kind] && !(k.kind === 'flash' && fresh)} onClick={() => setChoice({ ...choice, kind: k.kind })}>
                 <i aria-hidden="true" /><span><b>{k.name}</b>{!has[k.kind] && <small>{k.none}</small>}</span><span className="num">{num(has[k.kind])}</span>
               </button>
-              {k.kind === 'flash' && isOn && !select.quick && !select.filter && !!fresh && (
-                <Switch label={`안 배운 ${group ? GROUP[group] : '것'}${group === 'word' || group === 'phrasal' ? '로' : '으로'} ${num(fresh)}`} labelPosition="start" labelSpacing="spread" width="100%" value={isFresh || (!has.flash && fresh > 0)} onChange={(on) => change({ fresh: on || undefined })} />
+              {k.kind === 'flash' && isOn && !select.quick && !select.filter && fresh > 0 && (
+                <Switch label={`안 배운 ${group ? GROUP[group] : '것'}${group === 'word' || group === 'phrasal' ? '로' : '으로'} ${num(fresh)}`} labelPosition="start" labelSpacing="spread" width="100%" value={isFresh} onChange={(on) => change({ fresh: on || undefined })} />
               )}
             </div>
           );
@@ -122,20 +122,21 @@ function LangTabs({ lang, onChange, note }: { lang: Lang; onChange: (lang: Lang)
   );
 }
 
-/** 아직 만나지 않은 단어의 수(예문이 있는 것). 저장 층이 셀 때까지 null */
-function useFresh({ lang, group, deck }: Select): number | null {
+/** 구분마다, 아직 만나지 않은 단어의 수(예문이 있는 것). deck이 있으면 그 덱 안에서. 저장 층이 다 셀 때까지 null */
+function useFresh(lang: Lang, deck?: string): Partial<Record<Group, number>> | null {
   const app = useApp();
-  const { snapshot } = useAppState();
-  const key = `${lang}:${group?.join() ?? ''}:${deck ?? ''}`;
-  const [found, setFound] = useState<{ key: string; n: number } | null>(null);
+  const { snapshot: { items, uploads, decks } } = useAppState();
+  const key = `${lang}:${deck ?? ''}`;
+  const [found, setFound] = useState<{ key: string; left: Partial<Record<Group, number>> } | null>(null);
   useEffect(() => {
     let here = true;
-    app.countFresh({ lang, group, deck, fresh: true }).then((n) => { if (here) setFound({ key, n }); }, () => {});
+    void Promise.all(groupsOf(lang).map(async (g) => [g, await app.countFresh({ lang, group: [g], deck, fresh: true })] as const))
+      .then((list) => { if (here) setFound({ key, left: Object.fromEntries(list) }); }, () => {});
     return () => { here = false; };
-    // key가 lang, group, deck을 담고 있다
-  }, [app, key, snapshot.items, snapshot.uploads]);
-  return found?.key === key ? found.n : null;
+  }, [app, key, lang, deck, items, uploads, decks]);
+  return found?.key === key ? found.left : null;
 }
+const sumOf = (left: Partial<Record<Group, number>> | null, g?: Group): number => (left ? Object.entries(left).reduce((n, [k, v]) => n + (!g || k === g ? v : 0), 0) : 0);
 
 type WordsRow = Extract<HomeRow, { part: 'words' }>;
 
@@ -148,12 +149,12 @@ export function PickWords() {
   const row = rows.find((r) => r.lang === lang);
   const [group] = snapshot.settings.groups?.[lang] ?? [];
   const deck = snapshot.decks?.find((d) => d.id === row?.deck?.id);
-  const left = row?.groups.reduce((n, g) => n + (!group || g.group === group ? g.left : 0), 0) ?? 0;
-  const n = Math.min(row?.count ?? 0, left);
+  const left = useFresh(lang, deck?.id);
+  const n = Math.min(row?.count ?? 0, sumOf(left, group));
   const choose = (g: Group | undefined) => app.saveSettings({ groups: { ...snapshot.settings.groups, [lang]: g ? [g] : undefined } });
   const foot = !deck ? <Button label="덱 켜기" size="lg" variant="primary" width="100%" onClick={() => setDecks(true)} />
     : row?.blocked ? <Button label="복습 시작" size="lg" variant="primary" width="100%" onClick={() => app.startPart('review')} />
-      : <Button label={n ? `${group ? `${GROUP[group]} ` : ''}${n}개 시작` : '오늘 몫 마침'} size="lg" variant="primary" width="100%" isDisabled={!n} onClick={() => app.startPart(`words:${lang}`, group)} />;
+      : <Button label={n ? `${group ? `${GROUP[group]} ` : ''}${n}개 시작` : '오늘 할 것 없음'} size="lg" variant="primary" width="100%" isDisabled={!n} onClick={() => app.startPart(`words:${lang}`, group)} />;
   return (
     <>
       <Frame step="new" className="frame-pick" top={<TopBar leave={{ label: '홈으로', icon: 'back', onPress: () => app.show('home') }}><Title className="step-title">새 단어</Title></TopBar>} foot={foot}>
@@ -161,8 +162,8 @@ export function PickWords() {
         {deck && row ? (
           <>
             <div className="kinds" role="radiogroup" aria-label="구분">
-              <GroupRow name="모두" isOn={!group} met={sum(row, 'learned')} all={sum(row, 'total')} onPress={() => choose(undefined)} />
-              {groupsOf(lang).map((g) => { const x = row.groups.find((y) => y.group === g); return <GroupRow key={g} name={GROUP[g]} isOn={group === g} met={x?.learned ?? 0} all={x?.total ?? 0} onPress={() => choose(g)} />; })}
+              <GroupRow name="모두" isOn={!group} met={row.groups.reduce((sum, g) => sum + g.learned, 0)} left={left && sumOf(left)} onPress={() => choose(undefined)} />
+              {row.groups.map((g) => <GroupRow key={g.group} name={GROUP[g.group]} isOn={group === g.group} met={g.learned} left={left && sumOf(left, g.group)} onPress={() => choose(g.group)} />)}
             </div>
             {row.blocked !== undefined && <p className="note" role="status">복습 {row.blocked}개가 먼저</p>}
             <Leader label="덱" value={<span data-learn>{deck.name}</span>} onPress={() => setDecks(true)} />
@@ -175,12 +176,11 @@ export function PickWords() {
   );
 }
 
-const sum = (row: WordsRow, key: 'learned' | 'total') => row.groups.reduce((n, g) => n + g[key], 0);
-
-function GroupRow({ name, isOn, met, all, onPress }: { name: string; isOn: boolean; met: number; all: number; onPress: () => void }) {
+/** left: 켠 덱에 남은 수. null이면 세는 중 */
+function GroupRow({ name, isOn, met, left, onPress }: { name: string; isOn: boolean; met: number; left: number | null; onPress: () => void }) {
   return (
-    <button type="button" role="radio" className="kind" aria-checked={isOn} disabled={!all} onClick={onPress}>
-      <i aria-hidden="true" /><span><b>{name}</b><small>{all ? `배운 것 ${num(met)}` : `${name}이 든 덱을 켜면`}</small></span><span className="num">{all ? num(all) : 0}</span>
+    <button type="button" role="radio" className="kind" aria-checked={isOn} disabled={left === 0 && !isOn} onClick={onPress}>
+      <i aria-hidden="true" /><span><b>{name}</b><small>{left === 0 ? `${name}이 든 덱을 켜면` : `배운 것 ${num(met)}`}</small></span><span className="num">{left === null ? '' : num(left)}</span>
     </button>
   );
 }

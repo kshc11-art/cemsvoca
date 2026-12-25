@@ -23,7 +23,7 @@ export function Practice() {
   // 한 번 더: 마지막에 정한 그대로. 낼 것이 없어졌으면 단추가 없다
   const last = snapshot.settings.practice;
   if (practice && isFlash(practice)) return <Flash />;
-  if (practice && isDrill(practice)) return <Drills onMore={last && drillCount(snapshot, recent, selectFilter(last.select, now), practice.kind, now) ? () => { void app.startRound({ ...last, kind: practice.kind }); } : null} />;
+  if (practice && isDrill(practice)) return <Drills onMore={last && drillCount(snapshot, recent, selectFilter(last.select), practice.kind, now) ? () => { void app.startRound({ ...last, kind: practice.kind }); } : null} />;
   if (practice?.kind !== 'recall' || !step) return null;
   const send = (e: PracticeMove) => app.movePractice(practice.seq, e);
 
