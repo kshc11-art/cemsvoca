@@ -31,4 +31,4 @@ export { sentenceId, packItems } from './util.ts';
 export { WORDS_IN, parseWords, skippedWords, wordKeys, findWords, takeWord, takeWords, addSentence, removeSentence, removeWord, toSpeak, levelTable } from './words.ts';
 export { askLater, unknownWords, askFor, readAnswer, takeAnswers, syllables, mainlandReads } from './answers.ts';
 export { DRILL, drillCount, startDrill, drillOf, answerDrill, backDrill, markDrill, toneOf, tonesOf, finished } from './drills.ts';
-export { startDay, startPart, partOf } from './parts.ts';
+export { startDay, startPart, partOf, groupOf, home, othersOf, selectFilter, selectCounts } from './parts.ts';

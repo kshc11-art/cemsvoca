@@ -308,8 +308,10 @@ export function applyToDay(d0: DayState, ch: Changes): DayState {
 export function applyToPractice<T extends PracticeState | DrillState>(p0: T, ch: Changes): T {
   // 채점하는 연습(0.8.0)도 같은 자리에 있다: 화면이 아니라 문제를 들고 있어 따로 접는다
   if ('drills' in p0) return foldDrill(p0, ch) as T;
-  const p: PracticeState = p0;
-  const r = fold(p, ch, p.at, p.outside);
-  if (!r) return p0;
+  // 하루가 열린 채 하는 연습(0.9.0): 하루가 쓴 하루 기록을 받는다. 받지 않으면 연습이 든 옛 사본이 하루의 수(쓴 시간, 복습한 수, 마친 부분)를 덮는다
+  const day = ch.day && ch.day.day === p0.record.day && ch.day !== p0.record ? ch.day : null;
+  const p: PracticeState = day ? { ...p0, record: { ...day, reviewed: Math.max(day.reviewed, p0.record.reviewed), ...(p0.record.extra ?? day.extra ? { extra: (p0.record.extra?.screens ?? 0) >= (day.extra?.screens ?? 0) ? p0.record.extra! : day.extra! } : {}), ...(p0.record.usedRefs ?? day.usedRefs ? { usedRefs: [...new Set([...(day.usedRefs ?? []), ...(p0.record.usedRefs ?? [])])] } : {}) } } : p0;
+  const r = fold(p, ch.day ? { ...ch, day: null } : ch, p.at, p.outside);
+  if (!r) return p as T;
   return { ...r.next, outside: r.ghosts, limit: Math.min(r.next.limit, r.next.screens.length) } as T;
 }

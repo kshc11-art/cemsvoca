@@ -2,7 +2,7 @@
 import type { Card, CardKey, DayRecord, Dir, Flag, Give, Item, Lang, LogEntry, Mark, Pack, PackProgress, Secs, Settings, Span, Tryout, Variant } from './types.ts';
 import type { Deck, DeckStatus, LibEntry, Upload } from './libraryTypes.ts';
 import type { Act, Sense } from './readingTypes.ts';
-import type { DayParts, DayTones, LineFix } from './types.ts';
+import type { DayParts, DayTones, Group, LineFix } from './types.ts';
 
 // ── 엔진 창구 ────────────────────────────────────────────
 
@@ -24,7 +24,7 @@ export type Snapshot = {
    * 켜진 낱말 덱의 deckStatus. 화면의 접착이 싣는다. 덱 시트, 홈, 하루가 하루 몫과 늦은 날을 여기서 함께 읽는다.
    * 없으면 하루와 홈은 언어 전체의 수로 어림한다
    */
-  status?: Record<string, DeckStatus>;
+  status?: Record<string, DeckStatus>; /** 0.9.0: 낱말 파일의 구분마다의 수(쓸 예문이 있는 행). 저장 층이 싣는다 */ groups?: Partial<Record<Lang, Partial<Record<Group, number>>>>;
   /** 속성 값의 출처 이름을 읽는 데 쓴다 */
   uploads?: Upload[];
 };
@@ -328,8 +328,8 @@ export type Filter = {
   /** 확인된 값(공개 목록과 같음, 계산, 직접 고침)만 조건에 맞는 것으로 본다 */
   sure?: boolean;
   deck?: string;
-  /** 뜻을 찾아봤지만 복습에 오지 못하고 빠진 것만 */
-  lost?: boolean;
+  /** lost: 뜻을 찾아봤지만 복습에 오지 못하고 빠진 것만. 0.9.0: lang 그 언어의 것만, group 단어·구동사·표현, metToday 오늘 만난 것만 */
+  lost?: boolean; lang?: Lang; group?: Group[]; metToday?: boolean;
 };
 
 export type Row = {

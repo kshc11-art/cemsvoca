@@ -1,6 +1,5 @@
 import type {
-  Card, Clock, Filter, Grade, Item, LogEntry, PlannedScreen, PracticeEvent, PracticeState, PracticeStep, ReviewScreen, Snapshot, Status,
-} from './types.ts';
+  Card, Clock, Filter, Grade, Item, LogEntry, PlannedScreen, PracticeEvent, PracticeState, PracticeStep, ReviewScreen, Snapshot, Status, Round } from './types.ts';
 import { dueAfter, isDue, nextDay, retrievability } from './memory.ts';
 import { blankRecord, cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
@@ -48,7 +47,7 @@ function plan(s: Snapshot, recent: LogEntry[], f: Filter, c: Clock): Plan {
     cards: [], queue, items: itemMap, index, today,
     cap: Infinity, scale: 1, newLeft: Infinity, idPrefix: `p${today}-${c.ms}-`, usedRefs: rec?.usedRefs, maxScreens: PLAN_MAX,
   });
-  return { items: rows.length, screens, cards: Object.fromEntries(queue.map((k) => [cardKey(k), k])), outside, itemMap, blocked: rec?.started === true && !rec.done };
+  return { items: rows.length, screens, cards: Object.fromEntries(queue.map((k) => [cardKey(k), k])), outside, itemMap, blocked: false };
 }
 
 const dueIn = (screens: PlannedScreen[], cards: Record<string, Card>, today: number) =>
@@ -60,13 +59,13 @@ export function practicePreview(s: Snapshot, recent: LogEntry[], f: Filter, c: C
   return { items: p.items, screens: first.length, dueIncluded: dueIn(first, p.cards, todayOf(s, c)), blocked: p.blocked ? 'dayInProgress' : null };
 }
 
-/** 표현장의 현재 필터 결과로 하는 연습(5.16). 대상이 없거나 하루가 진행 중이면 null */
-export function startPractice(s: Snapshot, recent: LogEntry[], f: Filter, c: Clock): PracticeState | null {
+/** 표현장의 현재 필터 결과로 하는 연습(5.16). 대상이 없으면 null. 0.9.0부터 하루가 열려 있어도 시작한다(변경은 서로 접는다: applyToDay, applyToPractice). 한 판의 양은 o.size */
+export function startPractice(s: Snapshot, recent: LogEntry[], f: Filter, c: Clock, o: { size?: Round } = {}): PracticeState | null {
   const p = plan(s, recent, f, c);
   if (p.blocked || !p.screens.length) return null;
   const day = todayOf(s, c);
   const used = new Set(p.screens.flatMap((sc) => sc.targets));
-  const limit = Math.min(PRACTICE_SCREENS, p.screens.length);
+  const limit = Math.min(o.size ?? PRACTICE_SCREENS, p.screens.length);
   return {
     v: 1, day, seq: 0, lastMs: c.ms, logBase: c.ms, logN: 0, kind: 'recall',
     screens: p.screens, at: 0, limit, stopped: false,
