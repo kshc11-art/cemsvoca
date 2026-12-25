@@ -350,12 +350,21 @@ test('고친 것의 목록과 내보내는 표: 만난 적 없는 말도 기본�
   assert.deepEqual(await dump(idb), before, '내보내기는 아무것도 바꾸지 않는다');
 });
 
-test('제외한 문장이 자료에서 빠지면 고친 것의 목록에서도 빠진다: 원본이 따라왔으므로 다시 내보낼 것이 없다', { todo: '엔진의 fixRows' }, async () => {
+test('제외한 문장이 자료에서 빠지면 고친 것의 목록에서도 빠진다: 원본이 따라왔으므로 다시 내보낼 것이 없다. 그 문장이 돌아오면 다시 제외된 채로 목록에 나온다', async () => {
   const { app } = await device();
+  const lines = async () => (await app.exportFixes()).text.split('\n').length - 1;
   await exclude(app, ref(LADDER, 2));
-  assert.equal((await app.fixes()).length, 1);
+  assert.deepEqual([(await app.fixes()).length, await lines()], [1, 1]);
   await ways.파일!(app, file([ladder({ ex: [ladder().ex[0]!, ladder().ex[2]!] })]));
-  assert.deepEqual(await app.fixes(), []);
+  assert.deepEqual([await app.fixes(), await lines()], [[], 0]);
+  await ways.파일!(app, file([ladder()]));
+  assert.deepEqual((await app.fixes()).map((r) => [r.field, r.ref, r.of]), [['ex.removed', ref(LADDER, 2), EX[1]]]);
+  // 자료에서 없어진 말의 고침: 목록에는 나오고 표에는 넣지 않는다
+  await fixing(app, LADDER, { ko: '사다리' });
+  assert.equal(await lines(), 2);
+  await app.library.removeUpload('lib:en:시험 자료');
+  assert.deepEqual((await app.fixes()).filter((r) => r.field === 'ko').map((r) => [r.now, r.gone]), [['사다리', true]]);
+  assert.ok(!(await app.exportFixes()).text.includes(',ko,'));
 });
 
 // ── 쓰던 기록 ─────────────────────────────────
