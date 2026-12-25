@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import type { Card, Changes, DayEvent, Item, LogEntry, Pack, Settings } from '../../src/engine/index.ts';
-import { applyToDay, askLater, dispatch, findInText, lookup, markItem, parseWords, planText, promote, removeText, startDay } from '../../src/engine/index.ts';
+import type { Card, Changes, DayEvent, DrillAnswer, DrillState, Item, LogEntry, Pack, PracticeState, Settings } from '../../src/engine/index.ts';
+import { answerDrill, applyToDay, askLater, dispatch, drillOf, findInText, lookup, markItem, parseWords, planText, promote, removeText, startDay, startDrill } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import type { Store } from '../../src/store/store.ts';
 import { DB_VERSION } from '../../src/store/db.ts';
@@ -225,6 +225,76 @@ test('모르는 단어의 목록과 채점하는 연습의 기록: 다른 설정
   await app.loadSnapshot();
   await app.saveChanges(askLater((await app.loadSnapshot()).snapshot, lines.slice(1), false));
   assert.deepEqual((await app.loadSnapshot()).snapshot.settings.asked, [{ lang: 'en', word: 'doomscrolling' }]);
+});
+
+/** 채점하는 연습(0.8.0)도 연습의 자리 하나를 쓴다. 저장 층은 종류를 가리지 않는다 */
+const running = (p: DrillState | null) => ({ practice: p as unknown as PracticeState | null });
+const drillIn = async (app: Store) => (await app.loadSnapshot()).practice as unknown as DrillState | null;
+const wrong = (p: DrillState): DrillAnswer => { const d = drillOf(p)!; return d.kind === 'tone' ? { kind: 'tone', tones: d.tones.map((t) => (t % 4) + 1) } : d.kind === 'order' ? { kind: 'order', order: d.pieces.map((_, i) => i) } : { kind: 'cloze', text: '' }; };
+
+test('하던 채점하는 연습은 연습과 같다: 답마다 저장되고, 앱을 닫거나 백업을 지나도 이어지며, 먼저 저장한 창이 이긴다', async () => {
+  const { idb, app } = await used();
+  for (const kind of ['tone', 'order'] as const) {
+    let { snapshot } = await app.loadSnapshot();
+    let p = startDrill(snapshot, [], {}, kind, at(DAY + 1))!;
+    assert.ok(p.drills.length > 2, kind);
+    await app.saveChanges(p.changes, running(p));
+    const before = (await app.logSince(0)).length;
+    // 저장하지 못하면 답도 기록도 남지 않고, 다음 저장에 함께 들어간다
+    p = answerDrill(p, wrong(p), at(DAY + 1, 5));
+    const was = await everything(idb);
+    const full = failAt(2, 'full');
+    await assert.rejects(app.saveChanges(p.changes, running(p)), { code: 'full' });
+    full();
+    assert.deepEqual(await everything(idb), was);
+    p = answerDrill(p, wrong(p), at(DAY + 1, 10));
+    await app.saveChanges(p.changes, running(p));
+    assert.deepEqual(plain(await drillIn(openApp(idb))), plain(p), '다시 연 앱');
+    assert.equal((await app.logSince(0)).filter((e) => e.src === 'drill').length, (await app.logSince(0)).filter((e) => e.drill).length);
+    assert.ok((await app.logSince(0)).length >= before + 2);
+
+    const next = newDevice();
+    assert.ok((await openApp(next).restoreBackup((await app.exportBackup()).text)).ok);
+    assert.deepEqual(plain(await drillIn(openApp(next))), plain(p), '복원한 기기');
+    assert.deepEqual(plain(await openApp(next).logSince(0)), plain(await app.logSince(0)));
+
+    // 두 창
+    const [a, b] = [openApp(idb), openApp(idb)];
+    const [mine, theirs] = [(await drillIn(a))!, (await drillIn(b))!];
+    const one = answerDrill(mine, wrong(mine), at(DAY + 1, 20));
+    await a.saveChanges(one.changes, running(one));
+    const late = answerDrill(theirs, wrong(theirs), at(DAY + 1, 30));
+    await assert.rejects(b.saveChanges(late.changes, running(late)), { code: 'stale' });
+    assert.deepEqual(plain(await drillIn(b)), plain(one));
+    await b.saveChanges(NOTHING, running(null));
+    assert.equal(await drillIn(openApp(idb)), null);
+    await app.loadSnapshot();
+  }
+});
+
+/** 채점하는 연습을 하던 기기에 앱이 손질할 것(0.5.0까지의 글이 들던 항목의 사본)이 있다 */
+async function untidyDrill(): Promise<{ idb: IDBFactory; p: DrillState; left: (app: Store) => Promise<number> }> {
+  const { idb, app, pack } = await reader();
+  const { snapshot } = await app.loadSnapshot();
+  const p = { ...startDrill((await (await used()).app.loadSnapshot()).snapshot, [], {}, 'tone', at(DAY + 1))! };
+  // 0.5.0의 앱이 다녀간 글: 항목의 사본을 들고 있다
+  const text = snapshot.packs.find((x) => x.id === pack.id)!;
+  await app.saveChanges({ ...NOTHING, packs: [{ ...text, items: [{ id: 'en:quiet:d1', rev: 1, kind: 'word', lemma: 'quiet', ko: '조용하다', by: 'dict', lang: 'en' }] }] }, running(p));
+  return { idb, p, left: async (here) => (await here.loadSnapshot()).snapshot.packs.find((x) => x.id === pack.id)!.items.length };
+}
+
+test('앱을 열 때 손질할 것이 있어도 하던 채점하는 연습은 그대로이고 앱은 열린다', async () => {
+  const { idb, p, left } = await untidyDrill();
+  const app = openApp(idb);
+  assert.deepEqual(plain(await drillIn(app)), plain(p));
+  await app.saveChanges(NOTHING, running(null));
+  assert.equal(await left(app), 0, '연습을 마치면 손질한다');
+});
+
+test('채점하는 연습을 하던 중에도 앱을 열 때 손질한다', { todo: '엔진의 applyToPractice가 채점하는 연습을 모른다' }, async () => {
+  const { idb, p, left } = await untidyDrill();
+  assert.equal(await left(openApp(idb)), 0, '처음 연 때 손질했다: 실패해서 미룬 것이 아니다');
+  assert.deepEqual(plain(await drillIn(openApp(idb))), plain(p));
 });
 
 test('여러 묶음 파일: 순서대로 검사해 통과한 것만 넣고 실패한 것은 사유를 돌려준다', async () => {
