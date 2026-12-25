@@ -60,7 +60,7 @@ export function openWay(way: SoundWay, onClip: () => void): void {
   setSession(way === 'plain' ? 'auto' : 'playback');
   if (way !== 'clip') return;
   clip ??= new Audio(wavUrl(0.05, () => 0));
-  clip.addEventListener('playing', onClip, { once: true });
+  clip.onplaying = onClip; // 신호가 오지 않아도 쌓이지 않게 하나만 둔다.
   clip.play().catch(() => {});
 }
 

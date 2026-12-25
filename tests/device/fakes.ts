@@ -110,6 +110,7 @@ export function phone(o: PhoneOptions = {}) {
   class FakeAudio extends EventTarget {
     src: string;
     playing = false;
+    onplaying: (() => void) | null = null;
     currentTime = 0;
     error: unknown = null;
     #timer: ReturnType<typeof setTimeout> | undefined;
@@ -119,7 +120,7 @@ export function phone(o: PhoneOptions = {}) {
       if (o.noPlay) throw new DOMException('', 'NotAllowedError');
       this.playing = true;
       interrupt();
-      queueMicrotask(() => this.dispatchEvent(new Event('playing')));
+      queueMicrotask(() => { this.onplaying?.(); this.dispatchEvent(new Event('playing')); });
       log.played.push(type);
       clearTimeout(this.#timer);
       this.#timer = setTimeout(() => { this.playing = false; this.dispatchEvent(new Event('ended')); }, 800);
