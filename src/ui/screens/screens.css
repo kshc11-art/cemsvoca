@@ -311,6 +311,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .words-lost > :first-child { min-inline-size: 0; }
 .words-acts { flex: none; display: flex; align-items: center; margin-inline-end: -8px; }
 .senses { display: flex; flex-wrap: wrap; gap: 8px; }
+.sense-form { align-self: center; min-inline-size: 100%; margin-block-start: 4px; color: var(--color-text-secondary); }
 .sense-pick { min-block-size: 44px; padding: 8px 14px; border: 1.5px solid var(--color-border-emphasized); border-radius: 12px; font-size: var(--font-size-base); text-align: start; }
 .sense-pick[aria-pressed='true'] { border-color: var(--color-accent); background: var(--color-accent); color: var(--color-on-accent); }
 .sense-pick[aria-pressed='true'] .nb-read { color: inherit; }
@@ -322,9 +323,9 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .ready[aria-pressed='false'] :is(.nb-word, .nb-ko, .nb-from) { color: var(--color-text-secondary); }
 .ask-text { padding: 14px 16px; border-radius: 14px; background: var(--color-background-surface); font: inherit; font-size: var(--font-size-sm); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .added-more { margin-block-start: 20px; }
-.answer { gap: 2px; }
-.answer-ko { font-size: var(--font-size-base); }
-.answer[data-off] > :not(:first-child) { opacity: .5; }
+.got { gap: 2px; }
+.got-ko { font-size: var(--font-size-base); }
+.got[data-off] > :not(:first-child) { opacity: .5; }
 .note[data-trouble] { color: var(--color-text-error); }
 
 /* ── 시트 ───────────────────────────────────────── */

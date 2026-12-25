@@ -35,6 +35,20 @@ export function groupsIn(hits: WordHit[]): Record<WordGroup, WordHit[]> {
   return out;
 }
 
+const lemmaOf = (c: WordChoice, word: string): string => (c.from === 'library' ? c.entry.lemma : c.from === 'mine' ? c.item.lemma : c.from === 'dict' ? c.lemma : word);
+/**
+ * 뜻을 찾은 꼴마다 묶는다. ladder를 찾으면 사전은 lad의 뜻도 주므로 어느 꼴의 뜻인지 보여야 한다.
+ * found: 적은 꼴로는 없고 다른 한 꼴로만 찾았을 때 그 꼴(paces → pace). groups의 lemma는 단어 곁에 적힌 꼴과 다를 때만 있다
+ */
+export function formsOf({ line, choices }: WordHit): { found: string | null; groups: { lemma: string | null; at: number[] }[] } {
+  const own = line.word.toLowerCase();
+  const by = new Map<string, number[]>();
+  choices.forEach((c, i) => { const k = lemmaOf(c, line.word).toLowerCase(); by.set(k, [...(by.get(k) ?? []), i]); });
+  const forms = [...by.keys()];
+  const found = forms.length === 1 && forms[0] !== own ? forms[0]! : null;
+  return { found, groups: [...by].sort(([a], [b]) => Number(b === own) - Number(a === own)).map(([lemma, at]) => ({ lemma: lemma === own || lemma === found ? null : lemma, at })) };
+}
+
 /** 단어마다 넣기로 한 뜻들의 이름. 빈 목록은 넣지 않기로 한 것이고, 없으면 저절로 선택된 것이다 */
 export type Picks = Record<string, string[]>;
 /** 선택의 이름. 자료가 바뀌어 차례가 달라져도 같은 뜻을 가리킨다 */

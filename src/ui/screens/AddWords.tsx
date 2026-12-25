@@ -15,7 +15,7 @@ import { Frame, Title, TopBar } from '../parts/Frame.tsx';
 import { Leader } from '../parts/Leader.tsx';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
 import { WordSheet } from '../sheets/WordSheet.tsx';
-import { countPicks, groupsIn, isBlank, keepWordDraft, leaveForAnswer, type Picks, picksOf, togglePick, type WordDraft, wordDraft } from '../words.ts';
+import { countPicks, formsOf, groupsIn, isBlank, keepWordDraft, leaveForAnswer, type Picks, picksOf, togglePick, type WordDraft, wordDraft } from '../words.ts';
 
 type Go = (patch: Partial<WordDraft>) => void;
 
@@ -153,7 +153,7 @@ const koOf = (c: WordChoice): string => (c.from === 'library' ? c.entry.ko : c.f
 const readIn = (c: WordChoice | undefined): string => (c?.from === 'library' ? c.entry.read : c?.from === 'mine' ? c.item.read : undefined) ?? '';
 
 /** 적은 꼴. 다른 꼴로 찾았으면 그것도 */
-function Word({ line, found, read }: { line: Pick<WordLine, 'lang' | 'word'>; found?: string; read?: string }) {
+function Word({ line, found, read }: { line: Pick<WordLine, 'lang' | 'word'>; found?: string | null; read?: string }) {
   const tag = langTag(line.lang);
   return <span className="nb-word" data-learn><span lang={tag}>{line.word}</span>{found && <span className="word-found"> → <span lang={tag}>{found}</span></span>} {read && <span className="nb-read">{read}</span>}</span>;
 }
@@ -163,17 +163,21 @@ type RowProps = { hit: WordHit; picks: Picks; onToggle: (hit: WordHit, i: number
 /** 뜻이 여럿: 뜻마다 켜고 끈다. 둘을 켜도 된다 */
 function Choose({ hit, picks, onToggle }: RowProps) {
   const on = picksOf(hit, picks);
+  const { found, groups } = formsOf(hit);
   const reads = new Set(hit.choices.map(readIn).filter(Boolean));
   return (
     <li className="words-row">
-      <p className="words-head"><Word line={hit.line} found={hit.found} read={reads.size === 1 ? [...reads][0] : undefined} /><span className="nb-from">{[...new Set(hit.choices.map((c) => FROM[c.from]))].join(' · ')}</span></p>
-      <div className="senses" role="group" aria-label={`${hit.line.word} 뜻`}>
-        {hit.choices.map((c, i) => (
-          <button key={i} type="button" className="sense-pick" aria-pressed={on.includes(i)} onClick={() => onToggle(hit, i)} data-learn>
-            {reads.size > 1 && readIn(c) && <span className="nb-read">{readIn(c)} </span>}{koOf(c)}
-          </button>
-        ))}
-      </div>
+      <p className="words-head"><Word line={hit.line} found={found} read={reads.size === 1 ? [...reads][0] : undefined} /><span className="nb-from">{[...new Set(hit.choices.map((c) => FROM[c.from]))].join(' · ')}</span></p>
+      {groups.map(({ lemma, at }) => (
+        <div key={lemma} className="senses" role="group" aria-label={`${lemma ?? hit.line.word} 뜻`}>
+          {lemma && <span className="sense-form" lang={langTag(hit.line.lang)} data-learn>{lemma}</span>}
+          {at.map((i) => (
+            <button key={i} type="button" className="sense-pick" aria-pressed={on.includes(i)} onClick={() => onToggle(hit, i)} data-learn>
+              {reads.size > 1 && readIn(hit.choices[i]) && <span className="nb-read">{readIn(hit.choices[i])} </span>}{koOf(hit.choices[i]!)}
+            </button>
+          ))}
+        </div>
+      ))}
     </li>
   );
 }
@@ -189,8 +193,8 @@ function Ready({ hit, picks, onToggle }: RowProps) {
     <li className="nb-row">
       <button type="button" className="ready" aria-pressed={on.length > 0} onClick={() => onToggle(hit, on[0] ?? first)}>
         <span className="tick" aria-hidden="true">{on.length > 0 && <Icon name="check" size={18} />}</span>
-        <Word line={hit.line} found={hit.found} read={readIn(c)} />
-        <span className="nb-ko"><span data-learn>{koOf(c)}</span> <span className="nb-from">{FROM[c.from]}</span></span>
+        <Word line={hit.line} found={formsOf(hit).found} read={readIn(c)} />
+        <span className="nb-ko"><span data-learn>{koOf(c)}</span> <span className="nb-from">· {FROM[c.from]}</span></span>
       </button>
       {hit.choices.length > 1 && <Button label={`${hit.line.word} 다른 뜻 ${hit.choices.length - 1}`} variant="ghost" size="sm" onClick={() => setWide(true)}>{`다른 뜻 ${hit.choices.length - 1}`}</Button>}
     </li>
@@ -210,7 +214,7 @@ function Have({ hit, rows, onOpen }: { hit: WordHit; rows: Map<string, Row>; onO
   return (
     <li className="nb-row">
       <button type="button" onClick={() => onOpen(item.id)}>
-        <Word line={hit.line} found={hit.found} read={item.read} />
+        <Word line={hit.line} found={formsOf(hit).found} read={item.read} />
         <i className="dots" aria-hidden="true" />
         <span className="nb-when" data-status="none">{row && whenOf(row, todayIn(snapshot, now))}</span>
         <span className="nb-ko" data-learn>{item.ko}</span>
@@ -309,9 +313,9 @@ function Answers({ draft, asked, go, onDone }: { draft: WordDraft; asked: WordLi
       {answers.length > 0 && (
         <Part title="넣을 것" n={on.length}>
           {answers.map((a) => (
-            <li key={nameOf(a)} className="words-row answer" data-off={off.has(nameOf(a)) || undefined}>
+            <li key={nameOf(a)} className="words-row got" data-off={off.has(nameOf(a)) || undefined}>
               <div className="words-head"><Word line={a} read={a.read} /><Switch label={`${a.word} 넣기`} isLabelHidden value={!off.has(nameOf(a))} onChange={(isOn) => flip(nameOf(a), isOn)} /></div>
-              <p className="answer-ko" data-learn>{a.ko}</p>
+              <p className="got-ko" data-learn>{a.ko}</p>
               {a.ex && <p className="use-text" lang={langTag(a.lang)} data-learn>{a.ex.text}</p>}
               {a.ex && <p className="use-ko"><span data-learn>{a.ex.ko}</span><AiMark /></p>}
               {a.dropped.map((d) => <p key={d} className="note" data-trouble>{DROPPED[d]}</p>)}
