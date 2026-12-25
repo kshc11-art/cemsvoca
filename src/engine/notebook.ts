@@ -131,7 +131,12 @@ function rowsOf(s: Snapshot, recent: LogEntry[], today: number): Ctx[] {
   const marks = new Map(s.marks.map((m) => [m.itemId, m]));
   const missed = new Map<string, number>();
   const undone = new Set(recent.flatMap((e) => (e.src === 'undo' && e.undoes ? [e.undoes] : [])));
-  for (const e of recent) if (e.grade === 1 && !undone.has(e.id)) missed.set(e.itemId, Math.max(missed.get(e.itemId) ?? -Infinity, e.day));
+  // 대화의 말로 합쳐진 자료실의 말이 틀린 것은 그 대화의 말의 틀림이다
+  const alias = new Map(s.items.flatMap((it) => (aliasId(it) ? [[it.id, aliasId(it)!] as const] : [])));
+  for (const e of recent) {
+    const id = alias.get(e.itemId) ?? e.itemId;
+    if (e.grade === 1 && !undone.has(e.id)) missed.set(id, Math.max(missed.get(id) ?? -Infinity, e.day));
+  }
   const order: Dir[] = ['listen', 'read', 'produce'];
   const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags, s.items);
   return [...metItems(s).values()].map((met) => {

@@ -90,9 +90,13 @@ export function coveredKeys(s: Snapshot, lang: Lang): Set<string> {
 
 type Members = { ids: string[]; keys: string[] };
 
+/** 사용자가 '대만에서 쓰지 않는 말'로 적은 항목의 ID */
+const notUsed = (s: Snapshot): string[] => s.marks.filter((m) => m.attrs?.tw?.by === 'user' && m.attrs.tw.v === 'other').map((m) => m.itemId);
+
 /** 덱에서 아직 만나지 않은 행의 id(덱의 순서대로 n개). 저장 층이 이 id의 행을 Snapshot.feed에 싣는다 */
 export function nextUnseen(s: Snapshot, deck: Deck, m: Members, n: number): string[] {
-  const have = new Set(s.items.map((it) => it.id));
+  // 만나기 전에 '대만에서 쓰지 않는 말'로 적은 행은 묻지 않는다(덱의 members는 자료 그대로다)
+  const have = new Set([...s.items.map((it) => it.id), ...notUsed(s)]);
   const covered = deck.query ? coveredKeys(s, deck.query.lang) : new Set<string>();
   const out: string[] = [];
   for (let i = 0; i < m.ids.length && out.length < n; i++) {
@@ -180,12 +184,13 @@ export function deckStatus(s: Snapshot, deck: Deck, m: Members & { noExample: nu
   const byId = new Map(s.items.map((it) => [it.id, it]));
   const covered = deck.query ? coveredKeys(s, deck.query.lang) : new Set<string>();
   const own: Item[] = [];
+  const off = new Set(notUsed(s));
   let unseen = 0;
   let met = 0;
   m.ids.forEach((id, i) => {
     const it = byId.get(id);
     if (it) own.push(it);
-    else if (covered.has(m.keys[i]!)) met++;
+    else if (covered.has(m.keys[i]!) || off.has(id)) met++;
     else unseen++;
   });
   // 쉬어 가던 카드가 돌아올 날이 되었으면 복습 중으로 센다(5.9)

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { Card, DayState, Deck, DictEntry, Flag, LibEntry, Mark, Own, Pack, Variant } from '../../src/engine/index.ts';
-import { applyToDay, dispatch, lookup, nextUnseen, notebook, readOf, startDay, stepOf, tidyTexts, fixCsv, fixEntry, fixItem, fixLine, fixPack, fixRows, packItems, promote, readJoin, readSplit, refix, refixPack, sentenceId, tagsOf, unfix } from '../../src/engine/index.ts';
+import { applyToDay, deckStatus, dispatch, lookup, nextUnseen, notebook, readOf, startDay, stepOf, tidyTexts, fixCsv, fixEntry, fixItem, fixLine, fixPack, fixRows, packItems, promote, readJoin, readSplit, refix, refixPack, sentenceId, tagsOf, unfix } from '../../src/engine/index.ts';
 import { ace, at, builtin, runDay, save, world, type World } from './helpers.ts';
 import { emptyChanges } from '../../src/engine/plan.ts';
 
@@ -417,3 +417,51 @@ for (const v of ['0.4.0', '0.5.0']) {
     });
   }
 }
+
+// ── 함께 넣은 것 ──────────────────────────────────────────
+
+test("만나기 전에 '대만에서 쓰지 않는 말'로 적은 행은 덱이 묻지 않고 아는 말로 센다", () => {
+  const w = world([]);
+  const rows = [zh(), zh({ id: 'zh:包裹:uw1', lemma: '包裹', key: '包裹' })];
+  const deck: Deck = { id: 'k', name: '', kind: 'words', on: true, order: 1, createdDay: 1, query: { lang: 'zh-TW' } };
+  const m = { ids: rows.map((e) => e.id), keys: rows.map((e) => e.key), noExample: 0 };
+  assert.deepEqual(nextUnseen(w.s, deck, m, 5), m.ids);
+  save(w, fixItem(w.s, rows[0]!.id, { tw: true }, at(DAY), rows[0]));
+  assert.deepEqual(nextUnseen(w.s, deck, m, 5), ['zh:包裹:uw1']);
+  const st = deckStatus(w.s, deck, m, at(DAY));
+  assert.deepEqual([st.unseen, st.known], [1, 1]);
+});
+
+test("대화에서 잘못 연 뜻을 되돌리면 '뜻을 연 수'도 줄고, 다시 열면 다시 센다", () => {
+  const w = world(builtin().slice(0, 1));
+  const pack = w.s.packs[0]!;
+  const item = pack.lines[0]!.spans.map((sp) => pack.items.find((it) => it.id === sp.item)!).find((it) => it.kind === 'word' && !it.name)!;
+  let d = startDay(w.s, at(DAY));
+  let n = 0;
+  const send = (e: object) => { const next = dispatch(d, { ...e, at: d.seq } as Parameters<typeof dispatch>[1], at(DAY, ++n)); const ok = next !== d; if (ok) save(w, next.changes); d = next; return ok; };
+  while (stepOf(d).kind !== 'lines') send(stepOf(d).kind === 'questions' ? { type: 'answers', picked: [] } : { type: 'next' });
+  const look = { type: 'lookup', itemId: item.id, line: 0, pos: pack.lines[0]!.spans.find((sp) => sp.item === item.id)!.r[0]![0] };
+  const count = () => w.s.progress.find((p) => p.packId === pack.id)!.lookups;
+  assert.ok(send(look));
+  assert.equal(count(), 1);
+  assert.ok(send({ type: 'undo', itemId: item.id, dir: 'listen' }));
+  assert.equal(count(), 0);
+  assert.ok(send(look));
+  assert.equal(count(), 1);
+});
+
+test("영수증의 '보류한 표현': 보류했다가 같은 날 풀린 말은 나오지 않는다. 최근 틀림: 대화의 말로 합쳐진 덱의 말이 틀린 것도 나온다", () => {
+  const w = world(builtin().slice(0, 1));
+  const pack = w.s.packs[0]!;
+  const item = pack.items.find((it) => it.kind === 'word' && !it.name)!;
+  w.s.progress = [{ packId: pack.id, status: 'done', step: 'END', startedDay: DAY - 9, endedDay: DAY - 8, days: 2, tryouts: {}, roles: {}, wpm: [], marked: [], lookups: 0, relookups: 0, metTokens: 0, tokens: 0 }];
+  const card: Card = { itemId: item.id, dir: 'listen', status: 'suspended', heldBy: 'misses', heldDay: DAY, evidenceAt: [DAY - 9], s: 2, d: 5, dueDay: DAY + 20, lastDay: DAY, reps: 5, lapses: 4, shown: {} };
+  w.s.cards = [card];
+  const d0 = dispatch(startDay(w.s, at(DAY)), { type: 'stop', at: 0 }, at(DAY, 5));
+  const held = (c: Card) => { const d = { ...d0, heldToday: [item.id], items: { ...d0.items, [item.id]: item }, cards: { [`${item.id}|listen`]: c } }; const s = stepOf(d); return s.kind === 'done' ? s.summary.held.map((it) => it.id) : null; };
+  assert.deepEqual([held(card), held({ ...card, status: 'active' })], [[item.id], []]);
+  // 덱의 말이 이 대화의 말로 합쳐져 있다: 덱의 ID로 적힌 틀림이 대화의 말의 줄에 보인다
+  w.s.items.push({ id: 'zh:지어낸:uw1', rev: 1, kind: 'word', lemma: item.lemma, ko: item.ko, by: 'library', lang: 'zh-TW', aliasOf: item.id });
+  const miss = { id: 'x', itemId: 'zh:지어낸:uw1', day: DAY - 1, grade: 1 } as never;
+  assert.deepEqual(notebook(w.s, [miss], { recent: 'missed' }, 'recent', at(DAY)).rows.map((r) => [r.item.id, r.missedDay]), [[item.id, DAY - 1]]);
+});
