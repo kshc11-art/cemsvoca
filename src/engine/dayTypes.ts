@@ -112,8 +112,7 @@ export type DayEvent = { at: number } & (
   | { type: 'undo'; itemId: string; dir: Dir }
   | { type: 'read'; activeMs: number; upTo?: number }
   | { type: 'stop' } | { type: 'more' }
-  /** 0.9.0: leave 지금 부분을 그 자리에 두고 홈으로. switch 다른 부분으로(다른 것 하기). all 남은 부분을 차례로([오늘 시작]) */
-  | { type: 'leave' } | { type: 'switch'; to: PartId } | { type: 'all' }
+  | { type: 'leave' } | { type: 'switch'; to: PartId } | { type: 'all' } // 0.9.0: leave 지금 부분을 그 자리에 두고 홈으로. switch 다른 부분으로(다른 것 하기). all 남은 부분을 차례로([오늘 시작])
 );
 
 export type DaySummary = {
