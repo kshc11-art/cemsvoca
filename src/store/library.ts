@@ -1,10 +1,10 @@
 // 자료실(자료실과 덱 계획 3장의 LibraryStore). 행은 library에, 올린 파일은 uploads에 있고 엔진에 넘기는 Snapshot에는 행을 싣지 않는다.
 // 덱의 조건은 tags 색인으로 찾는다. 한 번 읽은 것은 이 창이 들고 있다가 자료실이 바뀌면 버린다.
 import { promote, refix, sumOf } from '../engine/index.ts';
-import type { Card, Deck, DeckQuery, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Mark, Upload, UploadPlan, Variant } from '../engine/index.ts';
+import type { Card, Deck, DeckQuery, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Upload, UploadPlan, Variant } from '../engine/index.ts';
 import { ask, LONG_WORK_MS, type StoreName } from './db.ts';
 import { readLibFile } from './libfile.ts';
-import { dropEmpty, exampleOf, FIXED, ownsIn, putOwn, withFixes } from './owns.ts';
+import { dropEmpty, exampleOf, FIXED, fixesIn, ownsIn, putOwn, withFixes } from './owns.ts';
 import { readTable } from './table.ts';
 
 /** 정리본은 속성의 화면 이름과 값의 순서를 함께 둔다 */
@@ -22,6 +22,8 @@ const NOT_FACETS = new Set(['lang', 'use', 'tw']);
 const SEARCH_KEEP = 200;
 /** 누른 자리 하나의 열쇠는 많아야 3백 개다 */
 const MANY_KEYS = 1000;
+/** 한 언어의 행을 모두 훑을 때 한 번에 읽는 수. 한 열쇠의 행(뜻마다 하나)보다 훨씬 많아야 한다 */
+const BATCH = 1000;
 
 /** 순서를 정하는 데 필요한 것만 */
 type Light = Pick<LibEntry, 'key' | 'attrs' | 'z' | 'n' | 'upload'>;
@@ -163,6 +165,22 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     return withFixes(tx, rows.filter((row) => row !== undefined));
   });
 
+  /**
+   * 한 언어의 행을 열쇠의 순서로 모두 훑는다. 한꺼번에 들지 않고 나누어 읽는다. 하나씩 넘기는 cursor보다 훨씬 빠르다.
+   * 다음 묶음은 앞 묶음의 마지막 열쇠부터 다시 읽는다: 열쇠가 같은 행(뜻이 여럿인 말)이 묶음 사이에서 갈라질 수 있다
+   */
+  async function eachRow(tx: IDBTransaction, lang: Lang, see: (row: LibEntry) => void): Promise<void> {
+    const index = tx.objectStore('library').index('lang+key');
+    let [from, last] = ['', new Set<string>()];
+    for (;;) {
+      const rows = await ask<LibEntry[]>(index.getAll(IDBKeyRange.bound([lang, from], [lang, []]), BATCH));
+      for (const row of rows) if (!last.has(row.id)) see(row);
+      if (rows.length < BATCH) return;
+      from = rows.at(-1)!.key;
+      last = new Set(rows.filter((row) => row.key === from).map((row) => row.id));
+    }
+  }
+
   return {
     readTable,
     readLibFile,
@@ -233,7 +251,7 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
       const ids = await reading(async (tx, held) => {
         held.search ??= (await ask<LibEntry[]>(tx.objectStore('library').getAll())).map(foldedOf);
         // 고친 말은 고친 뜻과 읽기로 찾는다. 고침은 자료실과 따로 바뀌므로 찾을 때마다 본다
-        const fixed = new Map((await ask<Mark[]>(tx.objectStore('marks').getAll())).flatMap((m) => (m.fix ? [[m.itemId, m.fix] as const] : [])));
+        const fixed = await fixesIn(tx);
         const hits: { id: string; near: number; rank: number; size: number }[] = [];
         for (const e of held.search) {
           if (lang !== null && e.lang !== lang) continue;
@@ -261,6 +279,21 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     }),
 
     entries,
+
+    readingsOf: async (asked) => {
+      const chars = new Set(asked.flatMap(({ lang, word }) => (lang === 'en' ? [] : word.match(/\p{Script=Han}/gu) ?? [])));
+      if (!chars.size) return [];
+      return run('readonly', FIXED, async (tx) => {
+        const fixed = await fixesIn(tx);
+        const out: { lemma: string; read?: string; extra?: Record<string, string> }[] = [];
+        await eachRow(tx, 'zh-TW', ({ id, lemma, read, extra }) => {
+          if (![...lemma].some((ch) => chars.has(ch))) return;
+          const mine = fixed.get(id)?.read?.v ?? read;
+          out.push({ lemma, ...(mine !== undefined && { read: mine }), ...(extra?.readCN && { extra: { readCN: extra.readCN } }) });
+        });
+        return out;
+      }, LONG_WORK_MS);
+    },
 
     facets: (q) => reading(async (tx, held) => {
       held.names ??= await tagNames(tx);

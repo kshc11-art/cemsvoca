@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  adopt, checkOf, deckStatus, dispatch, homeSummary, makeDeck, matchTags, nextUnseen, phraseKeysOf, planText, planUpload, promote, recognize, removeDeck, removeText, startDay, startPractice, WORDS,
+  adopt, checkOf, deckStatus, dispatch, fixItem, homeSummary, mainlandReads, makeDeck, matchTags, nextUnseen, parseWords, phraseKeysOf, planText, planUpload, promote, readAnswer, recognize, removeDeck, removeText, startDay, startPractice, WORDS,
 } from '../../src/engine/index.ts';
 import type { AttrValue, Changes, DayEvent, Deck, DeckQuery, Item, LibEntry, LibFile, Snapshot, Table, Variant } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
@@ -390,6 +390,33 @@ test('덱의 낱말마다의 급수: 덱의 조건에 쓴 것, 없으면 중국�
   const m = await app.library.members({ ...deck, query: { lang: 'en' } });
   assert.deepEqual(m.levels, m.ids.map((id) => { const { cefr } = rows.find((r) => r.id === id)!.attrs; return cefr ? `cefr:${cefr}` : ''; }));
   assert.ok(new Set(m.levels).size === 7);
+});
+
+test('물은 중국어 단어의 글자가 든 행을 모두 준다: 뜻이 여럿인 말과 문형까지, 고친 읽기로, 필요한 칸만. 낱말 파일이 없으면 빈 목록', async () => {
+  const app = openApp(newDevice());
+  await app.loadSnapshot();
+  const asked = parseWords('垃圾\n法國: 프랑스\nladder');
+  assert.deepEqual(await app.library.readingsOf(asked), []);
+  // 말마다 뜻이 셋인 2,700행에 모두 물은 글자가 있다: 천 행마다 나누어 읽으면 한 말의 행들이 갈라지고, 거기서 잃거나 두 번 세면 수가 달라진다
+  const many = manyEntries(900, 'zh-TW').flatMap((e) => [1, 2, 3].map((sense) => entry(`${e.lemma}法`, { lang: 'zh-TW', read: 'x', sense, ex: [] })));
+  const zh = (lemma: string, read: string, readCN?: string) => entry(lemma, { lang: 'zh-TW', read, ex: [], ...(readCN && { extra: { readCN, simp: '간체' } }) });
+  await put(app, file([...many, zh('垃圾', 'lèsè', 'lājī'), zh('垃圾桶', 'lèsètǒng', 'lājītǒng'), zh('方法', 'fāngfǎ'), zh('國家', 'guójiā'), zh('杯子', 'bēizi'), zh('…法…', 'fǎ')], { lang: 'zh-TW' }));
+  await put(app, file([entry('ladder'), entry('法 ladder')]), 2);
+  const by = (list: { lemma: string }[]) => list.map((e) => e.lemma).sort();
+  const got = await app.library.readingsOf(asked);
+  const { rows } = await shelf(app);
+  assert.deepEqual(by(got), by(rows.filter((r) => r.lang === 'zh-TW' && /[垃圾法國]/.test(r.lemma))));
+  assert.equal(got.filter((e) => e.read === 'x').length, 2700);
+  assert.deepEqual(got.find((e) => e.lemma === '垃圾桶'), { lemma: '垃圾桶', read: 'lèsètǒng', extra: { readCN: 'lājītǒng' } });
+  assert.deepEqual(got.find((e) => e.lemma === '方法'), { lemma: '方法', read: 'fāngfǎ' });
+  // 고친 읽기로 센다. 만난 적 없는 말이어도 같다
+  const [row] = await app.library.lookup('zh-TW', ['國家']);
+  await app.saveChanges(fixItem((await app.loadSnapshot()).snapshot, row!.id, { read: 'guójiá' }, at(DAY), row));
+  assert.equal((await app.library.readingsOf(asked)).find((e) => e.lemma === '國家')!.read, 'guójiá');
+  // 엔진이 표를 만든다: 垃圾의 대륙 읽기로 돌아온 답에 표시가 붙는다
+  const sheet = readAnswer('垃圾 | lājī | 쓰레기 | |\n法國 | Fǎguó | 프랑스 | |', asked, mainlandReads(got));
+  assert.deepEqual(sheet.answers.map((a) => [a.word, a.twCheck]), [['垃圾', '垃圾'], ['法國', undefined]]);
+  assert.deepEqual(await app.library.readingsOf(parseWords('ladder')), [], '중국어 단어가 없으면 읽지 않는다');
 });
 
 test('열쇠가 천 개를 넘어도 단어를 찾는다: 여러 단어 표현만 한꺼번에 읽는다', async () => {

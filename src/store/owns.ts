@@ -1,6 +1,6 @@
 // 사용자가 자료에 대해 한 말(표시와 Flag: 고침, 제외, 북마크, 메모)을 읽고 쓰는 한 곳. 무엇을 어떻게 고치는지는 엔진(fixes.ts)이 정한다.
 import { fixEntry, sentenceId } from '../engine/index.ts';
-import type { Flag, LibEntry, Mark, Own, Refixed, Variant } from '../engine/index.ts';
+import type { Fix, Flag, LibEntry, Mark, Own, Refixed, Variant } from '../engine/index.ts';
 import { ask, type StoreName } from './db.ts';
 
 /** 자료실의 예문을 가리키는 이름이면 그 행의 ID */
@@ -32,6 +32,10 @@ export async function ownsIn(tx: IDBTransaction, ids?: string[], stored: Variant
   }
   return out;
 }
+
+/** 고친 뜻과 읽기만: 행의 ID → 고침. 행을 다 읽지 않고 찾거나 셀 때 쓴다 */
+export const fixesIn = async (tx: IDBTransaction): Promise<Map<string, Fix>> =>
+  new Map((await ask<Mark[]>(tx.objectStore('marks').getAll())).flatMap((m) => (m.fix ? [[m.itemId, m.fix] as const] : [])));
 
 /** 읽은 행에 고침을 입힌다. library에는 언제나 자료 그대로 둔다 */
 export async function withFixes(tx: IDBTransaction, rows: LibEntry[]): Promise<LibEntry[]> {
