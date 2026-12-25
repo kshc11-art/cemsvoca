@@ -24,6 +24,10 @@
 .cue { font-size: var(--font-size-2xl); font-weight: 700; line-height: 1.4; text-wrap: pretty; }
 h2.cue, .title.cue { margin-block-start: 12px; }
 .hint { margin-block-start: 8px; font-size: var(--font-size-base); }
+.first-say { margin-block-start: 8px; }
+.first-say b { margin-inline-end: 4px; font-weight: 600; color: var(--color-text-accent); }
+.first-say + .title.cue { margin-block-start: 2px; }
+.hint-tag:not(:first-child) { margin-inline-start: 14px; }
 .hint-tag { margin-inline-end: 6px; color: var(--color-text-secondary); }
 
 .spoken { position: relative; flex: 1 1 auto; min-block-size: max-content; display: grid; align-content: center; max-block-size: max(240px, calc(100dvh - 400px)); margin-block-start: 16px; border-radius: 16px; background: var(--color-background-surface); }

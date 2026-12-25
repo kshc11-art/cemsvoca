@@ -8,6 +8,7 @@ import { press, settled, step, where } from './lib/learner.mjs';
 import { begin, chinese, english } from './lib/library.mjs';
 import { closeSheet, notebook, openFix, saveFix, sheet, sheetGone, topSheet } from './lib/notebook.mjs';
 import { ARTICLE, addText, onlyReading, readTo, tapWord } from './lib/reading.mjs';
+import { dayOf, history, restore } from './lib/seed.mjs';
 
 const kit = use();
 const search = (page) => page.getByRole('searchbox', { name: '검색' });
@@ -316,6 +317,67 @@ test('문장 더하기: 기다리던 단어가 그 문장으로 복습에 들어
   await sheet(page).getByText('Please fill the kettle').waitFor();
   assert.equal(await sheet(page).getByRole('button', { name: '지우기' }).count(), 0);
 });
+
+const DAY = dayOf('2026-12-24');
+/** 듣기로 익은 단어의 말하기 카드 하나. how: 그 카드의 상태 */
+const spoken = (how) => history({ days: 1, edit: (s) => {
+  const id = 'zh:雨傘:uw1';
+  const card = { itemId: id, evidenceAt: [DAY - 40], srcRef: `v:${id}:1`, shown: {}, pinned: true, lapses: 0 };
+  s.items.push({ id, rev: 1, kind: 'word', lemma: '雨傘', read: 'yǔsǎn', ko: '우산', by: 'library', lang: 'zh-TW', met: DAY - 40, tags: [] });
+  s.variants.push({ id: `v:${id}:1`, item: id, text: '這把雨傘很輕。', ko: '이 우산은 아주 가볍다.', seg: ['這', '把', '雨傘', '很', '輕', '。'], read: ['zhè', 'bǎ', 'yǔsǎn', 'hěn', 'qīng', ''], r: [[2, 4]], origin: 'maker' });
+  s.cards = [{ ...card, dir: 'listen', status: 'active', s: 30, d: 5, dueDay: DAY + 20, lastDay: DAY - 5, lastGrade: 3, reps: 4 }, { ...card, dir: 'produce', ...how }];
+} });
+const NEW = { status: 'candidate', priority: 2, reps: 0 };
+const AGAIN = { status: 'active', s: 3, d: 5, dueDay: DAY, lastDay: DAY - 3, lastGrade: 3, reps: 2 };
+async function toCard(page, how) {
+  await restore(page, await spoken(how));
+  await settled(page);
+  await press(page, '오늘 시작');
+  await settled(page);
+}
+const above = async (page) => (await page.locator('.first-say, .cue, .hint').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+
+test('말하기로 넘어간 단어: 처음에는 처음이라고, 언제나 어느 단어인지 알린다. 답을 열어도 번역을 되풀이하지 않고, 다른 말로 했으면 첫 글자가 힌트다', LIMIT, async () => {
+  const phone = await kit.phone();
+  let page = await phone.open();
+  await toCard(page, NEW);
+  assert.deepEqual(await above(page), ['처음 말하기 듣기로 익힌 단어', '이 우산은 아주 가볍다.', '단어 우산']);
+  await page.getByText('중국어로 소리 내어 말하기').waitFor();
+  await audit(page, '처음 말하기');
+  await press(page, '답 보기');
+  await settled(page);
+  assert.equal(await page.getByText('이 우산은 아주 가볍다.').count(), 1);
+  await audit(page, '처음 말하기의 답');
+  await page.getByRole('button', { name: /^알았음/ }).tap();
+  const produce = async () => (await rowsIn(page, 'cards')).find((c) => c.itemId === 'zh:雨傘:uw1' && c.dir === 'produce');
+  await page.waitForTimeout(100);
+  assert.deepEqual([(await produce()).status, (await produce()).reps], ['active', 1]);
+  // 다음에는 '처음'이 없다. 다른 말로 하면 그다음에 첫 글자를 준다
+  const later = await kit.phone();
+  page = await later.open();
+  await toCard(page, AGAIN);
+  assert.deepEqual(await above(page), ['이 우산은 아주 가볍다.', '단어 우산']);
+  const hinted = await kit.phone();
+  page = await hinted.open();
+  await toCard(page, { ...AGAIN, hinted: true });
+  assert.deepEqual(await above(page), ['이 우산은 아주 가볍다.', '단어 우산 힌트 雨＿']);
+});
+
+for (const [name, options, prepare] of [['어두운 화면', { colorScheme: 'dark' }], ['손쉬운 사용의 가장 큰 글자', {}, (phone) => setTextSize(phone, 53)]]) {
+  test(`${name}: 말하기로 넘어간 단어의 앞면과 답`, LIMIT, async () => {
+    const phone = await kit.phone(options);
+    await prepare?.(phone);
+    const page = await phone.open();
+    await toCard(page, { ...NEW, hinted: true });
+    await audit(page, '앞면');
+    assert.equal(await overflowX(page), 0);
+    await press(page, '답 보기');
+    await settled(page);
+    await audit(page, '답');
+    assert.equal(await overflowX(page), 0);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}-말하기의 답.png` });
+  });
+}
 
 const twice = (phone) => phone.context.addInitScript(() => addEventListener('DOMContentLoaded', () => { document.documentElement.style.fontSize = '200%'; }));
 for (const [name, options, prepare] of [
