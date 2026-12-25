@@ -125,17 +125,18 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     const [items, variants, cards] = [tx.objectStore('items'), tx.objectStore('variants'), tx.objectStore('cards')];
     // 한 번에 읽는다. 만난 말마다 물으면 1,500개에 0.6초가 걸리고 그동안 답을 저장하지 못한다
     const met = new Map((await ask<Item[]>(items.getAll())).filter((it) => it.by === 'library').map((it) => [it.id, it]));
-    const sentences = grouped((await ask<Variant[]>(variants.getAll())).filter((v) => met.has(v.item)), (v) => v.item);
+    const mine = (await ask<Variant[]>(variants.getAll())).filter((v) => met.has(v.item));
+    const sentences = grouped(mine, (v) => v.item);
     // 대화의 항목으로 합쳐진 말의 카드도 이 행의 예문을 처음 문장으로 가리킨다
     const learning = grouped((await ask<Card[]>(cards.getAll())), (c) => exampleOf(c.srcRef) ?? c.itemId);
     await dropEmpty(tx);
-    const owns = await ownsIn(tx);
+    const owns = await ownsIn(tx, undefined, mine);
     const settle = (id: string, now: LibEntry | undefined) => {
       const [old, own, stored] = [met.get(id), owns.get(id) ?? { flags: [] }, sentences.get(id) ?? []];
       if (!old && !owns.has(id)) return;
       // of가 없는 옛 제외 표시: 자리로만 적혀 있다. 그 자리의 글은 바뀌기 전의 행에 있다
       const text = (ref: string) => before.get(id)?.ex[Number(ref.slice(ref.lastIndexOf(':') + 1)) - 1]?.text ?? stored.find((v) => v.id === ref)?.text;
-      const flags = own.flags.map((f) => { const of = f.of ?? text(f.sentenceRef); return of === undefined || of === f.of ? f : { ...f, of }; });
+      const flags = own.flags.map((f) => { const of = f.of ?? (exampleOf(f.sentenceRef) && text(f.sentenceRef)); return of === undefined || of === f.of ? f : { ...f, of }; });
       const next = refix(id, now, { ...own, flags }, stored, learning.get(id) ?? []);
       putOwn(tx, next);
       if (!old || !next.entry) return;
