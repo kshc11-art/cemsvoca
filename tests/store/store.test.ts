@@ -6,7 +6,7 @@ import type { Changes, DayEvent, DayState, Filter, Item, LibEntry, LibFile, LogE
 import { builtinPacks } from '../../src/content/index.ts';
 import { DB_VERSION, type StoreErrorCode } from '../../src/store/db.ts';
 import { applyChanges } from '../../src/ui/changes.ts';
-import { at, beginner, save, world, ZH, type Learner } from '../engine/helpers.ts';
+import { at, beginner, leftDays, save, world, ZH, type Learner } from '../engine/helpers.ts';
 import { dump, everything, failAt, fill, newDevice, openApp, plain, recorded, sorted, type Dump } from './device.ts';
 import { entry as libEntry, file } from './lib.ts';
 
@@ -390,6 +390,37 @@ test('내보낸 버전에서 하던 하루를 이어 마치고, 덱과 자료실
     const again = newDevice();
     assert.ok((await openApp(again).restoreBackup((await openApp(idb, { version: NEXT }).exportBackup()).text)).ok);
     assert.deepEqual(await everything(again), end);
+  }
+});
+
+test('0.8.0에서 하다 만 하루 넷(복습, 대화, 글, 더 하기)을 저장소에서 꺼내 이어 하면 0.8.0이 마친 것과 같다: 카드, 진행, 하루 기록, 복습 기록', async () => {
+  const { days, libs } = leftDays();
+  assert.deepEqual(Object.keys(days).length, 4);
+  for (const [name, left] of Object.entries(days)) {
+    const idb = newDevice();
+    const before = openApp(idb, { builtins: [] });
+    await before.loadSnapshot();
+    for (const [i, lib] of libs.entries()) await before.library.saveLibFile(lib, 1, `s${i}`, i + 1);
+    const { s } = left;
+    for (const day of s.days) await before.saveChanges({ ...NOTHING, day });
+    await before.saveChanges({ ...NOTHING, packs: s.packs, items: s.items, variants: s.variants, cards: s.cards, progress: s.progress, flags: s.flags, marks: s.marks, decks: s.decks, log: left.log, settings: s.settings }, { day: left.day });
+    // 앱을 새로 열어 이어 한다
+    const app = openApp(idb, { builtins: [] });
+    const opened = await app.loadSnapshot();
+    assert.deepEqual([plain(opened.day), sorted(opened.snapshot).cards], [plain(left.day), sorted(s).cards], `${name}: 연 모습`);
+    let day = opened.day!;
+    for (const [event, ms] of left.events) {
+      const next = dispatch(day, { ...event, at: day.seq } as DayEvent, { ms, tz: day.tz });
+      assert.notEqual(next, day, `${name}: ${event.type}을 받지 않음`);
+      day = next;
+      await app.saveChanges(day.changes, { day });
+    }
+    const [now, was] = [sorted((await openApp(idb, { builtins: [] }).loadSnapshot()).snapshot), sorted(left.end.s)];
+    // app은 기록을 적은 앱의 버전이다
+    const logs = (list: LogEntry[]) => plain(list).map(({ app: _app, ...entry }) => entry);
+    assert.deepEqual([now.cards, now.progress, now.days], [was.cards, was.progress, was.days], name);
+    assert.deepEqual(logs(await app.logSince(0)), logs(left.end.log), name);
+    assert.deepEqual([day.phase, day.record], ['done', left.end.day.record], name);
   }
 });
 

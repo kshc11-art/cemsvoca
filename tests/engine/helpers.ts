@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
+import { brotliDecompressSync } from 'node:zlib';
 import { builtinPacks } from '../../src/content/index.ts';
-import type { Card, Changes, CheckStep, Clock, DayEvent, DayState, LogEntry, Pack, ReadStep, Snapshot, Step } from '../../src/engine/index.ts';
+import type { Card, Changes, CheckStep, Clock, DayEvent, DayState, LibFile, LogEntry, Pack, ReadStep, Snapshot, Step } from '../../src/engine/index.ts';
 import { applyToDay, cardKey, checkOf, dispatch, readOf, startDay, stepOf } from '../../src/engine/index.ts';
 import { DAY_MS } from '../../src/engine/day.ts';
 
@@ -240,3 +241,9 @@ export const blankProgress = (packId: string, o: Partial<Snapshot['progress'][nu
 export const dayRec = (day: number, o: Partial<Snapshot['days'][number]> = {}): Snapshot['days'][number] => ({
   day, course: ZH, secs: { review: 0, text: 0, tryout: 0 }, reviewed: 0, newCards: 0, done: true, screens: 0, est: 0, hold: false, ...o,
 });
+
+/** 하다 만 하루: 그때 저장되어 있던 것 모두(s, log)와 하던 하루(day), 이어서 보낸 사건과 때(events), 그렇게 마친 뒤의 것(end) */
+export type LeftDay = { s: Snapshot; log: LogEntry[]; day: DayState; events: [Bare, number][]; end: { s: Snapshot; log: LogEntry[]; day: DayState } };
+/** 내보낸 0.8.0이 저장한, 하다 만 하루 넷(만드는 법은 fixtures/makedays.ts). 다음 버전이 이어 하면 0.8.0과 같은 카드와 기록이 나와야 한다 */
+export const leftDays = (): { version: string; libs: LibFile[]; days: Record<'복습' | '대화' | '글' | '더 하기', LeftDay> } =>
+  JSON.parse(brotliDecompressSync(readFileSync(new URL('./fixtures/days-0.8.0.json.br', import.meta.url))).toString());
