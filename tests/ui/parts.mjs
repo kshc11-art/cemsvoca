@@ -78,6 +78,7 @@ test('플래시카드: 앞을 누르면 뜻과 예문과 소리가 나오고, �
   const before = await cards(page);
   await page.getByRole('switch', { name: /^안 배운 구동사로/ }).tap();
   await startOf(page).tap();
+  await page.locator('.topbar .count').waitFor();
   await page.locator('.topbar .count', { hasText: '1 / 4' }).waitFor();
   const { flash } = await practice(page);
   assert.equal(flash.length, 4);

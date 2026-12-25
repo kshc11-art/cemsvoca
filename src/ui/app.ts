@@ -370,7 +370,8 @@ export function createApp(store: Store) {
       if (state.isOutdated || isYesterdaysTap()) return;
       const now = clock();
       touchedAt = now.ms;
-      let day = state.day ?? startDay(state.snapshot, now);
+      // 부분 하나만 하려고 연 하루였으면 남은 부분을 차례로 잇는다
+      let day = !state.day ? startDay(state.snapshot, now) : state.day.parts?.only ? startPart(state.snapshot, state.day, 'all', now)! : state.day;
       // 복습 도중에 멈춘 날은 멈춘 자리부터 이어 간다.
       if (day === state.day && day.phase === 'done' && isUnderway({ ...state, now })) day = dispatch(day, { type: 'more', at: day.seq }, now);
       if (day !== state.day) setDay(day);

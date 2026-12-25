@@ -69,12 +69,11 @@ function Side({ p, card }: { p: FlashState; card: Card }) {
       }
     >
       {!isOpen ? (
-        <div className="flash" data-front>
+        // 카드 어디를 눌러도 넘어간다. 이름과 글쇠는 아래의 단추가 갖는다
+        <div className="flash" data-front onClick={flip}>
           <Title isHidden>{isFromKo ? '뜻' : '단어'}</Title>
           {isFromKo ? <p className="flash-ko" data-learn>{card.ko}</p> : <p className="flash-word" lang={tag} data-learn>{card.word}</p>}
           {isFromKo ? <p className="note">{GROUP[groupOf(item ?? row!)]}</p> : isZh && hasPinyin && <p className="flash-read" data-learn>{card.read}</p>}
-          {/* 카드 어디를 눌러도 넘어간다. 이름은 아래의 단추가 갖는다 */}
-          <button type="button" className="sooner" tabIndex={-1} aria-hidden="true" onClick={flip} />
         </div>
       ) : (
         <div className="flash">

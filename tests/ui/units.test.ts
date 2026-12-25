@@ -501,7 +501,7 @@ test('하루나 연습을 하는 동안 자료가 들어와도 보던 화면이 
     time.go('2026-12-27T09:00:00+09:00');
     app.show('home');
     app.show('notebook');
-    assert.ok(await app.startRound({ kind: 'recall', size: 10, select: { lang: 'zh-TW' } }));
+    assert.ok(await app.startRound({ kind: 'recall', size: 10, select: { lang: 'en' } }));
     const recall = () => app.get().practice as PracticeState;
     for (let i = 0; i < 40 && practiceStep(recall()).kind !== 'done'; i++) app.movePractice(app.get().practice!.seq, { type: 'review', missed: [], replayed: false });
     assert.equal(practiceStep(recall()).kind, 'done');

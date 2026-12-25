@@ -31,6 +31,8 @@ const KINDS: { kind: Kind; name: string; none: string; secs: number; langs: Lang
   { kind: 'cloze', name: '빈칸', none: '글에서 표현을 찾아보면', secs: 25, langs: ['en'] },
 ];
 
+export const KIND_NAMES = Object.fromEntries(KINDS.map(({ kind, name }) => [kind, name])) as Record<Kind, string>;
+
 export function PickPractice() {
   const app = useApp();
   const { snapshot, recent, now, practice } = useAppState();

@@ -24,7 +24,7 @@ textarea { resize: none; }
 p, h1, h2, h3, ul, ol, dl, dd, figure { margin: 0; }
 ul, ol { padding: 0; list-style: none; }
 
-button.word, .due-main, .option, .leader, .round, .turn-text, .nb-row > button:first-child, .item-dirs button, .attr, .tone, .fix-read, .fix-word, .tone-key, .tone-slot, .order-piece, .kind, .sooner, .pick-groups button, .pick-quick button, .part-row {
+button.word, .due-main, .option, .leader, .round, .turn-text, .nb-row > button:first-child, .item-dirs button, .attr, .tone, .fix-read, .fix-word, .tone-key, .tone-slot, .order-piece, .kind, .sooner, .pick-groups button, .pick-quick button, .part-row, .slip-row, .mix-tick {
   appearance: none;
   border: 0;
   background: none;
@@ -36,7 +36,7 @@ button.word, .due-main, .option, .leader, .round, .turn-text, .nb-row > button:f
   touch-action: manipulation;
 }
 
-:is(button.word, .due-main, .option, .leader, .round, .turn-text, .nb-row > button:first-child, .item-dirs button, .attr, .tone, .fix-read, .fix-word, .tone-key, .tone-slot, .order-piece, .kind, .pick-groups button, .pick-quick button, .part-row):focus-visible {
+:is(button.word, .due-main, .option, .leader, .round, .turn-text, .nb-row > button:first-child, .item-dirs button, .attr, .tone, .fix-read, .fix-word, .tone-key, .tone-slot, .order-piece, .kind, .pick-groups button, .pick-quick button, .part-row, .slip-row, .mix-tick):focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
@@ -121,7 +121,7 @@ h1:focus, h2:focus, .spoken-answer:focus, .gloss:focus { outline: none; }
 .title { font-size: var(--font-size-2xl); font-weight: 700; line-height: 1.36; text-wrap: balance; }
 .step-title { font-size: var(--font-size-sm); font-weight: 500; line-height: 1.4; text-align: center; color: var(--color-text-secondary); }
 .step-title [lang|="zh"] { font-size: var(--font-size-zh-sm); color: var(--color-text-primary); margin-inline-end: 4px; }
-.frame-notebook .step-title, .frame-settings .step-title { font-size: var(--font-size-base); font-weight: 600; color: var(--color-text-primary); }
+:is(.frame-notebook, .frame-settings, .frame-pick) .step-title { font-size: var(--font-size-base); font-weight: 600; color: var(--color-text-primary); }
 
 .label { font-size: var(--font-size-base); font-weight: 600; line-height: 1.4; }
 .note { font-size: var(--font-size-sm); line-height: 1.5; color: var(--color-text-secondary); }

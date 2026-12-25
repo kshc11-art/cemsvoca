@@ -119,7 +119,7 @@ function Tag({ scene, label, stamp }: { scene: string; label: SceneLabel; stamp:
 }
 
 /** 하루를 마친 표시: 대만 가게의 날짜 도장 */
-function Stamp({ day }: { day: string }) {
+export function Stamp({ day }: { day: string }) {
   return (
     <svg className="stamp" viewBox="0 0 96 96" role="img" aria-label={`${day} 완료`}>
       <circle cx="48" cy="48" r="44" fill="none" stroke="currentColor" strokeWidth="4" /><circle cx="48" cy="48" r="37" fill="none" stroke="currentColor" strokeWidth="1.500" />
