@@ -5,7 +5,7 @@ import {
 import { studyDay } from './day.ts';
 import { nextDay } from './memory.ts';
 import { aliasId, cardKey, courseOf, fromText, guardRemovals, metIds, must, newProgress, notedIn, ownItems, packItems, sentenceId } from './util.ts';
-import { tidy as tidyAll } from './fixes.ts';
+import { fixPack, tidy as tidyAll } from './fixes.ts';
 import { WORDS_IN, toSpeak } from './words.ts';
 import { buildIndex, hasSentence, usableSentences } from './sentences.ts';
 import { expired, reviewQueue } from './candidates.ts';
@@ -371,6 +371,17 @@ export function startDay(s0: Snapshot, c: Clock): DayState {
   if (check) d.check = check;
   if (fellOut) d.fellOut = fellOut;
   d.unread = waiting.map((p) => p.id);
+  // 합치면서 대화의 단어로 따라온 고침(덱의 단어를 고친 것)은 오늘부터 보인다: 묶음에 입혀 저장하고 하루가 든 사본도 바꾼다
+  if (changes.marks.some((m) => m.fix)) {
+    const marks = [...new Map([...s.marks, ...changes.marks].map((m) => [m.itemId, m])).values()];
+    for (const p of s.packs) {
+      const next = fixPack(p, marks, s.flags);
+      if (next === p) continue;
+      changes.packs = [...(changes.packs ?? []).filter((x) => x.id !== p.id), next];
+      if (d.packs[p.id]) d.packs[p.id] = structuredClone(next);
+      for (const it of next.items) if (d.items[it.id]) d.items[it.id] = { ...d.items[it.id]!, ko: it.ko, ...(it.read !== undefined ? { read: it.read } : {}) };
+    }
+  }
   d.had = s.packs.map((p) => p.id);
   if (struck.length) d.struck = struck;
   const outside = cards.filter((x) => !working[cardKey(x)]).map(cardKey);

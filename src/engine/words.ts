@@ -61,6 +61,8 @@ function splitLine(body0: string): { words: string[]; ko: string; read?: string;
       word = word.slice(0, h).replace(/[([（,，]\s*$/, '').trim();
     }
   }
+  // 뜻이 앞에 온 줄(위험: 危險, 지하철<탭>捷運): 한쪽이 한글뿐이고 다른 쪽이 한자일 때만 바꿔 읽는다
+  if (HANGUL.test(word) && !HAN.test(word) && HAN.test(ko) && !HANGUL.test(ko)) [word, ko] = [ko, word];
   // 단어 뒤의 병음: 빈칸 뒤, 괄호 안. 영어 단어 뒤의 괄호(품사 같은 것)는 뗀다
   const py = HAN.test(word) && !/[,，、;]/.test(word) ? new RegExp(`^([\\u3400-\\u9fff]+)\\s*(?:[(\\[（]\\s*([${PY}\\s'’]+?)\\s*[)\\]）]|\\s+([${PY}\\s'’]+))$`).exec(word) : null;
   if (py && pinyin(py[1]!, py[2] ?? py[3]!)) word = py[1]!;
@@ -73,24 +75,29 @@ function splitLine(body0: string): { words: string[]; ko: string; read?: string;
 }
 
 /** 붙여 넣은 글을 줄로. 번호와 글머리표는 뗀다. 글자가 없는 줄과 겹친 단어는 빼고 200줄까지. 모르겠으면 줄을 그대로 둔다(raw에 적은 그대로가 있다) */
-export function parseWords(text: string): WordLine[] {
-  const out: WordLine[] = [];
+function scan(text: string): { lines: WordLine[]; skipped: { raw: string; why: string }[] } {
+  const lines: WordLine[] = [];
+  const skipped: { raw: string; why: string }[] = [];
   const seen = new Set<string>();
   for (const raw0 of text.split(/\r?\n/)) {
     const raw = raw0.trim();
+    if (!raw) continue;
     const { words, ko, read, doubt } = splitLine(raw.replace(/^(?:[-*•·]|\d+[.)])\s*/, ''));
     for (const word of words) {
       const lang = langOf(word);
-      if (!lang || word.length > 60) continue;
-      const key = `${isZh(lang) ? 'zh' : 'en'}:${libKey(lang, word)}`;
-      if (seen.has(key)) continue;
+      const key = lang ? `${isZh(lang) ? 'zh' : 'en'}:${libKey(lang, word)}` : '';
+      const why = !lang ? '글자 없음' : word.length > 60 ? '너무 긺' : seen.has(key) ? '같은 단어가 위에 있음' : lines.length >= WORDS_IN.lines ? `${WORDS_IN.lines}줄을 넘음` : '';
+      if (why || !lang) { if (!skipped.some((x) => x.raw === raw)) skipped.push({ raw, why }); continue; }
       seen.add(key);
-      out.push({ lang, word, ...(ko ? { ko } : {}), ...(read ? { read } : {}), ...(doubt ? { doubt } : {}), raw });
-      if (out.length >= WORDS_IN.lines) return out;
+      lines.push({ lang, word, ...(ko ? { ko } : {}), ...(read ? { read } : {}), ...(doubt ? { doubt } : {}), raw });
     }
   }
-  return out;
+  return { lines, skipped };
 }
+
+export const parseWords = (text: string): WordLine[] => scan(text).lines;
+/** 읽지 못한 줄과 까닭(글자 없음, 너무 긺, 같은 단어가 위에 있음, 200줄을 넘음). 화면이 그 줄을 보여 준다 */
+export const skippedWords = (text: string): { raw: string; why: string }[] => scan(text).skipped;
 
 export function wordKeys(lines: WordLine[]): { lang: Lang; keys: string[] }[] {
   return lines.map((l) => ({ lang: l.lang, keys: keysOf(l) }));
@@ -137,9 +144,12 @@ export function findWords(lines: WordLine[], s: Snapshot, lib: LibEntry[], dict:
             // 사전의 뜻이 항목이 될 때의 id는 읽다가 선택할 때와 같다. 그 id가 다른 뜻으로 쓰였으면 100씩 민다
             let n = i + 1;
             const used = (id: string) => s.items.find((it) => it.id === id);
-            while (used(`${line.lang}:${key}:d${n}`) && used(`${line.lang}:${key}:d${n}`)!.ko !== ko) n += 100;
+            // 그 뜻인지는 사전의 글로 견준다(사용자가 고친 항목이면 고치기 전의 값). 고친 적이 있는 뜻은 고친 글로 낸다
+            const fixOf = (id: string) => s.marks.find((m) => m.itemId === id)?.fix?.ko;
+            while (used(`${line.lang}:${key}:d${n}`) && (fixOf(`${line.lang}:${key}:d${n}`)?.old ?? used(`${line.lang}:${key}:d${n}`)!.ko) !== ko) n += 100;
             if (used(`${line.lang}:${key}:d${n}`) || choices.some((x) => x.from === 'dict' && x.lemma === key && x.ko === ko)) return;
-            choices.push({ from: 'dict', newId: `${line.lang}:${key}:d${n}`, lemma: key, ko, ...(d!.band !== undefined ? { band: d!.band } : {}) });
+            const fixed = fixOf(`${line.lang}:${key}:d${n}`);
+            choices.push({ from: 'dict', newId: `${line.lang}:${key}:d${n}`, lemma: key, ko: fixed?.old === ko ? fixed.v : ko, ...(d!.band !== undefined ? { band: d!.band } : {}) });
             hit(key, key);
           });
         }
@@ -291,8 +301,9 @@ export function toSpeak(s: Snapshot, day: number, n: number): Card[] {
     if (out.length >= n - waiting) break;
     if (k.dir !== 'listen' || k.status !== 'active' || !items.has(k.itemId) || spoken.has(k.itemId)) continue;
     if (k.reps < WORDS_IN.speakReps || k.lastGrade !== 3 || (k.dueDay ?? 0) - (k.lastDay ?? 0) < WORDS_IN.speakDays) continue;
-    const v = s.variants.filter((x) => x.item === k.itemId && speakable(x, 'zh-TW')).sort((a, b) => (a.id < b.id ? -1 : 1))[0];
-    if (!v || s.flags.some((f) => f.sentenceRef === v.id && !f.resolved)) continue;
+    // 쓸 수 있는 첫 예문(제외한 것은 건너뛴다)
+    const v = s.variants.filter((x) => x.item === k.itemId && speakable(x, 'zh-TW') && !s.flags.some((f) => f.sentenceRef === x.id && !f.resolved)).sort((a, b) => (a.id < b.id ? -1 : 1))[0];
+    if (!v) continue;
     out.push({ itemId: k.itemId, dir: 'produce', status: 'candidate', priority: 2, pinned: true, evidenceAt: [day], srcRef: v.id, reps: 0, lapses: 0, shown: {} });
   }
   return out;

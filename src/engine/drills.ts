@@ -1,7 +1,7 @@
 // 채점하는 연습(0.8.0, DESIGN 7장): 성조, 배열, 빈칸. 맞힌 것은 어떤 카드도 움직이지 않고(원칙 5), 틀린 성조만 그 단어의 말하기 쪽에 적는다.
 // 빈칸은 알아보기(읽기 카드)와 다른 기술이고 배열은 맞는 순서가 여럿일 수 있어 틀려도 기록만 한다
 import type { Card, Changes, Clock, DayEvent, DayState, DayTones, Drill, DrillAnswer, DrillResult, DrillState, Filter, Item, Lang, LogEntry, Pack, Snapshot, Variant } from './types.ts';
-import { APP, PARAMS, STEP_MAX_SECS } from './constants.ts';
+import { APP, PARAMS, REVIEW_STEP_MAX_SECS, STEP_MAX_SECS } from './constants.ts';
 import { ymd } from './day.ts';
 import { naturalDir } from './decks.ts';
 import { act, unact } from './grading.ts';
@@ -125,7 +125,8 @@ function make(s: Snapshot, recent: LogEntry[], f: Filter, kind: Drill['kind'], c
     for (const r of rows) {
       const lang = langOf(r.item, packOf.get(r.item.id));
       const d = lang && isZh(lang) && r.item.kind !== 'pattern' ? toneDrill(r.item, listens.has(r.item.id) ? 'hear' : 'see') : null;
-      if (d) out.push(d);
+      // 같은 글자의 단어(뜻이 둘인 항목)는 한 판에 한 번만
+      if (d && !out.some((x) => x.kind === 'tone' && d.kind === 'tone' && x.word === d.word)) out.push(d);
     }
   }
   if (kind === 'order') {
@@ -210,7 +211,7 @@ export function startDrill(s: Snapshot, recent: LogEntry[], f: Filter, kind: Dri
       if (first && !cards[keyOf(id, 'produce')] && !s.cards.some((k) => k.itemId === id && k.dir === 'produce')) speak[id] = first.ref;
     }
   }
-  return { v: 1, kind, day, seq: 0, lastMs: c.ms, logBase: c.ms, logN: 0, drills, at: 0, results: [], cards, items, speak, record: rec ?? blankRecord(day), changes: emptyChanges(), looked: [], tally: { known: 0, missed: 0, added: 0, ok: 0, other: 0, stuck: 0 } };
+  return { v: 1, kind, day, seq: 0, lastMs: c.ms, logBase: c.ms, logN: 0, drills, at: 0, results: [], cards, items, speak, record: rec ?? blankRecord(day), changes: emptyChanges(), secs: 0, looked: [], tally: { known: 0, missed: 0, added: 0, ok: 0, other: 0, stuck: 0 } };
 }
 
 export const drillOf = (p: DrillState): Drill | null => p.drills[p.at] ?? null;
@@ -239,6 +240,8 @@ export function answerDrill(p0: DrillState, a: DrillAnswer, c: Clock): DrillStat
   if (d.kind === 'tone' && d.mode === 'see' && !res.ok && (p.cards[keyOf(d.itemId, 'produce')] || p.speak[d.itemId])) act(p, c, d.itemId, 'produce', p.speak[d.itemId], { ref: `drill:${p.logBase}:${p.at}` });
   p.at++;
   p.seq++;
+  // 쓴 시간은 하루와 같이 센다: 답 하나에 복습 화면의 한도까지만(닫았다가 몇 시간 뒤에 이어 해도 그 사이를 세지 않는다)
+  p.secs = (p.secs ?? 0) + Math.min(REVIEW_STEP_MAX_SECS, Math.max(0, (c.ms - p.lastMs) / 1000));
   p.lastMs = c.ms;
   return p;
 }

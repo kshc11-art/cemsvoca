@@ -166,11 +166,15 @@ export function lookup(pack: Pack, line: number, at: number, s: Snapshot, lib: L
     (e?.ko ?? []).forEach((ko, i) => {
       if (all.some((y) => y.kind === kind && y.ko === ko)) return; // introverted와 introvert의 '내성적'
       let n = i + 1;
-      while (defs.get(`${pack.lang}:${key}:d${n}`) && defs.get(`${pack.lang}:${key}:d${n}`)!.ko !== ko) n += 100;
+      // 그 뜻인지는 사전의 글로 견준다(사용자가 고친 항목이면 고치기 전의 값)
+      const fixOf = (id: string) => s.marks.find((m) => m.itemId === id)?.fix?.ko;
+      while (defs.get(`${pack.lang}:${key}:d${n}`) && (fixOf(`${pack.lang}:${key}:d${n}`)?.old ?? defs.get(`${pack.lang}:${key}:d${n}`)!.ko) !== ko) n += 100;
+      const fixed = fixOf(`${pack.lang}:${key}:d${n}`);
       // 그 번호의 항목이 이미 내 것이면(바탕말로 닿아 열쇠로는 찾지 못한 것) 내 것으로 낸다: 카드가 함께 실려 선택이 그 위에 적힌다
       const own = defs.get(`${pack.lang}:${key}:d${n}`);
       if (own) push({ from: 'mine', lemma: own.lemma, ko: own.ko, kind: own.kind, r, itemId: own.id, item: own });
-      else push({ from, lemma: key, ko, kind, r, newId: `${pack.lang}:${key}:d${n}`, ...(e?.band !== undefined ? { band: e.band } : {}) });
+      // 고친 적이 있는 뜻(거두어 항목은 없어졌어도 고침은 남아 있다)은 고친 글로 낸다
+      else push({ from, lemma: key, ko: fixed?.old === ko ? fixed.v : ko, kind, r, newId: `${pack.lang}:${key}:d${n}`, ...(e?.band !== undefined ? { band: e.band } : {}) });
     });
   };
   for (const k of cands) if (k.kind === 'word' || phraseFits(text, k.r, { lemma: k.key })) dictSense(derived(k.key, k.kind) ? 'dict-base' : 'dict', k.key, k.kind, k.r);
@@ -327,6 +331,7 @@ export function tidyTexts(s: Snapshot): Changes {
   const defined = packItems(s.packs);
   const held = new Set([...s.cards.map((c) => c.itemId), ...s.marks.map((m) => m.itemId)]);
   const haveV = new Set(s.variants.map((v) => v.id));
+  const startedIds = startedPacks(s);
   const prog = new Map(s.progress.map((p) => [p.packId, p]));
   const items = new Map<string, Item>();
   const variants = new Map<string, Variant>();
@@ -336,7 +341,8 @@ export function tidyTexts(s: Snapshot): Changes {
     for (const it of p.items) {
       if (stored.has(it.id) || defined.has(it.id)) continue;
       const mine = it.by === 'dict' || it.by === 'user';
-      if (!mine && !held.has(it.id)) continue;
+      // 시작하지 않은 글의 사본은 넣을 때 걸린 것일 뿐이다: 카드도 표시도 없으면(거둔 뜻의 찌꺼기) 옮기지 않는다
+      if ((!mine || !startedIds.has(p.id)) && !held.has(it.id)) continue;
       const before = items.get(it.id);
       const met = Math.min(before?.met ?? Infinity, it.met ?? day ?? Infinity);
       items.set(it.id, { ...(before ?? it), by: it.by ?? 'user', lang: it.lang ?? p.lang, ...(Number.isFinite(met) ? { met } : {}) });

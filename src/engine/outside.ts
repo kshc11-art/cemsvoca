@@ -61,7 +61,8 @@ function fold<T extends Host>(h0: T, ch: Changes, at: number, ghosts: string[] =
   if (fixed.size || lines.size) {
     h.screens = h.screens.map((sc) => {
       const v = fixed.get(sc.sentence.ref);
-      const next = v ? { ...variantSentence(v, sc.sentence.lang), ...(sc.sentence.own ? { own: sc.sentence.own } : {}) } : lines.get(sc.sentence.ref);
+      // 합쳐진 단어의 예문은 화면에서 대화의 단어를 가리키고 있다: 다시 만들 때 그 자리의 항목을 그대로 둔다
+      const next = v ? { ...variantSentence({ ...v, item: sc.sentence.spans[0]?.item ?? v.item }, sc.sentence.lang), ...(sc.sentence.own ? { own: sc.sentence.own } : {}) } : lines.get(sc.sentence.ref);
       if (!next) return sc;
       const sentence = { ...next, ...(sc.sentence.own && !next.own ? { own: sc.sentence.own } : {}) };
       if (JSON.stringify(sentence) === JSON.stringify(sc.sentence)) return sc;
@@ -83,7 +84,8 @@ function fold<T extends Host>(h0: T, ch: Changes, at: number, ghosts: string[] =
   const fresh = new Map(ch.cards.map((c) => [cardKey(c), c]));
   const gone = new Set(ch.removedCards.map(cardKey));
   h.changes.cards = h.changes.cards.filter((c) => !gone.has(cardKey(c))).map((c) => fresh.get(cardKey(c)) ?? c);
-  const flagged = new Set(ch.flags.filter((f) => !f.resolved).map((f) => f.sentenceRef));
+  // 제외한 문장과 지운 문장(사용자가 더한 문장을 지움)은 남은 화면에서 뺀다
+  const flagged = new Set([...ch.flags.filter((f) => !f.resolved).map((f) => f.sentenceRef), ...(ch.removedVariants ?? [])]);
   const live = (key: string) => h.cards[key] !== undefined && h.cards[key].status !== 'suspended';
   const before = JSON.stringify(h.screens);
   h.screens = h.screens.flatMap((s, i) => {
@@ -175,6 +177,8 @@ function withNewText(d0: DayState, ch: Changes): DayState {
   // 읽지 않은 글의 수는 언제나 맞춘다(영수증의 '다음 학습')
   const d = structuredClone(d0);
   d.unread = [...(d.unread ?? []), ...fresh.map((p) => p.id)];
+  // 새 글에 걸린 단어는 그 글이 가리키고 있다: 오늘의 선택을 거두어도 그 항목을 지우지 않는다
+  d.kept = [...new Set([...(d.kept ?? []), ...fresh.flatMap((p) => p.lines.flatMap((l) => l.spans.map((sp) => sp.item)))])];
   d.packLeft = d0.unread ? d.unread.length : d0.packLeft + fresh.length;
   // 오늘의 글이 되는 때: 아직 새 글을 읽지 않았고 읽을 글도 없다. 복습을 하다 멈춘 날은 멈춘 자리 그대로 둔다(그 글은 다음 학습일에 온다: 이어 하는 하루는 새 글을 시작하지 않는다)
   const stopped = d.phase === 'done' && !d.record.done;

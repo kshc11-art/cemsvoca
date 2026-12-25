@@ -515,8 +515,8 @@ test('읽지 못한 줄을 돌려준다(화면이 이름을 댈 수 있게): 200
   const text = ['harbour: 항구', 'harbour: 피난처', '24/7', '…', `${'long '.repeat(20)}word`, ...Array.from({ length: 200 }, (_, i) => `mot${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`)].join('\n');
   assert.equal(parseWords(text).length, 200);
   const skipped = skippedWords(text);
-  assert.deepEqual(skipped.slice(0, 4), [{ raw: 'harbour: 피난처', why: '같은 단어가 위에 있음' }, { raw: '24/7', why: '글자 없음' }, { raw: `${'long '.repeat(20)}word`, why: '너무 긺' }, { raw: 'mothh', why: '200줄을 넘음' }]);
-  assert.deepEqual([skipped.length, skippedWords('harbour\nquay')], [4, []]);
+  assert.deepEqual(skipped.slice(0, 4), [{ raw: 'harbour: 피난처', why: '같은 단어가 위에 있음' }, { raw: '24/7', why: '글자 없음' }, { raw: '…', why: '글자 없음' }, { raw: `${'long '.repeat(20)}word`, why: '너무 긺' }]);
+  assert.deepEqual([skipped.length, skipped[4]!.why, skippedWords('harbour\nquay')], [5, '200줄을 넘음', []]);
 });
 
 test('사전의 뜻을 고친 뒤 선택을 거두고 다시 선택해도 고친 뜻이다. 손으로 넣은 단어를 고치면 그대로 바뀌고 고친 것으로 적지 않는다(원본이 없다)', () => {

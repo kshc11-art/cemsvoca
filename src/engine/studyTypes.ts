@@ -158,6 +158,8 @@ export type DrillState = {
   cards: Record<string, Card>; items: Record<string, Item>; speak: Record<string, string>; record: DayRecord; changes: Changes;
   /** 마지막 답을 거둘 때 쓰는 것(그날의 선택과 되돌릴 모습, 하루의 것과 같다)과 그 답의 기록 */
   looked: string[]; acts?: DayState['acts']; undo?: DayState['undo']; tally: DayState['tally']; lastLog?: string;
+  /** 이 판에 쓴 시간(초): 답 하나에 60초까지만 센다. 영수증은 이것을 쓴다(시작과 마지막 답의 시각의 차가 아니다) */
+  secs: number;
 };
 
 /** 대화를 한 날의 끝에 그 대화의 단어 셋까지 성조를 누른다(중국어). 하루 안에 있어 하루와 함께 저장된다 */

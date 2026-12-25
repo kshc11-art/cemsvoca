@@ -1,5 +1,5 @@
 // 자료실에서 올라오기, 덱의 수와 하루 몫, 덱 만들기(설계서 5.17, 자료실과 덱 계획 1.8, 1.9)
-import type { AttrValue, Card, CardKey, Changes, Clock, Deck, DeckQuery, DeckStatus, DayRecord, Item, Lang, LibEntry, Mark, Snapshot, Variant } from './types.ts';
+import type { AttrValue, Card, CardKey, Changes, Clock, Deck, DeckQuery, DeckStatus, DayRecord, Item, Lang, LibEntry, Mark, Snapshot, Variant, Fixed } from './types.ts';
 import { NEW_CARDS_PER_DAY } from './constants.ts';
 import { cardsOn, emptyChanges, startedPacks, textChoice, todayOf } from './plan.ts';
 import { findForm, isZh, libKey, tonelessRead } from './libkeys.ts';
@@ -385,6 +385,10 @@ export function mergeAliases(s: Snapshot): { items: Item[]; cards: Card[]; remov
       if (from.star || to?.star) mark.star = true;
       if (note) mark.note = [...note].slice(0, 200).join('');
       if (from.attrs || to?.attrs) mark.attrs = { ...from.attrs, ...to?.attrs };
+      // 덱의 단어를 고친 것은 대화의 단어로 따라간다(합쳐진 뒤에는 대화의 단어가 보인다). 대화의 단어에 이미 고침이 있으면 그것을 둔다
+      const carry = (f: Fixed | undefined, cur: string): Fixed | undefined => (f && f.v !== cur ? { v: f.v, old: cur, at: f.at } : undefined);
+      const fix = { ...(to?.fix?.ko ?? carry(from.fix?.ko, target.ko) ? { ko: to?.fix?.ko ?? carry(from.fix?.ko, target.ko)! } : {}), ...(to?.fix?.read ?? carry(from.fix?.read, target.read ?? '') ? { read: to?.fix?.read ?? carry(from.fix?.read, target.read ?? '')! } : {}) };
+      if (Object.keys(fix).length) mark.fix = fix;
       out.marks.push(mark);
     }
   }
