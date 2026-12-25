@@ -109,14 +109,14 @@ function linesOf(view: Today, s: Snapshot, now: Clock, app: ReturnType<typeof us
     if (r.part === 'review') {
       // 물을 것이 없던 날에는 마쳤다고 적지 않는다
       if (r.state === 'done' && !r.done) continue;
-      out.push({ ...base(r), name: '복습', count: r.count || r.done, note: r.state === 'done' ? `내일 기한 ${dueOn(s, now, 1)}` : join(r.overdueDays > 0 && `가장 오래 ${r.overdueDays}일 밀림`, r.speak > 0 && `말하기 ${r.speak}`) || (r.waiting > 0 ? `대기 ${r.waiting}` : '') });
+      out.push({ ...base(r), name: '복습', count: r.state === 'done' ? r.done : r.count, note: r.state === 'done' ? join(r.count > 0 && `남은 기한 ${r.count}`, `내일 기한 ${dueOn(s, now, 1)}`) : join(r.overdueDays > 0 && `가장 오래 ${r.overdueDays}일 밀림`, r.speak > 0 && `말하기 ${r.speak}`) || (r.waiting > 0 ? `대기 ${r.waiting}` : '') });
     } else if (r.part === 'words') {
       if (r !== words[0]) continue;
       // 두 언어를 한 줄로. 차례에 든 언어가 이 줄의 수와 시간이고, 다른 언어는 곁에 적는다
       const main = words.find((x) => inOrder.has(x.id)) ?? words.find((x) => x.state === 'done') ?? words.find((x) => x.count > 0) ?? r;
       const late = (main.deck && s.status?.[main.deck.id]?.lateDays) || 0;
       const other = words.find((x) => x !== main && x.count > 0);
-      out.push({ ...base(main), ids: words.map((x) => x.id), name: '새 단어', count: main.count || main.done, note: main.blocked ? `복습 ${main.blocked}개가 먼저` : join(langName(main.lang), other && `${langName(other.lang)} ${other.count}`, late > 0 && `${late}일 늦음`), onPress: () => app.show('new') });
+      out.push({ ...base(main), ids: words.map((x) => x.id), name: '새 단어', count: main.state === 'done' ? main.done : main.count, note: main.blocked ? `복습 ${main.blocked}개가 먼저` : join(langName(main.lang), other && `${langName(other.lang)} ${other.count}`, late > 0 && `${late}일 늦음`), onPress: () => app.show('new') });
     } else {
       const { pack } = r;
       const isText = r.course === READING;

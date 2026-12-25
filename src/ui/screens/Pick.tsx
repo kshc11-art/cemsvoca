@@ -165,8 +165,8 @@ export function PickWords() {
         {deck && row ? (
           <>
             <div className="kinds" role="radiogroup" aria-label="구분">
-              <GroupRow name="모두" isOn={!group} met={row.groups.reduce((sum, g) => sum + g.learned, 0)} left={left && sumOf(left)} onPress={() => choose(undefined)} />
-              {row.groups.map((g) => <GroupRow key={g.group} name={GROUP[g.group]} isOn={group === g.group} met={g.learned} left={left && sumOf(left, g.group)} onPress={() => choose(g.group)} />)}
+              <GroupRow name="모두" none="이 덱은 다 배움" isOn={!group} met={row.groups.reduce((sum, g) => sum + g.learned, 0)} all={row.groups.reduce((sum, g) => sum + g.total, 0)} left={left && sumOf(left)} onPress={() => choose(undefined)} />
+              {row.groups.map((g) => <GroupRow key={g.group} name={GROUP[g.group]} none={`${GROUP[g.group]}${g.group === 'expr' ? '이' : '가'} 든 덱을 켜면`} isOn={group === g.group} met={g.learned} all={g.total} left={left && sumOf(left, g.group)} onPress={() => choose(g.group)} />)}
             </div>
             {row.blocked !== undefined && <p className="note" role="status">복습 {row.blocked}개가 먼저</p>}
             <Leader label="덱" value={<span data-learn>{deck.name}</span>} note={status?.total === 0 ? '자료 없음' : status?.lateDays ? `${status.lateDays}일 늦음` : undefined} onPress={() => setDecks(true)} />
@@ -179,11 +179,11 @@ export function PickWords() {
   );
 }
 
-/** left: 켠 덱에 남은 수. null이면 세는 중 */
-function GroupRow({ name, isOn, met, left, onPress }: { name: string; isOn: boolean; met: number; left: number | null; onPress: () => void }) {
+/** met / all: 단어 자료 전체에서. left: 켠 덱에 남은 수. null이면 세는 중 */
+function GroupRow({ name, none, isOn, met, all, left, onPress }: { name: string; /** 덱에 남은 것이 없을 때 */ none: string; isOn: boolean; met: number; all: number; left: number | null; onPress: () => void }) {
   return (
     <button type="button" role="radio" className="kind" aria-checked={isOn} disabled={left === 0 && !isOn} onClick={onPress}>
-      <i aria-hidden="true" /><span><b>{name}</b><small>{left === 0 ? `${name}이 든 덱을 켜면` : `배운 것 ${num(met)}`}</small></span><span className="num">{left === null ? '' : num(left)}</span>
+      <i aria-hidden="true" /><span><b>{name}</b><small>{left === 0 ? none : `배운 것 ${num(met)} / ${num(all)}`}</small></span><span className="num">{left === null ? '' : num(left)}</span>
     </button>
   );
 }

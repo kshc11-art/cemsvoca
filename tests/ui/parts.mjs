@@ -177,6 +177,8 @@ test('홈: 부분을 하나씩 시작한다. 복습만 해도 되고, 마친 것
   await row(page, '복습').tap();
   await toHome(page);
   assert.equal(await row(page, '복습').getAttribute('data-done'), 'true');
+  const [{ reviewed }] = (await rowsIn(page, 'days')).slice(-1);
+  assert.match(await row(page, '복습').innerText(), new RegExp(`복습\\s*${reviewed}\\s`), '오늘 복습한 수');
   assert.deepEqual((await rowsIn(page, 'days')).at(-1).parts, ['review']);
   await page.locator('.today').getByText(/^남은 \d+분$/).waitFor();
   page = await reopen(phone, page);

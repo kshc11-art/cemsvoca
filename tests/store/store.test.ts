@@ -358,7 +358,7 @@ test('내보낸 버전의 저장소를 열면 줄은 그대로이고 배치는 �
           const day = (list: unknown[]) => JSON.parse(JSON.stringify((list as Named[]).filter((r) => r.name !== 'rev'), (k, v) => (k === 'met' && typeof v === 'number' ? undefined : v)));
           assert.deepEqual(day(now.rows), day(rows), name);
         }
-        else if (name === 'settings') assert.deepEqual((now.rows as Named[]).filter((r) => r.name !== 'groups'), rows, name); // 낱말 파일의 구분마다의 수를 적어 둔 줄(0.9.0)
+        else if (name === 'settings') assert.deepEqual(...[now.rows, rows].map((list) => (list as Named[]).filter((r) => r.name !== 'groups')) as [Named[], Named[]], name); // 낱말 파일의 구분마다의 수를 적어 둔 줄(0.9.0)
         else assert.deepEqual([now.rows, now.keys], [rows, keys], name);
       }
       for (const name of lost) assert.deepEqual(after.stores[name]!.rows, []);
