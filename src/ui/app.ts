@@ -330,7 +330,8 @@ export function createApp(store: Store) {
   function setDay(day: DayState): void {
     if (day.phase === 'done' && state.snapshot.days.every((r) => !r.done || r.day === day.day)) void requestPersistence();
     const before = state.day?.phase;
-    commit(day.changes, { day, ...(state.practice && { practice: null }) });
+    // 하던 연습은 그대로 두고, 하루가 바꾼 카드를 그 안에도 접는다
+    commit(day.changes, { day, ...(state.practice && { practice: applyToPractice(state.practice, day.changes) }) });
     // 복습이나 단어 확인을 마친 때와 하루를 마친 때 읽어 두면 홈이 처음부터 새 수로 열린다.
     if (before !== day.phase) void freshen();
   }
