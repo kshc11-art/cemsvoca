@@ -3,7 +3,8 @@ import type { Range } from '../../engine/index.ts';
 import { langOf } from '../../lang/index.ts';
 
 export type Words = { lang: string; text: string; seg?: string[]; read?: string[] };
-export type Piece = { text: string; read: string; from: number; to: number; head: string; tail: string };
+/** i: seg에서의 차례 */
+export type Piece = { i: number; text: string; read: string; from: number; to: number; head: string; tail: string };
 
 /** 영어의 단어: 10:30, p.m., and/or, 주소처럼 빈칸 없이 이어 적은 것은 하나다. 긴 줄표에서는 끊는다 */
 const TOKENS = /[\p{L}\p{N}](?:[\p{L}\p{N}'’-]|[^\s\p{L}\p{N}—–…]+(?=[\p{L}\p{N}]))*|[^\s\p{L}\p{N}]+/gu;
@@ -30,7 +31,7 @@ export function piecesOf({ lang, text, seg, read }: Words, cuts: Range[] = []): 
     at = from + token.length;
     const last = out.at(-1);
     if (!isPunct(token)) {
-      out.push({ text: token, read: read?.[i] ?? '', from, to: at, head, tail: '' });
+      out.push({ i, text: token, read: read?.[i] ?? '', from, to: at, head, tail: '' });
       head = '';
       return;
     }

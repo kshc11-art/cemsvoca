@@ -35,6 +35,16 @@ export function applyChanges(s: Snapshot, ch: Changes): Snapshot {
   };
 }
 
+/** 이어서 만든 변경들을 하나로. 같은 열쇠는 나중 것이 남는다 */
+export function mergeChanges(parts: Changes[]): Changes {
+  const last = <T>(pick: (ch: Changes) => T[] | undefined, key: (row: T) => string | number): T[] => put([], parts.flatMap((ch) => pick(ch) ?? []), key);
+  const [items, variants, packs] = [last((ch) => ch.items, (x) => x.id), last((ch) => ch.variants, (x) => x.id), last((ch) => ch.packs, (x) => x.id)];
+  return {
+    ...NO_CHANGES, cards: last((ch) => ch.cards, cardKey), flags: last((ch) => ch.flags, (f) => f.sentenceRef), marks: last((ch) => ch.marks, (m) => m.itemId),
+    ...(items.length && { items }), ...(variants.length && { variants }), ...(packs.length && { packs }),
+  };
+}
+
 export const addLog = (log: LogEntry[], ch: Changes): LogEntry[] => {
   const have = new Set(log.map((e) => e.id));
   const fresh = ch.log.filter((e) => !have.has(e.id));

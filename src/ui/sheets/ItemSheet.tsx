@@ -15,6 +15,7 @@ import { Fact, Facts } from '../parts/Facts.tsx';
 import { Slow } from '../parts/Turns.tsx';
 import { Words } from '../parts/Words.tsx';
 import { sound, soundTrouble, useSound } from '../sound.ts';
+import { FixButton } from './FixSheet.tsx';
 import { Sheet } from './Sheet.tsx';
 
 const NOTE_MAX = 200;
@@ -130,7 +131,7 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
         />
       }
     >
-      <p className="item-ko" data-learn>{item.ko}</p>
+      <div className="item-mean"><p className="item-ko" data-learn>{item.ko}</p><FixButton target={{ itemIds: [item.id], entry }} /></div>
       <p className="item-from">{posName(item)}{packs.map((p) => <span key={p.id} lang={langTag(lang)} data-learn> · {p.title}</span>)}</p>
       <Cautions item={item} />
       {item.note && <p className="item-note" data-learn>{item.note}</p>}
@@ -173,7 +174,7 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
       {sentences.length > 0 && (
         <section className="item-part">
           <h3>{entry ? '예문' : '쓰인 문장'}</h3>
-          <ul className="uses">{sentences.map((s) => <Use key={s.ref} sentence={s} from={packs.find((p) => s.ref.startsWith(`${p.id}/`))?.title ?? null} isExample={item.by === 'library'} isAi={variants.find((v) => v.id === s.ref)?.origin === 'ai'} />)}</ul>
+          <ul className="uses">{sentences.map((s) => <Use key={s.ref} sentence={s} from={packs.find((p) => s.ref.startsWith(`${p.id}/`))?.title ?? null} isExample={item.by === 'library'} isAi={variants.find((v) => v.id === s.ref)?.origin === 'ai'} canEdit={!entry} />)}</ul>
         </section>
       )}
       {excluded.length > 0 && (
@@ -221,7 +222,7 @@ function headline(status: Status, day: number | undefined, today: number): strin
   return day === undefined || day <= today ? '오늘 다시 확인' : `${farText(day, today)} 다시 확인`;
 }
 
-function Use({ sentence, from, isExample, isAi }: { sentence: Sentence; from: string | null; /** 자료실의 예문 */ isExample: boolean; isAi: boolean }) {
+function Use({ sentence, from, isExample, isAi, canEdit }: { sentence: Sentence; from: string | null; /** 자료실의 예문 */ isExample: boolean; isAi: boolean; canEdit: boolean }) {
   const key = `use:${sentence.ref}`;
   const now = useSound(key);
   const trouble = soundTrouble(now, langName(sentence.lang));
@@ -235,6 +236,7 @@ function Use({ sentence, from, isExample, isAi }: { sentence: Sentence; from: st
       <div className="speak" data-down>
         <IconButton label={now.playing ? '멈춤' : '문장 듣기'} icon={<Icon name={now.playing ? 'stop' : 'sound'} />} variant="ghost" size="sm" onClick={() => sound.toggle(key, sentence.text, sentence.lang)} />
         <Slow onPlay={() => sound.slow(key, sentence.text, sentence.lang)} />
+        {canEdit && <FixButton target={{ ref: sentence.ref, itemIds: [] }} />}
       </div>
     </li>
   );

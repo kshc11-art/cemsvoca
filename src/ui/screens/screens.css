@@ -11,6 +11,8 @@
 
 .answer { flex: 1 1 auto; display: grid; align-content: center; gap: 14px; padding-block: 8px 20px; }
 .answer-ko { position: relative; min-block-size: 56px; }
+.ko-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.ko-row > button { flex: none; margin-block-start: -4px; margin-inline-end: -10px; color: var(--color-text-secondary); font-weight: 500; }
 .answer-ko .gloss { position: absolute; inset: 0 0 auto; z-index: 1; }
 .pick { display: grid; gap: 4px; }
 .pick-head { display: flex; align-items: center; gap: 4px; min-block-size: 44px; }
@@ -428,6 +430,37 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .import-trouble b { font-size: var(--font-size-lg); }
 .frame-import .facts { padding: 8px 16px; border-radius: 16px; background: var(--color-background-surface); }
 .import-part { display: grid; gap: 8px; }
+
+/* ── 고치기 ─────────────────────────────────────── */
+
+.fix-part { display: grid; gap: 12px; padding-block: 8px 16px; }
+.fix-part + .fix-part { border-block-start: 1px solid var(--color-border); padding-block-start: 16px; }
+.fix-part textarea { field-sizing: content; }
+.fix-lemma { font-weight: 700; }
+.fix-lemma[lang|="zh"] { font-size: var(--font-size-zh-md); }
+.fix-lemma[lang='en'] { font-size: var(--font-size-lg); }
+.fix-word { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; inline-size: 100%; min-block-size: 52px; }
+.fix-mean { display: block; font-size: var(--font-size-base); color: var(--color-text-secondary); }
+.fix-part:has(> .fix-word) { padding-block: 4px; }
+.fix-read { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; min-block-size: 44px; font-size: var(--font-size-lg); }
+.fix-label { font-size: var(--font-size-base); color: var(--color-text-secondary); }
+.fix-read[data-changed] > :nth-child(2), .fix-word[data-changed] .item-read { color: var(--color-text-accent); font-weight: 600; }
+.fix-read .icon { transition: rotate var(--duration-fast); }
+.fix-read[aria-expanded='true'] .icon { rotate: 90deg; }
+.fix-wrong { font-size: var(--font-size-sm); font-weight: 600; color: var(--color-text-error); }
+.tones { display: grid; gap: 8px; }
+.tone-row { display: grid; grid-template-columns: 1.6em repeat(5, minmax(0, 1fr)); align-items: center; gap: 6px; }
+.tone-char { font-size: var(--font-size-zh-md); }
+.tones .tone { min-block-size: 46px; text-align: center; border-radius: 12px; box-shadow: inset 0 0 0 1.5px var(--color-border-emphasized); font-size: var(--font-size-base); transition: background-color var(--duration-fast), color var(--duration-fast); }
+.tones .tone:active { background: var(--color-accent-muted); }
+.tones .tone[aria-checked='true'] { background: var(--color-accent); color: var(--color-on-accent); box-shadow: none; font-weight: 600; }
+.tone-more { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-block-size: 44px; }
+.tone-more > button:last-child { margin-inline-start: auto; }
+.item-mean { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.item-mean > button { flex: none; margin-inline-end: -10px; }
+:is(.item-mean, .uses .speak, .turn-ko, .hero-line, .card-ko) > button:not(.slow, :first-child) { color: var(--color-text-secondary); font-weight: 500; }
+[data-text='large'] .tone-row { grid-template-columns: repeat(auto-fit, minmax(4.2em, 1fr)); }
+[data-text='large'] .tone-char { grid-column: 1 / -1; }
 
 /* ── 덱 ─────────────────────────────────────────── */
 

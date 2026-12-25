@@ -18,6 +18,7 @@ import { Wave } from '../parts/Wave.tsx';
 import { AiMark } from '../parts/Attrs.tsx';
 import { Words } from '../parts/Words.tsx';
 import { sound, soundTrouble, useSound, type SoundState } from '../sound.ts';
+import { FixButton } from '../sheets/FixSheet.tsx';
 
 export type Timing = { revealMs: number; plays: number };
 export type Produced = 'missed' | 'partly' | 'known' | 'other';
@@ -134,7 +135,10 @@ function Recognise({ screen, today, mode, items, cards, isAi, onRecognise, onLoo
           }}
         />
         <div className="answer-ko">
-          <p className="ko"><span data-learn>{sentence.ko}</span>{isAi && <AiMark />}</p>
+          <div className="ko-row">
+            <p className="ko"><span data-learn>{sentence.ko}</span>{isAi && <AiMark />}</p>
+            <FixButton target={{ ref: sentence.ref, itemIds: [...(opened ? [opened.itemId] : []), ...targets.map((t) => t.item.id)] }} />
+          </div>
           {opened && <Gloss opened={opened} lang={sentence.lang} note={cards && ((item) => nextNote(item, dir === 'read' ? 'read' : 'listen', cards, today))} undo={onUndo && { dir, run: onUndo }} />}
         </div>
       </div>
@@ -236,6 +240,7 @@ function Produce({ screen, today, mode, isAi, onProduce, onFlag, onMore, top, is
       {isOpen && (
         <div className="card-acts">
           {target && <Button label="표현 자세히" variant="ghost" size="sm" onClick={() => onMore(target.item.id)} />}
+          <FixButton target={{ ref: sentence.ref, itemIds: targets.map((t) => t.item.id) }} />
           <FlagButton onFlag={onFlag} />
           {trouble && <p className="note" role="status">{trouble}</p>}
         </div>

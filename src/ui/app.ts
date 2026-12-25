@@ -1,7 +1,7 @@
 // 화면이 읽는 상태와 사건. 규칙은 엔진, 저장은 store가 맡고 여기서는 둘을 잇기만 한다.
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import type {
-  Changes, CheckStep, Clock, DayEvent, DayState, Deck, DictStore, Filter, LibFile, LogEntry, Lookup, Pack, PracticeEvent, PracticeState, ReadStep, ReviewScreen, Settings, Snapshot, Step,
+  Changes, CheckStep, Clock, DayEvent, DayState, Deck, DictStore, Filter, LibEntry, LibFile, LogEntry, Lookup, Pack, PracticeEvent, PracticeState, ReadStep, ReviewScreen, Settings, Snapshot, Step,
   UploadPlan,
 } from '../engine/index.ts';
 import {
@@ -15,6 +15,7 @@ import { StoreError } from '../store/index.ts';
 import { allowReload } from '../pwa.ts';
 import { addLog, applyChanges, NO_CHANGES } from './changes.ts';
 import { createFeeder, type Feed } from './feed.ts';
+import { fixChanges, type Draft } from './fix.ts';
 import { backForKey, createReceiver, NOT_RECEIVED, type ReceiveState } from './receive.ts';
 import { sound } from './sound.ts';
 
@@ -385,6 +386,14 @@ export function createApp(store: Store) {
       const { day, practice } = state;
       commit(changes, { ...(day && { day: applyToDay(day, changes) }), ...(practice && { practice: applyToPractice(practice, changes) }) });
       void freshen();
+    },
+    /** 고치기: 모아 둔 것을 한 번에 저장한다. word: 고친 글에 그 말이 없음. busy: 다시 읽는 중이라 받지 않음 */
+    fix(draft: Draft, entry?: LibEntry): 'done' | 'word' | 'busy' {
+      if (state.isOutdated) return 'busy';
+      const changes = fixChanges(state.snapshot, draft, clock(), entry);
+      if (!changes) return 'word';
+      if (changes !== NO_CHANGES) this.outside(() => changes);
+      return 'done';
     },
     saveSettings(settings: Partial<Settings>): void {
       commit({ ...NO_CHANGES, settings });

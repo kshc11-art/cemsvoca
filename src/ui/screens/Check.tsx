@@ -15,6 +15,7 @@ import { Slow } from '../parts/Turns.tsx';
 import { Words } from '../parts/Words.tsx';
 import { sound, soundTrouble, useSound } from '../sound.ts';
 import { Front } from './Review.tsx';
+import { FixButton } from '../sheets/FixSheet.tsx';
 
 type Props = { day: DayState; step: CheckStep; onAnswer: (known: boolean) => void; onLeave: () => void };
 
@@ -50,6 +51,7 @@ export function Check({ day, step, onAnswer, onLeave }: Props) {
         <div className="check-word">
           <p data-learn><span className="due-lemma" lang={langTag(entry.lang)}>{item.lemma}</span> <span className="due-read">{item.read}</span></p>
           <div className="speak">
+            <FixButton target={{ ref: sentence.ref, itemIds: [item.id], entry }} />
             <Slow onPlay={playSlow} />
             <IconButton label="문장 듣기" icon={<Icon name="sound" />} variant="ghost" size="sm" onClick={play} />
           </div>

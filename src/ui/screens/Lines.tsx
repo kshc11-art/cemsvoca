@@ -12,6 +12,7 @@ import { BlankTurn, PastTurn, PlayIcon, Slow, SoundNote, Speaker, Turns } from '
 import { Words } from '../parts/Words.tsx';
 import { isOn, sound, soundTrouble, useSound } from '../sound.ts';
 import { StepTop } from './StepTop.tsx';
+import { FixButton } from '../sheets/FixSheet.tsx';
 
 type Props = { day: DayState; pack: Pack; at: number; level: number; send: (e: DayMove) => void; onUndo: (itemIds: string[]) => void; onLeave: () => void };
 
@@ -64,6 +65,7 @@ export function Lines({ day, pack, at, level, send, onUndo, onLeave }: Props) {
           {opened && <Gloss opened={opened} lang={pack.lang} note={(item) => nextNote(item, pack.kind === 'reading' ? 'read' : 'listen', day.cards, day.day)} undo={{ dir: 'listen', run: onUndo }} />}
           <div className="turn-ko">
             {hasKo ? <p className="ko ko-soft" data-learn>{line.ko}</p> : <Button label="줄 뜻" variant="ghost" size="sm" onClick={() => setKo(true)} />}
+            <FixButton target={{ ref: `${pack.id}/${line.id}`, itemIds: opened ? [opened.itemId] : [] }} />
           </div>
           {trouble && <SoundNote>{trouble}</SoundNote>}
         </li>
