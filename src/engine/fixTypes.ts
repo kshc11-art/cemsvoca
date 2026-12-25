@@ -72,8 +72,13 @@ export type FixEngine = {
   readJoin(read: string[] | undefined): string;
   readSplit(v: string): string[];
   /**
-   * 쓰던 글의 옮김(하루를 시작할 때 한 번, 두 번 해도 같다): 붙여 넣은 글이 들고 있던 항목의 사본 가운데 사전·직접 넣은 뜻과 카드나 표시가 있는 것은 items로 옮기고,
-   * 나머지는 버리고, 글의 items를 비운다
+   * 쓰던 글의 옮김(두 번 해도 같다): 0.5.0까지의 글이 든 항목의 사본 가운데 사전·직접 넣은 뜻과, 카드나 표시가 있는 자료실의 표현(그 예문과 함께)을 items로 옮기고,
+   * 나머지는 버리고, 글의 items와 variants를 비운다. 카드와 줄은 건드리지 않는다
    */
   tidyTexts(s: Snapshot): Changes;
+  /**
+   * 앱을 열 때의 손질: tidyTexts와, 고침은 적혀 있는데 저장된 값이 다른 곳을 고침대로 다시 맞춤(고침을 모르는 옛 앱이 다녀간 기록).
+   * 저장 층이 앱을 열 때와 백업을 되살린 뒤에 부르고, 결과를 저장한 뒤 진행 중인 하루에 applyToDay로 접는다. 하루를 시작할 때 엔진도 스스로 부른다. 두 번 해도 같다
+   */
+  tidy(s: Snapshot): Changes;
 };
