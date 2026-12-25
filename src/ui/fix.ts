@@ -2,6 +2,7 @@
 import { fixItem, fixLine, packItems, promote } from '../engine/index.ts';
 import type { Changes, Clock, Item, Lang, LibEntry, Pack, Snapshot, Span, Variant } from '../engine/index.ts';
 import { applyChanges, mergeChanges, NO_CHANGES } from './changes.ts';
+import { itemLang } from './format.ts';
 
 /** 고치는 중인 값. 고친 칸만 들어 있다. entry: 아직 만나지 않은 자료실의 단어를 고칠 때 그 행. also: 고친 단어마다 다른 문장도 함께 고칠지(정하지 않았으면 placesOf의 처음 값) */
 export type Draft = {
@@ -24,7 +25,7 @@ export function itemsOf(s: Snapshot): Map<string, Item> {
 /** 고칠 수 있는 문장. 붙여 넣은 글의 문장은 사용자의 글이라 여기에 없다. entry: 아직 만나지 않은 자료실의 단어(예문이 저장되어 있지 않다) */
 export function sentenceAt(s: Snapshot, ref: string, entry?: LibEntry): FixSentence | null {
   const v = s.variants.find((x) => x.id === ref);
-  if (v) return { ref, isLine: false, lang: v.item.startsWith('zh:') ? 'zh-TW' : 'en', text: v.text, ko: v.ko, seg: v.seg, read: v.read, spans: [{ item: v.item, r: v.r }, ...(v.more ?? [])] };
+  if (v) return { ref, isLine: false, lang: itemLang({ id: v.item, lang: s.items.find((it) => it.id === v.item)?.lang }), text: v.text, ko: v.ko, seg: v.seg, read: v.read, spans: [{ item: v.item, r: v.r }, ...(v.more ?? [])] };
   const x = entry && promoted(entry).find((y) => y.id === ref);
   if (x) return { ref, isLine: false, lang: entry.lang, text: x.text, ko: x.ko, seg: x.seg, read: x.read, spans: [{ item: entry.id, r: x.r }] };
   const pack = s.packs.find((p) => isDialogue(p) && ref.startsWith(`${p.id}/`));
@@ -51,13 +52,33 @@ function setPieces(base: FixSentence, d: Draft, at: number[], value: string): Dr
   return read.every((x, i) => x === base.read![i]) ? rest : { ...rest, read };
 }
 
-/** 문장의 조각 하나의 읽기. 같은 읽기로 적혀 있던 그 말의 표현도 따라간다 */
+/** 누른 조각에 걸린 표현 */
+export function under(base: FixSentence, i: number): string[] {
+  const from = base.seg!.slice(0, i).join('').length;
+  const to = from + base.seg![i]!.length;
+  return base.spans.filter((sp) => sp.r.some(([a, b]) => a < to && from < b)).map((sp) => sp.item);
+}
+/** 한 글자의 조각에 걸린 표현(읽기가 같던 것). 같은 글자라도 뜻마다 읽기가 달라 표현은 켜야 함께 바뀐다. 두 글자부터는 묻지 않아 null */
+export function wordOf(s: Snapshot, d: Draft, i: number): { ids: string[]; isOn: boolean } | null {
+  const base = sentenceAt(s, d.ref!, d.entry)!;
+  const text = base.seg![i]!;
+  if (isWhole(text)) return null;
+  const ids = under(base, i).filter((id) => { const it = itemIn(s, d, id); return it?.lemma === text && same(it.read, base.read![i]); });
+  return ids.length ? { ids, isOn: ids.every((id) => d.items[id]?.read !== undefined) } : null;
+}
+export function withWord(s: Snapshot, d: Draft, i: number, isOn: boolean): Draft {
+  const now = d.read?.[i];
+  return (wordOf(s, d, i)?.ids ?? []).reduce((out, id) => setRead(s, out, id, isOn && now !== undefined ? now : itemIn(s, d, id)!.read ?? ''), d);
+}
+
+/** 문장의 조각 하나의 읽기. 같은 읽기로 적혀 있던 그 말의 표현도 따라간다(한 글자는 켠 때만) */
 export function withPiece(s: Snapshot, d: Draft, i: number, value: string): Draft {
   const base = sentenceAt(s, d.ref!, d.entry)!;
   const [text, old] = [base.seg![i]!, base.read![i]!];
   const at = base.seg!.flatMap((x, k) => (k === i || (isWhole(text) && x === text && same(base.read![k], old)) ? [k] : []));
   let out = setPieces(base, d, at, value);
-  for (const it of itemsOf(s).values()) if (it.lemma === text && same(it.read, old)) out = setRead(s, out, it.id, value);
+  if (isWhole(text)) for (const it of itemsOf(s).values()) { if (it.lemma === text && same(it.read, old)) out = setRead(s, out, it.id, value); }
+  else if (wordOf(s, d, i)?.isOn) out = withWord(s, out, i, value !== old);
   return out;
 }
 /** 표현의 읽기. 보고 있는 문장에 같은 읽기로 적힌 그 말도 따라간다 */
@@ -77,6 +98,8 @@ export function placesOf(s: Snapshot, d: Draft): Place[] {
   const base = d.ref === undefined ? null : sentenceAt(s, d.ref, d.entry);
   if (base?.read) d.read?.forEach((now, i) => { if (now !== base.read![i]) words.set(base.seg![i]!, { old: base.read![i]!, now }); });
   for (const [id, { read }] of Object.entries(d.items)) { const it = itemIn(s, d, id); if (it && read !== undefined && !words.has(it.lemma)) words.set(it.lemma, { old: it.read ?? '', now: read }); }
+  // 읽기가 없던 단어에 새로 넣는 것은 다른 문장의 읽기를 고치는 일이 아니다
+  for (const [text, { old }] of words) if (!old) words.delete(text);
   if (!words.size) return [];
   const all = [
     ...s.variants.map((v) => ({ ref: v.id, seg: v.seg, read: v.read })),
@@ -104,6 +127,18 @@ function realOf(s: Snapshot, d: Draft): { base: FixSentence | null; line: { text
   });
   return { base, line, items };
 }
+/** 저장하지 않고 닫은 것을 다시 연다. 그 사이에 조각의 수가 달라진 읽기와 없어진 단어는 버린다. 남는 것이 없으면 blank 그대로 */
+export function revived(s: Snapshot, blank: Draft, kept: Partial<Draft> | null): Draft {
+  if (!kept || typeof kept !== 'object') return blank;
+  const base = blank.ref === undefined ? null : sentenceAt(s, blank.ref, blank.entry);
+  const { text, ko, read, also } = kept;
+  const next: Draft = {
+    ...blank, ...(base && { ...(text !== undefined && { text }), ...(ko !== undefined && { ko }), ...(read && read.length === base.read?.length && { read }) }), ...(also && { also }),
+    items: Object.fromEntries(Object.entries(kept.items ?? {}).filter(([id]) => itemIn(s, blank, id))),
+  };
+  return hasFix(s, next) ? next : blank;
+}
+
 /** 저장할 것이 있는지. 누를 때마다 보므로 변경을 만들지 않고 안다 */
 export function hasFix(s: Snapshot, d: Draft): boolean {
   const { line, items } = realOf(s, d);
@@ -118,7 +153,8 @@ export function fixChanges(s: Snapshot, d: Draft, c: Clock): Changes | null {
   const add = (ch: Changes) => { parts.push(ch); now = applyChanges(now, ch); };
   if (base && text !== undefined) {
     const ch = fixLine(now, base.ref, { text }, c, d.entry);
-    if (!ch.flags.length) return null;
+    // 사용자가 더한 문장에는 원본이 없어 표시가 없다. 문장도 표시도 없으면 그 말이 없는 글이다
+    if (!ch.flags.length && !ch.variants?.length) return null;
     add(ch);
   }
   if (base && Object.keys(line).length) add(fixLine(now, base.ref, line, c, d.entry));

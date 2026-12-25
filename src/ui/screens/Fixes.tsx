@@ -11,7 +11,7 @@ import { Frame, Title, TopBar } from '../parts/Frame.tsx';
 const FIELD: Record<FixRow['field'], string> = { ko: '뜻', read: '읽기', tw: '대만에서 쓰지 않는 말', 'ex.text': '문장', 'ex.ko': '번역', 'ex.read': '문장의 읽기', 'ex.removed': '제외한 문장' };
 const keyOf = (r: FixRow) => `${r.ref ?? r.id} ${r.field}`;
 /** 자료에서 없어진 말은 이름을 찾을 곳이 없어 ID에서 읽는다(en:ladder:uw1). 대화의 줄은 이름이 없다 */
-const nameOf = (r: FixRow) => r.lemma || (/^(en|zh):/.test(r.id) ? r.id.split(':')[1]! : '');
+const nameOf = (r: FixRow) => r.lemma || (/^(en|zh|zh-TW):/.test(r.id) ? r.id.split(':')[1]! : '');
 /** 이 화면에서 버리거나 새 자료로 바꾼 것. 나갈 때까지 보이고 되돌릴 수 있다 */
 type Gone = { row: FixRow; how: '버림' | '새 자료로 바꿈' };
 

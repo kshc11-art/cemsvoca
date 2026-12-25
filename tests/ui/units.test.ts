@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { builtinPacks } from '../../src/content/index.ts';
-import { drillOf, parseWords, planText, adopt, checkOf, dayOfYmd, deckStatus, fixEntry, fixRows, homeSummary, type Item, type LibEntry, type Pack, type Variant, lineSentence, makeDeck, markItem, practiceStep, type PracticeState, removeDeck, setDeck, stepOf, wordsDeck, type Clock, type LibFile, type LogEntry, type Snapshot, type Upload } from '../../src/engine/index.ts';
+import { askLater, drillOf, parseWords, unknownWords, planText, adopt, checkOf, dayOfYmd, deckStatus, fixEntry, fixRows, homeSummary, type Item, type LibEntry, type Pack, type Variant, lineSentence, makeDeck, markItem, practiceStep, type PracticeState, removeDeck, setDeck, stepOf, wordsDeck, type Clock, type LibFile, type LogEntry, type Snapshot, type Upload } from '../../src/engine/index.ts';
 import { createApp, isDrill, isUnderway, todayIn, type View } from '../../src/ui/app.ts';
 import { applyChanges, NO_CHANGES } from '../../src/ui/changes.ts';
 import { groupsOf as attrGroups, partsOf, registerParts } from '../../src/ui/attrs.ts';
@@ -15,7 +15,7 @@ import { lastRead, markedPieces, openingOf, readMinutes } from '../../src/ui/rea
 import type { FeedFile, FeedState } from '../../src/engine/feedTypes.ts';
 import { StoreError, type Received } from '../../src/store/index.ts';
 import { checkStep, checkText, iosVersion, type SoundAsk, type SoundTry } from '../../src/ui/sound.ts';
-import { fixChanges, hasFix, placesOf, sentenceAt, withItemRead, withPiece, type Draft } from '../../src/ui/fix.ts';
+import { fixChanges, hasFix, placesOf, sentenceAt, withItemRead, withPiece, withWord, wordOf, type Draft } from '../../src/ui/fix.ts';
 import { addedIn, backForAnswer, clearChoice, countPicks, formsOf, groupOf, groupsIn, keepWordDraft, leaveForAnswer, picksOf, takeEntry, textOf, togglePick, wordDraft } from '../../src/ui/words.ts';
 import type { Card, WordChoice, WordHit } from '../../src/engine/index.ts';
 import { plainOf, retyped, syllables, withTone, type Tone } from '../../src/lang/pinyin.ts';
@@ -314,6 +314,28 @@ test('자료를 다시 읽는 동안의 답과 표시는 화면과 기록에 그
   assert.equal((await same()).length, (await store.logSince(0)).length);
 });
 
+test('표현장의 변경은 받지 않으면 null이고, 받은 것은 정말 저장된 뒤에 true다. 다른 창이 먼저 저장했으면 false다', async () => {
+  const { app, idb, store, midway, isDone } = openMidway();
+  await app.load();
+  app.saveSettings({ courses: [], minutes: 20, levels: {} });
+  const ask = (word: string) => app.outside((s) => askLater(s, [{ lang: 'en', word }], true));
+  const words = () => unknownWords(app.get().snapshot).map((l) => l.word);
+  assert.equal(await ask('one'), true);
+  const other = createApp(openApp(idb));
+  await other.load();
+  assert.equal(await other.outside((s) => askLater(s, [{ lang: 'en', word: 'two' }], true)), true);
+  let busy: unknown;
+  midway(() => { busy = ask('four'); });
+  assert.equal(await ask('three'), false, '다른 창이 먼저 저장함');
+  await new Promise((done) => { setTimeout(done, 60); });
+  assert.ok(isDone());
+  assert.equal(busy, null, '다시 읽는 동안');
+  assert.deepEqual(words(), ['one', 'two']);
+  assert.equal(await app.changeDecks(WORD_DECK), true);
+  assert.equal(await ask('five'), true);
+  void store;
+});
+
 test('다른 창이 먼저 저장해 다시 읽는 동안과, 백업을 복원하는 동안의 누름은 옛 자료로 계산한 것이라 받지 않는다', async () => {
   const { app, store, idb, midway, isDone, same } = openMidway();
   await app.load();
@@ -357,7 +379,7 @@ function clockAt(iso: string): { go: (iso: string) => void; back: () => void } {
 }
 
 test('볼 것이 없어진 화면은 비지 않고 홈으로 간다: 하루 없는 하루 화면, 연습 없는 연습 화면', async () => {
-  const views: Record<View, true> = { home: true, day: true, notebook: true, words: true, practice: true, settings: true, texts: true, key: true };
+  const views: Record<View, true> = { home: true, day: true, notebook: true, words: true, ask: true, practice: true, settings: true, texts: true, key: true };
   const { app, store, midway } = openMidway();
   await app.load();
   app.saveSettings({ courses: ['zh-TW.dialogue'], minutes: 20, levels: {} });
@@ -654,7 +676,7 @@ test('단어 확인이 열려 있는 동안 원본이 고친 값을 따라오면
   app.openDay();
   const at = () => checkOf(app.get().day!)!;
   const { entry: row, sentence } = at();
-  assert.equal(app.fix({ ref: sentence.ref, entry: row, ko: '고친 번역', items: { [row.id]: { ko: '고친 뜻' } } }), 'done');
+  assert.equal(await app.fix({ ref: sentence.ref, entry: row, ko: '고친 번역', items: { [row.id]: { ko: '고친 뜻' } } }), true);
   const shown = () => [at().entry.id, at().item.ko, at().sentence.ko];
   assert.deepEqual(shown(), [row.id, '고친 뜻', '고친 번역'], '보고 있는 단어가 그 자리에서 바뀐다');
   // 원본도 같은 값이 되어 돌아온다
@@ -672,7 +694,7 @@ test('덱을 바꾸는 동안 들어온 다른 변경 위에 다시 계산한다
   await app.importLib(file(manyEntries(40)), 1, 'a');
   await app.changeDecks(WORD_DECK);
   const id = app.get().snapshot.decks![0]!.id;
-  let renamed: Promise<void> | undefined;
+  let renamed: Promise<boolean> | undefined;
   midway(() => { renamed = app.changeDecks((s, c) => setDeck(s, id, { name: '새 이름' }, c)); });
   await app.changeDecks((s, c) => setDeck(s, id, { targetDay: 21_900 }, c));
   await renamed;
@@ -897,7 +919,15 @@ test('문장의 한 단어를 고치면 같은 읽기의 표현이 따라오고,
   // 한 글자는 문장마다 읽기가 달라 처음에는 이 문장만이다
   const hen = withPiece(s, { ref, items: {} }, 2, 'hén');
   assert.deepEqual(placesOf(s, hen).map((p) => [p.text, p.refs.length, p.isOn]), [['很', 2, false]]);
-  assert.deepEqual(hen.items, { 'zh:很:o1': { read: 'hén' } });
+  // 같은 글자의 표현은 뜻마다 읽기가 달라(還, 得, 長) 켜야 바뀌고, 이 문장에 걸린 것만이다
+  assert.deepEqual([hen.items, wordOf(s, hen, 2)], [{}, null], '이 문장에 걸린 표현이 아니면 묻지도 않는다');
+  const line = withPiece(s, { ref: 'zh.d.t1/l1', items: {} }, 1, 'hén');
+  assert.deepEqual([line.items, wordOf(s, line, 1)], [{}, { ids: ['zh:很:o1'], isOn: false }]);
+  const both = withWord(s, line, 1, true);
+  assert.deepEqual([both.items, wordOf(s, both, 1)], [{ 'zh:很:o1': { read: 'hén' } }, { ids: ['zh:很:o1'], isOn: true }]);
+  assert.deepEqual(withPiece(s, both, 1, 'hēn').items, { 'zh:很:o1': { read: 'hēn' } }, '켠 후에는 함께 따라간다');
+  assert.deepEqual([withWord(s, both, 1, false).items, withPiece(s, both, 1, 'hěn').items], [{}, {}]);
+  assert.equal(wordOf(s, d, 3), null, '두 글자부터는 묻지 않는다');
   assert.equal(lineAt(fixedTo(s, hen), 'zh.d.t1/l1').read![1], 'hěn');
   // 처음 값으로 되돌리면 고친 것이 없다
   assert.equal(fixChanges(s, withPiece(s, withPiece(s, { ref, items: {} }, 3, 'wēixiǎn'), 3, 'wéixiǎn'), fixClock), NO_CHANGES);
@@ -957,7 +987,17 @@ test('물을 것이 없는 줄은 저절로 선택된다: 쓸 예문이 있는 �
   // 적어 온 뜻: 낱말 파일에 같은 뜻이 있으면 예문이 있는 그 행, 없으면 적어 온 것
   const typed: WordChoice = { from: 'typed', ko: '위험하다, 위태롭다' };
   assert.deepEqual([clearChoice(hitOf('危險', [typed, inLib('a', '위험하다')], typed.ko)), clearChoice(hitOf('危險', [typed, inLib('a', '위험성')], typed.ko)), clearChoice(hitOf('危險', [typed], typed.ko))], [1, 0, 0]);
-  assert.equal(groupOf(hitOf('x', [typed, inMine(true)], typed.ko)), 'have', '이미 복습에 있는 말은 뜻을 적어 왔어도 있음이다');
+  const met = (ko: string, card: boolean): WordChoice => ({ from: 'mine', item: { id: `en:x:${ko}`, rev: 1, kind: 'word', lemma: 'x', ko }, card });
+  const typedAs = (ko: string, ...rest: WordChoice[]) => { const h = hitOf('x', [{ from: 'typed', ko }, ...rest], ko); return [groupOf(h), picksOf(h, {})]; };
+  // 적어 온 뜻이 이기고, 같은 뜻이 이미 있을 때만 있는 것을 쓴다
+  assert.deepEqual(typedAs('용수철', met('봄', true)), ['ready', [0]], '다른 뜻으로 복습 중이어도 넣을 수 있다');
+  assert.deepEqual(typedAs('용수철', met('봄', false)), ['ready', [0]]);
+  assert.deepEqual(typedAs('용수철', met('봄', false), met('용수철, 스프링', false)), ['ready', [2]]);
+  assert.deepEqual([typedAs('용수철', met('봄', false), met('용수철, 스프링', true)), typedAs('위험한', met('위험하다', true))], [['have', []], ['have', []]], '같은 뜻으로 복습 중');
+  assert.deepEqual([typedAs('위험한', inLib('a', '위험하다')), typedAs('위험성', inLib('a', '위험하다'))], [['ready', [1]], ['ready', [0]]]);
+  // 이미 복습 중인 뜻은 켤 수 없다
+  const spring = hitOf('x', [{ from: 'typed', ko: '용수철' }, met('봄', true)], '용수철');
+  assert.deepEqual([picksOf(spring, togglePick(spring, {}, 1)), countPicks([spring], togglePick(spring, {}, 1))], [[0], 1]);
 });
 
 test('할 일의 차례로 묶는다. 한 단어의 뜻을 둘 넣을 수 있고, 선택은 자료가 바뀌어도 그 뜻을 가리킨다', () => {
@@ -986,7 +1026,10 @@ test('뜻은 찾은 꼴마다 엔진이 준 차례로 묶인다. 다른 꼴로�
 
 test('넣은 것 가운데 문장이 있어 복습에 나올 것과 기다리는 것을 나누어 센다', () => {
   const card = (itemId: string, srcRef?: string) => ({ itemId, dir: 'read', status: 'candidate', ...(srcRef && { srcRef }) }) as Card;
-  assert.deepEqual(addedIn([card('old')], [card('old'), card('a', 'v:a:1'), card('b'), card('c', 'v:c:1')]), { ready: 2, bare: 1 });
+  const held = (cards: Card[], ...items: [id: string, read?: string][]) => ({ cards, items: items.map(([id, read]) => ({ id, ...(read && { read }) }) as Item) });
+  assert.deepEqual(addedIn(held([card('old')]), held([card('old'), card('a', 'v:a:1'), card('b'), card('c', 'v:c:1')])), { ready: 2, bare: 1, woken: 0, read: 0 });
+  assert.deepEqual(addedIn(held([card('old'), card('b'), card('d')]), held([card('old'), card('b', 'own:b:1'), card('d'), card('e', 'v:e:1')])), { ready: 1, bare: 0, woken: 1, read: 0 }, '기다리던 단어에 문장이 생김');
+  assert.deepEqual(addedIn(held([card('b'), card('d')], ['b'], ['d']), held([card('b', 'own:b:1'), card('d')], ['b', 'bì'], ['d', 'dé'])), { ready: 0, bare: 0, woken: 1, read: 1 }, '문장과 읽기를 함께 받은 단어는 한 번만 센다');
 });
 
 test('남은 줄은 적은 그대로 돌아온다. 한 줄에 여럿 적힌 것은 하나만 남아도 다른 것을 다시 부르지 않는다', () => {
@@ -1005,6 +1048,26 @@ test('자료실의 행을 검색에서 넣기: 예문이 있으면 그 예문, �
   assert.deepEqual(first(row('kettle', [{ text: 'The kettle is on.' }])), [['candidate', 'v:en:kettle:uw1:1']]);
   assert.deepEqual(first(row('trellis', [])), [['candidate', `${s.packs[0]!.id}/L1`]]);
   assert.deepEqual(first(row('gravel', [])), [['candidate', undefined]]);
+});
+
+test('같은 뜻에 닿는 두 줄(ran, run)은 하나로 센다', () => {
+  const run = inDict('달리다', 'run');
+  const hits = [hitOf('ran', [run]), hitOf('run', [run]), hitOf('pace', [inDict('보조', 'pace')])];
+  assert.equal(countPicks(hits, {}), 2);
+});
+
+test('더한 문장의 글은 두 언어 모두 고칠 수 있다. 그 말이 없는 글은 저장하지 않는다', () => {
+  const cases = [
+    { it: { id: 'en:qvostik:m1', lang: 'en', lemma: 'qvostik' }, was: 'The kite has a long qvostik.', next: 'My kite lost its qvostik.', none: 'My kite is lost.' },
+    { it: { id: 'zh-TW:量販店:m1', lang: 'zh-TW', lemma: '量販店' }, was: '那家量販店十點半關門。', next: '那家量販店九點關門。', none: '那家店九點關門。' },
+  ] as const;
+  for (const { it, was, next, none } of cases) {
+    const ref = `own:${it.id}:1`;
+    const s: Snapshot = { ...fixWorld(), items: [{ ...it, rev: 1, kind: 'word' as const, ko: '뜻', by: 'user' as const }], variants: [{ id: ref, item: it.id, text: was, ko: '', r: [[was.indexOf(it.lemma), was.indexOf(it.lemma) + it.lemma.length]] as [number, number][] }] };
+    assert.equal(sentenceAt(s, ref)!.lang, it.lang);
+    assert.equal(fixedTo(s, { ref, text: next, items: {} }).variants[0]!.text, next);
+    assert.equal(fixChanges(s, { ref, text: none, items: {} }, fixClock), null);
+  }
 });
 
 test('적던 글과 답은 앱이 닫혀도 남고, 다 넣으면 없어진다. 저장이 막힌 기기에서도 멈추지 않는다', () => {

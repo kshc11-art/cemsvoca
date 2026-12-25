@@ -59,8 +59,8 @@ export function Notebook() {
   }, [all, found.list, senses]);
   /** 방금 넣은 줄의 끝 */
   const addedAs = (id: string) => addedWhen(snapshot, id);
-  const put = (hit: WordHit, choice: number) => { app.outside((s, c) => takeWord(s, hit, choice, c)); announce(`${hit.line.word} 넣음`); };
-  const putEntry = (entry: LibEntry) => { app.outside((s, c) => takeEntry(s, entry, c)); announce(`${entry.lemma} 넣음`); };
+  const put = (hit: WordHit, choice: number) => { if (app.outside((s, c) => takeWord(s, hit, choice, c))) announce(`${hit.line.word} 넣음`); };
+  const putEntry = (entry: LibEntry) => { if (app.outside((s, c) => takeEntry(s, entry, c))) announce(`${entry.lemma} 넣음`); };
   // 빈 표현장에 첫 단어를 넣어도 검색하는 동안에는 필터의 줄이 끼어들지 않는다
   const [hasRows, setHasRows] = useState(counts.all > 0);
   if (!typed && hasRows !== counts.all > 0) setHasRows(counts.all > 0);
@@ -100,13 +100,11 @@ export function Notebook() {
   // 보류한 표현과 쓸 문장이 없는 표현은 연습에서 묻지 않는다.
   const askable = rows.filter((row) => row.status !== 'held' && row.status !== 'empty').length;
   const resume = (row: Row) => {
-    app.outside((s, c) => resumeItem(s, row.item.id, c));
-    announce(`${row.item.lemma} 내일 다시`);
+    if (app.outside((s, c) => resumeItem(s, row.item.id, c))) announce(`${row.item.lemma} 내일 다시`);
   };
   /** ids가 없으면 모두. 되돌린 것은 복습에 올 때까지 다시 빠지지 않는다 */
   const restore = (ids?: string[]) => {
-    app.outside((s, c) => restoreLost(s, c, ids));
-    announce(ids ? '내일부터 복습' : `${counts.lost}개 내일부터 복습`);
+    if (app.outside((s, c) => restoreLost(s, c, ids))) announce(ids ? '내일부터 복습' : `${counts.lost}개 내일부터 복습`);
   };
   /** 줄 끝의 단추: 보류한 줄(보류 필터에서는 한 방향이라도 보류한 줄)과 놓친 표현 */
   const actOf = (row: Row): RowAct | null => {
@@ -121,7 +119,7 @@ export function Notebook() {
   const own = line && hit && (
     <div className="nb-own">
       <Button label="뜻 적기" variant="secondary" size="md" onClick={() => setWriting(line)} />
-      <Button label={isAsked ? '모르는 단어에 모음' : '나중에 AI에 묻기'} variant="secondary" size="md" isDisabled={isAsked} onClick={() => { app.outside((s) => askLater(s, [line], true)); announce('모르는 단어에 모음'); }} />
+      <Button label={isAsked ? '모르는 단어에 모음' : '나중에 AI에 묻기'} variant="secondary" size="md" isDisabled={isAsked} onClick={() => { if (app.outside((s) => askLater(s, [line], true))) announce('모르는 단어에 모음'); }} />
     </div>
   );
 
@@ -158,7 +156,7 @@ export function Notebook() {
           )}
         </div>
         {!typed && past > 0 && <Leader label="마친 대화와 글" value={num(past)} onPress={() => setAgain(true)} />}
-        {!typed && <Waiting lines={waiting} onOpen={() => { keepWordDraft({ ...wordDraft(), step: 'unknown' }); app.show('words'); }} />}
+        {!typed && <Waiting lines={waiting} onOpen={() => app.show('ask')} />}
         {isNone ? (
           <div className="empty">
             <h2>해당 표현 없음</h2>

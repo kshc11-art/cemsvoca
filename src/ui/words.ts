@@ -1,34 +1,47 @@
 // 단어 넣기의 화면이 쓰는 셈: 물을 것이 없는 줄은 저절로 선택하고, 적던 글은 앱이 닫혀도 남긴다. 찾고 넣는 규칙은 엔진이 정한다.
-import type { Card, Changes, Clock, LibEntry, Snapshot, WordChoice, WordHit, WordLine } from '../engine/index.ts';
-import { findWords, takeWord } from '../engine/index.ts';
+import type { Changes, Clock, LibEntry, Snapshot, WordChoice, WordHit, WordLine } from '../engine/index.ts';
+import { findWords, parseWords, takeWord } from '../engine/index.ts';
 import { NO_CHANGES } from './changes.ts';
 import { STATUS } from './format.ts';
+import { recall, remember } from './memory.ts';
 
 const meanings = (ko: string) => ko.split(/[,;/]/).map((x) => x.replace(/\s+/g, '')).filter(Boolean);
-const isSame = (a: string, b: string) => { const have = new Set(meanings(a)); return meanings(b).some((x) => have.has(x)); };
+/** 꼴만 다른 같은 뜻(위험하다, 위험한)은 끝을 떼어 견준다 */
+const ENDING = /(?:스럽다|스러운|하다|하는|하게|되다|적인|로운|롭다|이다|한|함|된|인|다|는)$/;
+const stemOf = (x: string) => x.replace(ENDING, '') || x;
+const isSame = (a: string, b: string) => { const have = new Set(meanings(a).map(stemOf)); return meanings(b).some((x) => have.has(stemOf(x))); };
+/** 이미 복습에 있어 넣을 것이 아닌 뜻 */
+export const isHeld = (c: WordChoice): boolean => c.from === 'mine' && c.card;
 
 /**
- * 묻지 않아도 되는 선택. 만났지만 복습에 없는 내 것 → 적어 온 뜻(자료실에 같은 뜻이 있으면 예문이 있는 그 행) → 쓸 예문이 있는 뜻이 하나 → 자료실의 뜻이 하나 → 자료실에 없고 사전의 뜻이 하나.
+ * 묻지 않아도 되는 선택. 뜻을 적어 왔으면 그 뜻이 이긴다: 같은 뜻의 내 것이나 예문이 있는 자료실의 행이 있으면 그것, 없으면 적어 온 뜻.
+ * 적어 오지 않았으면 만났지만 복습에 없는 내 것 → 쓸 예문이 있는 뜻이 하나 → 자료실의 뜻이 하나 → 자료실에 없고 사전의 뜻이 하나.
  * 이미 복습에 있거나 여럿이면 null
  */
-export function clearChoice({ choices }: WordHit): number | null {
-  if (choices.some((c) => c.from === 'mine' && c.card)) return null;
+export function clearChoice(hit: WordHit): number | null {
+  const { choices } = hit;
+  if (isIn(hit)) return null;
   const at = (is: (c: WordChoice) => boolean) => choices.flatMap((c, i) => (is(c) ? [i] : []));
+  const typed = choices.find((c) => c.from === 'typed');
+  if (typed) return at((c) => c.from === 'mine' && isSame(typed.ko, c.item.ko))[0] ?? at((c) => c.from === 'library' && c.usable && isSame(typed.ko, c.entry.ko))[0] ?? choices.indexOf(typed);
   const mine = at((c) => c.from === 'mine');
   if (mine.length === 1) return mine[0]!;
-  const typed = choices.find((c) => c.from === 'typed');
-  if (typed) return at((c) => c.from === 'library' && c.usable && isSame(typed.ko, c.entry.ko))[0] ?? choices.indexOf(typed);
   const usable = at((c) => c.from === 'library' && c.usable);
   if (usable.length) return usable.length === 1 ? usable[0]! : null;
   const library = at((c) => c.from === 'library');
   const rest = library.length ? library : at((c) => c.from === 'dict');
   return rest.length === 1 ? rest[0]! : null;
 }
+/** 이미 복습에 있는 단어인지. 다른 뜻을 적어 왔으면 새로 넣을 뜻이다 */
+function isIn({ choices }: WordHit): boolean {
+  const typed = choices.find((c) => c.from === 'typed');
+  return choices.some((c) => c.from === 'mine' && c.card && (!typed || isSame(typed.ko, c.item.ko)));
+}
 
 /** choose: 뜻을 물어야 함. ready: 저절로 선택됨. have: 이미 복습에 있음. unknown: 어디에도 없음 */
 export type WordGroup = 'choose' | 'ready' | 'have' | 'unknown';
 export function groupOf(hit: WordHit): WordGroup {
-  if (hit.choices.some((c) => c.from === 'mine' && c.card)) return 'have';
+  if (isIn(hit)) return 'have';
   if (!hit.choices.length) return 'unknown';
   return clearChoice(hit) === null ? 'choose' : 'ready';
 }
@@ -60,7 +73,7 @@ const nameOf = (c: WordChoice): string => (c.from === 'library' ? `library:${c.e
 export function picksOf(hit: WordHit, picks: Picks): number[] {
   if (groupOf(hit) === 'have') return [];
   const said = picks[hit.line.word];
-  if (said) return hit.choices.flatMap((c, i) => (said.includes(nameOf(c)) ? [i] : []));
+  if (said) return hit.choices.flatMap((c, i) => (said.includes(nameOf(c)) && !isHeld(c) ? [i] : []));
   const clear = clearChoice(hit);
   return clear === null ? [] : [clear];
 }
@@ -70,8 +83,10 @@ export function togglePick(hit: WordHit, picks: Picks, i: number): Picks {
   const next = now.includes(i) ? now.filter((x) => x !== i) : [...now, i];
   return { ...picks, [hit.line.word]: next.map((x) => nameOf(hit.choices[x]!)) };
 }
-/** 넣을 뜻의 수: 한 단어의 뜻 둘은 둘로 센다 */
-export const countPicks = (hits: WordHit[], picks: Picks): number => hits.reduce((n, h) => n + picksOf(h, picks).length, 0);
+/** 넣으면 생기는 항목. 두 줄(ran, run)이 같은 뜻에 닿을 수 있다 */
+const idOf = (h: WordHit, c: WordChoice): string => (c.from === 'library' ? c.entry.id : c.from === 'mine' ? c.item.id : c.from === 'dict' ? c.newId : `${h.line.word}:${c.ko}`);
+/** 넣을 뜻의 수: 한 단어의 뜻 둘은 둘로, 같은 뜻에 닿는 두 줄은 하나로 센다 */
+export const countPicks = (hits: WordHit[], picks: Picks): number => new Set(hits.flatMap((h) => picksOf(h, picks).map((i) => idOf(h, h.choices[i]!)))).size;
 
 /** 자료실의 행 하나를 넣는다. 예문이 없으면 내 글에서 그 단어가 든 줄을, 그것도 없으면 문장을 기다린다 */
 export function takeEntry(s: Snapshot, entry: LibEntry, c: Clock): Changes {
@@ -87,14 +102,18 @@ export function addedWhen(s: Snapshot, itemId: string): string | null {
   return card.status !== 'candidate' ? '복습 중' : card.srcRef === undefined ? STATUS.empty : '내일부터';
 }
 
-/** 방금 넣은 카드 가운데 다음 날부터 물을 것(ready)과 문장이 없어 기다리는 것(bare) */
-export function addedIn(before: Card[], after: Card[]): Added {
-  const had = new Set(before.map((c) => c.itemId));
-  const fresh = after.filter((c) => !had.has(c.itemId));
+/** 넣은 뒤에 달라진 것. 새 단어 가운데 다음 날부터 물을 것(ready)과 문장을 기다리는 것(bare), 기다리다가 문장이 생긴 것(woken), 읽기만 생긴 것(read) */
+export type Added = { ready: number; bare: number; woken: number; read: number };
+type Held = Pick<Snapshot, 'cards' | 'items'>;
+export function addedIn(before: Held, after: Held): Added {
+  const had = new Set(before.cards.map((c) => c.itemId));
+  const waited = new Set(before.cards.filter((c) => c.srcRef === undefined).map((c) => c.itemId));
+  const mute = new Set(before.items.filter((it) => !it.read).map((it) => it.id));
+  const fresh = after.cards.filter((c) => !had.has(c.itemId));
   const bare = fresh.filter((c) => c.srcRef === undefined).length;
-  return { ready: fresh.length - bare, bare };
+  const woken = new Set(after.cards.filter((c) => c.srcRef !== undefined && waited.has(c.itemId)).map((c) => c.itemId));
+  return { ready: fresh.length - bare, bare, woken: woken.size, read: after.items.filter((it) => it.read && mute.has(it.id) && !woken.has(it.id)).length };
 }
-export type Added = { ready: number; bare: number };
 
 /** 남은 줄을 다시 적을 글로. 한 줄에 여럿이 적혀 있던 단어는 저마다 한 줄이 된다 */
 export function textOf(lines: WordLine[], all: WordLine[]): string {
@@ -104,21 +123,23 @@ export function textOf(lines: WordLine[], all: WordLine[]): string {
 
 // ── 적던 글: 이 기기에만, 다 넣을 때까지 ──
 
-/** step: 보던 화면. answer: 붙여 넣은 답. off: 답에서 넣지 않기로 한 단어 */
+/** step: 보던 화면. 앱을 닫아도 돌아갈 곳은 적기와 찾은 것뿐이다: [단어 넣기]는 언제나 적는 쪽을 연다. answer: 붙여 넣은 답. off: 답에서 넣지 않기로 한 단어 */
 export type WordDraft = { step: 'write' | 'found' | 'unknown' | 'answer'; text: string; picks: Picks; answer: string; off: string[] };
-const EMPTY: WordDraft = { step: 'write', text: '', picks: {}, answer: '', off: [] };
 const DRAFT = 'cems.words';
-const memory = () => { try { return globalThis.localStorage as Storage | undefined; } catch { return undefined; } };
+const textIn = (x: unknown): string => (typeof x === 'string' ? x : '');
+const listIn = (x: unknown): string[] => (Array.isArray(x) ? x.filter((y) => typeof y === 'string') : []);
+/** 남겨 둔 것을 읽는다. 앞의 앱이 남긴 것과 망가진 것도 쓸 수 있는 모양으로 받는다 */
 export function wordDraft(): WordDraft {
-  try { return { ...EMPTY, ...JSON.parse(memory()?.getItem(DRAFT) ?? '{}') as Partial<WordDraft> }; } catch { return EMPTY; }
+  const kept = recall<Partial<Record<keyof WordDraft, unknown>>>(DRAFT) ?? {};
+  const text = textIn(kept.text);
+  const picks = Object.fromEntries(Object.entries(kept.picks ?? {}).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, listIn(v)]));
+  return { step: kept.step === 'found' && parseWords(text).length ? 'found' : 'write', text, picks, answer: textIn(kept.answer), off: listIn(kept.off) };
 }
-export const isBlank = (d: WordDraft): boolean => d.step === 'write' && !d.text.trim() && !d.answer.trim();
-export function keepWordDraft(draft: WordDraft | null): void {
-  try { if (draft) memory()?.setItem(DRAFT, JSON.stringify(draft)); else memory()?.removeItem(DRAFT); } catch { /* 저장이 막힌 기기 */ }
-}
+export const isBlank = (d: WordDraft): boolean => !d.text.trim() && !d.answer.trim();
+export const keepWordDraft = (draft: WordDraft | null): void => remember(DRAFT, draft && { ...draft, step: draft.step === 'found' ? 'found' : 'write' });
 
 /** 물음을 복사해 다른 앱에 간 때. 그 사이에 앱이 닫혔으면 답을 붙여 넣는 화면으로 다시 연다 */
 const LEFT = 'cems.answer';
 const LEFT_MS = 3_600_000;
-export const leaveForAnswer = (isLeaving: boolean, now = Date.now()): void => { try { if (isLeaving) memory()?.setItem(LEFT, String(now)); else memory()?.removeItem(LEFT); } catch { /* 저장이 막힌 기기 */ } };
-export const backForAnswer = (now = Date.now()): boolean => { const at = Number(memory()?.getItem(LEFT) ?? 0); return at > 0 && now - at < LEFT_MS; };
+export const leaveForAnswer = (isLeaving: boolean, now = Date.now()): void => remember(LEFT, isLeaving ? now : null);
+export const backForAnswer = (now = Date.now()): boolean => { const at = recall<number>(LEFT); return typeof at === 'number' && at > 0 && now - at < LEFT_MS; };

@@ -154,9 +154,12 @@ test('AI에 묻기: 보낼 글이 다 보이고 복사된다. 앱이 닫혀도 �
   await answerBox(page).fill('무슨 말인지 모르겠습니다');
   await page.getByText('넣을 수 있는 답 없음').waitFor();
   await answerBox(page).fill(ANSWER);
-  await page.getByRole('button', { name: '3개 넣기' }).waitFor();
-  assert.match(await page.locator('.frame-main').innerText(), /예문 제외 · 단어 없음/);
-  await page.getByRole('switch', { name: 'pace 넣기' }).tap();
+  // 문장을 기다리던 pace는 쓸 문장을 받지 못해 넣을 것이 없다
+  await page.getByRole('button', { name: '2개 넣기' }).waitFor();
+  assert.match(await part(page, '못 넣는 줄').innerText(), /pace[^]*예문 제외 · 단어 없음/);
+  await page.getByRole('switch', { name: 'qvostik 넣기' }).tap();
+  await page.getByRole('button', { name: '1개 넣기' }).waitFor();
+  await page.getByRole('switch', { name: 'qvostik 넣기' }).tap();
   await page.getByRole('button', { name: '2개 넣기' }).tap();
   await heading(page, '2개 넣음').waitFor();
   await soon(async () => assert.deepEqual((await rowsIn(page, 'items')).filter((it) => it.attrs?.from).map((it) => [it.lemma, it.ko, it.read]).sort(), [['qvostik', '작은 꼬리', undefined], ['量販店', '대형 마트', 'liàngfàndiàn']]));
@@ -253,6 +256,174 @@ test('읽는 도중에 표시만 한 단어의 답을 넣어도 글은 보던 �
   await press(page, '닫기');
   await notebook(page);
   assert.equal(await page.locator('.nb-row', { hasText: 'fennick' }).locator('.nb-when').textContent(), '대기');
+});
+
+test('[단어 넣기]는 언제나 적는 화면을 연다: 모르는 단어를 보고 돌아온 뒤에도, 앞에 남은 자리가 어떤 것이어도', LIMIT, async () => {
+  const phone = await kit.phone();
+  let page = await open(phone);
+  const writes = async (why) => { await settled(page); await press(page, '단어 넣기'); await settled(page); assert.equal(await box(page).count(), 1, why); await press(page, '표현장으로'); await settled(page); };
+  await search(page).fill('qvostik');
+  await press(page, '나중에 AI에 묻기');
+  await search(page).fill('');
+  await page.getByRole('button', { name: /^모르는 단어/ }).tap();
+  await settled(page);
+  await press(page, '뒤로');
+  await writes('보고 돌아온 뒤');
+  // 붙여 넣은 답은 남아 있고, 그것 때문에 적는 화면이 막히지 않는다
+  await page.getByRole('button', { name: /^모르는 단어/ }).tap();
+  await settled(page);
+  await press(page, '답 붙여 넣기');
+  await settled(page);
+  await answerBox(page).fill('무슨 말');
+  await press(page, '보낼 글로');
+  await settled(page);
+  await press(page, '뒤로');
+  await writes('답을 붙여 넣다 만 뒤');
+  await page.getByRole('button', { name: /^모르는 단어/ }).tap();
+  await settled(page);
+  await press(page, '붙여 넣은 답 보기');
+  await settled(page);
+  assert.equal(await answerBox(page).inputValue(), '무슨 말');
+  await press(page, '보낼 글로');
+  await settled(page);
+  await press(page, 'qvostik 빼기');
+  await press(page, '뒤로');
+  await writes('목록을 비운 뒤');
+  // 앞의 앱이 남긴 것과 망가진 것
+  for (const left of ['{"step":"unknown","text":"","picks":{},"answer":"","off":[]}', '{"step":"answer","text":" ","answer":"a | b"}', '{"step":"found","text":""}', '{"step":"found","text":"12345"}', '{"step":"later","text":7,"picks":{"pace":"dict:x"},"off":null}', '"x"', '[1]', '{']) {
+    await page.evaluate((v) => localStorage.setItem('cems.words', v), left);
+    page = await reopen(phone, page);
+    await settled(page);
+    await notebook(page);
+    await writes(left);
+  }
+  // 적다 만 목록은 그 화면으로 돌아간다
+  await find(page, 'pace\nladder');
+  page = await reopen(phone, page);
+  await settled(page);
+  await notebook(page);
+  await press(page, '단어 넣기');
+  await page.getByRole('group', { name: 'pace 뜻' }).waitFor();
+  // 모르는 단어로 들어왔다 나가면 표현장이고, 적던 목록은 그대로다
+  await press(page, '단어 고치기');
+  await settled(page);
+  assert.equal(await box(page).inputValue(), 'pace\nladder');
+});
+
+test('시트에서 적던 것은 바깥을 누르거나 닫아도 남고, 넣으면 없어진다', LIMIT, async () => {
+  const phone = await kit.phone();
+  let page = await open(phone);
+  const beside = async () => { await page.touchscreen.tap(180, 24); await sheetGone(page); await page.waitForTimeout(600); };
+  await search(page).fill('量販店');
+  await press(page, '뜻 적기');
+  await topSheet(page).getByLabel(/^뜻/).fill('대형 마트');
+  await topSheet(page).getByLabel(/^문장/).fill('那家量販店十點半關門。');
+  await beside();
+  await press(page, '뜻 적기');
+  assert.deepEqual([await topSheet(page).getByLabel(/^뜻/).inputValue(), await topSheet(page).getByLabel(/^문장/).inputValue()], ['대형 마트', '那家量販店十點半關門。']);
+  await beside();
+  // 다른 단어의 시트에는 섞이지 않는다. 앱을 닫아도 남는다
+  await search(page).fill('qvostik');
+  await press(page, '뜻 적기');
+  assert.equal(await topSheet(page).getByLabel(/^뜻/).inputValue(), '');
+  await beside();
+  page = await reopen(phone, page);
+  await settled(page);
+  await notebook(page);
+  await search(page).fill('量販店');
+  await press(page, '뜻 적기');
+  await topSheet(page).getByRole('button', { name: '넣기' }).tap();
+  await sheetGone(page);
+  await page.locator('.nb-row', { hasText: '대형 마트' }).locator('button').first().tap();
+  // 문장 더하기
+  await sheet(page).getByRole('button', { name: '문장 더하기' }).tap();
+  await topSheet(page).getByLabel('문장', { exact: true }).fill('我們去量販店買傘。');
+  await topSheet(page).getByRole('button', { name: '닫기' }).tap();
+  await heading(page, '문장 더하기').waitFor({ state: 'detached' });
+  await sheet(page).getByRole('button', { name: '문장 더하기' }).tap();
+  assert.equal(await topSheet(page).getByLabel('문장', { exact: true }).inputValue(), '我們去量販店買傘。');
+  await topSheet(page).getByRole('button', { name: '넣기' }).tap();
+  await heading(page, '문장 더하기').waitFor({ state: 'detached' });
+  await sheet(page).getByRole('button', { name: '문장 더하기' }).tap();
+  assert.equal(await topSheet(page).getByLabel('문장', { exact: true }).inputValue(), '', '넣은 것은 다시 나오지 않는다');
+});
+
+test('받은 답을 넣은 수는 단추의 수와 같다: 새 단어와 문장만 더한 단어를 나누어 적는다. 넣을 것이 없는 답은 세지 않는다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await open(phone);
+  await find(page, 'pace\nspell: 주문\nqvostik\n量販店\nmitten: 벙어리장갑');
+  await page.getByRole('group', { name: 'pace 뜻' }).getByRole('button', { name: '보조' }).tap();
+  await take(page);
+  await heading(page, '3개 넣음').waitFor();
+  await page.getByRole('button', { name: /^모르는 단어/ }).tap();
+  await settled(page);
+  await press(page, '답 붙여 넣기');
+  await settled(page);
+  await answerBox(page).fill('mitten | | 벙어리장갑 | The witch forgot. | 마녀는 잊었다.\npace | | 보조 | She kept pace with the dog. | 그녀는 개와 보조를 맞추었다.\nspell | | 주문 | The witch forgot the spell. | 마녀는 주문을 잊었다.\nqvostik | | 작은 꼬리 | The kite has a long blue qvostik. | 연에 꼬리가 있다.\n量販店 | liàngfàndiàn | 대형 마트 | 那家量販店十點半關門。 | 그 마트는 10시 반에 닫는다.');
+  await page.getByRole('button', { name: '4개 넣기' }).waitFor();
+  assert.equal(await page.getByRole('switch', { name: 'mitten 넣기' }).count(), 0, '문장을 받지 못한 단어에는 넣을 것이 없다');
+  await part(page, '못 넣는 줄').getByText('mitten').waitFor();
+  await page.getByRole('button', { name: '4개 넣기' }).tap();
+  await heading(page, '4개 넣음').waitFor();
+  assert.deepEqual(await page.locator('.frame-added .note').allInnerTexts(), ['새 단어 2개 · 문장을 더한 단어 2개', '4개 내일부터 차례로 복습']);
+  assert.deepEqual(await leaders(page), ['문장 없는 단어 대기 · AI에 묻기 1']);
+});
+
+test('다른 창이 먼저 저장해 저장하지 못한 것은 남아 있다: 단어 목록, 받은 답, 뜻 적기, 메모', { timeout: 90_000 }, async () => {
+  const phone = await kit.phone();
+  const page = await open(phone);
+  await search(page).fill('mitten');
+  await press(page, '나중에 AI에 묻기');
+  await search(page).fill('');
+  let n = 0;
+  /** 다른 창이 저장한 뒤의 누름은 거절되고, 그 기록으로 홈이 다시 열린다 */
+  const refused = async (act) => {
+    await page.waitForTimeout(60);
+    const other = await phone.open();
+    await settled(other);
+    await notebook(other);
+    await search(other).fill(`qv${'abcdefg'[n++]}stik`);
+    await press(other, '나중에 AI에 묻기');
+    await other.waitForTimeout(60);
+    await other.close();
+    await act();
+    await page.getByRole('alert').getByText('다른 창에서 먼저 저장').waitFor();
+    await press(page, '확인');
+    await settled(page);
+    await notebook(page);
+  };
+  await find(page, 'pace\nspell: 주문');
+  await page.getByRole('group', { name: 'pace 뜻' }).getByRole('button', { name: '보조' }).tap();
+  await refused(() => take(page));
+  await press(page, '단어 넣기');
+  await page.getByRole('group', { name: 'pace 뜻' }).getByRole('button', { name: '보조', pressed: true }).waitFor();
+  await take(page);
+  await heading(page, '2개 넣음').waitFor();
+  const toAnswer = async (label) => { await page.getByRole('button', { name: /^모르는 단어/ }).tap(); await settled(page); await press(page, label); await settled(page); };
+  await toAnswer('답 붙여 넣기');
+  await answerBox(page).fill('mitten | | 벙어리장갑 | She lost a red mitten. | 그녀는 빨간 벙어리장갑을 잃어버렸다.');
+  await refused(() => page.getByRole('button', { name: '1개 넣기' }).tap());
+  await toAnswer('붙여 넣은 답 보기');
+  await page.getByRole('button', { name: '1개 넣기' }).tap();
+  await heading(page, '1개 넣음').waitFor();
+  await press(page, '닫기');
+  await settled(page);
+  const write = async () => { await search(page).fill('量販店'); await press(page, '뜻 적기'); return topSheet(page); };
+  let form = await write();
+  await form.getByLabel(/^뜻/).fill('대형 마트');
+  await refused(() => form.getByRole('button', { name: '넣기' }).tap());
+  form = await write();
+  assert.equal(await form.getByLabel(/^뜻/).inputValue(), '대형 마트');
+  await form.getByRole('button', { name: '넣기' }).tap();
+  await sheetGone(page);
+  const openWord = async () => { await search(page).fill('量販店'); await page.locator('.nb-row', { hasText: '대형 마트' }).locator('button').first().tap(); await sheet(page).getByLabel('메모').waitFor(); };
+  await openWord();
+  await sheet(page).getByLabel('메모').fill('역 앞에 있음');
+  await refused(() => closeSheet(page));
+  await openWord();
+  assert.equal(await sheet(page).getByLabel('메모').inputValue(), '역 앞에 있음');
+  await closeSheet(page);
+  await soon(async () => assert.equal((await rowsIn(page, 'marks')).find((m) => m.note)?.note, '역 앞에 있음'));
 });
 
 test('사전을 읽지 못하면 영어 단어를 모르는 단어로 넘기지 않는다', LIMIT, async () => {

@@ -20,7 +20,8 @@ import { backForAnswer } from './words.ts';
 import { backForKey, createReceiver, NOT_RECEIVED, type ReceiveState } from './receive.ts';
 import { sound } from './sound.ts';
 
-export type View = 'home' | 'day' | 'notebook' | 'words' | 'practice' | 'settings' | 'texts' | 'key';
+/** words: 단어 넣기. ask: 모르는 단어를 AI에 묻기 */
+export type View = 'home' | 'day' | 'notebook' | 'words' | 'ask' | 'practice' | 'settings' | 'texts' | 'key';
 
 /** 영어 글 읽기의 과정. 묶음이 없어도 켤 수 있는 과정은 이것뿐이다 */
 export const READING = 'en.reading';
@@ -199,7 +200,7 @@ export function createApp(store: Store) {
       const c = clock();
       const errand = backForKey();
       // 바깥 AI에 묻는 동안 앱이 닫혔다
-      if (!errand && backForAnswer()) show('words');
+      if (!errand && backForAnswer()) show('ask');
       void receiver.start().then(() => {
         // GitHub에서 열쇠를 만들거나 고치는 동안 앱이 닫혔다
         if (errand && state.view === 'home') show('key');
@@ -244,20 +245,20 @@ export function createApp(store: Store) {
     set({ snapshot: { ...state.snapshot, ...words } });
   }
 
-  /** 엔진이 돌려준 변경 하나를 화면과 저장소에 함께 넣는다 */
-  function commit(changes: Changes, running: { day?: DayState | null; practice?: PracticeState | DrillState | null } = {}): void {
-    if (state.isOutdated) return;
+  /** 엔진이 돌려준 변경 하나를 화면과 저장소에 함께 넣는다. 정말 저장되면 true: 적던 것은 그 뒤에 잊는다 */
+  function commit(changes: Changes, running: { day?: DayState | null; practice?: PracticeState | DrillState | null } = {}): Promise<boolean> {
+    if (state.isOutdated) return Promise.resolve(false);
     turn++;
     if (changes !== NO_CHANGES) feedDay = null;
     set({ snapshot: applyChanges(state.snapshot, changes), recent: addLog(state.recent, changes), ...running });
-    store.saveChanges(changes, running).then(saved, failed);
+    return store.saveChanges(changes, running).then(() => { saved(); return true; }, (error) => { failed(error); return false; });
   }
 
   /** 덱과 글의 변경은 열려 있는 하루의 남은 일을 바꾼다. 남은 것이 없어지면 그날의 완료까지 함께 저장한다 */
-  function commitToDay(changes: Changes): void {
+  function commitToDay(changes: Changes): Promise<boolean> {
     const { practice } = state;
     const day = state.day && applyToDay(state.day, changes);
-    commit(day && day !== state.day ? { ...changes, day: day.record } : changes, { ...(day && { day }), ...(practice && { practice: applyToPractice(practice, changes) }) });
+    return commit(day && day !== state.day ? { ...changes, day: day.record } : changes, { ...(day && { day }), ...(practice && { practice: applyToPractice(practice, changes) }) });
   }
 
   /** 지난 학습일에 열어 둔 하루와 연습은 거기까지로 닫는다 */
@@ -363,7 +364,7 @@ export function createApp(store: Store) {
     /** 홈에서 '오늘은 여기까지': 멈추고 영수증을 보인다 */
     endDay(at: number): void {
       if (state.isOutdated || isYesterdaysTap()) return;
-      if (state.day && stopped(state.day, clock()) === null) return commit(NO_CHANGES, { day: null });
+      if (state.day && stopped(state.day, clock()) === null) { commit(NO_CHANGES, { day: null }); return; }
       this.move(at, { type: 'stop' });
       set({ view: 'day', now: clock() });
     },
@@ -391,19 +392,21 @@ export function createApp(store: Store) {
     },
 
     // ── 표현장: 하루가 진행 중이면 그 하루에도 접어 함께 저장한다 ──
-    outside(make: (s: Snapshot, c: Clock) => Changes): void {
+    /** null: 다시 읽는 중이라 받지 않음. 받았으면 정말 저장된 때 true, 다른 창이 먼저 저장했거나 저장하지 못했으면 false */
+    outside(make: (s: Snapshot, c: Clock) => Changes): Promise<boolean> | null {
+      if (state.isOutdated) return null;
       const changes = make(state.snapshot, clock());
       const { day, practice } = state;
-      commit(changes, { ...(day && { day: applyToDay(day, changes) }), ...(practice && { practice: applyToPractice(practice, changes) }) });
+      const saving = commit(changes, { ...(day && { day: applyToDay(day, changes) }), ...(practice && { practice: applyToPractice(practice, changes) }) });
       void freshen();
+      return saving;
     },
-    /** 고치기: 모아 둔 것을 한 번에 저장한다. word: 고친 글에 그 말이 없음. busy: 다시 읽는 중이라 받지 않음 */
-    fix(draft: Draft): 'done' | 'word' | 'busy' {
+    /** 고치기: 모아 둔 것을 한 번에 저장한다. word: 고친 글에 그 말이 없음. busy: 다시 읽는 중이라 받지 않음. 받았으면 outside의 약속 */
+    fix(draft: Draft): Promise<boolean> | 'word' | 'busy' {
       if (state.isOutdated) return 'busy';
       const changes = fixChanges(state.snapshot, draft, clock());
       if (!changes) return 'word';
-      if (changes !== NO_CHANGES) this.outside(() => changes);
-      return 'done';
+      return changes === NO_CHANGES ? Promise.resolve(true) : this.outside(() => changes) ?? 'busy';
     },
     /** 고친 것과 제외한 문장의 목록, 그것을 엑셀 원본에 넣을 표 */
     fixes: store.fixes,
@@ -434,16 +437,18 @@ export function createApp(store: Store) {
     library: store.library,
     members: feeder.members,
     /** 덱을 만들고, 켜고 끄고, 지운다. 켜진 덱의 단어를 다 읽은 후에 화면이 바뀐다. 하루 도중에 끄거나 지운 덱은 남은 확인을 하지 않는다 */
-    async changeDecks(make: (s: Snapshot, c: Clock) => Changes): Promise<void> {
+    async changeDecks(make: (s: Snapshot, c: Clock) => Changes): Promise<boolean> {
+      let saving = Promise.resolve(false);
       await renew(async () => {
         const c = clock();
         const changes = make(state.snapshot, c);
         return { c, changes, words: await feeder.load(applyChanges(state.snapshot, changes), c).catch(() => ({})) };
       }, ({ c, changes, words }) => {
-        commitToDay(changes);
+        saving = commitToDay(changes);
         feedTurn++;
         fillWords(words, c);
       });
+      return saving;
     },
     async importLib(file: LibFile, bytes: number, sha256: string): Promise<void> {
       await store.library.saveLibFile(file, bytes, sha256, Date.now());
@@ -471,15 +476,17 @@ export function createApp(store: Store) {
       return lookup(pack, line, at, state.snapshot, rows, words);
     },
     /** 나눈 글을 넣는다. 자료실의 여러 단어 표현과 이미 만난 것을 문장에서 찾아 둔다. 처음 넣는 글이면 읽기 과정이 켜진다 */
-    async addTexts(plan: Pack[]): Promise<void> {
+    async addTexts(plan: Pack[]): Promise<boolean> {
+      let saving = Promise.resolve(false);
       await renew(() => Promise.all(plan.map((pack) => store.library.lookup(pack.lang, phraseKeysOf(pack)).catch(() => []))), (found) => {
         const s = state.snapshot;
         const packs = plan.map((pack, i) => applyFound(pack, findInText(pack, s, found[i]!.filter((e) => e.kind !== 'word')), s));
         const { courses } = s.settings;
         // 읽을 글이 없던 날에 넣은 글은 오늘의 글이 된다
-        commitToDay({ ...NO_CHANGES, packs, settings: courses.includes(READING) ? null : { courses: [...courses, READING] } });
+        saving = commitToDay({ ...NO_CHANGES, packs, settings: courses.includes(READING) ? null : { courses: [...courses, READING] } });
       });
       void freshen();
+      return saving;
     },
     /** 글만 지운다. 만난 항목, 카드, 읽은 속도는 남는다 */
     removeText(packId: string): void {

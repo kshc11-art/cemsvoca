@@ -1,5 +1,5 @@
 // 표현 자세히: 뜻, 다음 기한과 기억 곡선, 쓰인 문장, 메모, 복습에 넣고 빼기.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
@@ -10,6 +10,7 @@ import { todayIn, useApp, useAppState } from '../app.ts';
 import { partsOf } from '../attrs.ts';
 import { dateText, DIR, farText, itemLang, langName, langTag, posName, STATUS } from '../format.ts';
 import { Icon } from '../icons.tsx';
+import { keepSheet, sheetDraft } from '../memory.ts';
 import { AiMark, AttrButtons, Cautions } from '../parts/Attrs.tsx';
 import { Curve, Intervals } from '../parts/Curve.tsx';
 import { Fact, Facts } from '../parts/Facts.tsx';
@@ -94,7 +95,9 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
   const mark = snapshot.marks.find((m) => m.itemId === item.id);
   const [log, setLog] = useState<LogEntry[]>([]);
   const [side, setSide] = useState<Dir | undefined>(dir && cards.some((c) => c.dir === dir) ? dir : soonest(cards)?.dir);
-  const [note, setNote] = useState(mark?.note ?? '');
+  /** 저장하지 못한 메모는 이 기기에 남아 있다가 다시 열 때 나온다 */
+  const noteKey = `note:${item.id}`;
+  const [note, setNote] = useState(() => sheetDraft<string>(noteKey) ?? mark?.note ?? '');
   const [isAdded, setAdded] = useState(false);
   useEffect(() => {
     if (!isOpen) return;
@@ -104,7 +107,16 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
   }, [app, item.id, isOpen, snapshot.cards]);
 
   const memory = useMemo(() => memoryOf(item.id, snapshot, log, now, side), [item.id, snapshot, log, now, side]);
-  const saveNote = () => { if (note.trim() !== (mark?.note ?? '')) app.outside((s, c) => markItem(s, item.id, { note }, c)); };
+  const isSaving = useRef(false);
+  const saveNote = () => {
+    // 화면의 기록은 저장보다 먼저 바뀐다: 저장하는 중에는 같아 보여도 잊지 않는다
+    if (isSaving.current) return;
+    if (note.trim() === (mark?.note ?? '')) return keepSheet(noteKey, null);
+    keepSheet(noteKey, note);
+    const saving = app.outside((s, c) => markItem(s, item.id, { note }, c));
+    isSaving.current = saving !== null;
+    void saving?.then((isSaved) => { isSaving.current = false; if (isSaved) keepSheet(noteKey, null); });
+  };
   const close = () => {
     saveNote();
     sound.stop();

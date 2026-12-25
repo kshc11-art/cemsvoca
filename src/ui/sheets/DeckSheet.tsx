@@ -199,8 +199,9 @@ function EditDeck({ isOpen, deck, onBack, onClose }: { isOpen: boolean; deck: De
   const [isBusy, setBusy] = useState(false);
   const change = async (make: (s: Snapshot, c: Clock) => Changes) => {
     setBusy(true);
-    await app.changeDecks(make);
-    onBack();
+    const isSaved = await app.changeDecks(make);
+    setBusy(false);
+    if (isSaved) onBack();
   };
   const next = name.trim();
   return (

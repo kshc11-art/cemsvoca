@@ -5,9 +5,26 @@ import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import type { Item, WordLine } from '../../engine/index.ts';
 import { addSentence, askLater, findWords, takeWord } from '../../engine/index.ts';
+import { applyChanges } from '../changes.ts';
 import { clock, useApp, useAppState } from '../app.ts';
 import { langTag } from '../format.ts';
+import { keepSheet, sheetDraft } from '../memory.ts';
 import { Sheet } from './Sheet.tsx';
+
+/** 적던 것: 저장하지 않고 닫아도(바깥을 누르거나 끌어내려도) 같은 단어를 다시 열면 그대로 있다 */
+function useDraft<T extends Record<string, string>>(key: string, start: T): [T, (patch: Partial<T>) => void, forget: () => void] {
+  const [value, setValue] = useState<T>(() => ({ ...start, ...sheetDraft<Partial<T>>(key) }));
+  const set = (patch: Partial<T>) => {
+    const next = { ...value, ...patch };
+    setValue(next);
+    keepSheet(key, Object.keys(start).some((k) => next[k] !== start[k]) ? next : null);
+  };
+  return [value, set, () => keepSheet(key, null)];
+}
+
+/** word: 문장에 그 단어가 없음. busy: 다시 읽는 중이라 받지 않음 */
+type Trouble = 'word' | 'busy' | null;
+export const NotSaved = () => <p className="note" role="alert">저장 안 됨 · 다시 누르기</p>;
 
 /** onAdded: 넣은 항목 */
 export function WordSheet({ line, onClose, onAdded }: { line: WordLine | null; onClose: () => void; onAdded?: (itemId: string) => void }) {
@@ -21,10 +38,8 @@ export function WordSheet({ line, onClose, onAdded }: { line: WordLine | null; o
 function Body({ line, isOpen, onClose, onAdded }: { line: WordLine; isOpen: boolean; onClose: () => void; onAdded?: (itemId: string) => void }) {
   const app = useApp();
   const { snapshot } = useAppState();
-  const [ko, setKo] = useState(line.ko ?? '');
-  const [text, setText] = useState('');
-  const [koText, setKoText] = useState('');
-  const [isWrong, setWrong] = useState(false);
+  const [{ ko, text, koText }, set, forget] = useDraft(`word:${line.lang}:${line.word}`, { ko: line.ko ?? '', text: '', koText: '' });
+  const [trouble, setTrouble] = useState<Trouble>(null);
   const add = () => {
     const [hit] = findWords([{ ...line, ko: ko.trim() }], snapshot, [], []);
     const choice = hit?.choices.findIndex((c) => c.from === 'typed') ?? -1;
@@ -32,9 +47,11 @@ function Body({ line, isOpen, onClose, onAdded }: { line: WordLine; isOpen: bool
     const sentence = text.trim() ? { text: text.trim(), ...(koText.trim() && { ko: koText.trim() }) } : undefined;
     const changes = takeWord(snapshot, hit, choice, clock(), sentence);
     // 단어가 들어 있지 않은 문장은 엔진이 받지 않는다. 뜻만 넣고 문장을 버리지 않게 여기서 멈춘다
-    if (sentence && !changes.variants?.length) return setWrong(true);
-    app.outside(() => changes);
-    app.outside((s) => askLater(s, [line], false));
+    if (sentence && !changes.variants?.length) return setTrouble('word');
+    // 넣은 단어는 물을 목록에서 빠진다: 한 번에 저장한다
+    const saving = app.outside(() => ({ ...changes, settings: askLater(applyChanges(snapshot, changes), [line], false).settings ?? changes.settings }));
+    if (!saving) return setTrouble('busy');
+    void saving.then((isSaved) => { if (isSaved) forget(); });
     const id = changes.items?.[0]?.id ?? changes.cards[0]?.itemId;
     if (id) onAdded?.(id);
     onClose();
@@ -42,11 +59,11 @@ function Body({ line, isOpen, onClose, onAdded }: { line: WordLine; isOpen: bool
   return (
     <Sheet
       isOpen={isOpen} onClose={onClose} label={`${line.word} 뜻 적기`} height="tall" head={<h2 lang={langTag(line.lang)} data-learn>{line.word}</h2>}
-      foot={<Button label="넣기" size="lg" variant="primary" width="100%" isDisabled={!ko.trim()} onClick={add} />}
+      foot={<>{trouble === 'busy' && <NotSaved />}<Button label="넣기" size="lg" variant="primary" width="100%" isDisabled={!ko.trim()} onClick={add} /></>}
     >
       <div className="deck-form">
-        <TextInput label="뜻" value={ko} onChange={setKo} width="100%" hasAutoCorrect={false} data-learn />
-        <SentenceFields text={text} ko={koText} word={line.word} isWrong={isWrong} onText={(v) => { setText(v); setWrong(false); }} onKo={setKoText} isOptional />
+        <TextInput label="뜻" value={ko} onChange={(v) => set({ ko: v })} width="100%" hasAutoCorrect={false} data-learn />
+        <SentenceFields text={text} ko={koText} word={line.word} isWrong={trouble === 'word'} onText={(v) => { set({ text: v }); setTrouble(null); }} onKo={(v) => set({ koText: v })} isOptional />
       </div>
     </Sheet>
   );
@@ -72,23 +89,24 @@ export function SentenceButton({ item, lang }: { item: Item; lang: string }) {
 
 function SentenceForm({ item, lang, isOpen, onClose }: { item: Item; lang: string; isOpen: boolean; onClose: () => void }) {
   const app = useApp();
-  const [text, setText] = useState('');
-  const [ko, setKo] = useState('');
-  const [isWrong, setWrong] = useState(false);
+  const [{ text, ko }, set, forget] = useDraft(`sentence:${item.id}`, { text: '', ko: '' });
+  const [trouble, setTrouble] = useState<Trouble>(null);
   const add = () => {
     const changes = addSentence(app.get().snapshot, item.id, { text, ...(ko.trim() && { ko }) }, clock());
-    if (!changes.variants?.length) return setWrong(true);
-    app.outside(() => changes);
+    if (!changes.variants?.length) return setTrouble('word');
+    const saving = app.outside(() => changes);
+    if (!saving) return setTrouble('busy');
+    void saving.then((isSaved) => { if (isSaved) forget(); });
     onClose();
   };
   return (
     <Sheet
       isOpen={isOpen} onClose={onClose} label="문장 더하기" height="tall" head={<h2>문장 더하기</h2>}
-      foot={<Button label="넣기" size="lg" variant="primary" width="100%" isDisabled={!text.trim()} onClick={add} />}
+      foot={<>{trouble === 'busy' && <NotSaved />}<Button label="넣기" size="lg" variant="primary" width="100%" isDisabled={!text.trim()} onClick={add} /></>}
     >
       <div className="deck-form">
         <p data-learn><span className="nb-word"><span lang={langTag(lang)}>{item.lemma}</span> <span className="nb-read">{item.read}</span></span> <span className="nb-ko">{item.ko}</span></p>
-        <SentenceFields text={text} ko={ko} word={item.lemma} isWrong={isWrong} onText={(v) => { setText(v); setWrong(false); }} onKo={setKo} />
+        <SentenceFields text={text} ko={ko} word={item.lemma} isWrong={trouble === 'word'} onText={(v) => { set({ text: v }); setTrouble(null); }} onKo={(v) => set({ ko: v })} />
       </div>
     </Sheet>
   );

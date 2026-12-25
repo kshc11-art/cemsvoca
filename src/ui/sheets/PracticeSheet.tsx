@@ -5,6 +5,7 @@ import type { Drill, Filter } from '../../engine/index.ts';
 import { DRILL, drillCount, practicePreview, startPractice } from '../../engine/index.ts';
 import { useApp, useAppState } from '../app.ts';
 import { num } from '../format.ts';
+import { recall, remember } from '../memory.ts';
 import { Sheet } from './Sheet.tsx';
 
 type Props = { isOpen: boolean; filter: Filter; name: string; /** 물을 수 있는 표현의 수 */ count: number; onClose: () => void };
@@ -19,9 +20,7 @@ const KINDS: { kind: PracticeKind; name: string; what: string; none: string; sec
 ];
 
 const LAST = 'cems.practice';
-const memory = () => { try { return globalThis.localStorage as Storage | undefined; } catch { return undefined; } };
-const lastKind = (): PracticeKind => { try { return KINDS.find((k) => k.kind === memory()?.getItem(LAST))?.kind ?? 'recall'; } catch { return 'recall'; } };
-const keepKind = (kind: PracticeKind) => { try { memory()?.setItem(LAST, kind); } catch { /* 저장이 막힌 기기 */ } };
+const lastKind = (): PracticeKind => { const last = recall<string>(LAST); return KINDS.find((k) => k.kind === last)?.kind ?? 'recall'; };
 
 export function PracticeSheet({ isOpen, filter, name, count, onClose }: Props) {
   const app = useApp();
@@ -37,7 +36,7 @@ export function PracticeSheet({ isOpen, filter, name, count, onClose }: Props) {
   // 마지막에 한 종류에 물을 것이 없으면 있는 첫 종류
   const kind = counts && !counts[said] ? KINDS.find((k) => counts[k.kind])?.kind ?? said : said;
   const start = () => {
-    keepKind(kind);
+    remember(LAST, kind);
     if (kind === 'recall' ? app.startPractice(filter) : app.startDrill(filter, kind)) onClose();
   };
   const it = KINDS.find((k) => k.kind === kind)!;
@@ -69,7 +68,6 @@ export function PracticeSheet({ isOpen, filter, name, count, onClose }: Props) {
           ) : <p className="note">오늘 물을 문장 없음</p> : n > 0 && (
             <>
               <p className="plan-size"><b>{n}</b>문제 <span>약 {Math.max(1, Math.round((n * it.secs) / 60))}분</span></p>
-              {kind === 'tone' && <dl className="plan-rules"><div><dt>틀린 성조</dt><dd>말하기 복습에 다시 나옴</dd></div></dl>}
             </>
           )}
         </div>

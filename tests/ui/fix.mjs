@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { audit } from './lib/audit.mjs';
 import { LIMIT, reopen, use } from './lib/day.mjs';
-import { rowsIn, setTextSize } from './lib/harness.mjs';
+import { rowsIn, setTextSize, soon } from './lib/harness.mjs';
 import { firstRun, press, settled, step, where } from './lib/learner.mjs';
 import { begin, bring, chinese, english, newDeck } from './lib/library.mjs';
 import { closeSheet, fixGone, notebook, openFix, saveFix, sheet, topSheet } from './lib/notebook.mjs';
@@ -52,6 +52,89 @@ test('복습 도중에 성조 하나를 네 번 눌러 고친다: 그 문장이 
   await page.locator('.nb-row > button', { hasText: 'nálǐ' }).first().waitFor();
 });
 
+test('고치다 만 것은 바깥을 누르거나 앱을 닫아도 남고, 버리거나 저장하면 없어진다', LIMIT, async () => {
+  const phone = await kit.phone();
+  let page = await phone.open();
+  await restore(page, await history({ days: 3 }));
+  await press(page, '오늘 시작');
+  await toAnswer(page);
+  const beside = async () => { await page.touchscreen.tap(180, 24); await page.waitForFunction(() => !document.querySelector('dialog[open]')); await fixGone(page); await page.waitForTimeout(300); };
+  const saves = () => topSheet(page).getByRole('button', { name: '저장' }).isEnabled();
+  await openFix(page);
+  await word(page, '哪裡').tap();
+  await tone(page, '哪', '2성').tap();
+  await topSheet(page).getByLabel('번역').fill('고치던 번역');
+  await beside();
+  // 앱을 닫았다 열어도
+  page = await reopen(phone, page);
+  await press(page, '이어 하기');
+  await toAnswer(page);
+  await openFix(page);
+  assert.equal(await word(page, '哪裡').getAttribute('aria-label'), '哪裡 읽기 nálǐ');
+  assert.equal(await topSheet(page).getByLabel('번역').inputValue(), '고치던 번역');
+  await topSheet(page).getByText('저장하지 않은 고침').waitFor();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/고치다 만 것.png` });
+  assert.equal(await saves(), true);
+  await audit(page, '고치다 만 것');
+  await topSheet(page).getByRole('button', { name: '버리기' }).tap();
+  assert.equal(await word(page, '哪裡').getAttribute('aria-label'), '哪裡 읽기 nǎlǐ');
+  assert.equal(await saves(), false);
+  await beside();
+  await openFix(page);
+  assert.equal(await topSheet(page).getByText('저장하지 않은 고침').count(), 0);
+  await word(page, '哪裡').tap();
+  await tone(page, '哪', '2성').tap();
+  await beside();
+  await openFix(page);
+  await saveFix(page);
+  assert.deepEqual(await readings(page), ['nǐ', 'shì', 'nálǐ', 'rén']);
+  await openFix(page);
+  assert.equal(await saves(), false, '저장한 것은 다시 나오지 않는다');
+});
+
+for (const size of [null, 53]) test(`손으로 넣은 중국어 단어에 읽기를 넣고, 더한 문장의 글을 고친다. 영어 단어에는 읽기가 없다${size ? '(가장 큰 글자)' : ''}`, LIMIT, async () => {
+  const phone = await kit.phone();
+  if (size) await setTextSize(phone, size);
+  const page = await phone.open();
+  await begin(page, english(), chinese());
+  await notebook(page);
+  const add = async (lemma, ko, text) => {
+    await page.getByRole('searchbox', { name: '검색' }).fill(lemma);
+    await press(page, '뜻 적기');
+    await topSheet(page).getByLabel(/^뜻/).fill(ko);
+    await topSheet(page).getByLabel(/^문장/).fill(text);
+    await topSheet(page).getByRole('button', { name: '넣기' }).tap();
+    await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+    await page.locator('.nb-row', { hasText: ko }).locator('button').first().tap();
+  };
+  await add('量販店', '대형 마트', '那家量販店十點半關門。');
+  let form = await openFix(page, sheet(page));
+  await form.getByRole('switch', { name: '대만에서 쓰지 않는 말' }).waitFor();
+  await form.getByRole('button', { name: '읽기 넣기' }).tap();
+  const box = form.getByLabel('로마자');
+  await box.fill('liang');
+  await form.getByText('음절 1 / 3').waitFor();
+  assert.equal(await form.getByRole('button', { name: '저장' }).isEnabled(), false);
+  await box.fill('liangfandian');
+  assert.equal(await form.getByRole('button', { name: '저장' }).isEnabled(), false, '성조를 누르기 전');
+  await form.getByText('성조 누르기').waitFor();
+  await audit(page, '읽기 넣기');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/읽기 넣기${size ?? ''}.png` });
+  for (const [char, name] of [['量', '4성'], ['販', '4성'], ['店', '4성']]) await tone(page, char, name).tap();
+  await saveFix(page);
+  await sheet(page).locator('.item-read', { hasText: 'liàngfàndiàn' }).waitFor();
+  await soon(async () => assert.equal((await rowsIn(page, 'items')).find((it) => it.lemma === '量販店').read, 'liàngfàndiàn'));
+  // 더한 문장은 원본이 없어 글도 고칠 수 있다
+  form = await openFix(page, sheet(page).locator('.uses'));
+  await form.getByLabel('문장', { exact: true }).fill('那家量販店九點關門。');
+  await saveFix(page);
+  await sheet(page).locator('.uses').getByText('那家量販店九點關門。').waitFor();
+  await closeSheet(page);
+  await add('qvostik', '작은 꼬리', 'The kite has a long blue qvostik.');
+  form = await openFix(page, sheet(page));
+  assert.equal(await form.getByRole('button', { name: '읽기 넣기' }).count(), 0);
+});
+
 test('로마자를 고치면 성조는 남고, 병음이 아니면 저장하지 않는다. 대화의 줄은 번역과 읽기만 고친다', LIMIT, async () => {
   const phone = await kit.phone();
   const page = await phone.open();
@@ -73,6 +156,37 @@ test('로마자를 고치면 성조는 남고, 병음이 아니면 저장하지 
   assert.equal((await readings(page))[0], 'nǐn hǎo', '성조는 앞의 것 그대로다');
   await press(page, '줄 뜻');
   await page.getByText('어서 오세요. 무엇을 드릴까요?').waitFor();
+});
+
+test('한 글자의 읽기를 문장에서 고치면 그 문장만 바뀐다. 단어의 읽기는 켠 때만, 그 줄에 걸린 것만 바뀐다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await firstRun(page);
+  await press(page, '오늘 시작');
+  while ((await where(page)) !== 'lines') await step(page, { wrong: true });
+  const also = () => topSheet(page).getByRole('switch', { name: '단어의 읽기도 함께' });
+  const reads = async () => [...new Set((await rowsIn(page, 'packs')).flatMap((p) => p.items).filter((it) => it.lemma === '要').map((it) => `${it.id} ${it.read}`))].sort();
+  await openFix(page);
+  const had = await reads();
+  assert.ok(had.length > 1);
+  await word(page, '要').tap();
+  assert.equal(await also().count(), 0, '고치기 전에는 물을 것이 없다');
+  await tone(page, '要', '1성').tap();
+  assert.equal(await also().getAttribute('aria-checked') ?? String(await also().isChecked()), 'false');
+  await audit(page, '한 글자의 읽기');
+  await saveFix(page);
+  await soon(async () => assert.equal((await rowsIn(page, 'flags')).filter((f) => f.fix).length, 1));
+  assert.deepEqual([await reads(), (await rowsIn(page, 'marks')).filter((m) => m.fix)], [had, []]);
+  await openFix(page);
+  await word(page, '要').tap();
+  await tone(page, '要', '4성').tap();
+  await saveFix(page);
+  await openFix(page);
+  await word(page, '要').tap();
+  await tone(page, '要', '1성').tap();
+  await also().tap();
+  await saveFix(page);
+  await soon(async () => assert.deepEqual((await reads()).filter((x) => !had.includes(x)), ['zh:要:o1 yāo']));
 });
 
 test('영어: 뜻과 예문을 고친다. 그 말이 없는 문장은 저장하지 않고 그렇다고 알린다', LIMIT, async () => {
@@ -241,6 +355,12 @@ for (const [name, look] of LOOKS) test(`고치기의 화면: ${name}`, { timeout
   await topSheet(page).getByLabel('로마자').fill('nali');
   await topSheet(page).locator('.fix-word').first().tap();
   await audit(page, '표현의 칸');
+  await topSheet(page).getByLabel('번역').fill('고치던 번역');
+  await topSheet(page).getByRole('button', { name: '닫기' }).tap();
+  await fixGone(page);
+  await openFix(page);
+  await audit(page, '고치다 만 것');
+  await topSheet(page).getByRole('button', { name: '버리기' }).tap();
   await topSheet(page).getByRole('button', { name: '닫기' }).tap();
   await fixGone(page);
   await page.getByRole('button', { name: /자세히$/ }).first().tap();
