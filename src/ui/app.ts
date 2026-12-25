@@ -1,11 +1,11 @@
 // 화면이 읽는 상태와 사건. 규칙은 엔진, 저장은 store가 맡고 여기서는 둘을 잇기만 한다.
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import type {
-  Changes, CheckStep, Clock, DayEvent, DayState, Deck, DictStore, Filter, LibEntry, LibFile, LogEntry, Lookup, Pack, PracticeEvent, PracticeState, ReadStep, ReviewScreen, Settings, Snapshot, Step,
+  Changes, CheckStep, Clock, DayEvent, DayState, Deck, DictStore, Filter, LibFile, LogEntry, Lookup, Pack, PracticeEvent, PracticeState, ReadStep, ReviewScreen, Settings, Snapshot, Step,
   UploadPlan,
 } from '../engine/index.ts';
 import {
-  addToReview, applyFound, applyToDay, applyToPractice, checkOf, dispatch, findInText, fixEntry, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, readOf,
+  addToReview, applyFound, applyToDay, applyToPractice, checkOf, dispatch, findInText, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, readOf,
   removeText, resumeItem, startDay, startPractice, stepOf, studyDay, wordDecks,
 } from '../engine/index.ts';
 import { requestPersistence } from '../device/index.ts';
@@ -392,11 +392,7 @@ export function createApp(store: Store) {
       if (state.isOutdated) return 'busy';
       const changes = fixChanges(state.snapshot, draft, clock());
       if (!changes) return 'word';
-      if (changes === NO_CHANGES) return 'done';
-      const { day, practice } = state;
-      const next = day && withFixed(applyToDay(day, changes), applyChanges(state.snapshot, changes), draft.entry);
-      commit(changes, { ...(next && { day: next }), ...(practice && { practice: applyToPractice(practice, changes) }) });
-      void freshen();
+      if (changes !== NO_CHANGES) this.outside(() => changes);
       return 'done';
     },
     saveSettings(settings: Partial<Settings>): void {
@@ -538,13 +534,6 @@ export function createApp(store: Store) {
       items: Object.fromEntries(Object.entries(day.items).map(([id, it]) => [id, items.get(id) ?? it])),
       ...(check && { check: { ...check, feed: check.feed.map((e, i) => (i < check.at ? e : rows.get(e.id) ?? e)) } }),
     };
-  }
-
-  /** 단어 확인 도중에 고친 단어: 하루가 든 자료실의 행에도 입힌다(그 단어는 아직 저장된 항목이 아니다) */
-  function withFixed(day: DayState, s: Snapshot, entry?: LibEntry): DayState {
-    if (!entry || !day.check?.feed.some((e) => e.id === entry.id)) return day;
-    const own = { mark: s.marks.find((m) => m.itemId === entry.id), flags: s.flags.filter((f) => f.sentenceRef.startsWith(`v:${entry.id}:`)) };
-    return { ...day, check: { ...day.check, feed: day.check.feed.map((e) => (e.id === entry.id ? fixEntry(e, own) : e)) } };
   }
 
   /** 저장소에 넣은 뒤에 다시 읽는다. 넣은 것은 이미 들어갔으므로 던지지 않는다: 읽지 못하면 한 번 더 해 보고, 그래도 안 되면 처음부터 연다 */

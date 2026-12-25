@@ -34,7 +34,7 @@ export function FixButton({ target }: { target: FixTarget }) {
   if (!isOpen && !canFix(snapshot, target)) return null;
   return (
     <>
-      <Button label="고치기" variant="ghost" size="sm" onClick={() => setOpen(true)} />
+      <Button className="fix-open" label="고치기" variant="ghost" size="sm" onClick={() => setOpen(true)} />
       <FixSheet target={isOpen ? target : null} onClose={() => setOpen(false)} />
     </>
   );

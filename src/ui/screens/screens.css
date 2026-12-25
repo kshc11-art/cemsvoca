@@ -12,7 +12,7 @@
 .answer { flex: 1 1 auto; display: grid; align-content: center; gap: 14px; padding-block: 8px 20px; }
 .answer-ko { position: relative; min-block-size: 56px; }
 .ko-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-.ko-row > button { flex: none; margin-block-start: -4px; margin-inline-end: -10px; color: var(--color-text-secondary); font-weight: 500; }
+.ko-row > button { flex: none; margin-block-start: -4px; margin-inline-end: -10px; }
 .answer-ko .gloss { position: absolute; inset: 0 0 auto; z-index: 1; }
 .pick { display: grid; gap: 4px; }
 .pick-head { display: flex; align-items: center; gap: 4px; min-block-size: 44px; }
@@ -458,7 +458,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .tone-more > button:last-child { margin-inline-start: auto; }
 .item-mean { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .item-mean > button { flex: none; margin-inline-end: -10px; }
-:is(.item-mean, .uses .speak, .turn-ko, .hero-line, .card-ko) > button:not(.slow, :first-child) { color: var(--color-text-secondary); font-weight: 500; }
+.fix-open.fix-open.fix-open { color: var(--color-text-secondary); font-weight: 500; }
 [data-text='large'] .tone-row { grid-template-columns: repeat(auto-fit, minmax(4.2em, 1fr)); }
 [data-text='large'] .tone-char { grid-column: 1 / -1; }
 

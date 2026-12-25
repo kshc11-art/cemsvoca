@@ -19,10 +19,13 @@ const openFix = async (page, root = page) => {
 };
 const word = (page, name) => top(page).getByRole('button', { name: new RegExp(`^${name} 읽기`) });
 const tone = (page, char, name) => top(page).getByRole('radiogroup', { name: `${char} 성조` }).getByRole('radio', { name });
+/** 닫힌 시트의 내용까지 치워진 때 */
+const gone = (page) => page.waitForFunction(() => !document.querySelector('.fix-part'));
 const save = async (page) => {
   const n = await page.locator('dialog[open]').count();
   await top(page).getByRole('button', { name: '저장' }).tap();
   await page.waitForFunction((was) => document.querySelectorAll('dialog[open]').length < was, n);
+  await gone(page);
 };
 /** 시트 밖의 문장 */
 const readings = (page) => page.locator('.frame-main .piece-read').evaluateAll((list) => list.filter((el) => !el.closest('dialog')).map((el) => el.textContent));
@@ -122,6 +125,7 @@ test('자세히에서 고치고, 대만에서 쓰지 않는 말은 복습에서 
   await sheet(page).locator('.uses').getByRole('button', { name: '고치기' }).first().tap();
   await top(page).locator('button.word').first().waitFor();
   await page.keyboard.press('Escape');
+  await gone(page);
   await closeSheet(page);
   await row.filter({ hasText: '버블 밀크티' }).waitFor();
 });
