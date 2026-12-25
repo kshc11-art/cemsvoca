@@ -107,9 +107,9 @@ export type Learner = (step: Step, d: DayState) => Move;
 export type DayRun = { d: DayState; steps: Step[]; refs: string[]; reviewSecsAtLastScreenStart: number; reads: ReadStep[] };
 
 /** 하루를 처음부터 완료까지: 화면마다 learner가 정한 사건을 보낸다 */
-export function runDay(w: World, day: number, learner: Learner, o: { roundTrip?: boolean; from?: number; check?: (k: CheckStep, d: DayState) => boolean; checkSecs?: number; read?: Reader; afterStart?: (d: DayState) => Changes | undefined } = {}): DayRun {
+export function runDay(w: World, day: number, learner: Learner, o: { start?: (s: Snapshot, c: Clock) => DayState; roundTrip?: boolean; from?: number; check?: (k: CheckStep, d: DayState) => boolean; checkSecs?: number; read?: Reader; afterStart?: (d: DayState) => Changes | undefined } = {}): DayRun {
   let t = o.from ?? 0;
-  let d = startDay(w.s, at(day, t));
+  let d = o.start ? o.start(w.s, at(day, t)) : startDay(w.s, at(day, t));
   save(w, d.changes);
   // 하루를 연 뒤에 밖에서 생긴 변경(글 넣기 등): 저장하고 열려 있는 하루에 접는다
   const outside = o.afterStart?.(d);
