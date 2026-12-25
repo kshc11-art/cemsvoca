@@ -7,7 +7,7 @@ import { applyToDay, checkOf, deckOfDay, dispatch, homeSummary, makeDeck, markIt
 import { TEXT, applyFound, chunkLines, cutsOf, findInText, lookup, lookupKeys, planText, sentencesOf } from '../../src/engine/reading.ts';
 import { countWords, lemmaKeys, phraseKeys, phraseKeysOf } from '../../src/engine/forms.ts';
 import { ZH, ace, at, beginner, builtin, rng, runDay, save, world } from './helpers.ts';
-import { adopt, cardKey, checkPack, dueOn, memoryOf, titleOf } from '../../src/engine/index.ts';
+import { adopt, cardKey, checkPack, dueOn, fixCsv, fixEntry, fixItem, fixLine, fixRows, memoryOf, refix, sentenceId, titleOf, unfix } from '../../src/engine/index.ts';
 import { sameMeaning } from '../../src/engine/decks.ts';
 import { emptyChanges } from '../../src/engine/plan.ts';
 const NO_CHANGES = emptyChanges();
@@ -917,11 +917,11 @@ test('스스로를 가리키는 항목이 기록에 있어도 읽는 쪽은 버�
  * 모의 실행의 지킬 것 둘: ① 복습한 카드(s가 있음)는 어느 날에도 사라지지 않는다 ② 선택한 말은 카드이거나(후보, 복습 중, 보류) 빠진 것으로 적혀 있다.
  * 글의 말이 자료실과 켜진 덱에서 오고, 글은 앱이 하는 대로 applyFound를 거친다. 0.4.0을 내보내기 전의 모의 실행은 글의 말을 모두 사전의 말로 지어 이 길을 지나지 않았다
  */
-function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): void {
+function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): Record<string, number> {
   const next = rng(seed);
   const w = world(builtin(), minutes);
   w.s.settings.courses = [ZH, EN];
-  const words = Array.from({ length: 120 }, (_, i) => enWord(i));
+  const words = Array.from({ length: 120 }, (_, i) => { const e = enWord(i); return { ...e, ex: [...e.ex, { text: `A second ${e.lemma} stood near the gate that evening.`, ko: '번역 둘' }] }; });
   const phrases = [libRow('give up', '그만두다', 1, 'expr'), libRow('come back', '돌아오다', 1, 'expr'), libRow('take it for granted', '당연하게 여기다', 1, 'expr')];
   const lib = [...words, ...phrases];
   const dict: DictEntry[] = [{ key: 'harbour', ko: ['항구', '피난처'] }, { key: 'shed', ko: ['헛간'] }, { key: 'roof', ko: ['지붕'] }, { key: 'bean', ko: ['콩'] }, { key: 'neighbour', ko: ['이웃'] }];
@@ -934,6 +934,46 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): void {
   const zhWords: LibEntry[] = [...inTalk.map((it, i): LibEntry => { const e: LibEntry = { id: `zh:${it.lemma}:uw1`, rev: 1, lang: 'zh-TW', kind: 'word', lemma: it.lemma, key: it.lemma, read: it.read, ko: i % 2 ? it.ko : `다른 뜻 ${i}`, attrs: {}, ex: [{ text: `我們今天也說${it.lemma}這個詞。`, ko: '번역' }], tags: [], upload: 'u', n: i }; return { ...e, tags: tagsOf(e) }; }), ...Array.from({ length: 30 }, (_, i) => zhWord(i))];
   // 글마다 덱의 말 넷(이미 배운 것과 아직 안 나온 것이 섞인다)과 자료실의 표현 하나
   const textOf = (n: number) => `${story(n)}\n\nNobody expected the ${words[(n * 5) % 120]!.lemma} or the ${words[(n * 5 + 40) % 120]!.lemma} near the ${words[(n * 7 + 3) % 120]!.lemma}, and the ${words[n % 120]!.lemma} was gone. They did not ${['give up', 'come back', 'take it for granted'][n % 3]} that year.`;
+  // 고치기와 새 자료(0.6.0). cur은 지금의 자료실(고침을 입히기 전의 행)이고, 저장 층이 하는 일을 흉내 낸다: 앱에 주는 행은 고침을 입힌 것
+  const cur = new Map<string, LibEntry>([...lib, ...zhWords].map((e) => [e.id, e]));
+  const ownOf = (id: string) => { const mark = w.s.marks.find((m) => m.itemId === id); return { ...(mark ? { mark } : {}), flags: w.s.flags }; };
+  const rowsNow = (list: LibEntry[]) => list.flatMap((e) => (cur.has(e.id) ? [fixEntry(cur.get(e.id)!, ownOf(e.id))] : []));
+  const excluded = new Map<string, Set<string>>();
+  const seen = { absorbed: 0, changed: 0, gone: 0, moved: 0, kept: 0 };
+  /** 새 자료를 받음: 행마다 그대로, 고친 값이 됨, 다른 값으로 바뀜, 첫 예문이 빠짐, 행이 없어짐 */
+  const newFile = (n: number) => {
+    for (const [id, e] of [...cur]) {
+      const roll = next();
+      const mark = w.s.marks.find((m) => m.itemId === id);
+      let row: LibEntry | undefined = e;
+      if (roll < 0.03 && e.lang === 'en' && e.kind === 'word') row = undefined;
+      else if (roll < 0.3 && mark?.fix?.ko) row = { ...e, ko: mark.fix.ko.v };
+      else if (roll < 0.45) row = { ...e, ko: `${e.ko.split(' (')[0]} (새 판 ${n})` };
+      else if (roll < 0.6 && e.ex.length > 1) row = { ...e, ex: e.ex.slice(1) };
+      if (row) cur.set(id, row);
+      else cur.delete(id);
+      const stored = w.s.items.find((it) => it.id === id && it.by === 'library');
+      const r = refix(id, row, ownOf(id), stored ? w.s.variants.filter((v) => v.item === id) : [], stored ? w.s.cards.filter((c) => c.itemId === id) : []);
+      if (mark?.fix && r.marks.some((m) => !m.fix)) seen.absorbed++;
+      if (r.marks.some((m) => m.fix?.ko?.changed)) seen.changed++;
+      if (r.marks.some((m) => m.fix?.ko?.gone)) seen.gone++;
+      seen.moved += r.cards.length + r.dropFlags.length;
+      seen.kept += r.put.filter((v) => /kept-\d+$/.test(v.id)).length;
+      w.s.flags = w.s.flags.filter((f) => !r.dropFlags.includes(f.sentenceRef));
+      save(w, { ...emptyChanges(), marks: r.marks, flags: r.flags, cards: r.cards, ...(stored && r.entry ? { items: [{ ...stored, ko: r.entry.ko }], variants: r.put, removedVariants: r.remove } : {}) });
+    }
+  };
+  /** 하루를 마친 뒤: 뜻과 예문의 번역을 고치고, 더러 고침을 버린다. 제외한 예문에는 자료가 말하는 문장(of)을 채운다 */
+  const correct = (i: number, day: number) => {
+    const mine = w.s.items.filter((it) => it.by && it.lang);
+    if (mine.length && next() < 0.6) { const it = mine[Math.floor(next() * mine.length)]!; save(w, fixItem(w.s, it.id, { ko: `${it.ko.split(' (')[0]} (고침 ${i})` }, at(day, 9100))); }
+    const examples = w.s.variants.filter((v) => sentenceId(v.id).kind === 'example');
+    if (examples.length && next() < 0.5) save(w, fixLine(w.s, examples[Math.floor(next() * examples.length)]!.id, { ko: `고친 번역 ${i}` }, at(day, 9101)));
+    const rows = fixRows(w.s).filter((r) => r.field === 'ko' || r.field === 'ex.ko');
+    if (rows.length && next() < 0.15) { const r = rows[Math.floor(next() * rows.length)]!; save(w, unfix(w.s, r.field === 'ko' ? { itemId: r.id, field: 'ko' } : { sentenceRef: r.ref!, field: 'ko' }, at(day, 9102))); }
+    w.s.flags = w.s.flags.map((f) => (f.of === undefined && sentenceId(f.sentenceRef).kind === 'example' && w.s.variants.some((v) => v.id === f.sentenceRef) ? { ...f, of: w.s.variants.find((v) => v.id === f.sentenceRef)!.text } : f));
+    assert.equal(fixCsv(fixRows(w.s), 540).split('\n').length >= fixRows(w.s).length + 1, true);
+  };
   // 자리마다 지금 선택되어 있는 뜻: 같은 자리에 다른 뜻을 선택하면 바뀌고, 거두면 없어진다
   const placed: { pack: string; line: number; r: [number, number][]; id: string }[] = [];
   let reviewed = new Map<string, number>();
@@ -941,12 +981,25 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): void {
     const day = DAY + i;
     // 글은 이틀에 한 편. 넷째 날마다는 하루를 연 뒤에 넣는다(앱에서 오늘 넣은 글)
     const late = i % 4 === 2;
-    if (i % 2 === 0 && !late) paste(w, textOf(i / 2), lib, i);
+    if (i % 6 === 5) newFile(i);
+    if (i % 2 === 0 && !late) paste(w, textOf(i / 2), rowsNow(lib), i);
     const hadMemory = new Set(w.s.cards.filter((c) => c.s !== undefined && c.dir === 'read').map((c) => c.itemId));
     const placedBefore = new Set(placed);
-    w.s.feed = { [deck.id]: words.filter((e) => !w.s.items.some((it) => it.id === e.id)).slice(0, 60), [zhDeck.id]: zhWords.filter((e) => !w.s.items.some((it) => it.id === e.id)) };
+    w.s.feed = { [deck.id]: rowsNow(words).filter((e) => !w.s.items.some((it) => it.id === e.id)).slice(0, 60), [zhDeck.id]: rowsNow(zhWords).filter((e) => !w.s.items.some((it) => it.id === e.id)) };
     w.s.counts = { [deck.id]: { total: 120, unseen: w.s.feed[deck.id]!.length }, [zhDeck.id]: { total: zhWords.length, unseen: w.s.feed[zhDeck.id]!.length } };
     runDay(w, day, (step) => {
+      if (step.kind === 'review') {
+        // 제외한 예문은 다시 나오지 않는다(새 자료가 자리를 옮겨도). 더러 예문을 제외한다
+        const k = sentenceId(step.screen.sentence.ref);
+        if (k.kind === 'example') {
+          const of = step.screen.sentence.own?.of ?? step.screen.sentence.text;
+          assert.ok(!excluded.get(k.item)?.has(of), `${i + 1}일째: 제외한 예문이 다시 나옴 ${step.screen.sentence.ref}`);
+          if (next() < 0.06) {
+            excluded.set(k.item, new Set([...(excluded.get(k.item) ?? []), of]));
+            return { e: { type: 'flag' }, secs: 3 };
+          }
+        }
+      }
       if (step.kind === 'review') return step.screen.dir === 'produce' ? { e: { type: 'produce', result: next() < 0.3 ? 'missed' : 'known' }, secs: 15 } : { e: { type: 'review', missed: step.screen.targets.filter(() => next() < 0.3).map((t) => t.item.id), replayed: false }, secs: 9 };
       if (step.kind === 'lines') {
         // 대화의 줄에서 뜻을 열고, 더러 되돌리고, 되돌린 것을 다시 열기도 한다
@@ -965,7 +1018,7 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): void {
       afterStart: () => {
         if (!(i % 2 === 0 && late)) return undefined;
         const plain = planText(textOf(i / 2), '', w.s, at(DAY - 1, i)).packs[0]!;
-        return { ...emptyChanges(), packs: [applyFound(plain, findInText(plain, w.s, lib), w.s)] };
+        return { ...emptyChanges(), packs: [applyFound(plain, findInText(plain, w.s, rowsNow(lib)))] };
       },
       check: () => next() < 0.4,
       read: (r, d) => {
@@ -974,7 +1027,7 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): void {
         r.pack.lines.forEach((line, li) => {
           for (const m of line.text.matchAll(/[A-Za-z]+/g)) {
             if (m[0].length < 4 || next() > 0.12) continue;
-            const look = lookup({ ...r.pack, lines: d.packs[r.pack.id]!.lines }, li, m.index, w.s, lib.filter((e) => lookupKeys(r.pack, li, m.index)!.keys.includes(e.key)), dict);
+            const look = lookup({ ...r.pack, lines: d.packs[r.pack.id]!.lines }, li, m.index, w.s, rowsNow(lib).filter((e) => lookupKeys(r.pack, li, m.index)!.keys.includes(e.key)), dict);
             const all = [...look.senses, ...look.more];
             if (!all.length) continue;
             const rank = Math.floor(next() * all.length);
@@ -1000,6 +1053,18 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): void {
         return { before: before as never, e: { type: 'read', activeMs: r.words * 450 }, secs: r.words * 0.5 };
       },
     });
+    correct(i, day);
+    // ⑤ 글은 항목을 들지 않는다 ⑥ 고친 값이 저장된 항목과 예문에 보인다
+    assert.deepEqual(w.s.packs.filter((p) => p.source.type === 'pasted' && (p.items.length || p.variants?.length)).map((p) => p.id), [], `${i + 1}일째: 글이 항목을 들고 있다`);
+    for (const m of w.s.marks) {
+      const it = w.s.items.find((x) => x.id === m.itemId && x.by);
+      if (m.fix?.ko && it) assert.equal(it.ko, m.fix.ko.v, `${i + 1}일째: 고친 뜻이 항목에 없다 ${m.itemId}`);
+    }
+    for (const f of w.s.flags) {
+      const v = w.s.variants.find((x) => x.id === f.sentenceRef);
+      if (f.fix?.ko && v) assert.equal(v.ko, f.fix.ko.v, `${i + 1}일째: 고친 번역이 예문에 없다 ${f.sentenceRef}`);
+      if (f.fix?.ko && !v) assert.ok(/gone-\d+$/.test(f.sentenceRef) || !w.s.items.some((x) => { const k = sentenceId(f.sentenceRef); return k.kind === 'example' && x.id === k.item; }), `${i + 1}일째: 고침이 가리키는 예문이 없다 ${f.sentenceRef}`);
+    }
     // ① 복습한 카드는 남아 있고 횟수가 줄지 않는다
     const now = new Map(w.s.cards.filter((c) => c.s !== undefined).map((c) => [cardKey(c), c.reps]));
     for (const [key, reps] of reviewed) {
@@ -1032,12 +1097,16 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30): void {
     assert.deepEqual(gone, [], `${i + 1}일째: 선택한 말이 흔적 없이 사라짐`);
   }
   assert.ok(reviewed.size > 20, `복습한 카드 ${reviewed.size}`);
+  if (process.env.SIM_SHOW) console.log(seed, seen, 'excluded', excluded.size, 'fixes', fixRows(w.s).length);
+  return { ...seen, excluded: excluded.size };
 }
 
-test('모의 실행: 자료실과 덱의 말이 든 글을 40일. 복습한 카드는 사라지지 않고 선택한 말은 카드이거나 빠진 것으로 남는다', () => {
-  libraryRun(1, 40, 20);
-  libraryRun(2, 40, 10);
-  libraryRun(3, 30, 30);
+test('모의 실행: 자료실과 덱의 말이 든 글을 40일, 고치기와 새 자료 받기를 끼워서. 복습한 카드는 사라지지 않고, 선택한 말은 카드이거나 빠진 것으로 남고, 고친 값이 보이고, 제외한 예문은 다시 나오지 않고, 글은 항목을 들지 않는다', () => {
+  const runs = [libraryRun(1, 40, 20), libraryRun(2, 40, 10), libraryRun(3, 30, 30)];
+  // 더 많은 씨앗으로 돌릴 때: SIM_SEEDS=4,5,6 (씨앗마다 60일)
+  for (const s of (process.env.SIM_SEEDS ?? '').split(',').filter(Boolean).map(Number)) libraryRun(s, 60, ([10, 20, 30] as const)[s % 3]!);
+  // 고침의 네 가지 삶과 자리 옮김이 실제로 일어났는지
+  for (const k of ['absorbed', 'changed', 'moved', 'kept', 'excluded']) assert.ok(runs.reduce((n, r) => n + r[k]!, 0) > 0, k);
 });
 
 test('글을 넣은 뒤에 덱에서 배운 말을 그 글에서 찾아보면 그 카드에 몰랐음이 적히고 기억은 남는다. 빈 카드로 덮지 않는다', () => {
