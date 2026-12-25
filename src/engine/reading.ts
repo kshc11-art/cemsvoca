@@ -1,10 +1,9 @@
 // 내 글 읽기의 규칙(0.4.0): 글을 나누고, 누른 자리의 기본형과 표현을 찾고, 뜻의 순서를 정하고, 긴 문장을 끊는다. 순수 함수다
 import type { Changes, Clock, DictEntry, Found, Item, Lang, LibEntry, Lookup, Pack, Range, Sense, Snapshot, Variant } from './types.ts';
 import { buildIndex } from './sentences.ts';
-import { lineRef } from './util.ts';
+import { lineRef, packItems } from './util.ts';
 import { libKey } from './libkeys.ts';
 import { GAP, countWords, lemmaKeys, phraseFits, phraseKeys, posHint, wordsOf } from './forms.ts';
-import { promote } from './decks.ts';
 import { emptyChanges, startedPacks } from './plan.ts';
 
 export const TEXT = {
@@ -37,8 +36,8 @@ export { planText, sentencesOf, titleOf, isWrapped } from './textin.ts';
 const overlap = (a: Range[], b: Range[]) => a.some((x) => b.some((y) => x[0] < y[1] && y[0] < x[1]));
 const within = (inner: Range[], outer: Range[]) => inner.every((x) => outer.some((y) => x[0] >= y[0] && x[1] <= y[1]));
 
-/** 영어 항목: 묶음의 것과 올라온 것. 열쇠 → 항목들 */
-function englishItems(s: Snapshot, pack?: Pack): Map<string, Item[]> {
+/** 영어 항목: 시작한 대화 묶음의 것과 저장된 것(자료실에서 올라온 말, 사전에서 선택한 뜻, 직접 넣은 뜻). 열쇠 → 항목들. 글은 항목을 들지 않는다 */
+function englishItems(s: Snapshot): Map<string, Item[]> {
   const out = new Map<string, Item[]>();
   const seen = new Set<string>();
   const add = (it: Item, lang: Lang) => {
@@ -51,9 +50,8 @@ function englishItems(s: Snapshot, pack?: Pack): Map<string, Item[]> {
     else out.set(k, [it]);
   };
   const started = startedPacks(s);
-  for (const p of s.packs) if (started.has(p.id) || p.id === pack?.id) for (const it of p.items) add(it, p.lang);
-  for (const it of pack?.items ?? []) add(it, pack!.lang);
-  for (const it of s.items) if (it.lang) add(it, it.lang);
+  for (const it of packItems(s.packs.filter((p) => started.has(p.id))).values()) add(it, it.lang);
+  for (const it of s.items) if (it.lang && it.by) add(it, it.lang);
   return out;
 }
 
@@ -91,28 +89,18 @@ export function findInText(pack: Pack, s: Snapshot, phrases: LibEntry[]): Found[
   return out;
 }
 
-/** 찾은 것을 초안 묶음에 넣는다: 줄의 spans, 묶음의 items와 variants(자료실의 표현은 올라온 꼴로) */
-export function applyFound(pack: Pack, found: Found[], s: Snapshot, src = ''): Pack {
+/**
+ * 찾은 것을 초안 묶음의 줄에 건다(spans). 글은 항목을 들지 않는다: 자리는 항목의 ID만 가리킨다.
+ * 자료실의 표현은 누르기 전에는 항목이 아니다(밑줄만 있고, 눌렀을 때의 뜻은 자료실의 행에서 온다)
+ */
+export function applyFound(pack: Pack, found: Found[], _s?: Snapshot, _src?: string): Pack {
   const next: Pack = structuredClone(pack);
-  const items = new Map(next.items.map((it) => [it.id, it]));
-  const variants: Variant[] = [...(next.variants ?? [])];
-  const known = new Map<string, Item>();
-  for (const list of englishItems(s).values()) for (const it of list) known.set(it.id, it);
   for (const f of found) {
     const line = next.lines.find((l) => l.id === f.line);
-    if (!line) continue;
-    let item = f.itemId ? known.get(f.itemId) : undefined;
-    if (!item && f.entry) {
-      const p = promote(f.entry, src);
-      item = p.item;
-      for (const v of p.variants) if (!variants.some((x) => x.id === v.id)) variants.push(v);
-    }
-    if (!item || line.spans.some((sp) => sp.item === item!.id && sp.r.join() === f.r.join())) continue;
-    line.spans.push({ item: item.id, r: f.r });
-    if (!items.has(item.id)) items.set(item.id, item);
+    const id = f.itemId ?? f.entry?.id;
+    if (!line || !id || line.spans.some((sp) => sp.item === id && sp.r.join() === f.r.join())) continue;
+    line.spans.push({ item: id, r: f.r });
   }
-  next.items = [...items.values()];
-  if (variants.length) next.variants = variants;
   return next;
 }
 
@@ -142,13 +130,16 @@ export function lookup(pack: Pack, line: number, at: number, s: Snapshot, lib: L
     const card = x.itemId === undefined ? undefined : cardOf.get(x.itemId);
     all.push(card ? { ...x, card } : x);
   };
-  const mine = englishItems(s, pack);
-  // 1. 이 줄에 이미 걸린 것(넣을 때 찾은 표현, 전에 누른 것)
+  const mine = englishItems(s);
+  // 1. 이 줄에 이미 걸린 것(전에 누른 것, 넣을 때 찾은 말). 누르지 않은 밑줄은 자료실의 행에서 뜻이 온다
   const defs = new Map<string, Item>();
   for (const list of mine.values()) for (const it of list) defs.set(it.id, it);
   for (const sp of pack.lines[line]!.spans) {
     const it = defs.get(sp.item);
-    if (it && within(here, sp.r)) push({ from: 'mine', lemma: it.lemma, ko: it.ko, kind: it.kind, r: sp.r, itemId: it.id, item: it });
+    if (!within(here, sp.r)) continue;
+    const row = it ? undefined : lib.find((e) => e.id === sp.item);
+    if (it) push({ from: 'mine', lemma: it.lemma, ko: it.ko, kind: it.kind, r: sp.r, itemId: it.id, item: it });
+    else if (row) push({ from: 'library', lemma: row.lemma, ko: row.ko, kind: row.kind, r: sp.r, entry: row });
   }
   const phrases = phraseKeys(pack.lang, text, at);
   const words = lemmaKeys(pack.lang, head.word);
@@ -272,24 +263,23 @@ export function chunkLines(pack: Pack, looked: Set<string>): number[] {
     .sort((a, b) => a - b);
 }
 
-// ── 글 지우기 ──────────────────────────────────────────────
+// ── 글 지우기, 쓰던 글의 옮김 ──────────────────────────────
 
 /**
- * 글 지우기(5.18): 글은 지워지고 만난 항목, 카드, 기록, 읽은 속도(진행 기록)는 남는다.
- * 이 글에만 있던 항목은 묶음 밖으로 옮기고, 카드가 처음 만난 문장과 다른 문장이 없는 항목의 문장은 교체 문장으로 남긴다
+ * 글 지우기(5.18): 글은 지워지고 만난 항목, 카드, 기록, 읽은 속도(진행 기록)는 남는다. 항목은 글에 없으므로 옮길 것이 없다.
+ * 카드가 처음 만난 문장과, 다른 문장이 없는 말의 문장은 교체 문장(`v:<글>/<줄>:<항목>`)으로 남긴다.
+ * 그 줄을 제외해 두었으면 남긴 문장도 제외된 것으로 읽힌다(buildIndex가 그 줄의 표시를 본다): 표시를 옮겨 적지 않는다
  */
-export function removeText(s: Snapshot, packId: string, _c: Clock): Changes {
+export function removeText(s0: Snapshot, packId: string, _c: Clock): Changes {
+  const tidy = tidyTexts(s0);
+  const s: Snapshot = tidy.packs ? { ...s0, packs: s0.packs.map((p) => tidy.packs!.find((x) => x.id === p.id) ?? p), items: [...s0.items, ...(tidy.items ?? [])], variants: [...s0.variants, ...(tidy.variants ?? [])] } : s0;
   const pack = s.packs.find((p) => p.id === packId);
   if (!pack || pack.source.type !== 'pasted') return emptyChanges();
   const others = s.packs.filter((p) => p.id !== packId);
-  // 아직 시작하지 않은 글이 같은 항목을 들고 있어도 그 글은 표현장에 나오지 않는다: 시작한 글만 '다른 곳'으로 센다
-  const started = startedPacks(s);
-  const elsewhere = new Set([...others.filter((p) => started.has(p.id)).flatMap((p) => p.items.map((it) => it.id)), ...s.items.map((it) => it.id)]);
+  const own = new Set(s.items.filter((it) => it.by === 'dict' || it.by === 'user').map((it) => it.id));
   const kept = new Set([...s.cards.map((c) => c.itemId), ...s.marks.map((m) => m.itemId)]);
   const rest = buildIndex(others, s.variants, startedPacks(s), s.flags, s.items);
-  const items: Item[] = [];
   const variants: Variant[] = [];
-  const flags: Changes['flags'] = [];
   const cards = [];
   const isOff = (ref: string) => s.flags.some((f) => f.sentenceRef === ref && !f.resolved);
   const sentence = (itemId: string, lineId: string): string | undefined => {
@@ -298,22 +288,14 @@ export function removeText(s: Snapshot, packId: string, _c: Clock): Changes {
     if (!line || !span) return undefined;
     const id = `v:${packId}/${lineId}:${itemId}`;
     if (!variants.some((v) => v.id === id)) variants.push({ id, item: itemId, text: line.text, ko: line.ko, r: span.r, origin: 'user' });
-    // 제외한 문장(문장 제외)은 남긴 문장에도 제외 표시를 옮긴다
-    const flag = s.flags.find((f) => f.sentenceRef === lineRef(packId, lineId) && !f.resolved);
-    if (flag && !flags.some((f) => f.sentenceRef === id)) flags.push({ ...flag, sentenceRef: id });
     return id;
   };
-  for (const it of pack.items) {
-    const picked = it.by === 'dict' || it.by === 'user' || kept.has(it.id);
-    if (!picked) continue;
-    if (!elsewhere.has(it.id)) items.push({ ...it, lang: it.lang ?? pack.lang });
-    if ((rest.byItem[it.id] ?? []).length) continue;
-    // 제외하지 않은 줄을 먼저 남긴다. 그런 줄이 없으면 글이 들고 있던 예문(자료실의 표현)도 남긴다: 제외한 문장만 남으면 다시 물을 수 없다
-    const own = pack.lines.filter((l) => l.spans.some((sp) => sp.item === it.id));
-    const good = own.find((l) => !isOff(lineRef(packId, l.id)));
-    const first = good ?? own[0];
-    if (first) sentence(it.id, first.id);
-    if (!good) variants.push(...(pack.variants ?? []).filter((v) => v.item === it.id && !isOff(v.id)));
+  for (const id of new Set(pack.lines.flatMap((l) => l.spans.map((sp) => sp.item)))) {
+    if (!(own.has(id) || kept.has(id)) || (rest.byItem[id] ?? []).length) continue;
+    // 제외하지 않은 줄을 먼저 남긴다
+    const lines = pack.lines.filter((l) => l.spans.some((sp) => sp.item === id));
+    const first = lines.find((l) => !isOff(lineRef(packId, l.id))) ?? lines[0];
+    if (first) sentence(id, first.id);
   }
   for (const c of s.cards) {
     if (!c.srcRef?.startsWith(`${packId}/`)) continue;
@@ -325,5 +307,46 @@ export function removeText(s: Snapshot, packId: string, _c: Clock): Changes {
     if (!m.lost?.some((l) => l.ref?.startsWith(`${packId}/`))) return [];
     return [{ ...m, lost: m.lost.map((l) => { const id = l.ref?.startsWith(`${packId}/`) ? sentence(m.itemId, l.ref.slice(packId.length + 1)) : undefined; return id ? { ...l, ref: id } : l; }) }];
   });
-  return { ...emptyChanges(), cards, marks, items, variants, flags, removedPacks: [packId] };
+  const moved = { items: [...(tidy.items ?? [])], variants: [...(tidy.variants ?? []), ...variants] };
+  const packs = (tidy.packs ?? []).filter((p) => p.id !== packId);
+  return { ...emptyChanges(), cards, marks, ...(moved.items.length ? { items: moved.items } : {}), variants: moved.variants, ...(packs.length ? { packs } : {}), removedPacks: [packId] };
+}
+
+/**
+ * 쓰던 글의 옮김(0.6.0): 0.5.0까지의 글은 항목의 사본(Pack.items)과 자료실 표현의 예문(Pack.variants)을 들고 있었다. 그것을 한 번 옮기고 글에서 비운다.
+ * - 저장소에 이미 있는 항목(자료실에서 올라온 말)과 대화 묶음이 정의하는 항목의 사본: 버린다(저장된 쪽이 참이다).
+ * - 사전에서 선택한 뜻, 직접 넣은 뜻: 저장소로 옮긴다.
+ * - 밑줄로 걸린 자료실의 표현: 카드나 표시(북마크, 메모, 빠진 기록)가 있으면 그 예문과 함께 옮기고, 누른 적이 없으면 버린다(자리만 남고 뜻은 자료실의 행에서 온다).
+ * 카드, 줄, 걸린 자리는 건드리지 않는다. 사본이 없으면 아무 일도 없다(두 번 해도 같다). 옛 백업을 되살리면 다시 한다
+ */
+export function tidyTexts(s: Snapshot): Changes {
+  const out = emptyChanges();
+  const old = s.packs.filter((p) => p.source.type === 'pasted' && (p.items.length > 0 || (p.variants?.length ?? 0) > 0));
+  if (!old.length) return out;
+  const stored = new Set(s.items.filter((it) => it.by).map((it) => it.id));
+  const defined = packItems(s.packs);
+  const held = new Set([...s.cards.map((c) => c.itemId), ...s.marks.map((m) => m.itemId)]);
+  const haveV = new Set(s.variants.map((v) => v.id));
+  const prog = new Map(s.progress.map((p) => [p.packId, p]));
+  const items = new Map<string, Item>();
+  const variants = new Map<string, Variant>();
+  const packs: Pack[] = [];
+  for (const p of old) {
+    const day = prog.get(p.id)?.startedDay;
+    for (const it of p.items) {
+      if (stored.has(it.id) || defined.has(it.id)) continue;
+      const mine = it.by === 'dict' || it.by === 'user';
+      if (!mine && !held.has(it.id)) continue;
+      const before = items.get(it.id);
+      const met = Math.min(before?.met ?? Infinity, it.met ?? day ?? Infinity);
+      items.set(it.id, { ...(before ?? it), by: it.by ?? 'user', lang: it.lang ?? p.lang, ...(Number.isFinite(met) ? { met } : {}) });
+      for (const v of p.variants ?? []) if (v.item === it.id && !haveV.has(v.id)) variants.set(v.id, v);
+    }
+    const { variants: _v, ...rest } = p;
+    packs.push({ ...rest, items: [] });
+  }
+  if (items.size) out.items = [...items.values()];
+  if (variants.size) out.variants = [...variants.values()];
+  out.packs = packs;
+  return out;
 }

@@ -61,8 +61,23 @@ function apply(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
   }
   if (d.phase === 'check') return checkEvent(d, e, c) && advance(d);
   // 잘못 연 뜻 되돌리기: 화면은 그대로이고 카드와 기록만 바뀐다
-  if (e.type === 'undo') return unact(d, c, keyOf(e.itemId, e.dir), (a) => a.r === undefined, true) !== null && (d.seq++, true);
+  if (e.type === 'undo') return undo(d, e, c);
   return d.phase === 'review' ? review(d, e, c, stayMs) : lesson(d, e, c);
+}
+
+/** 잘못 연 뜻을 되돌린다(5.4). 대화의 줄에서 연 것이면 그 묶음의 '뜻을 연 수'도 되돌린다(다시 열면 다시 센다) */
+function undo(d: DayState, e: Ev<'undo'>, c: Clock): boolean {
+  const tapped = d.looked.includes(tapKey(e.itemId));
+  const res = unact(d, c, keyOf(e.itemId, e.dir), (a) => a.r === undefined, true);
+  if (!res) return false;
+  const p = res.left || !tapped || d.items[e.itemId]?.name ? undefined : Object.values(d.progress).find((x) => d.packs[x.packId]?.source.type !== 'pasted' && res.removed.some((a) => a.ref.startsWith(`${x.packId}/`)));
+  if (p && p.lookups > 0) {
+    p.lookups--;
+    if (d.met.includes(e.itemId) && p.relookups > 0) p.relookups--;
+    d.changes.progress.push(p);
+  }
+  d.seq++;
+  return true;
 }
 
 function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {

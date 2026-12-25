@@ -21,7 +21,6 @@ function hang(d: DayState, c: Clock, pack: Pack, p: PackProgress, lineAt: number
   // 오늘 선택해 건 표시만 거둘 때 없앤다(넣을 때 찾아 건 것은 남는다)
   const hung = !line.spans.some((sp) => sp.item === item.id && sp.r.join() === r.join());
   if (hung) line.spans.push({ item: item.id, r });
-  if (!pack.items.some((it) => it.id === item.id)) pack.items.push(item);
   (d.changes.packs ??= []).push(pack);
   const met = d.items[item.id] !== undefined && d.met.includes(item.id);
   d.items[item.id] ??= item;
@@ -63,12 +62,9 @@ function takeBack(d: DayState, c: Clock, pack: Pack, line: Line, r: Range[], kee
   const ref = lineRef(pack.id, line.id);
   const drop = (sp: Line['spans'][number]) => {
     line.spans.splice(line.spans.indexOf(sp), 1);
-    if (pack.lines.some((l) => l.spans.some((x) => x.item === sp.item))) return;
-    const item = pack.items.find((it) => it.id === sp.item);
-    pack.items = pack.items.filter((it) => it.id !== sp.item);
-    dropped.push(...(item ? [item] : []));
+    if (!dropped.includes(sp.item)) dropped.push(sp.item);
   };
-  const dropped: Item[] = [];
+  const dropped: string[] = [];
   for (const sp of line.spans.filter((x) => x.item !== keep && overlaps(x.r, r))) {
     const key = keyOf(sp.item, 'read');
     const item = d.items[sp.item];
@@ -124,11 +120,16 @@ function takeBack(d: DayState, c: Clock, pack: Pack, line: Line, r: Range[], kee
     }
     any = true;
   }
-  // 카드가 남으면 항목도 남는다: 글에서 빠진 사전·직접 넣은 뜻의 카드가 남아 있으면(다른 글에서 생긴 카드, 쉬게 해 되돌리지 못한 카드) 항목을 묶음 밖에 둔다
-  for (const item of dropped) {
-    // 자료실에서 올라와 만난 항목은 이미 저장되어 있다. 글이 든 것은 새 자료가 고치기 전의 뜻일 수 있다
-    if (item.by === 'library' && item.met !== undefined) continue;
-    if (Object.values(d.cards).some((k) => k.itemId === item.id) || d.elsewhere?.some((k) => k.startsWith(`${item.id}|`))) (d.changes.items ??= []).push({ ...item, lang: item.lang ?? pack.lang });
+  // 사전에서 선택한 뜻과 직접 넣은 뜻은 저장소에 있다(글은 항목을 들지 않는다). 거두어 카드가 하나도 남지 않으면 그 항목도 없앤다.
+  // 카드가 남으면 항목도 남는다(다른 글에서 생긴 카드, 쉬게 해 되돌리지 못한 카드, 하루가 싣지 않은 카드). 북마크나 메모를 남긴 말, 오늘 지운 글에서 남긴 말도 남는다
+  for (const id of dropped) {
+    const item = d.items[id];
+    if (!item || (item.by !== 'dict' && item.by !== 'user') || d.noted?.includes(id) || d.kept?.includes(id)) continue;
+    if (Object.values(d.cards).some((k) => k.itemId === id) || d.elsewhere?.some((k) => k.startsWith(`${id}|`))) continue;
+    if (Object.values(d.packs).some((p) => p.lines.some((l) => l.spans.some((sp) => sp.item === id)))) continue;
+    if (!d.changes.removedItems?.includes(id)) (d.changes.removedItems ??= []).push(id);
+    d.changes.items = d.changes.items?.filter((it) => it.id !== id);
+    delete d.items[id];
   }
   if (any) (d.changes.packs ??= []).push(pack);
   return any;
@@ -158,23 +159,27 @@ export function readEvent(d: DayState, e: DayEvent, c: Clock, pack: Pack, p: Pac
       if (!d.items[item.id]) {
         d.items[item.id] = item;
         if (!d.met.includes(item.id)) d.met.push(item.id);
+        // 하루가 모르던 사전·직접 넣은 뜻: 저장소에 있는지 하루는 알 수 없으므로 함께 쓴다(오늘 거두어 없앤 뜻을 다시 선택할 때 항목 없는 카드가 생기지 않게)
+        if (item.by === 'dict' || item.by === 'user') (d.changes.items ??= []).push({ ...item, lang: item.lang ?? pack.lang });
       }
     }
     let made: { items: string[]; variants: string[] } | undefined;
     if (!item && sense.entry) {
       // 자료실의 행: 올라와 만난 항목이 되고 예문은 교체 문장이 된다
+      // 뜻 찾기가 자료실의 행으로 낸 뜻은 아직 저장된 항목이 아니다(저장돼 있으면 '내 것'으로 나온다). 하루가 옛 사본을 들고 있어도 행의 것을 쓴다
       const up = promote(sense.entry, '', d.day);
-      item = d.items[up.item.id] ?? up.item;
-      if (!d.items[up.item.id]) {
-        (d.changes.items ??= []).push(up.item);
-        (d.changes.variants ??= []).push(...up.variants);
-        // 오늘 이 글에서 올라온 자료실의 행: 거두면 항목과 예문까지 없앤다(남으면 덱이 만난 말로 센다)
-        made = { items: [up.item.id], variants: up.variants.map((v) => v.id) };
-      }
+      item = up.item;
+      d.items[item.id] = item;
+      (d.changes.items ??= []).push(item);
+      (d.changes.variants ??= []).push(...up.variants);
+      // 오늘 이 글에서 올라온 자료실의 행: 거두면 항목과 예문까지 없앤다(남으면 덱이 만난 말로 센다)
+      made = { items: [item.id], variants: up.variants.map((v) => v.id) };
     }
     if (!item && sense.newId && sense.ko.trim()) {
       item = { id: sense.newId, rev: 1, kind: sense.kind, lemma: sense.lemma, ko: sense.ko, by: 'dict', lang: pack.lang, met: d.day };
       if (sense.band !== undefined) item.attrs = { level: { v: String(sense.band), by: 'source', src: '사전' } };
+      // 사전에서 선택한 뜻은 저장소의 항목이 된다(0.6.0: 글은 항목을 들지 않는다)
+      (d.changes.items ??= []).push(item);
     }
     if (!item) return false;
     // 같은 자리에서 앞서 선택한 다른 뜻은 이 뜻으로 바뀐다
@@ -220,6 +225,7 @@ export function readEvent(d: DayState, e: DayEvent, c: Clock, pack: Pack, p: Pac
     if (at >= 0) marks.splice(at, 1);
     const lemma = e.lemma.trim() || tok.text;
     const item: Item = { id: `${pack.lang}:${libKey(pack.lang, lemma)}:m${c.ms.toString(36)}`, rev: 1, kind: /\s/.test(lemma) ? 'expr' : 'word', lemma, ko, by: 'user', lang: pack.lang, met: d.day };
+    (d.changes.items ??= []).push(item);
     takeBack(d, c, pack, line, [e.r], item.id);
     hang(d, c, pack, p, e.line, item, [e.r], true);
     d.seq++;
