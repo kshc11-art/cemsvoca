@@ -4,7 +4,7 @@ import { cardKey, guardRemovals, studyDay, ymd } from '../engine/index.ts';
 import type { Card, Changes, Clock, DayState, LogEntry, Pack, PracticeState, Settings, Snapshot, Upload } from '../engine/index.ts';
 import type { FeedState, Secrets } from '../engine/feedTypes.ts';
 import { ALL, ask, LONG_WORK_MS, StoreError, transact, type StoreName } from './db.ts';
-import { itemOf, packsIn, putChecked, putNewer, type ImportResult, type ItemRow } from './packs.ts';
+import { itemsIn, packsIn, putChecked, putNewer, type ImportResult, type ItemRow } from './packs.ts';
 import { pack, unpack, type BackupError, type Rows } from './backup.ts';
 import { createLibrary } from './library.ts';
 import { textOf } from './libfile.ts';
@@ -103,7 +103,7 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     const snapshot: Snapshot = {
       packs: await read(tx, 'packs'),
       variants: await read(tx, 'variants'),
-      items: (await read<ItemRow>(tx, 'items')).map(itemOf),
+      items: await itemsIn(tx),
       cards: await read(tx, 'cards'),
       progress: await read(tx, 'progress'),
       days: await read(tx, 'days'),
@@ -197,7 +197,7 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
         let all = await readAll();
         const revs = new Map(all.snapshot.packs.map((p) => [p.id, p.rev]));
         if (builtins.some((p) => p.rev > (revs.get(p.id) ?? 0))) {
-          await run('readwrite', ['packs', 'items'], (tx) => putNewer(tx, builtins));
+          await run('readwrite', ['packs'], (tx) => putNewer(tx, builtins));
           all = await readAll();
         }
         const { rev, ...loaded } = all;

@@ -244,7 +244,7 @@ test('넣다가 끊기거나 저장 공간이 없으면 받았다고 적지 않�
     for (const name of [WORDS, TALKS]) {
       const { idb, feed } = await device();
       const before = await dump(idb);
-      const stop = failAt(10, how);
+      const stop = failAt(name === WORDS ? 10 : 1, how);
       await assert.rejects(feed.receive(PLACE, listed(name)), (error: { name: string; code: string }) => error.name === 'StoreError' && error.code === (how === 'full' ? 'full' : 'failed'));
       stop();
       assert.deepEqual(await dump(idb), before, `${how} ${name}`);

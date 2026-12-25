@@ -89,7 +89,7 @@ test('자료실의 ID로 만든 대화를 가져와도 자료실에서 올라온
   assert.deepEqual(results(await app.importPacks(bundle(next))), [[p1.id, 'replaced']]);
   const { items } = (await app.loadSnapshot()).snapshot;
   assert.deepEqual(plain(items.find((i) => i.id === mine.id)), plain(mine));
-  assert.equal(items.find((i) => i.id === 'zh:喝:o1')!.rev, p1.items.find((i) => i.id === 'zh:喝:o1')!.rev + 5, '묶음의 항목은 새 정의가 된다');
+  assert.equal(items.length, 1);
 });
 
 test('붙여 넣은 글: 뜻을 선택할 때마다 글과 항목과 후보가 한 번에 저장되고, 지우면 글만 없어진다', async () => {
@@ -230,21 +230,10 @@ test('같은 판은 건너뛰고 낮은 판은 거절하고 높은 판은 콘텐
 
   const { loaded, log } = await everything(idb);
   assert.equal(loaded.snapshot.packs.find((p) => p.id === p1.id)!.titleKo, '셋째 판');
-  assert.equal(loaded.snapshot.items.find((i) => i.id === p1.items[0]!.id)!.ko, '바뀐 뜻');
+  assert.equal(loaded.snapshot.packs.find((p) => p.id === p1.id)!.items[0]!.ko, '바뀐 뜻');
   for (const key of ['cards', 'progress', 'days', 'flags', 'marks', 'settings'] as const) assert.deepEqual(loaded.snapshot[key], before.loaded.snapshot[key], key);
   assert.deepEqual([loaded.day, log], [before.loaded.day, before.log]);
   await app.saveSettings({ minutes: 30 }); // 가져오기는 하던 학습의 저장을 막지 않는다.
-});
-
-test('항목은 rev가 높은 쪽이 남는다', async () => {
-  const app = openApp(newDevice(), { builtins: [] });
-  const [first, second] = [p1, builtinPacks[1]!];
-  const shared = first.items.find((i) => second.items.some((j) => j.id === i.id))!;
-  const withKo = (pack: Pack, ko: string, rev: number) => edited(pack, (p) => { Object.assign(p.items.find((i) => i.id === shared.id)!, { ko, rev }); });
-  assert.equal((await app.importPacks(bundle(withKo(first, '높은 판', 5), withKo(second, '낮은 판', 4)))).ok, true);
-  const { snapshot } = await app.loadSnapshot();
-  assert.equal(snapshot.packs.length, 2);
-  assert.equal(snapshot.items.find((i) => i.id === shared.id)!.ko, '높은 판');
 });
 
 test('묶음 파일이 아니면 아무것도 바꾸지 않고 이유를 돌려준다', async () => {
@@ -281,7 +270,7 @@ test('가져오는 도중 실패하면 하나도 들어가지 않는다', async 
   const idb = newDevice();
   const app = openApp(idb, { builtins: [] });
   await app.loadSnapshot();
-  const restore = failAt(40, 'full');
+  const restore = failAt(3, 'full'); // 묶음 넷 가운데 셋째
   await assert.rejects(app.importPacks(bundle(...builtinPacks)), { name: 'StoreError', code: 'full' });
   restore();
   const { snapshot } = await app.loadSnapshot();
@@ -386,7 +375,10 @@ for (const how of ['full', 'killed'] as const) {
     const { text } = await app.exportBackup();
     await app.saveChanges({ ...NOTHING, cards: [card('extra')] });
     const before = await everything(idb);
-    for (const n of [1, 5, 14, 30, 60, 100]) {
+    const writes = failAt(0, how);
+    await openApp(newDevice()).restoreBackup(text);
+    const all = writes();
+    for (const n of [1, 5, 14, all >> 1, all - 1, all]) {
       const restore = failAt(n, how);
       await assert.rejects(app.restoreBackup(text), { name: 'StoreError', code: how === 'full' ? 'full' : 'failed' });
       assert.ok(restore() >= n);
@@ -442,7 +434,7 @@ test('설정으로 들어온 열쇠는 저장하지 않고, 복원은 이 기기
   assert.ok((await fresh.restoreBackup((await app.exportBackup()).text)).ok);
   assert.deepEqual(await fresh.secrets.hints(), {});
   // 복원이 도중에 실패해도 열쇠는 그대로다
-  const stop = failAt(40, 'full');
+  const stop = failAt(20, 'full');
   await assert.rejects(app.restoreBackup((await app.exportBackup()).text));
   stop();
   assert.equal(await app.secrets.get('github'), KEY);
