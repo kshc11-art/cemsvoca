@@ -35,6 +35,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .card-top { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 8px; }
 .card-top > button { color: var(--color-icon-accent); }
 .card-ko { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; }
+.card-ko:has(> .fix-open) { grid-template-columns: 1fr auto auto; gap: 0; }
 .card-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-block-start: 4px; }
 .card-acts > button { color: var(--color-text-secondary); font-weight: 500; }
 
@@ -554,7 +555,8 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 /* 소리, 느리게, 다음이 한 줄에 들지 않으면 다음을 아래 줄에 둔다 */
 [data-text='large'] .foot-pair[data-slow] { grid-template-columns: auto 1fr; }
 [data-text='large'] .foot-pair[data-slow] > :last-child { grid-column: 1 / -1; }
-[data-text='large'] :is(.card-top, .card-ko, .partner, .uses li) { grid-template-columns: minmax(0, 1fr); justify-items: start; }
+[data-text='large'] .check-word > .speak { flex-wrap: wrap; margin-inline: -10px 0; }
+[data-text='large'] :is(.card-top, .card-ko, .card-ko:has(> .fix-open), .partner, .uses li) { grid-template-columns: minmax(0, 1fr); justify-items: start; }
 [data-text='large'] .uses .speak { flex-direction: row; margin-inline-start: -10px; }
 /* 병음은 조각보다 길면 줄을 바꾼다 */
 [data-text='large'] .piece { max-inline-size: 100%; }

@@ -217,6 +217,7 @@ test('새 자료가 고친 곳을 바꾸면 내 것과 새 것 가운데 하나�
   await settled(page);
   await audit(page, '원본이 바뀐 목록');
   await fixed(page, '사닥다리').getByText('자료에 없음').waitFor();
+  assert.match(await fixed(page, '사닥다리').innerText(), /^ladder/);
   const mean = fixed(page, '항만');
   assert.match(await mean.innerText(), /항구 도시/);
   await mean.getByRole('button', { name: '새 자료로' }).tap();
