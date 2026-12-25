@@ -67,6 +67,16 @@ function fold<T extends Host>(h0: T, ch: Changes, at: number, ghosts: string[] =
       return { ...sc, sentence };
     });
   }
+  // 문장의 고침이 바뀌었으면(내 것 그대로, 버림) 그 문장을 든 화면이 아는 고침도 바꾼다
+  for (const f of ch.flags) {
+    const own = f.fix || f.of !== undefined ? { ...(f.fix ? { fix: f.fix } : {}), ...(f.of !== undefined ? { of: f.of } : {}) } : undefined;
+    h.screens = h.screens.map((sc) => {
+      if (sc.sentence.ref !== f.sentenceRef || JSON.stringify(sc.sentence.own) === JSON.stringify(own)) return sc;
+      touched = true;
+      const { own: _o, ...rest } = sc.sentence;
+      return { ...sc, sentence: own ? { ...rest, own } : rest };
+    });
+  }
   // 직전 사건의 changes를 다시 써도 옛 사본이 덮지 않게 한다
   const fresh = new Map(ch.cards.map((c) => [cardKey(c), c]));
   const gone = new Set(ch.removedCards.map(cardKey));
