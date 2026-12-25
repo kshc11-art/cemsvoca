@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, Deck, DictEntry, LibEntry, WordsEngine } from '../../src/engine/index.ts';
 import {
-  addSentence, applyToDay, askFor, askLater, drillCount, fixItem, lookup, mainlandReads, skippedWords, removeWord, guardRemovals, dispatch, findWords, fixLine, fixRows, levelTable, notebook, parseWords, planText, promote, readAnswer, readOf, removeSentence, sentenceId, startDay,
+  addSentence, answerDrill, applyToDay, applyToPractice, startDrill, askFor, askLater, drillCount, fixItem, lookup, mainlandReads, skippedWords, removeWord, guardRemovals, dispatch, findWords, fixLine, fixRows, levelTable, notebook, parseWords, planText, promote, readAnswer, readOf, removeSentence, sentenceId, startDay,
   stepOf, syllables, tagsOf, takeAnswers, takeWord, takeWords, toSpeak, unknownWords, wordKeys,
 } from '../../src/engine/index.ts';
 import { emptyChanges } from '../../src/engine/plan.ts';
@@ -596,4 +596,21 @@ test('손으로 넣은 단어 지우기: 단어, 더한 문장, 카드(복습한
   assert.deepEqual(guardRemovals(() => card, bad), ['en:quay:d1|read']);
   const noItem = { ...emptyChanges(), removedCards: [{ itemId: item.id, dir: 'read' as const }], erased: [item.id] };
   assert.equal(guardRemovals(() => ({ ...card, itemId: item.id }), noItem).length, 1);
+});
+
+test('성조 연습 도중에 그 단어를 지우면 열린 문제에서 빠지고, 틀린 답이 없는 단어의 카드를 만들지 않는다', () => {
+  const w = world([]);
+  for (const line of ['奶茶 nǎichá 밀크티', '雨鞋 yǔxié 장화']) save(w, takeWord(w.s, findWords(parseWords(line), w.s, [], [])[0]!, 0, at(DAY)));
+  const [tea, shoes] = ['奶茶', '雨鞋'].map((x) => w.s.items.find((it) => it.lemma === x)!);
+  save(w, addSentence(w.s, tea!.id, { text: '我喝奶茶。', ko: '나는 밀크티를 마신다.' }, at(DAY, 1)));
+  let p = startDrill(w.s, w.log, {}, 'tone', at(DAY, 2))!;
+  assert.deepEqual(p.drills.map((d) => d.itemId).sort(), [tea!.id, shoes!.id].sort());
+  const ch = removeWord(w.s, tea!.id, at(DAY, 3));
+  save(w, ch);
+  p = applyToPractice(p, ch) as typeof p;
+  assert.deepEqual([p.drills.map((d) => d.itemId), p.speak[tea!.id], p.items[tea!.id]], [[shoes!.id], undefined, undefined]);
+  p = answerDrill(p, { kind: 'tone', tones: [1, 1] }, at(DAY, 4));
+  save(w, p.changes);
+  const ids = new Set(w.s.items.map((it) => it.id));
+  assert.ok(w.s.cards.every((k) => ids.has(k.itemId)), '모든 카드에 단어가 있다');
 });
