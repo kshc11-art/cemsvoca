@@ -1,11 +1,11 @@
 // 화면이 읽는 상태와 사건. 규칙은 엔진, 저장은 store가 맡고 여기서는 둘을 잇기만 한다.
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import type {
-  Changes, CheckStep, Clock, DayEvent, DayState, Deck, DictStore, Drill, DrillAnswer, DrillState, Filter, FixRow, LibEntry, LibFile, LogEntry, Lookup, Pack, PracticeEvent, PracticeState, ReadStep, ReviewScreen, Settings, Snapshot, Step,
+  Changes, CheckStep, Clock, DayEvent, DayState, Deck, DictStore, Drill, DrillAnswer, DrillState, Filter, FixRow, FlashDir, FlashState, Group, PartId, Select, LibEntry, LibFile, LogEntry, Lookup, Pack, PracticeEvent, PracticeState, ReadStep, ReviewScreen, Settings, Snapshot, Step,
   UploadPlan, WordLine,
 } from '../engine/index.ts';
 import {
-  addToReview, answerDrill, applyFound, applyToDay, applyToPractice, backDrill, checkOf, dispatch, drillOf, findInText, fixItem, fixLine, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, readOf,
+  addToReview, answerDrill, answerFlash, backFlash, flashAdd, flashAgain, flashMissed, flashOf, flashWant, selectFilter, startFlash, startPart, applyFound, applyToDay, applyToPractice, backDrill, checkOf, dispatch, drillOf, findInText, fixItem, fixLine, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, readOf,
   readSplit, removeText, resumeItem, startDay, startDrill, startPractice, stepOf, studyDay, unfix, unflag, wordDecks, wordKeys,
 } from '../engine/index.ts';
 import { requestPersistence } from '../device/index.ts';
@@ -20,8 +20,8 @@ import { backForAnswer } from './words.ts';
 import { backForKey, createReceiver, NOT_RECEIVED, type ReceiveState } from './receive.ts';
 import { sound } from './sound.ts';
 
-/** words: 단어 넣기. ask: 모르는 단어를 AI에 묻기 */
-export type View = 'home' | 'day' | 'notebook' | 'words' | 'ask' | 'practice' | 'settings' | 'texts' | 'key';
+/** words: 단어 넣기. ask: 모르는 단어를 AI에 묻기. pick: 무엇을 연습할지. new: 어떤 새 단어를 할지 */
+export type View = 'home' | 'day' | 'notebook' | 'words' | 'ask' | 'pick' | 'new' | 'practice' | 'settings' | 'texts' | 'key';
 
 /** 영어 글 읽기의 과정. 묶음이 없어도 켤 수 있는 과정은 이것뿐이다 */
 export const READING = 'en.reading';
@@ -38,8 +38,8 @@ export type AppState = {
   /** 최근 7일의 기록 */
   recent: LogEntry[];
   day: DayState | null;
-  /** 표현장의 연습: 스스로 판정하는 것(kind 'recall')이나 채점하는 것 */
-  practice: PracticeState | DrillState | null;
+  /** 하던 연습 하나: 스스로 판정하는 것(kind 'recall'), 채점하는 것, 플래시카드(kind 'flash') */
+  practice: Running | null;
   /** 자료 바로 받기 */
   receive: ReceiveState;
   /** 저장소의 것이 통째로 바뀌었는데(다른 창의 저장, 복원) 화면은 아직 옛 자료다. 그동안의 누름은 옛 자료로 계산한 것이라 받지 않는다 */
@@ -123,18 +123,28 @@ export function partnerLines(step: Extract<Step, { kind: 'role' }>) {
 function stopped(day: DayState, c: Clock): DayState | null {
   try { return dispatch(day, { type: 'stop', at: day.seq }, c); } catch { return null; }
 }
-export const isDrill = (p: PracticeState | DrillState): p is DrillState => p.kind !== 'recall';
+export type Running = PracticeState | DrillState | FlashState;
+export const isFlash = (p: Running): p is FlashState => p.kind === 'flash';
+export const isDrill = (p: Running): p is DrillState => p.kind !== 'recall' && p.kind !== 'flash';
+/** 한 판의 수 */
+export const roundOf = (p: Running): number => (isFlash(p) ? p.flash.length : isDrill(p) ? p.drills.length : p.limit);
+/** 연습 하나를 시작하는 데 드는 것. 마지막에 한 것이 설정에 남는다 */
+export type PracticeChoice = NonNullable<Settings['practice']>;
 /** 채점하는 연습의 소리의 이름. 문제가 바뀌어도 같다: 맞힌 단어와 다음 문제의 소리가 한 재생에 이어진다 */
 export const DRILL_SOUND = 'drill';
+export const FLASH_SOUND = 'flash';
 /** 마친 연습. 손상된 연습도 더 할 것이 없다 */
-function isPracticeOver(practice: PracticeState | DrillState): boolean {
-  try { return isDrill(practice) ? drillOf(practice) === null : practiceStep(practice).kind === 'done'; } catch { return true; }
+function isPracticeOver(practice: Running): boolean {
+  // 플래시카드는 몰랐던 단어를 복습에 넣는 일까지 남아 있다
+  try { if (isFlash(practice)) return flashOf(practice) === null && flashMissed(practice).length === 0; return isDrill(practice) ? drillOf(practice) === null : practiceStep(practice).kind === 'done'; } catch { return true; }
 }
 
 export function createApp(store: Store) {
   let state: AppState = { phase: 'loading', trouble: null, view: 'home', snapshot: EMPTY, recent: [], day: null, practice: null, receive: NOT_RECEIVED, isOutdated: false, now: clock() };
   /** 하루나 연습의 화면을 마지막으로 누른 시각 */
   let touchedAt = 0;
+  /** 연습을 정하는 화면에 온 곳 */
+  let pickedFrom: View = 'home';
   const feeder = createFeeder(store.library);
   const dict = (keys: string[]) => (store as Partial<DictStore>).dict?.(keys) ?? Promise.resolve([]);
   /** 단어 덱의 수와 다음 단어를 읽은 학습일. 그 후에 기록이나 하루 시간이 바뀌었으면 null */
@@ -250,7 +260,7 @@ export function createApp(store: Store) {
   }
 
   /** 엔진이 돌려준 변경 하나를 화면과 저장소에 함께 넣는다. 정말 저장되면 true: 적던 것은 그 뒤에 잊는다 */
-  function commit(changes: Changes, running: { day?: DayState | null; practice?: PracticeState | DrillState | null } = {}): Promise<boolean> {
+  function commit(changes: Changes, running: { day?: DayState | null; practice?: Running | null } = {}): Promise<boolean> {
     if (state.isOutdated) return Promise.resolve(false);
     turn++;
     if (changes !== NO_CHANGES) feedDay = null;
@@ -366,6 +376,19 @@ export function createApp(store: Store) {
       set({ view: 'day', now });
       allowReload(false);
       playOpening(day);
+    },
+    /** 부분 하나를 시작하거나 이어 한다. 시작할 것이 없으면 false */
+    startPart(part: PartId, group?: Group): boolean {
+      if (state.isOutdated || isYesterdaysTap()) return false;
+      const now = clock();
+      touchedAt = now.ms;
+      const day = startPart(state.snapshot, isOpen(state.day) ? state.day : null, part, now, group && { group });
+      if (!day) return false;
+      if (day !== state.day) setDay(day);
+      set({ view: 'day', now });
+      allowReload(false);
+      playOpening(day);
+      return true;
     },
     /** 홈에서 '오늘은 여기까지': 멈추고 영수증을 보인다 */
     endDay(at: number): void {
@@ -501,13 +524,35 @@ export function createApp(store: Store) {
     },
 
     // ── 연습 ──
-    startPractice(filter: Filter): boolean {
+    /** 무엇을 연습할지 정하는 화면. filter: 표현장에서 보던 조건 그대로. 뒤로 가면 온 곳이다 */
+    openPick(filter?: Filter): void {
+      pickedFrom = state.view === 'notebook' ? 'notebook' : 'home';
+      if (filter) {
+        const last = state.snapshot.settings.practice;
+        const lang = last?.select.lang ?? 'en';
+        commit({ ...NO_CHANGES, settings: { practice: { kind: 'flash', size: 20, ...last, select: { lang, filter } } } });
+      }
+      show('pick');
+    },
+    leavePick(): void { show(pickedFrom); },
+    /** 정한 대로 시작한다. 낼 것이 없거나 다시 읽는 중이면 false. 안 배운 단어는 저장 층이 그때 읽는다 */
+    async startRound(choice: PracticeChoice): Promise<boolean> {
+      const { kind, select, size, dir = 'toKo' } = choice;
+      const rows = select.fresh ? await freshRows(select, size) : [];
       if (state.isOutdated) return false;
-      const practice = startPractice(state.snapshot, state.recent, filter, clock());
+      const { snapshot, recent } = state;
+      const c = clock();
+      const practice = kind === 'flash' ? startFlash(snapshot, recent, select, { size, dir }, rows, c)
+        : kind === 'recall' ? startPractice(snapshot, recent, selectFilter(select, c), c, { size }) : startDrill(snapshot, recent, selectFilter(select, c), kind, c, { size });
       if (!practice) return false;
-      commit(practice.changes, { practice });
+      commit({ ...practice.changes, settings: { ...practice.changes.settings, practice: choice } }, { practice });
       this.openPractice();
       return true;
+    },
+    /** 안 배운 단어 가운데 플래시카드로 낼 수 있는 수 */
+    async countFresh(select: Select): Promise<number> {
+      const want = flashWant(state.snapshot, select, 30);
+      return want ? store.library.countFresh(want, state.snapshot) : 0;
     },
     openPractice(): void {
       if (!state.practice) return;
@@ -520,8 +565,7 @@ export function createApp(store: Store) {
       if (leaveOldDay()) return null;
       touchedAt = Date.now();
       const { practice, day } = state;
-      if (!practice || isDrill(practice)) return null;
-      const next = practiceDispatch(practice, { ...e, at } as PracticeEvent, clock());
+        if (!practice || practice.kind !== 'recall') return null;(practice, { ...e, at } as PracticeEvent, clock());
       if (next === practice) return practice;
       const changes = next.changes;
       // 마친 하루에도 넣어 두어야 '더 하기'가 옛 카드와 옛 기록으로 덮지 않는다.
@@ -530,22 +574,26 @@ export function createApp(store: Store) {
       playPractice(next);
       return next;
     },
-    /** 채점하는 연습(0.8.0). 만들 문제가 없으면 false */
-    startDrill(filter: Filter, kind: Drill['kind']): boolean {
-      if (state.isOutdated) return false;
-      const practice = startDrill(state.snapshot, state.recent, filter, kind, clock());
-      if (!practice) return false;
-      commit(practice.changes, { practice });
-      this.openPractice();
-      return true;
-    },
     /** at: 누른 화면의 seq. 같은 화면을 두 번 눌러도 한 번만 받는다 */
     answerDrill(at: number, answer: DrillAnswer): void { moveDrill((p) => (p.seq === at ? answerDrill(p, answer, clock()) : p)); },
     /** 잘못 누름: 다음 답을 하기 전까지 마지막 답을 거둔다 */
     backDrill(): void { moveDrill((p) => backDrill(p, clock())); },
+    // ── 플래시카드 ──
+    answerFlash(at: number, known: boolean): void { moveFlash((p) => (p.seq === at ? answerFlash(p, known, clock()) : p)); },
+    backFlash(): void { moveFlash((p) => backFlash(p, clock())); },
+    /** 몰랐던 단어를 복습에 넣는다 */
+    addFlash(ids: string[]): void { moveFlash((p) => flashAdd(p, ids, clock())); },
+    /** 몰랐던 장만 한 번 더 */
+    againFlash(): void { moveFlash((p) => flashAgain(p, clock()) ?? p); },
+    /** 보고 있는 장부터 방향을 바꾼다. 다음에도 그 방향으로 시작한다 */
+    turnFlash(dir: FlashDir): void {
+      const { practice, snapshot: { settings } } = state;
+      if (!practice || !isFlash(practice)) return;
+      commit({ ...NO_CHANGES, ...(settings.practice && { settings: { practice: { ...settings.practice, dir } } }) }, { practice: { ...practice, dir } });
+    },
     closePractice(): void {
       commit(NO_CHANGES, { practice: null });
-      show('notebook');
+      show('pick');
     },
 
     // ── 자료 ──
@@ -577,6 +625,20 @@ export function createApp(store: Store) {
     itemLog: async (itemId: string) => (await Promise.all(idsOf(state.snapshot, itemId).map((id) => store.itemLog(id)))).flat(),
   };
 
+  /** 만나지 않은 단어의 행: 고른 구분에서 덱의 순서대로, 예문이 있는 것만. 읽기만 하고 저장소에 올리지 않는다 */
+  async function freshRows(select: Select, size: PracticeChoice['size']): Promise<LibEntry[]> {
+    const want = flashWant(state.snapshot, select, size);
+    return want ? store.library.freshRows(want, state.snapshot) : [];
+  }
+  function moveFlash(make: (p: FlashState) => FlashState): void {
+    if (leaveOldDay()) return;
+    touchedAt = Date.now();
+    const { practice, day } = state;
+    if (!practice || !isFlash(practice)) return;
+    const next = make(practice);
+    if (next !== practice) commit(next.changes, { practice: next, ...(day && { day: applyToDay(day, next.changes) }) });
+  }
+
   function moveDrill(make: (p: DrillState) => DrillState): void {
     if (leaveOldDay()) return;
     touchedAt = Date.now();
@@ -586,8 +648,9 @@ export function createApp(store: Store) {
     if (next !== practice) commit(next.changes, { practice: next, ...(day && { day: applyToDay(day, next.changes) }) });
   }
 
-  function playPractice(practice: PracticeState | DrillState): void {
+  function playPractice(practice: Running): void {
     sound.reset();
+    if (isFlash(practice)) return;
     if (isDrill(practice)) {
       const drill = drillOf(practice);
       if (drill?.kind === 'tone' && drill.mode === 'hear') sound.play(DRILL_SOUND, drill.word, 'zh-TW');

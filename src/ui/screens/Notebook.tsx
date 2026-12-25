@@ -16,7 +16,6 @@ import { Leader } from '../parts/Leader.tsx';
 import { Put } from '../parts/Put.tsx';
 import { FilterSheet } from '../sheets/FilterSheet.tsx';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
-import { PracticeSheet } from '../sheets/PracticeSheet.tsx';
 import { WordSheet } from '../sheets/WordSheet.tsx';
 import { addedWhen, keepWordDraft, takeEntry, wordDraft } from '../words.ts';
 import { Waiting } from './AddWords.tsx';
@@ -127,9 +126,9 @@ export function Notebook() {
 
   const foot = counts.all === 0 ? null
     : isGoing ? <Button label="오늘 학습 이어 하기" size="lg" variant="primary" width="100%" onClick={() => app.openDay()} />
-      : practice ? <Button label={`연습 이어 하기 ${practice.at + 1} / ${isDrill(practice) ? practice.drills.length : practice.limit}`} size="lg" variant="primary" width="100%" onClick={() => app.openPractice()} />
+      : practice ? <Button label={`연습 이어 하기 ${practice.at + 1} / ${roundOf(practice)}`} size="lg" variant="primary" width="100%" onClick={() => app.openPractice()} />
         : isLostView ? <Button label={`모두 되돌리기 ${rows.length}`} size="lg" variant="primary" width="100%" onClick={() => restore(typed ? rows.map((r) => r.item.id) : undefined)} />
-        : askable ? <Button label={`연습 ${askable}`} size="lg" variant="primary" width="100%" onClick={() => setSheet('practice')} />
+        : askable ? <Button label={`연습 ${askable}`} size="lg" variant="primary" width="100%" onClick={() => app.openPick(full)} />
           : null;
 
   return (
@@ -182,7 +181,6 @@ export function Notebook() {
       </Frame>
       <WordSheet line={writing} onClose={() => setWriting(null)} />
       <FilterSheet isOpen={sheet === 'filter'} filter={filter} sort={sort} facets={facets} uploads={uploads} count={(f) => notebook(snapshot, recent, tidy({ ...f, q: typed }), sort, now).rows.length} onDone={(f, s) => { save(f, s); setSheet(null); }} onClose={() => setSheet(null)} />
-      <PracticeSheet isOpen={sheet === 'practice'} filter={full} count={askable} name={chipsOf(full, facets, uploads, snapshot.decks).map((c) => c.label).concat(typed ? [`검색 ${typed}`] : []).join(' · ') || '전체'} onClose={() => setSheet(null)} />
       <ItemSheet itemId={item} entry={entry} onClose={() => { setItem(null); setEntry(null); }} />
     </>
   );

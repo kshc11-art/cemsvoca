@@ -1,15 +1,16 @@
 // 표현장의 연습과 그 완료.
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
-import { addToReview, drillCount, practiceStep, type PracticeState, type PracticeStep } from '../../engine/index.ts';
+import { addToReview, drillCount, practiceStep, selectFilter, type PracticeState, type PracticeStep } from '../../engine/index.ts';
 import { keepAwake } from '../../device/index.ts';
-import { isDrill, type PracticeMove, useApp, useAppState } from '../app.ts';
+import { isDrill, isFlash, type PracticeMove, useApp, useAppState } from '../app.ts';
 import { isAiSentence } from '../attrs.ts';
 import { dateText, itemLang, langTag } from '../format.ts';
 import { Frame, Title } from '../parts/Frame.tsx';
 import { Cut, Entry, HeldEntry, Receipt } from '../parts/Receipt.tsx';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
 import { Drills } from './Drills.tsx';
+import { Flash } from './Flash.tsx';
 import { Review } from './Review.tsx';
 
 export function Practice() {
@@ -17,11 +18,13 @@ export function Practice() {
   const { practice, snapshot, recent, now } = useAppState();
   const [more, setMore] = useState<string | null>(null);
   useEffect(() => keepAwake(), []);
-  const step = useMemo(() => (practice && !isDrill(practice) ? practiceStep(practice) : null), [practice]);
+  const step = useMemo(() => (practice?.kind === 'recall' ? practiceStep(practice) : null), [practice]);
   const items = useMemo(() => Object.fromEntries([...snapshot.packs.flatMap((p) => p.items), ...snapshot.items].map((it) => [it.id, it])), [snapshot.packs, snapshot.items]);
-  const again = snapshot.settings.notebook?.filter ?? {};
-  if (practice && isDrill(practice)) return <Drills onMore={drillCount(snapshot, recent, again, practice.kind, now) ? () => { app.startDrill(again, practice.kind); } : null} />;
-  if (!practice || !step) return null;
+  // 한 번 더: 마지막에 정한 그대로. 낼 것이 없어졌으면 단추가 없다
+  const last = snapshot.settings.practice;
+  if (practice && isFlash(practice)) return <Flash />;
+  if (practice && isDrill(practice)) return <Drills onMore={last && drillCount(snapshot, recent, selectFilter(last.select, now), practice.kind, now) ? () => { void app.startRound({ ...last, kind: practice.kind }); } : null} />;
+  if (practice?.kind !== 'recall' || !step) return null;
   const send = (e: PracticeMove) => app.movePractice(practice.seq, e);
 
   if (step.kind === 'done') return <PracticeDone practice={practice} summary={step.summary} onMore={() => send({ type: 'more' })} onClose={app.closePractice} />;
