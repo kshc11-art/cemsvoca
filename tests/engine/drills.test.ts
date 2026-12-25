@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, Drill, DrillEngine, LibEntry } from '../../src/engine/index.ts';
-import { answerDrill, backDrill, dispatch, drillCount, drillOf, finished, markDrill, planText, promote, startDay, startDrill, stepOf, tagsOf, toneOf, tonesOf } from '../../src/engine/index.ts';
+import { answerDrill, applyToPractice, backDrill, dispatch, fixItem, fixLine, holdItem, markItem, removeText, drillCount, drillOf, finished, markDrill, planText, promote, startDay, startDrill, stepOf, tagsOf, toneOf, tonesOf } from '../../src/engine/index.ts';
 import { ace, at, builtin, runDay, save, world } from './helpers.ts';
 
 const DAY = 24_000;
@@ -298,4 +298,55 @@ test('빈칸과 덩어리는 읽은 줄에서만 나온다: 읽는 중인 글의
   w.s.packs[0]!.lines[1]!.spans.push({ item: 'en:give up:d1', r: [[long.indexOf('give up'), long.indexOf('give up') + 7]] });
   w.s.items.push({ id: 'en:give up:d1', rev: 1, kind: 'expr', lemma: 'give up', ko: '그만두다', by: 'dict', lang: 'en' });
   assert.equal(drillCount(w.s, [], {}, 'cloze', at(DAY)), 0, '읽지 않은 줄의 표현');
+});
+
+test('연습 도중에 밖에서 생긴 변경을 연습이 받는다: 뺀 단어의 남은 문제는 빠지고, 고친 읽기는 열린 문제의 성조가 되며, 연습이 든 카드의 사본이 밖의 변경을 덮지 않는다', () => {
+  const w = deckWorld();
+  const produce: Card = { itemId: ROWS[1]!.id, dir: 'produce', status: 'active', pinned: true, evidenceAt: [DAY - 20], srcRef: `v:${ROWS[1]!.id}:1`, s: 30, d: 5, dueDay: DAY + 25, lastDay: DAY - 5, lastGrade: 3, reps: 4, lapses: 0, shown: {} };
+  w.s.cards.push(produce);
+  let p = startDrill(w.s, [], {}, 'tone', at(DAY))!;
+  const outside = (ch: ReturnType<typeof holdItem>) => { save(w, ch); const next = applyToPractice(p, ch) as typeof p; p = next; };
+  // 북마크: 연습과 상관없는 변경은 연습을 그대로 둔다
+  const same = p;
+  outside(markItem(w.s, ROWS[0]!.id, { star: true }, at(DAY, 1)));
+  assert.equal(p, same);
+  // 읽기를 고침: 아직 열린 그 단어의 문제는 고친 읽기로 채점한다
+  outside(fixItem(w.s, ROWS[2]!.id, { read: 'bùyào' }, at(DAY, 2)));
+  const fixed = p.drills.find((d) => d.kind === 'tone' && d.word === '不要')!;
+  assert.deepEqual(fixed.kind === 'tone' && [fixed.read, fixed.tones], ['bùyào', [4, 4]]);
+  // 그 단어를 뺌(보류): 남은 문제에서 빠지고, 연습이 든 카드의 사본이 보류를 되돌리지 않는다
+  outside(holdItem(w.s, ROWS[1]!.id, at(DAY, 3)));
+  assert.deepEqual(p.drills.map((d) => (d.kind === 'tone' ? d.word : '')).sort(), ['不要', '垃圾']);
+  while (drillOf(p)) { p = answerDrill(p, { kind: 'tone', tones: [1, 1] }, at(DAY, 10 + p.at)); save(w, p.changes); }
+  const held = w.s.cards.find((c) => c.itemId === ROWS[1]!.id && c.dir === 'produce')!;
+  assert.deepEqual([held.status, held.heldBy, held.s, held.lastGrade], ['suspended', 'user', 30, 3]);
+  // 답한 뒤에 밖에서 그 카드가 바뀌면, 그 답을 거두어도 밖의 변경은 남는다
+  const made = w.s.cards.find((c) => c.itemId === ROWS[2]!.id && c.dir === 'produce')!;
+  assert.equal(made.status, 'candidate');
+  outside({ ...holdItem(w.s, ROWS[2]!.id, at(DAY, 20)) });
+  p = backDrill(p, at(DAY, 21));
+  save(w, p.changes);
+  assert.equal(w.s.cards.find((c) => c.itemId === ROWS[2]!.id && c.dir === 'produce')!.status, 'suspended');
+});
+
+test('배열과 빈칸 도중: 그 문장을 제외하거나 고치거나 글을 지우면 열린 문제가 빠지거나 고친 문장이 된다', () => {
+  const w = deckWorld();
+  let p = startDrill(w.s, [], {}, 'order', at(DAY))!;
+  const [a, b] = p.drills as [Extract<Drill, { kind: 'order' }>, Extract<Drill, { kind: 'order' }>];
+  // 둘째 문제의 번역을 고침: 열린 문제에 보인다
+  let ch = fixLine(w.s, b.ref, { ko: '고친 번역' }, at(DAY, 1));
+  save(w, ch);
+  p = applyToPractice(p, ch) as typeof p;
+  assert.equal(p.drills[1]!.ko, '고친 번역');
+  // 둘째 문제의 문장을 제외: 빠진다. 지금 보이는 첫 문제는 그대로다
+  ch = { ...ch, flags: [{ sentenceRef: b.ref, at: 1, kind: 'odd', resolved: false }], variants: [] };
+  p = applyToPractice(p, ch) as typeof p;
+  assert.deepEqual(p.drills.map((d) => d.kind === 'order' && d.ref), [a.ref]);
+  // 영어: 글을 지우면 그 글의 열린 문제가 빠진다
+  const t = textWorld();
+  let q = startDrill(t.s, [], {}, 'cloze', at(DAY))!;
+  const gone = removeText(t.s, t.s.packs[0]!.id, at(DAY, 1));
+  save(t, gone);
+  q = applyToPractice(q, gone) as typeof q;
+  assert.deepEqual([q.drills, drillOf(q)], [[], null]);
 });

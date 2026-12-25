@@ -305,3 +305,77 @@ export function finished(s: Snapshot): { pack: Pack; endedDay: number }[] {
     .flatMap((p) => { const pack = p.status === 'done' && p.endedDay !== undefined ? packs.get(p.packId) : undefined; return pack ? [{ pack, endedDay: p.endedDay! }] : []; })
     .sort((a, b) => b.endedDay - a.endedDay || (a.pack.id < b.pack.id ? -1 : 1));
 }
+
+// ── 연습 도중에 밖에서 생긴 변경 ────────────────────────────
+
+/** 변경에 든 항목(저장된 것과 대화 묶음의 것) */
+function changedItems(ch: Changes): Map<string, Item> {
+  const out = new Map<string, Item>();
+  for (const p of ch.packs ?? []) if (p.source.type !== 'pasted') for (const it of p.items) out.set(it.id, { ...it, lang: it.lang ?? p.lang });
+  for (const it of ch.items ?? []) out.set(it.id, it);
+  return out;
+}
+
+/** 아직 열린 성조 문제(at부터)를 고친 읽기로 다시 만든다. 바뀐 것이 없으면 null. 읽기를 음절로 나눌 수 없게 됐으면 그 문제는 뺀다 */
+export function refreshTones(drills: Drill[], at: number, ch: Changes): Drill[] | null {
+  const items = changedItems(ch);
+  let touched = false;
+  const out = drills.flatMap((d, i) => {
+    const it = i >= at && d.kind === 'tone' ? items.get(d.itemId) : undefined;
+    if (!it || d.kind !== 'tone' || (it.read === d.read && it.ko === d.ko)) return [d];
+    touched = true;
+    const next = toneDrill(it, d.mode);
+    return next ? [next] : [];
+  });
+  return touched ? out : null;
+}
+
+/**
+ * 진행 중인 연습에 밖의 변경을 접는다. 답한 문제는 그대로 두고 아직 열린 문제만 고친다:
+ * 뺀(보류한) 단어, 제외했거나 지워진 문장, 지운 글의 문제는 빠지고, 고친 읽기·뜻·문장은 문제에 들어간다.
+ * 연습이 든 말하기 카드는 밖의 것으로 바꾼다: 다음 답이 사용자가 그사이에 한 변경(보류, 다시 복습)을 덮지 않게.
+ * 바뀐 것이 없으면 넘겨받은 것 그대로다
+ */
+export function foldDrill(p0: DrillState, ch: Changes): DrillState {
+  const p: DrillState = structuredClone(p0);
+  let touched = false;
+  const mine = new Set(p.drills.map((d) => d.itemId));
+  for (const k of ch.cards) {
+    if (k.dir !== 'produce' || !mine.has(k.itemId) || JSON.stringify(p.cards[keyOf(k.itemId, 'produce')]) === JSON.stringify(k)) continue;
+    p.cards[keyOf(k.itemId, 'produce')] = k;
+    delete p.speak[k.itemId];
+    touched = true;
+  }
+  for (const k of ch.removedCards) if (k.dir === 'produce' && p.cards[keyOf(k.itemId, 'produce')]) { delete p.cards[keyOf(k.itemId, 'produce')]; touched = true; }
+  // 직전 답의 changes를 다시 써도 옛 사본이 덮지 않게 한다
+  const fresh = new Map(ch.cards.map((k) => [keyOf(k.itemId, k.dir), k]));
+  const gone = new Set(ch.removedCards.map((k) => keyOf(k.itemId, k.dir)));
+  p.changes.cards = p.changes.cards.filter((k) => !gone.has(keyOf(k.itemId, k.dir))).map((k) => fresh.get(keyOf(k.itemId, k.dir)) ?? k);
+  const items = changedItems(ch);
+  for (const [id, it] of items) if (p.items[id] && JSON.stringify(p.items[id]) !== JSON.stringify(it)) { p.items[id] = it; touched = true; }
+  // 열린 문제에서 뺄 것: 사용자가 뺀 단어, 제외한 문장, 지워진 문장과 글
+  const held = new Set(ch.cards.filter((k) => k.status === 'suspended' && k.heldBy === 'user').map((k) => k.itemId));
+  const offRefs = new Set([...ch.flags.filter((f) => !f.resolved).map((f) => f.sentenceRef), ...(ch.removedVariants ?? [])]);
+  const texts = ch.removedPacks ?? [];
+  const variants = new Map((ch.variants ?? []).map((v) => [v.id, v]));
+  const lines = new Map((ch.packs ?? []).flatMap((pk) => pk.lines.map((l) => [lineRef(pk.id, l.id), l] as const)));
+  const open = (refreshTones(p.drills, p.at, ch) ?? p.drills).flatMap((d, i): Drill[] => {
+    if (i < p.at) return [d];
+    const ref = d.kind === 'tone' ? undefined : d.ref;
+    if ((d.itemId && held.has(d.itemId)) || (ref !== undefined && (offRefs.has(ref) || texts.some((id) => ref.startsWith(`${id}/`))))) return [];
+    if (d.kind === 'order' && ref !== undefined) {
+      // 고친 문장: 번역은 그대로 바꾸고, 조각이 달라졌으면(글을 고침) 그 문제는 뺀다
+      const src = variants.get(ref) ?? lines.get(ref);
+      if (!src) return [d];
+      if (isZh(d.lang) && (!src.seg || piecesOf(src.seg).join('|') !== d.right.join('|'))) return [];
+      return src.ko === d.ko ? [d] : [{ ...d, ko: src.ko }];
+    }
+    if (d.kind === 'cloze') {
+      const it = items.get(d.itemId);
+      return it && it.ko !== d.ko ? [{ ...d, ko: it.ko }] : [d];
+    }
+    return [d];
+  });
+  if (JSON.stringify(open) !== JSON.stringify(p.drills)) { p.drills = open; touched = true; }
+  return touched ? p : p0;
+}

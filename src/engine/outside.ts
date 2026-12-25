@@ -1,4 +1,5 @@
-import type { Card, Changes, DayState, LibEntry, LineFix, PracticeState } from './types.ts';
+import type { Card, Changes, DayState, DrillState, LibEntry, LineFix, PracticeState } from './types.ts';
+import { foldDrill, refreshTones } from './drills.ts';
 import { readJoin, readSplit } from './fixes.ts';
 import { settle } from './lesson.ts';
 import { cardKey, courseOf, keyOf, lineRef, newProgress, notedIn } from './util.ts';
@@ -269,8 +270,15 @@ function withPlaces(d: DayState, ch: Changes): DayState {
   return next ?? d;
 }
 
+/** 하루의 끝의 성조: 그 단어의 읽기를 밖에서 고쳤으면 아직 열린 문제는 고친 읽기로 채점한다 */
+function withTones(d: DayState, ch: Changes): DayState {
+  const t = d.tones;
+  const drills = t ? refreshTones(t.drills, t.at, ch) : null;
+  return t && drills ? { ...d, tones: { ...t, drills } } : d;
+}
+
 export function applyToDay(d0: DayState, ch: Changes): DayState {
-  const d = withPlaces(withFeedFixes(withTidied(d0, ch), ch), ch);
+  const d = withTones(withPlaces(withFeedFixes(withTidied(d0, ch), ch), ch), ch);
   // 복습이 닫힌 후에는 남은 화면이 '더 하기'로만 나온다. 그때도 앞의 화면만 고친다
   const folded = withNewText(withoutPacks(withNoted(fold(d, ch, d.phase === 'review' ? d.screenAt : d.screenAt - 1)?.next ?? d, ch), ch), ch);
   // 하루 도중에 낱말 덱을 끄거나 지우면 남은 낱말 확인을 내지 않는다. 이미 모른다고 한 낱말은 그대로 복습에 들어온다
@@ -288,8 +296,11 @@ export function applyToDay(d0: DayState, ch: Changes): DayState {
 }
 
 /** 진행 중인 연습에 접는다 */
-export function applyToPractice(p: PracticeState, ch: Changes): PracticeState {
+export function applyToPractice<T extends PracticeState | DrillState>(p0: T, ch: Changes): T {
+  // 채점하는 연습(0.8.0)도 같은 자리에 있다: 화면이 아니라 문제를 들고 있어 따로 접는다
+  if ('drills' in p0) return foldDrill(p0, ch) as T;
+  const p: PracticeState = p0;
   const r = fold(p, ch, p.at, p.outside);
-  if (!r) return p;
-  return { ...r.next, outside: r.ghosts, limit: Math.min(r.next.limit, r.next.screens.length) };
+  if (!r) return p0;
+  return { ...r.next, outside: r.ghosts, limit: Math.min(r.next.limit, r.next.screens.length) } as T;
 }
