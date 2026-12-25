@@ -167,7 +167,9 @@ function withNewText(d0: DayState, ch: Changes): DayState {
   const course = d0.course ?? (ch.packs ?? []).filter((p) => p.kind === 'reading' && usablePack(p)).map(courseOf)[0] ?? null;
   if (!course?.endsWith('.reading')) return d0;
   const fresh = (ch.packs ?? [])
-    .filter((p) => courseOf(p) === course && usablePack(p) && !d0.packs[p.id] && !d0.unread?.includes(p.id))
+    // 새 글: 하루를 시작할 때 없던 글이다. 있던 글도 변경에 실려 온다(단어 넣기가 줄에 건 자리, 앱을 열 때의 손질): 하루가 싣지 않았다는 것만으로 새 글로 보면
+    // 다 읽은 글이 오늘의 글이 되어 그 진행(읽은 속도, 시작한 날)이 지워진다. 가진 글의 목록이 없는 옛 하루(0.7.0까지)에는 새 글을 다음 학습일로 둔다
+    .filter((p) => courseOf(p) === course && usablePack(p) && !d0.packs[p.id] && !d0.unread?.includes(p.id) && d0.had !== undefined && !d0.had.includes(p.id) && !d0.gone?.includes(p.id))
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || (a.id < b.id ? -1 : 1));
   if (!fresh.length) return d0;
   // 읽지 않은 글의 수는 언제나 맞춘다(영수증의 '다음 학습')
