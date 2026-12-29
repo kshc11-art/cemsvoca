@@ -734,7 +734,6 @@ export function createApp(store: Store) {
 
   /** 보고 있는 화면은 그대로 두고 자료만 다시 읽는다 */
   async function refresh(): Promise<void> {
-    feeder.forget();
     asked.clear();
     await renew(async () => {
       const next = await read();

@@ -1,8 +1,8 @@
 // 0.11.0 순서와 무작위: 섞어도 그날 내는 말은 같고, 씨앗이 같으면 차례가 같다
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Card } from '../../src/engine/index.ts';
-import { flashOf, seedOf, setPrefs, shuffled, startFlash, startPart, wordsOrder } from '../../src/engine/index.ts';
+import type { Card, DrillState } from '../../src/engine/index.ts';
+import { answerDrill, drillOf, flashOf, seedOf, setPrefs, shuffled, startDrill, startFlash, startPart, wordsOrder } from '../../src/engine/index.ts';
 import { mixed, ordered } from '../../src/engine/sorts.ts';
 import { buildIndex, rankSentences } from '../../src/engine/sentences.ts';
 import { startedPacks } from '../../src/engine/plan.ts';
@@ -84,4 +84,30 @@ test('플래시카드: 무작위가 기본이고 급한 것부터를 고를 수 
   assert.deepEqual(wordsOrder({ ...deck, picked: ['a', 'b'], seed: 3 }, w.s.settings), { sort: deck.sort ?? ['file'], picked: ['a', 'b'], seed: 3 });
   save(w, setPrefs(w.s, { order: { words: 'newest' } }, c));
   assert.deepEqual(wordsOrder(deck, w.s.settings).sort[0], 'newest');
+});
+
+test('채점하는 연습도 순서의 설정을 따른다: 무작위는 지난 판에 틀린 것, 안 물은 것, 오래된 것의 차례는 지키되 그 안에서 씨앗으로 고르고 판을 섞는다. 같은 때면 같은 판이다', () => {
+  const ids = (p: DrillState | null) => p!.drills.map((d) => d.itemId);
+  const steadyAll = ids(startDrill(steady(bothWorld(DAY)).s, [], { lang: 'zh-TW' }, 'tone', at(DAY, 1), { size: 30 }));
+  assert.ok(steadyAll.length >= 20, `성조 문제 ${steadyAll.length}개`);
+  const w = bothWorld(DAY);
+  const start = (secs: number, log = w.log) => startDrill(w.s, log.filter((e) => e.day === DAY), { lang: 'zh-TW' }, 'tone', at(DAY, secs))!;
+  let p = start(1);
+  const first = ids(p);
+  assert.deepEqual([first, first.join() !== steadyAll.slice(0, 10).join(), new Set(first).size], [ids(start(1)), true, 10]);
+  // 첫 문제만 틀리고 판을 마친다
+  const missed = first[0]!;
+  for (let t = 5; drillOf(p); t += 3) {
+    const d = drillOf(p)!;
+    assert.ok(d.kind === 'tone');
+    p = answerDrill(p, { kind: 'tone', tones: d.itemId === missed ? d.tones.map((x) => (x % 4) + 1) : d.tones }, at(DAY, t));
+    save(w, p.changes);
+  }
+  const second = ids(start(100));
+  assert.ok(second.includes(missed), '지난 판에 틀린 것은 다시 나온다');
+  assert.ok(second.filter((id) => id !== missed).every((id) => !first.includes(id)), '나머지는 아직 묻지 않은 것에서');
+  assert.deepEqual(second, ids(start(100)));
+  // 급한 것부터를 고르면 전과 같은 차례다
+  save(w, setPrefs(w.s, { order: { practice: 'urgent' } }, at(DAY, 200)));
+  assert.deepEqual(ids(startDrill(w.s, [], { lang: 'zh-TW' }, 'tone', at(DAY, 201), { size: 30 })), steadyAll);
 });

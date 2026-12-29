@@ -39,12 +39,13 @@ export function applyChanges(s: Snapshot, ch: Changes): Snapshot {
 export function mergeChanges(parts: Changes[]): Changes {
   function last<T>(pick: (ch: Changes) => T[] | undefined, key: (row: T) => string | number): T[] { return put([], parts.flatMap((ch) => pick(ch) ?? []), key); }
   const flat = <T,>(pick: (ch: Changes) => T[] | undefined): T[] => parts.flatMap((ch) => pick(ch) ?? []);
+  const decks = last((ch) => ch.decks, (d) => d.id);
   const lists = { carried: flat((ch) => ch.carried), restarted: flat((ch) => ch.restarted), erased: flat((ch) => ch.erased), removedItems: flat((ch) => ch.removedItems), removedVariants: flat((ch) => ch.removedVariants) };
   const [items, variants, packs] = [last((ch) => ch.items, (x) => x.id), last((ch) => ch.variants, (x) => x.id), last((ch) => ch.packs, (x) => x.id)];
   return {
     ...NO_CHANGES, cards: last((ch) => ch.cards, cardKey), removedCards: last((ch) => ch.removedCards, cardKey), log: last((ch) => ch.log, (e) => e.id),
     ...Object.fromEntries(Object.entries(lists).filter(([, list]) => list.length)), flags: last((ch) => ch.flags, (f) => f.sentenceRef), marks: last((ch) => ch.marks, (m) => m.itemId),
-    ...(items.length && { items }), ...(variants.length && { variants }), ...(packs.length && { packs }),
+    ...(items.length && { items }), ...(decks.length && { decks }), ...(variants.length && { variants }), ...(packs.length && { packs }),
   };
 }
 

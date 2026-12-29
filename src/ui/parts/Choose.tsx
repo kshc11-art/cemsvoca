@@ -1,5 +1,4 @@
 // 하나를 정하는 단추: 누르면 목록이 뜬다. 정렬, 순서, 방향이 함께 쓴다.
-import { Fragment } from 'react';
 import { DropdownMenu, DropdownMenuRadioGroup, DropdownMenuRadioItem } from '@astryxdesign/core/DropdownMenu';
 import { Icon, type IconName } from '../icons.tsx';
 
@@ -9,7 +8,7 @@ export function Choose<T extends string>({ label, value, options, onChange, icon
   const name = options.find(([v]) => v === value)?.[1] ?? value;
   return (
     <DropdownMenu
-      button={{ label: `${label} ${name}`, variant: 'ghost', size: 'sm', className: 'choose', children: <Fragment>{icon && <Icon name={icon} size={18} />}{name}<Icon name="down" size={16} /></Fragment> }}
+      button={{ label: `${label} ${name}`, variant: 'ghost', size: 'sm', className: 'choose', children: <span className="quick-in">{icon && <Icon name={icon} size={18} />}{name}<Icon name="down" size={16} /></span> }}
       hasChevron={false} presentation="popover" alignment={alignment}
     >
       <DropdownMenuRadioGroup value={value} label={label} onChange={() => {}}>

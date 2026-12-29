@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, Drill, DrillEngine, LibEntry } from '../../src/engine/index.ts';
 import { answerDrill, applyToPractice, backDrill, dispatch, fixItem, fixLine, holdItem, markItem, removeText, drillCount, drillOf, finished, markDrill, planText, promote, startDay, startDrill, stepOf, tagsOf, toneOf, tonesOf } from '../../src/engine/index.ts';
-import { ace, at, builtin, runDay, save, world } from './helpers.ts';
+import { ace, at, builtin, runDay, save, world, steady } from './helpers.ts';
 import { setTones } from '../../src/engine/drills.ts';
 
 const DAY = 24_000;
@@ -210,7 +210,7 @@ test('성조의 바뀜은 뒤의 음절에 달려 있다: 不은 4성 앞에서�
 });
 
 test('연습의 차례: 가장 오래전에 물은 것부터. 틀린 것은 다음 판에 다시 나오고, 같은 열 개만 되풀이하지 않는다', () => {
-  const w = world([]);
+  const w = steady(world([]));
   w.s.settings.courses = [];
   const HAN = '甲乙丙丁戊己庚辛壬癸子丑';
   for (const ch of HAN) { const up = promote(zh(`${ch}天`, 'jiǎtiān', `뜻${ch}`, { seg: ['我', `${ch}天`, '。'], ko: '' }), '', DAY - 30); w.s.items.push(up.item); w.s.variants.push(...up.variants); }
@@ -276,7 +276,7 @@ test('잘못 누른 답은 다음 답 전까지 거둘 수 있다: 카드가 전
 });
 
 test('문장 배열(중국어)은 마친 대화의 줄이 먼저다: 듣고 말해 본 문장. 없으면 낱말 파일의 예문', () => {
-  const w = deckWorld();
+  const w = steady(deckWorld());
   const talk = builtin()[0]!;
   w.s.packs.push(talk);
   w.s.progress.push({ packId: talk.id, status: 'done', step: 'END', startedDay: DAY - 9, endedDay: DAY - 8, days: 2, tryouts: {}, roles: {}, wpm: [], marked: [], lookups: 0, relookups: 0, metTokens: 0, tokens: 0 });

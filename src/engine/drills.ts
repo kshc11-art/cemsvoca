@@ -13,6 +13,7 @@ import { buildIndex, usableSentences } from './sentences.ts';
 import { keyOf, lineRef, sentenceId } from './util.ts';
 import { syllables } from './answers.ts';
 import { markDrill, norm, plain, tonesOf } from './marks.ts';
+import { prefsOf, seedOf, shuffled } from './prefs.ts';
 export { markDrill, tonesOf };
 export const DRILL = { round: 10, minPieces: 4, maxPieces: 9, minChunks: 3, dayTones: 3 };
 /** 문장부호만인 조각은 앞 조각에 붙인다 */
@@ -121,10 +122,19 @@ function make(s: Snapshot, recent: LogEntry[], f: Filter, kind: Drill['kind'], c
     if ((last.get(k)?.ts ?? -Infinity) <= e.ts) last.set(k, { ts: e.ts, ok: e.drill.ok });
   }
   const seen = (d: Drill) => last.get(d.kind === 'order' ? d.ref : d.itemId);
-  const wrong = out.filter((d) => seen(d)?.ok === false).sort((a, b) => seen(a)!.ts - seen(b)!.ts).slice(0, 3);
+  const missed = out.filter((d) => seen(d)?.ok === false).sort((a, b) => seen(a)!.ts - seen(b)!.ts);
+  // 순서의 설정(0.11.0). 무작위: 세 갈래의 차례는 그대로 두고 갈래 안에서 씨앗으로 고른다(판은 startDrill이 한 번 더 섞는다). 약한 것부터: 틀린 것을 셋으로 자르지 않고 모두 앞에.
+  // 급한 것부터와 넣은 차례는 여기서 뜻이 없어 전과 같다
+  const how = prefsOf(s.settings).order.practice;
+  const seed = drillSeed(recent, kind, todayOf(s, c));
+  const wrong = how === 'weak' ? missed : (how === 'random' ? shuffled(missed, seed) : missed).slice(0, 3);
   const rest = out.filter((d) => !wrong.includes(d));
-  return [...wrong, ...rest.filter((d) => !seen(d)), ...rest.filter((d) => seen(d)).sort((a, b) => seen(a)!.ts - seen(b)!.ts)];
+  const [fresh, old] = [rest.filter((d) => !seen(d)), rest.filter((d) => seen(d)).sort((a, b) => seen(a)!.ts - seen(b)!.ts)];
+  return how === 'random' ? [...wrong, ...shuffled(fresh, seed + 1), ...shuffled(old, seed + 2)] : [...wrong, ...fresh, ...old];
 }
+
+/** 판의 씨앗: 그날과 그 종류로 지금까지 답한 수. 답하기 전에는 미리 보기와 시작이 같은 판이고, 판을 마치면 다음 판은 다르다 */
+const drillSeed = (recent: LogEntry[], kind: Drill['kind'], day: number): number => seedOf(`drill:${kind}:${day}:${recent.filter((e) => e.src === 'drill' && e.drill?.kind === kind).length}`);
 
 export function drillCount(s: Snapshot, recent: LogEntry[], f: Filter, kind: Drill['kind'], c: Clock): number {
   return make(s, recent, f, kind, c).length;
@@ -133,7 +143,8 @@ export function drillCount(s: Snapshot, recent: LogEntry[], f: Filter, kind: Dri
 export function startDrill(s: Snapshot, recent: LogEntry[], f: Filter, kind: Drill['kind'], c: Clock, o: { size?: Round } = {}): DrillState | null {
   const day = todayOf(s, c);
   const rec = s.days.find((r) => r.day === day);
-  const drills = make(s, recent, f, kind, c).slice(0, o.size ?? DRILL.round);
+  const picked = make(s, recent, f, kind, c).slice(0, o.size ?? DRILL.round);
+  const drills = prefsOf(s.settings).order.practice === 'random' ? shuffled(picked, drillSeed(recent, kind, day) + 3) : picked;
   // 0.9.0부터 하루가 열려 있어도 시작한다: 연습의 변경은 열려 있는 하루에 접는다(applyToDay)
   if (!drills.length) return null;
   const ids = new Set(drills.map((d) => d.itemId));

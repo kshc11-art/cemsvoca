@@ -417,7 +417,8 @@ test('채점하는 연습은 하던 자리를 잃지 않는다: 홈에 다녀와
   try {
     const { app, store, same } = openMidway();
     await app.load();
-    app.saveSettings({ courses: ['zh-TW.dialogue'], minutes: 20, levels: {} });
+    // 문제의 차례를 값으로 보는 시험이라 순서는 급한 것부터로 둔다(0.11.0부터 기본은 무작위)
+    app.saveSettings({ courses: ['zh-TW.dialogue'], minutes: 20, levels: {}, prefs: { order: { review: 'urgent', practice: 'urgent', words: 'deck', dir: 'toKo', sentence: 'oldest' } } as never });
     // 중국어 단어 셋을 손으로 넣는다. 읽기가 있어 성조를 물을 수 있다
     const words: [string, string, string][] = [['雨傘', 'yǔsǎn', '우산'], ['蛋糕', 'dàngāo', '케이크'], ['散步', 'sànbù', '산책하다']];
     app.outside(() => ({ ...NO_CHANGES, items: words.map(([lemma, read, ko]) => ({ id: `zh:${lemma}:m1`, rev: 1, kind: 'word', lemma, read, ko, by: 'user', lang: 'zh-TW', met: 20000 }) as Item) }));
@@ -751,8 +752,8 @@ test('덱의 하루 몫과 늦은 날은 한 수다: 덱 시트의 셈이 홈과
   const before = await same();
   assert.ok(before.lateDays > 0);
   app.saveSettings({ minutes: 30 });
-  await app.members(wordsDeck(app.get().snapshot)!);
-  await new Promise((done) => { setTimeout(done, 20); });
+  const late = () => Object.values(app.get().snapshot.status!)[0]!.lateDays;
+  for (let i = 0; i < 200 && late() === before.lateDays; i++) await new Promise((done) => { setTimeout(done, 10); });
   assert.ok((await same()).lateDays < before.lateDays);
 });
 
