@@ -61,114 +61,100 @@ async function phoneWith(version, time = LEFT_AT) {
 
 /**
  * 앞 버전의 기록을 지금 앱으로 이어 하며 새 기능을 쓴다. 이렇게 이어진 것이 다음 버전이 열어야 할 기록이라, 내보내기 직전에 한 번 적어 두고 다시 고치지 않는다.
- * RECORD=0.11.0 node --test --test-name-pattern=이어 tests/ui/upgrade.mjs
- * (0.10.0의 기록을 만든 방법은 87a7ab6의 이 파일에, 0.9.0은 684c0ac, 0.8.0은 788a465, 0.7.0은 7082e22, 0.6.0은 82405e4, 0.5.0까지는 7a7f020의 이 파일에 있다)
+ * RECORD=0.12.0 node --test --test-name-pattern=이어 tests/ui/upgrade.mjs
+ * (0.11.0의 기록을 만든 방법은 d271e41의 이 파일에, 0.10.0은 87a7ab6, 0.9.0은 684c0ac, 0.8.0은 788a465, 0.7.0은 7082e22, 0.6.0은 82405e4, 0.5.0까지는 7a7f020의 이 파일에 있다)
  */
-test('0.10.0의 기록을 이어 하며 하던 플래시카드를 마치고, 말의 칸·태그·지우기·합치기와 설정의 갈래를 쓰고, 방향을 섞은 플래시카드를 하다 만다. 기록은 그대로다', { timeout: 150_000 }, async () => {
+test('0.11.0의 기록을 이어 하며 하던 플래시카드를 마치고, 연습의 설정과 목표를 바꾸고, 섞어서 한 판을 마치고, 물음 하나를 빼고, 중국어의 판을 하다 만다. 기록은 그대로다', { timeout: 180_000 }, async () => {
   kit.site.appDir = APP;
-  const before = recorded('0.10.0');
-  const phone = await phoneWith('0.10.0', '2026-12-30T10:00');
-  let page = await phone.open();
+  const before = recorded('0.11.0');
+  const phone = await phoneWith('0.11.0', '2026-12-30T11:00');
+  const page = await phone.open();
   await home(page);
   await settled(page);
-  const stateOf = (name) => soon(async () => { const row = (await rowsIn(page, 'running')).find((r) => r.name === name); assert.ok(row?.state); return row.state; });
+  const stateOf = async () => (await rowsIn(page, 'running')).find((r) => r.name === 'practice')?.state;
   const go = async (name) => { await page.getByRole('button', { name: new RegExp(`^${name}`) }).first().tap(); await settled(page); };
-  const flip = async (n) => { await settled(page); await page.getByRole('button', { name: /^(뜻|단어) 보기$/ }).tap(); await settled(page); await answer(page, n); };
-  const top = () => page.locator('dialog[open]').last();
-  const shut = async () => { await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('dialog[open]')); await settled(page); };
-  // 0.10.0에서 하다 만 플래시카드를 이어 마친다
+  // 0.11.0에서 하다 만 플래시카드(방향을 섞은 판)를 이어 마친다
   const old = before.stores.running.rows.find((r) => r.name === 'practice').state;
   await go('연습');
-  if (await page.getByRole('button', { name: /이어 하기/ }).count()) await page.getByRole('button', { name: /이어 하기/ }).tap();
-  await page.locator('.topbar .count', { hasText: new RegExp(`^${old.at + 1} / ${old.flash.length}$`) }).waitFor();
-  for (let i = old.at; i < old.flash.length; i++) { await page.locator('.topbar .count', { hasText: `${i + 1} / ` }).waitFor(); await flip([3, 2, 4][i % 3]); }
+  await page.getByRole('button', { name: /이어 하기/ }).tap();
+  for (let i = old.at; i < old.flash.length; i++) {
+    await page.locator('.topbar .count', { hasText: `${i + 1} / ${old.flash.length}` }).waitFor();
+    await settled(page);
+    await page.getByRole('button', { name: /^(뜻|단어) 보기$/ }).tap();
+    await settled(page);
+    await answer(page, [3, 2, 4, 1][i % 4]);
+  }
+  const add = page.getByRole('button', { name: /개 복습에 넣기$/ });
+  await settled(page);
+  if (await add.count()) { await add.tap(); await settled(page); }
   await page.locator('.frame-foot').getByRole('button', { name: '닫기' }).tap();
-  await settled(page);
-  if (!(await page.locator('.home-date').count())) await press(page, '홈으로').catch(() => press(page, '뒤로'));
   await home(page);
-  // 설정의 갈래
+  // 연습의 설정, 45분, 목표, 통계
   await go('설정');
-  const pick = async (name, value) => { await page.getByRole('button', { name: new RegExp(`^${name} `) }).tap(); await page.getByRole('menuitemradio', { name: value, exact: true }).tap(); await page.getByRole('button', { name: `${name} ${value}` }).waitFor(); };
-  await page.getByRole('radio', { name: '모두' }).tap();
-  await go('하루');
-  await page.getByRole('button', { name: '5개 많게' }).tap();
-  await press(page, '설정으로');
-  await go('순서');
-  await pick('카드 방향', '두 방향 섞기');
-  await pick('연습', '약한 것부터');
-  await press(page, '설정으로');
-  await go('소리와 글자');
-  await pick('빠르기', '조금 느리게');
-  await page.getByRole('radio', { name: '파랑' }).tap();
-  await press(page, '설정으로');
-  await press(page, '홈으로');
-  await settled(page);
-  // 말의 칸, 태그, 뜻이 둘인 말의 합치기
-  await go('표현장');
-  const search = page.getByRole('searchbox', { name: '검색' });
-  const find = async (word) => { await search.fill(word); await page.locator('.nb-row > button', { hasText: word }).first().tap(); await top().getByRole('button', { name: '고치기' }).first().waitFor(); await settled(page); };
-  const [first, second, third] = ['en:look after:up1', 'en:pace:d1', 'en:give up:up1'].map((id) => before.stores.items.rows.find((it) => it.id === id));
-  await find(first.lemma);
-  await top().getByRole('button', { name: '태그 달기' }).tap();
-  await top().getByRole('button', { name: /^시험전/ }).tap();
-  await page.keyboard.press('Escape');
-  await page.waitForFunction(() => document.querySelectorAll('dialog[open]').length === 1);
-  await top().getByRole('button', { name: '고치기' }).first().tap();
-  await top().getByRole('button', { name: /^그 밖/ }).tap();
-  await top().getByRole('button', { name: '비슷한 말 더하기' }).tap();
-  await page.keyboard.type('zorble');
-  await top().getByRole('button', { name: '품사 더하기' }).or(top().locator('.ed-tile', { hasText: '품사' })).first().tap();
-  await top().locator('.ed-choices button', { hasText: '감탄사' }).tap();
-  await top().getByRole('button', { name: /^저장/ }).tap();
-  await page.waitForFunction(() => !document.querySelector('.edit'));
-  await shut();
-  await find(second.lemma);
-  await top().getByRole('button', { name: /^같은 단어 합치기/ }).tap();
-  await top().getByRole('button', { name: /개를 하나로$/ }).tap();
-  await page.waitForFunction(() => document.querySelectorAll('dialog[open]').length === 1);
-  await shut();
-  // 하나는 숨기고, 뺀 조건에 이름을 붙이고, 무작위로 세운다
-  await find(third.lemma);
-  await top().getByRole('button', { name: '단어 지우기' }).tap();
-  await page.getByRole('alertdialog').getByRole('button', { name: '지우기', exact: true }).tap();
-  await page.waitForFunction(() => !document.querySelector('dialog[open]'));
-  await search.fill('');
-  await press(page, '필터');
-  for (let i = 0; i < 2; i++) await top().getByRole('group', { name: '상태' }).getByRole('button', { name: '보류' }).tap();
-  await top().getByRole('button', { name: '이름 붙이기' }).tap();
-  await top().getByLabel('필터 이름').fill('보류 빼고');
-  await top().getByRole('button', { name: '붙이기' }).tap();
-  await top().getByRole('button', { name: /개 보기$/ }).tap();
-  await page.waitForFunction(() => !document.querySelector('dialog[open]'));
-  await pick('정렬', '무작위');
-  await press(page, '홈으로');
-  await settled(page);
-  // 방향을 섞은 새 판을 셋째 장에서 멈춘다
   await go('연습');
-  await page.getByRole('radio', { name: /^영어/ }).tap();
-  const fresh = page.getByRole('switch', { name: /^안 배운/ });
-  if (await fresh.count() && await fresh.getAttribute('aria-checked') === 'true') await fresh.tap();
-  const plain = page.getByRole('group', { name: '빠른 선택' }).getByRole('button', { name: /^전체/ });
-  if (await plain.count()) await plain.tap();
-  await page.getByRole('radio', { name: /^플래시카드/ }).tap();
-  await page.getByRole('button', { name: /^시작/ }).tap();
-  for (const n of [3, 1]) await flip(n);
-  await page.locator('.topbar .count', { hasText: /^3 \// }).waitFor();
-  await soon(async () => assert.deepEqual((await stateOf('practice')).grades, [3, 1]));
+  for (const name of ['최근 틀린 것 섞기', '플래시카드 밀어서 답하기']) await page.getByRole('switch', { name }).tap();
+  await page.getByRole('radio', { name: '2번' }).tap();
+  await press(page, '설정으로');
+  await go('하루');
+  await page.getByRole('radio', { name: '45분' }).tap();
+  await page.getByRole('group', { name: '단어 목표' }).getByRole('button', { name: '5개 적게' }).tap();
+  await press(page, '설정으로');
+  await press(page, '홈으로');
+  await settled(page);
+  await go('연습');
+  await press(page, '통계');
+  await page.locator('.st[aria-busy="false"] .st-card').first().waitFor();
+  await press(page, '뒤로');
+  await settled(page);
+  // 섞어서 한 판을 마친다: 셋마다 하나를 틀린다
+  const pick = async (lang) => {
+    await page.getByRole('radiogroup', { name: '언어' }).getByRole('radio', { name: new RegExp(`^${lang}`) }).tap();
+    await settled(page);
+    for (const name of ['표현장의 조건 지우기', '전체']) { const b = page.getByRole('button', { name: new RegExp(`^${name}`) }); if (await b.count()) await b.first().tap(); }
+    await page.getByRole('radio', { name: /^섞어서/ }).tap();
+    await page.getByRole('button', { name: /^시작/ }).tap();
+    await page.locator('.topbar .count').waitFor();
+    await settled(page);
+  };
+  const solve = async (isRight) => {
+    const p = await stateOf();
+    const quiz = p.quiz[p.at];
+    if (quiz.form === 'choice') await page.locator('.opt').nth(quiz.options.findIndex((_, i) => quiz.right.includes(i) === isRight)).tap();
+    else { await page.locator('[data-quiz-input]').fill(isRight ? quiz.answer.replace(/^[\u4e00-\u9fff]+ /, '') : 'zzz'); await page.keyboard.press('Enter'); }
+    await page.getByRole('button', { name: '다음', exact: true }).waitFor();
+    await soon(async () => assert.equal((await stateOf()).results.length, p.results.length + 1));
+  };
+  const on = async () => { await press(page, '다음'); await settled(page); };
+  await pick('영어');
+  for (let i = 0; await page.getByRole('button', { name: '모름', exact: true }).count(); i++) { await solve(i % 3 !== 1 || i > 12); await on(); }
+  if (await add.count()) { await add.tap(); await settled(page); }
+  await press(page, '닫기');
+  await settled(page);
+  if (!(await page.locator('.home-date').count())) await press(page, '홈으로');
+  // 중국어의 판: 물음 하나를 빼고, 넷째에서 멈춘다
+  await go('연습');
+  await pick('중국어');
+  await solve(true); await on();
+  await solve(false);
+  await press(page, '더 보기');
+  await page.getByRole('menuitem', { name: '모호한 물음' }).tap();
+  await settled(page);
+  for (const ok of [false, true]) { await solve(ok); await on(); }
+  await page.locator('.topbar .count', { hasText: /^4 \// }).waitFor();
 
   const made = await page.evaluate(dump);
   const rows = Object.fromEntries(Object.entries(made.stores).map(([name, { rows: list }]) => [name, list]));
   const { state: practice } = rows.running.find((r) => r.name === 'practice');
   assert.deepEqual(rows.log.slice(0, before.stores.log.rows.length), before.stores.log.rows);
-  assert.deepEqual([practice.kind, practice.at, new Set(practice.flash.map((x) => x.dir)).size], ['flash', 2, 2], '방향을 섞은 판');
-  const mark = (id) => rows.marks.find((m) => m.itemId === id) ?? {};
-  assert.deepEqual([mark(first.id).tags, mark(first.id).fix.extra.syn.v.split(', ').at(-1), mark(first.id).fix.pos.v.split(', ').at(-1), mark(third.id).off !== undefined], [['시험전'], 'zorble', '감탄사', true]);
-  const joined = rows.marks.find((m) => m.merged);
-  assert.ok(joined.itemId.startsWith('en:pace:') && joined.merged.into.startsWith('en:pace:'));
+  assert.deepEqual([practice.kind, practice.mode, practice.at, practice.results.map((r) => r.ok)], ['quiz', 'mix', 3, [true, false, true]]);
+  const fresh = rows.log.slice(before.stores.log.rows.length);
+  const kinds = new Set(fresh.flatMap((e) => (e.drill ? [e.drill.kind] : [])));
+  assert.ok(['flash', 'pickKo', 'pickWord', 'spell'].filter((k) => kinds.has(k)).length >= 3, [...kinds].join());
+  assert.ok(fresh.some((e) => e.retry) && fresh.some((e) => e.src === 'undo'), '다시 낸 답과 거둔 답');
   const main = JSON.stringify(rows.settings.find((r) => r.name === 'main'));
-  for (const part of ['"newPerDay":25', '"dir":"mixed"', '"practice":"weak"', '"rate":0.85', '"accent":"blue"', '보류 빼고', '"sort":"random"']) assert.ok(main.includes(part), part);
-  const had = new Set(before.stores.cards.rows.map((c) => `${c.itemId}|${c.dir}`));
-  assert.ok([...had].every((k) => k.startsWith(joined.itemId) || rows.cards.some((c) => `${c.itemId}|${c.dir}` === k)), '합친 쪽 말고는 카드가 줄지 않는다');
+  for (const part of ['"minutes":45', '"again":2', '"mixWrong":true', '"swipe":', '"word":15']) assert.ok(main.includes(part), part);
+  const has = new Set(rows.cards.map((c) => `${c.itemId}|${c.dir}`));
+  assert.ok(before.stores.cards.rows.every((c) => has.has(`${c.itemId}|${c.dir}`)), '카드가 줄지 않는다');
   if (process.env.RECORD) await writeFile(path.join(ROOT, `tests/store/fixtures/db-${process.env.RECORD}.json.gz`), gzipSync(JSON.stringify(made), { level: 9 }));
 });
 

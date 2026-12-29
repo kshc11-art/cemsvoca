@@ -289,14 +289,14 @@ test('빈칸을 틀린 뒤 [다음]을 누르면 다음 문제의 칸에 이어 
   await press(page, '닫기');
   await settled(page);
   await notebook(page);
-  await start(page, '빈칸');
+  await start(page, '내 글의 빈칸');
   await press(page, '모름');
   await settled(page);
   await press(page, '다음');
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), '답');
 });
 
-test('빈칸과 영어의 긴 문장: 읽은 글의 표현을 쳐 넣고, 덩어리를 차례로 놓는다. 글이 없을 때는 무엇을 하면 생기는지 알린다', { timeout: 90_000 }, async () => {
+test('빈칸과 영어의 긴 문장: 읽은 글의 표현을 쳐 넣고, 덩어리를 차례로 놓는다. 글이 없을 때는 그 종류가 없다', { timeout: 90_000 }, async () => {
   const phone = await kit.phone();
   const page = await phone.open();
   await begin(page, english());
@@ -306,8 +306,7 @@ test('빈칸과 영어의 긴 문장: 읽은 글의 표현을 쳐 넣고, 덩어
   await page.getByRole('searchbox').fill('');
   await page.getByRole('button', { name: /^연습 / }).tap();
   await settled(page);
-  assert.ok(await kind(page, '빈칸').isDisabled());
-  await page.getByText('글에서 표현을 찾아보면').waitFor();
+  assert.equal(await kind(page, '내 글의 빈칸').count(), 0, '낼 것이 없는 종류는 보이지 않는다');
   assert.equal(await kind(page, '성조').count(), 0, '영어에는 성조가 없다');
   await press(page, '뒤로');
   await settled(page);
@@ -323,7 +322,7 @@ test('빈칸과 영어의 긴 문장: 읽은 글의 표현을 쳐 넣고, 덩어
   await press(page, '닫기');
   await settled(page);
   await notebook(page);
-  await start(page, '빈칸');
+  await start(page, '내 글의 빈칸');
   const box = page.getByLabel('답', { exact: true });
   assert.doesNotMatch(await page.locator('.frame').innerText(), /gave up/);
   await page.getByText('포기하다 · 단어 2개').waitFor();

@@ -37,7 +37,7 @@ export function Home() {
   const texts = textsOf(snapshot).length;
   const met = view.rows.find((r) => r.part === 'practice')?.count ?? 0;
   const last = snapshot.settings.practice;
-  const doing = practice ? `하던 것 ${Math.min(practice.at + 1, roundOf(practice))} / ${roundOf(practice)}` : last ? [KIND_NAMES[last.kind], last.select.group?.map((g) => GROUP[g]).join(', '), `${last.size}개`].filter(Boolean).join(' · ') : '플래시카드 · 성조 · 빈칸';
+  const doing = practice ? `하던 것 ${Math.min(practice.at + 1, roundOf(practice))} / ${roundOf(practice)}` : last ? [KIND_NAMES[last.kind], last.select.group?.map((g) => GROUP[g]).join(', '), `${last.size}개`].filter(Boolean).join(' · ') : prefsOf(snapshot.settings).practice.kinds.length ? '섞어서 · 플래시카드 · 받아쓰기' : '플래시카드 · 성조 · 빈칸';
   const pack = scenePack(view, snapshot);
   const show = prefsOf(snapshot.settings).show;
   // 연속일은 하루의 기록만 본다: 답의 기록은 읽지 않는다
