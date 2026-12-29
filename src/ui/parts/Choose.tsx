@@ -9,7 +9,7 @@ export function Choose<T extends string>({ label, value, options, onChange, icon
   return (
     <DropdownMenu
       button={{ label: `${label} ${name}`, variant: 'ghost', size: 'sm', className: 'choose', children: <span className="quick-in">{icon && <Icon name={icon} size={18} />}{name}<Icon name="down" size={16} /></span> }}
-      hasChevron={false} presentation="popover" alignment={alignment}
+      hasChevron={false} presentation="popover" alignment={alignment} menuMaxHeight={420}
     >
       <DropdownMenuRadioGroup value={value} label={label} onChange={() => {}}>
         {/* 켜진 것을 다시 눌러도 받는다: 무작위는 누를 때마다 다시 섞는다 */}
