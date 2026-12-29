@@ -1,5 +1,6 @@
 // 엔진 창구의 형: 표현장과 연습(dayTypes.ts에서 갈라 냄)
 import type { Card, Changes, DayRecord, Item, Lang, PlannedScreen, ReviewScreen, Group, Dir } from './types.ts';
+import type { FlagWhy } from './quizTypes.ts';
 
 // ── 표현장과 연습(5.16) ──────────────────────────────────
 
@@ -99,7 +100,7 @@ export type PracticeStep =
 export type PracticeEvent = { at: number } & (
   | { type: 'review'; missed: string[]; /** 0.10.0: 두 번 누른 말(어려움). easy: 말 하나만 묻는 화면의 '쉬움'. button: 말 하나만 묻는 화면이 단추 넷으로 답함(그 화면만 보낸다. 알았음도 스스로 답한 것이 된다) */ hard?: string[]; easy?: boolean; button?: true; replayed: boolean; revealMs?: number; plays?: number }
   | { type: 'produce'; result: 'missed' | 'partly' | 'known' | 'easy' | 'other'; revealMs?: number; plays?: number }
-  | { type: 'flag' }
+  | { type: 'flag'; why?: FlagWhy }
   | { type: 'stop' }
   | { type: 'more' }
 );

@@ -1,5 +1,5 @@
 // 0.11.0 설정의 묶음과 프리셋, 씨앗으로 섞기, 이름 붙인 조건. 형은 prefTypes.ts
-import type { Changes, Clock, Deck, Filter, Lang, NamedFilter, Order, Prefs, PrefsPatch, Preset, Snapshot } from './types.ts';
+import type { Changes, Clock, Deck, Filter, Lang, NamedFilter, Order, Prefs, PrefsPatch, Preset, QuizKind, Snapshot } from './types.ts';
 import { emptyChanges } from './plan.ts';
 
 const SOUND = { rate: 1, en: 'US', zh: 'TW', auto: false } as const;
@@ -9,10 +9,17 @@ const LOOK = { pinyin: 'always', font: 'kai', size: 2, theme: 'auto', accent: 'g
 export const ORDER: Order = { review: 'mixed', practice: 'random', words: 'deck', dir: 'toKo', sentence: 'random' };
 
 /** 프리셋은 보이는 것과 하루의 양만 놓는다. 순서, 소리, 글자는 건드리지 않는다: 순서는 복잡함이 아니다(2026.12.29. 무작위는 간단에서도 기본) */
-export const PRESETS: Record<Preset, Pick<Prefs, 'newPerDay' | 'recentFirst' | 'show'>> = {
-  simple: { newPerDay: 20, recentFirst: false, show: { tags: false, stats: 'off', streak: false, badge: false } },
-  normal: { newPerDay: 20, recentFirst: false, show: { tags: true, stats: 'summary', streak: false, badge: false } },
-  all: { newPerDay: 20, recentFirst: false, show: { tags: true, stats: 'all', streak: true, badge: true } },
+const PRACTICE = { again: 1, auto: 0, hint: true, swipe: false, tones: true, skipLow: false, mixWrong: false, options: 5 } as const;
+/** 프리셋이 놓는 연습의 종류(0.12.0): 간단은 새 종류 없음(0.11.0의 다섯), 보통은 고르기·쳐 넣기·받아쓰기, 모두는 연어·불변화사·양사·간체까지 */
+const KINDS: Record<Preset, QuizKind[]> = {
+  simple: [],
+  normal: ['pickKo', 'pickWord', 'pickBlank', 'pickHear', 'spell', 'pinyin', 'dictate'],
+  all: ['pickKo', 'pickWord', 'pickBlank', 'pickHear', 'spell', 'pinyin', 'dictate', 'colloc', 'particle', 'measure', 'script'],
+};
+export const PRESETS: Record<Preset, Pick<Prefs, 'newPerDay' | 'recentFirst' | 'show' | 'practice' | 'goal'>> = {
+  simple: { newPerDay: 20, recentFirst: false, show: { tags: false, stats: 'off', streak: false, badge: false }, practice: { ...PRACTICE, kinds: KINDS.simple }, goal: { on: false, n: {} } },
+  normal: { newPerDay: 20, recentFirst: false, show: { tags: true, stats: 'summary', streak: false, badge: false }, practice: { ...PRACTICE, kinds: KINDS.normal }, goal: { on: false, n: {} } },
+  all: { newPerDay: 20, recentFirst: false, show: { tags: true, stats: 'all', streak: true, badge: true }, practice: { ...PRACTICE, kinds: KINDS.all, swipe: true }, goal: { on: true, n: { word: 20, phrasal: 10, expr: 10 } } },
 };
 export const PREFS = { newMin: 5, newMax: 40, block: 8, tagLen: 30, tagsPerItem: 12, pickMin: 5, pickMax: 200 };
 /** 미리 정한 태그(옛 앱의 것) */
@@ -26,6 +33,8 @@ export function prefsOf(settings: Snapshot['settings']): Prefs {
   return {
     preset: p?.preset ?? 'normal', newPerDay: Math.max(PREFS.newMin, Math.min(PREFS.newMax, Number.isFinite(n) ? n : base.newPerDay)), recentFirst: p?.recentFirst ?? base.recentFirst,
     order: { ...ORDER, ...p?.order }, sound: { ...SOUND, ...p?.sound }, look: { ...LOOK, ...p?.look }, show: { ...base.show, ...p?.show },
+    // 0.11.0의 설정에는 연습과 목표의 칸이 없다: 그 프리셋의 값으로 채운다
+    practice: { ...base.practice, ...p?.practice }, goal: { ...base.goal, ...p?.goal, n: { ...base.goal.n, ...p?.goal?.n } },
   };
 }
 
@@ -38,7 +47,7 @@ export function setPreset(s: Snapshot, preset: Preset, _c: Clock): Changes {
 
 export function setPrefs(s: Snapshot, patch: PrefsPatch, _c: Clock): Changes {
   const now = prefsOf(s.settings);
-  const next: Prefs = { ...now, ...(patch.newPerDay !== undefined ? { newPerDay: patch.newPerDay } : {}), ...(patch.recentFirst !== undefined ? { recentFirst: patch.recentFirst } : {}), order: { ...now.order, ...patch.order }, sound: { ...now.sound, ...patch.sound }, look: { ...now.look, ...patch.look }, show: { ...now.show, ...patch.show } };
+  const next: Prefs = { ...now, ...(patch.newPerDay !== undefined ? { newPerDay: patch.newPerDay } : {}), ...(patch.recentFirst !== undefined ? { recentFirst: patch.recentFirst } : {}), order: { ...now.order, ...patch.order }, sound: { ...now.sound, ...patch.sound }, look: { ...now.look, ...patch.look }, show: { ...now.show, ...patch.show }, practice: { ...now.practice, ...patch.practice }, goal: { ...now.goal, ...patch.goal, n: { ...now.goal.n, ...patch.goal?.n } } };
   return withSettings({ ...s.settings, prefs: prefsOf({ ...s.settings, prefs: next }) });
 }
 

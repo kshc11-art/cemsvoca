@@ -249,7 +249,8 @@ export type Settings = {
   name?: string;
   /** 과정 ID는 courseOf(pack): `<lang>.<kind>` */
   courses: string[];
-  minutes: 10 | 20 | 30;
+  /** 45와 60은 0.12.0부터 */
+  minutes: 10 | 20 | 30 | 45 | 60;
   levels: Record<string, number>;
   lastCourse?: string;
   lastBackupAt?: number;
@@ -312,6 +313,8 @@ export type LogEntry = {
   revealMs?: number;
   totalMs?: number;
   plays?: number;
+  /** 0.12.0: 판 끝에 다시 낸 문제의 답(일정에 넣지 않는다. 통계의 종류마다의 수에서도 뺀다) */
+  retry?: true;
   /** 0.10.0: 채점 규칙의 이름(RULE). 없는 줄은 0.9.0까지의 규칙이다: 읽기와 듣기는 1과 3(다시 들으면 2), 말하기는 1, 2, 3, 쉬움은 없다 */
   rule?: string;
   /** 0.10.0: 답한 방법과 그때의 목표 기억률 */
@@ -329,6 +332,7 @@ export type * from './feedTypes.ts';
 export type * from './fixTypes.ts';
 export type * from './studyTypes.ts';
 export type * from './prefTypes.ts';
+export type * from './quizTypes.ts';
 import type { FeedState, Secrets } from './feedTypes.ts';
 import type { Fix, LineFix } from './fixTypes.ts';
 import type { Merged, NamedFilter, Prefs, Sort } from './prefTypes.ts';

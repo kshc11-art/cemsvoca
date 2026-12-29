@@ -1,5 +1,6 @@
 // 엔진 창구의 형: 하루의 상태와 화면, 표현장과 연습
 import type { Card, CardKey, DayRecord, Dir, Flag, Give, Item, Lang, LogEntry, Mark, Pack, PackProgress, Secs, Settings, Span, Tryout, Variant } from './types.ts';
+import type { FlagWhy } from './quizTypes.ts';
 import type { Deck, DeckStatus, LibEntry, Upload } from './libraryTypes.ts';
 import type { Act, Sense } from './readingTypes.ts';
 import type { DayParts, DayTones, Group, LineFix, Tally, Use } from './types.ts';
@@ -96,7 +97,7 @@ export type DayEvent = { at: number } & (
   | { type: 'produce'; result: 'missed' | 'partly' | 'known' | 'easy' | 'other'; revealMs?: number; plays?: number }
   | { type: 'lookup'; itemId: string; line: number; pos?: number }
   | { type: 'suspend'; itemId: string }
-  | { type: 'flag' }
+  | { type: 'flag'; /** 0.12.0: 제외하는 이유. 없으면 'odd' */ why?: FlagWhy }
   | { type: 'answers'; picked: number[] }
   | { type: 'next' }
   | { type: 'role'; ok: boolean }
