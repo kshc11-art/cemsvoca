@@ -2,7 +2,7 @@
 import type { Card, CardKey, DayRecord, Dir, Flag, Give, Item, Lang, LogEntry, Mark, Pack, PackProgress, Secs, Settings, Span, Tryout, Variant } from './types.ts';
 import type { Deck, DeckStatus, LibEntry, Upload } from './libraryTypes.ts';
 import type { Act, Sense } from './readingTypes.ts';
-import type { DayParts, DayTones, Group, LineFix, Use } from './types.ts';
+import type { DayParts, DayTones, Group, LineFix, Tally, Use } from './types.ts';
 
 // ── 엔진 창구 ────────────────────────────────────────────
 
@@ -27,6 +27,8 @@ export type Snapshot = {
   status?: Record<string, DeckStatus>; /** 0.9.0: 낱말 파일의 구분마다의 수(쓸 예문이 있는 행). 저장 층이 싣는다 */ groups?: Partial<Record<Lang, Partial<Record<Group, number>>>>;
   /** 속성 값의 출처 이름을 읽는 데 쓴다 */
   uploads?: Upload[];
+  /** 0.11.0: 말마다의 답한 수. 저장 층이 기록 전체에서 센다(되돌린 줄은 빼고, 계산된 답만) */
+  tally?: Tally;
 };
 
 /** tz: 분, 동쪽이 양수 */
@@ -166,6 +168,8 @@ export type Changes = {
   removedVariants?: string[];
   /** 지운 덱의 id(항목, 카드, 기록은 그대로다). erased: 사용자가 이름으로 지운, 직접 만든 단어(removeWord). 복습한 카드도 지워진다(guardRemovals) */
   removedDecks?: string[]; erased?: string[];
+  /** 0.11.0: 사용자가 기록을 지우고 새로 시작한 말(restartWord). 이 말의 카드만은 복습한 카드를 기억 없는 카드로 덮는 것이 받아들여진다(저장과 엔진의 검사가 함께 본다) */
+  restarted?: string[];
 };
 
 export type PlannedScreen = {

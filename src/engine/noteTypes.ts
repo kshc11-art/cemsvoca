@@ -29,6 +29,11 @@ export type Filter = {
   deck?: string;
   /** lost: 뜻을 찾아봤지만 복습에 오지 못하고 빠진 것만. 0.9.0: lang 그 언어의 것만, group 단어·구동사·표현, metToday 오늘 만난 것만 */
   lost?: boolean; lang?: Lang; group?: Group[]; metToday?: boolean;
+  /**
+   * 0.11.0. tags: 그 태그 가운데 하나라도(없는 것은 'none'). added: 넣은 날이 오늘, 7일, 30일 안. dup: 같은 단어가 둘 이상. wrong: 오답노트(어느 방향이든 마지막 답이 몰랐음).
+   * off: 지운(숨긴) 말만 보인다(없으면 숨긴 말은 어디에도 나오지 않는다). not: 빼기. 같은 꼴의 조건이고, 그 조건에 맞는 말을 결과에서 뺀다(그 안의 칸끼리는 '또는')
+   */
+  tags?: string[]; added?: 'today' | '7' | '30'; dup?: boolean; wrong?: boolean; off?: boolean; not?: Omit<Filter, 'not' | 'q' | 'off'>;
 };
 
 export type Row = {
@@ -46,6 +51,8 @@ export type Row = {
   hideKo: boolean;
   /** 뜻을 찾아봤지만 복습에 오지 못하고 빠진 것(지금 카드가 없음) */
   lost?: boolean;
+  /** 0.11.0: 태그, 계산된 답의 수와 그 가운데 몰랐음(정렬과 '자세히'가 쓴다. Snapshot.tally가 없으면 카드의 횟수) */
+  tags?: string[]; reps?: number; miss?: number;
 };
 
 export type Facets = {
