@@ -169,7 +169,7 @@ test('플래시카드: 뒤에는 언제나 예문이 있다. 답은 그 카드�
   const due = w.s.cards.find((k) => k.itemId === first.itemId && k.status === 'active' && k.dueDay !== undefined && k.dueDay <= DAY);
   assert.ok(due, '첫 장은 기한인 단어');
   const cardsBefore = core(w.s.cards);
-  p = answerFlash(p, true, at(DAY, 5));
+  p = answerFlash(p, 3, at(DAY, 5));
   save(w, p.changes);
   // 0.10.0: 알았음도 그 카드의 복습이다(참은 3으로 읽는다)
   const known = w.s.cards.find((k) => k.itemId === first.itemId && k.dir === due!.dir)!;
@@ -178,7 +178,7 @@ test('플래시카드: 뒤에는 언제나 예문이 있다. 답은 그 카드�
   p = backFlash(p, at(DAY, 6));
   save(w, p.changes);
   assert.deepEqual(core(w.s.cards), cardsBefore);
-  p = answerFlash(p, false, at(DAY, 9));
+  p = answerFlash(p, 1, at(DAY, 9));
   save(w, p.changes);
   const moved = w.s.cards.find((k) => k.itemId === first.itemId && k.dir === due!.dir)!;
   assert.ok(moved.lastDay === DAY && moved.lastGrade === 1 && moved.reps === due!.reps + 1, JSON.stringify(moved));
@@ -190,7 +190,7 @@ test('플래시카드: 뒤에는 언제나 예문이 있다. 답은 그 카드�
   p = { ...p, dir: 'fromKo' };
   const noCard = new Set(p.flash.filter((x) => !w.s.cards.some((k) => k.itemId === x.itemId)).map((x) => x.itemId));
   assert.ok(noCard.size > 0, '카드 없는 만난 단어가 있어야 한다');
-  for (let t = 20; flashOf(p); t += 4) { p = answerFlash(p, !noCard.has(flashOf(p)!.itemId), at(DAY, t)); save(w, p.changes); }
+  for (let t = 20; flashOf(p); t += 4) { p = answerFlash(p, noCard.has(flashOf(p)!.itemId) ? 1 : 3, at(DAY, t)); save(w, p.changes); }
   assert.deepEqual(flashMissed(p).map((x) => x.itemId).sort(), [...noCard].sort());
   const one = [...noCard][0]!;
   p = flashAdd(p, [one], at(DAY, 200));
@@ -211,17 +211,17 @@ test('플래시카드(아직 만나지 않은 단어): 낱말 파일의 행은 �
   let p = startFlash(w.s, w.log, sel, { size: 10, dir: 'toKo' }, rows, at(DAY))!;
   assert.deepEqual([p.flash.map((x) => [x.itemId, x.fresh]), Object.keys(p.fresh).length], [[[rows[0]!.id, true], [rows[1]!.id, true], [rows[2]!.id, true]], 3]);
   const items0 = w.s.items.length;
-  p = answerFlash(p, false, at(DAY, 4));
+  p = answerFlash(p, 1, at(DAY, 4));
   save(w, p.changes);
   assert.equal(w.s.items.length, items0);
-  p = answerFlash(p, true, at(DAY, 8));
+  p = answerFlash(p, 3, at(DAY, 8));
   save(w, p.changes);
   assert.deepEqual([w.s.items.some((it) => it.id === rows[1]!.id && it.met === DAY), w.s.cards.some((k) => k.itemId === rows[1]!.id), w.s.variants.some((v) => v.item === rows[1]!.id)], [true, false, true]);
   p = backFlash(p, at(DAY, 9));
   save(w, p.changes);
   assert.equal(w.s.items.some((it) => it.id === rows[1]!.id), false);
-  p = answerFlash(p, false, at(DAY, 12));
-  p = answerFlash(p, false, at(DAY, 16));
+  p = answerFlash(p, 1, at(DAY, 12));
+  p = answerFlash(p, 1, at(DAY, 16));
   assert.deepEqual(flashMissed(p).map((x) => x.itemId), rows.slice(0, 3).map((e) => e.id));
   p = flashAdd(p, [rows[0]!.id], at(DAY, 20));
   save(w, p.changes);
@@ -327,7 +327,7 @@ test('플래시카드에서 복습에 넣은 단어를 열려 있는 하루가 �
   let p = startFlash(w.s, w.log, { lang: 'zh-TW', filter: { status: ['none'] } }, { size: 30, dir: 'toKo' }, [], at(DAY, 5))!;
   const held = p.flash.find((x) => d.items[x.itemId] && !Object.keys(d.cards).some((k) => k.startsWith(`${x.itemId}|`)));
   assert.ok(held, '하루가 싣고 있고 카드가 없는 단어');
-  for (let t = 10; flashOf(p); t += 3) { p = answerFlash(p, flashOf(p)!.itemId !== held.itemId, at(DAY, t)); save(w, p.changes); d = applyToDay(d, p.changes); }
+  for (let t = 10; flashOf(p); t += 3) { p = answerFlash(p, flashOf(p)!.itemId !== held.itemId ? 3 : 1, at(DAY, t)); save(w, p.changes); d = applyToDay(d, p.changes); }
   p = flashAdd(p, [held.itemId], at(DAY, 300));
   save(w, p.changes);
   d = applyToDay(d, p.changes);

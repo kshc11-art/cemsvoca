@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import type { Card, DayEvent, FlashState, Item, Step } from '../../src/engine/index.ts';
 import { RULE, answerDrill, answerFlash, applyToDay, applyToPractice, backDrill, backFlash, cardKey, dispatch, drillOf, flashEnd, flashNext, flashOf, markDrill, pickUses, startDrill, startFlash, startPart, stepOf, usesOf, withKo } from '../../src/engine/index.ts';
 import { EARLY_SHARE, RETENTION } from '../../src/engine/constants.ts';
-import { grade } from '../../src/engine/memory.ts';
+import { dueAfter, grade } from '../../src/engine/memory.ts';
+import { daysOf, gradeOf } from '../../src/engine/grading.ts';
 import { planText } from '../../src/engine/reading.ts';
 import { ace, at, bothWorld, keptRecord, rng, runDay, save, world, type Learner, type World } from './helpers.ts';
 import { synthPacks } from './synth.ts';
@@ -169,7 +170,7 @@ test('0.9.0의 기록을 이어 마치면: 복습의 사건만으로는 플래�
       const c = { ms, tz: 540 };
       if (to === 'flash') {
         if (!withFlash) continue;
-        flash = 'back' in event ? backFlash(flash, c) : answerFlash(flash, event.known, c);
+        flash = 'back' in event ? backFlash(flash, c) : answerFlash(flash, event.known ? 3 : 1, c);
         save(w, flash.changes);
         day = applyToDay(day, flash.changes);
         save(w, day.changes);
@@ -287,4 +288,24 @@ test('60일: 쉬움 20%와 어려움 15%를 섞어도 날마다 끝나고, 복�
   assert.ok(total > 800 && grades[4]! / total > 0.03 && grades[2]! / total > 0.08, JSON.stringify(grades));
   assert.ok(w.s.cards.every((k) => k.status !== 'active' || (k.s! > 0 && k.dueDay! > k.lastDay!)));
   assert.ok(w.s.cards.some((k) => k.lastGrade === 4) && w.log.every((e) => e.rule === RULE || e.grade === undefined || e.src === 'undo'));
+});
+
+test('말 하나만 묻는 문장 화면의 단추: 알았음도 스스로 답한 것이다. 연습에서 간격의 절반이 지난 카드는 네 단추가 모두 새 날을 보이고 그대로 계산된다', () => {
+  const screen = { dir: 'read' as const, hinted: false, targets: ['en:lantern:x|read'] };
+  const e = { type: 'review' as const, missed: [], replayed: false };
+  assert.deepEqual(gradeOf({ ...e, button: true }, 'en:lantern:x', screen), { g: 3, how: 'button', explicit: true });
+  assert.deepEqual(gradeOf(e, 'en:lantern:x', screen), { g: 3, how: 'untouched', explicit: false });
+  assert.deepEqual([gradeOf({ ...e, button: true, missed: ['en:lantern:x'] }, 'en:lantern:x', screen), gradeOf({ ...e, button: true, hard: ['en:lantern:x'] }, 'en:lantern:x', screen), gradeOf({ ...e, button: true, easy: true }, 'en:lantern:x', screen)].map((a) => [a.g, a.how, a.explicit]), [[1, 'button', true], [2, 'button', true], [4, 'button', true]]);
+  // 답을 열기 전에 다시 들은 듣기 화면의 알았음은 단추로 답해도 어려움이다
+  assert.deepEqual(gradeOf({ ...e, button: true, replayed: true }, 'en:lantern:x', { ...screen, dir: 'listen' }), { g: 2, how: 'button', explicit: true });
+  // 여러 말을 묻는 화면은 단추가 없다: 표시가 와도 누르지 않은 말은 답한 것이 아니다
+  assert.deepEqual(gradeOf({ ...e, button: true }, 'en:lantern:x', { ...screen, targets: ['a|read', 'b|read'] }), { g: 3, how: 'untouched', explicit: false });
+  let k = grade(blank(), 3, DAY).card;
+  k = grade(k, 3, DAY + 3).card; // 14일 뒤가 예정
+  const day = DAY + 3 + 7;
+  const alone = daysOf(k, screen, true, day, false, true);
+  assert.deepEqual([alone.ifKnown, alone.ifPartly, alone.ifEasy], [dueAfter(k, 3, day, 'half'), dueAfter(k, 2, day, 'half'), dueAfter(k, 4, day, 'half')]);
+  assert.ok(alone.ifKnown !== k.dueDay && alone.ifPartly <= alone.ifKnown && alone.ifKnown < alone.ifEasy!, JSON.stringify(alone));
+  assert.equal(daysOf(k, screen, false, day, false, true).ifKnown, k.dueDay, '여러 말을 묻는 화면의 누르지 않은 말');
+  assert.equal(daysOf(k, screen, true, day, true, false).ifKnown, k.dueDay, '하루의 복습은 전과 같다(확인일로 나온 기한 전 카드)');
 });

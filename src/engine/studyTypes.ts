@@ -315,8 +315,8 @@ export type PartsEngine = {
   startFlash(s: Snapshot, recent: LogEntry[], sel: Select, o: { size: Round; dir: FlashDir }, rows: LibEntry[], c: Clock): FlashState | null;
   /** 지금 장(다 넘겼으면 null), 답하기, 마지막 답 거두기(다음 답 전까지) */
   flashOf(p: FlashState): Flash | null;
-  /** g: 등급. 참과 거짓은 0.9.0의 화면이 보내던 것(3과 1). saw: 소리가 앞면인 장에서 답하기 전에 글자를 봄(3과 4가 2로 적힌다) */
-  answerFlash(p: FlashState, g: Grade | boolean, c: Clock, o?: { saw?: boolean; revealMs?: number }): FlashState;
+  /** g: 등급. saw: 소리가 앞면인 장에서 답하기 전에 글자를 봄(3과 4가 2로 적힌다) */
+  answerFlash(p: FlashState, g: Grade, c: Clock, o?: { saw?: boolean; revealMs?: number }): FlashState;
   /** 지금 장의 단추 넷에 보일 날 */
   flashNext(p: FlashState): NextDays;
   /** 판의 끝: 오늘 남은 복습(이 판의 앞과 뒤. s는 이 판의 변경을 저장한 뒤의 것)과 장마다의 등급, 다음에 묻는 날(카드가 없으면 null), 그 답이 일정을 바꿨는가 */

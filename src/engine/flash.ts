@@ -114,15 +114,14 @@ function flashLog(p: FlashState, c: Clock, x: Flash, ok: boolean | null, undoes?
 /**
  * 답하기(0.10.0): 답은 복습이다. 기한인 카드는 그날의 복습이 되고(복습이 다시 묻지 않는다), 기한 전의 맞힘은 간격의 절반이 지났으면 계산하고 아니면 기록만 남는다.
  * 몰랐음은 언제든 계산한다(쉬게 하는 수에는 기한인 카드의 것만 센다). 같은 날의 둘째 답은 기록만이다. saw: 소리가 앞면인 장에서 글자를 먼저 봤으면 알았음과 쉬움이 어려움이 된다.
- * 만나지 않은 단어를 맞혔으면 만난 단어가 된다(항목과 예문만 올라오고 카드는 없다: 단어 확인의 알았음과 같다). 참과 거짓은 0.9.0의 화면이 보내던 것이다(3과 1)
+ * 만나지 않은 단어를 맞혔으면 만난 단어가 된다(항목과 예문만 올라오고 카드는 없다: 단어 확인의 알았음과 같다)
  */
-export function answerFlash(p0: FlashState, g0: Grade | boolean, c: Clock, o: { saw?: boolean; revealMs?: number } = {}): FlashState {
+export function answerFlash(p0: FlashState, asked: Grade, c: Clock, o: { saw?: boolean; revealMs?: number } = {}): FlashState {
   const x = flashOf(p0);
   if (!x) return p0;
   const p: FlashState = structuredClone(p0);
   p.changes = emptyChanges();
   delete p.undo;
-  const asked: Grade = typeof g0 === 'boolean' ? (g0 ? 3 : 1) : g0;
   const g: Grade = o.saw && asked >= 3 ? 2 : asked;
   const known = g > 1;
   p.known.push(known);

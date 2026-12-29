@@ -570,7 +570,7 @@ export function createApp(store: Store) {
     /** 잘못 누름: 다음 답을 하기 전까지 마지막 답을 거둔다 */
     backDrill(): void { moveDrill((p) => backDrill(p, clock())); },
     // ── 플래시카드 ──
-    answerFlash(at: number, known: boolean): void { moveFlash((p) => (p.seq === at ? answerFlash(p, known, clock()) : p)); },
+    answerFlash(at: number, known: boolean): void { moveFlash((p) => (p.seq === at ? answerFlash(p, known ? 3 : 1, clock()) : p)); },
     backFlash(): void { moveFlash((p) => backFlash(p, clock())); },
     /** 몰랐던 단어를 복습에 넣는다 */
     addFlash(ids: string[]): void { moveFlash((p) => flashAdd(p, ids, clock())); },

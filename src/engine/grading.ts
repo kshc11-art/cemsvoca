@@ -58,12 +58,13 @@ export type GradeHow = {
   how?: How;
 };
 
-type Answer = { type: 'review'; missed: string[]; hard?: string[]; easy?: boolean; replayed: boolean } | { type: 'produce'; result: 'missed' | 'partly' | 'known' | 'easy' | 'other' };
+type Answer = { type: 'review'; missed: string[]; hard?: string[]; easy?: boolean; button?: true; replayed: boolean } | { type: 'produce'; result: 'missed' | 'partly' | 'known' | 'easy' | 'other' };
 
 /**
  * 문장 화면과 말하기의 답을 등급으로(0.10.0, 하루와 연습이 함께 쓴다). 틀린 것은 언제나 1이다.
  * 문장 화면: 한 번 누름 1, 두 번 누름 2, 답 전에 다시 들은 듣기 화면의 누르지 않은 말 2, 누르지 않음 3. 쉬움(4)은 말 하나만 묻는 화면에서만 받는다.
  * 말하기: 단추 넷. 앞면에 뜻을 함께 보인 화면(hinted)의 알았음과 쉬움은 2다.
+ * 말 하나만 묻는 화면이 단추 넷으로 답했으면(button) 네 등급 모두 단추로 답한 것이다. 답 전에 다시 들은 듣기 화면의 알았음은 그때도 2다.
  * explicit: 사용자가 그 말에 스스로 답했다(단추, 두 번 누름). 누르지 않은 것은 답한 것이 아니다
  */
 export function gradeOf(e: Answer, itemId: string, screen: Pick<PlannedScreen, 'dir' | 'hinted' | 'targets'>, live = screen.targets.length): { g: Grade; how: How; explicit: boolean } {
@@ -71,22 +72,24 @@ export function gradeOf(e: Answer, itemId: string, screen: Pick<PlannedScreen, '
     const g: Grade = e.result === 'missed' ? 1 : e.result === 'partly' || screen.hinted ? 2 : e.result === 'easy' ? 4 : 3;
     return { g, how: 'button', explicit: true };
   }
-  if (e.missed.includes(itemId)) return { g: 1, how: 'tap', explicit: true };
-  if (e.hard?.includes(itemId)) return { g: 2, how: 'twice', explicit: true };
+  const button = e.button === true && live === 1;
+  if (e.missed.includes(itemId)) return { g: 1, how: button ? 'button' : 'tap', explicit: true };
+  if (e.hard?.includes(itemId)) return { g: 2, how: button ? 'button' : 'twice', explicit: true };
   if (e.easy && live === 1 && !screen.hinted) return { g: 4, how: 'button', explicit: true };
-  return { g: e.replayed && screen.dir === 'listen' ? 2 : 3, how: 'untouched', explicit: false };
+  return { g: e.replayed && screen.dir === 'listen' ? 2 : 3, how: button ? 'button' : 'untouched', explicit: button };
 }
 
 /**
  * 화면이 답마다 보일 다음 날. 하루의 복습은 기한인 카드를 묻는다(확인일로 나온 기한 전 카드의 맞힘은 전처럼 확인일만 지운다).
- * 연습(practice)에서 스스로 답한 것은 간격의 절반이 지났으면 계산한다. 쉬움은 말 하나만 묻고 뜻을 함께 보이지 않은 화면에만 있다
+ * 연습(practice)에서 스스로 답한 것은 간격의 절반이 지났으면 계산한다. 말 하나만 묻는 화면(alone)은 단추 넷으로 답하므로 알았음도 그렇다.
+ * 쉬움은 말 하나만 묻고 뜻을 함께 보이지 않은 화면에만 있다
  */
 export function daysOf(card: Card, s: Pick<PlannedScreen, 'dir' | 'hinted'>, alone: boolean, day: number, countMiss: boolean, practice: boolean): { ifKnown: number; ifPartly: number; ifMissed: number | null; heldIfMissed: boolean; ifEasy: number | null } {
   const said: Early = practice ? 'half' : 'ignore';
   const partly = dueAfter(card, 2, day, said);
   const holds = holdsOnMiss(card, countMiss);
   return {
-    ifKnown: s.hinted ? partly : dueAfter(card, 3, day, s.dir === 'produce' ? said : 'ignore'), ifPartly: partly,
+    ifKnown: s.hinted ? partly : dueAfter(card, 3, day, s.dir === 'produce' || alone ? said : 'ignore'), ifPartly: partly,
     ifMissed: holds ? null : dueAfter(card, 1, day, said), heldIfMissed: holds,
     ifEasy: alone && !s.hinted ? dueAfter(card, 4, day, said) : null,
   };
