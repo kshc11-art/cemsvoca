@@ -226,12 +226,12 @@ export function inOrder(s: Snapshot, recent: LogEntry[], words: Word[], seed: nu
 export const ctxOf = (s: Snapshot, lang: Lang, cands: Cand[], seed: number): Ctx => ({ s, lang, cands, seed, options: prefsOf(s.settings).practice.options, tones: prefsOf(s.settings).practice.tones });
 
 /** 그 대상으로 만들 수 있는 문제의 수(보기의 재료는 만난 말뿐이라 저장 층의 행이 더해지면 늘 수 있다) */
-export function quizCount(s: Snapshot, recent: LogEntry[], sel: Select, mode: QuizMode, c: Clock): number {
+export function quizCount(s: Snapshot, recent: LogEntry[], sel: Select, mode: QuizMode, c: Clock, pool: LibEntry[] = []): number {
   const day = todayOf(s, c);
-  const { words, cands } = quizWords(s, recent, sel, [], day);
-  if (mode === 'mix') { const kinds = prefsOf(s.settings).practice.kinds; return kinds.length ? words.filter((w) => fitKinds({ item: w.row.item, status: w.fit, lang: sel.lang }, kinds, 0).length > 0).length : 0; }
-  if (!QUIZ_KINDS[mode].langs.includes(sel.lang)) return 0;
+  const { words, cands } = quizWords(s, recent, sel, pool, day);
   const ctx = ctxOf(s, sel.lang, cands, 0);
+  if (mode === 'mix') { const kinds = prefsOf(s.settings).practice.kinds; return words.filter((w) => fitKinds({ item: w.row.item, status: w.fit, lang: sel.lang }, kinds, 0).some((k) => makeQuiz(k, w, ctx) !== null)).length; }
+  if (!QUIZ_KINDS[mode].langs.includes(sel.lang)) return 0;
   return words.filter((w) => makeQuiz(mode, w, ctx) !== null).length;
 }
 

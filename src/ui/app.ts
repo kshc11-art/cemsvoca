@@ -122,7 +122,7 @@ export const isDrill = (p: Running): p is DrillState => p.kind !== 'recall' && p
 /** 한 판의 수 */
 export const roundOf = (p: Running): number => (isFlash(p) ? p.flash.length : isQuiz(p) ? p.first : isDrill(p) ? p.drills.length : p.limit);
 /** 연습 하나를 시작하는 데 드는 것. 마지막에 한 것이 설정에 남는다 */
-export type PracticeChoice = Omit<NonNullable<Settings['practice']>, 'kind'> & { kind: NonNullable<Settings['practice']>['kind'] | QuizMode };
+export type PracticeChoice = NonNullable<Settings['practice']>;
 /** 고르기와 쳐 넣기의 종류인가(플래시카드, 뜻 떠올리기, 성조, 배열, 내 글의 빈칸이 아닌 것) */
 export const isQuizMode = (kind: PracticeChoice['kind']): kind is QuizMode => kind === 'mix' || kind in QUIZ_KINDS;
 /** 채점하는 연습의 소리의 이름. 문제가 바뀌어도 같다: 맞힌 단어와 다음 문제의 소리가 한 재생에 이어진다 */
@@ -266,7 +266,7 @@ export function createApp(store: Store) {
     turn++;
     if (changes !== NO_CHANGES) feedDay = null;
     set({ snapshot: applyChanges(state.snapshot, changes), recent: addLog(state.recent, changes), ...running });
-    const saving = store.saveChanges(changes, running as Parameters<Store['saveChanges']>[1]).then(() => { saved(); return true; }, (error) => { failed(error); return false; });
+    const saving = store.saveChanges(changes, running).then(() => { saved(); return true; }, (error) => { failed(error); return false; });
     lastSave = saving;
     return saving;
   }
@@ -586,7 +586,7 @@ export function createApp(store: Store) {
         : isQuizMode(kind) ? startQuiz(snapshot, recent, select, kind, { size }, pool, c)
         : kind === 'recall' ? startPractice(snapshot, recent, selectFilter(select), c, { size }) : startDrill(snapshot, recent, selectFilter(select), kind, c, { size });
       if (!practice) return false;
-      commit({ ...practice.changes, settings: { ...practice.changes.settings, practice: choice as Settings['practice'] } }, { practice });
+      commit({ ...practice.changes, settings: { ...practice.changes.settings, practice: choice } }, { practice });
       this.openPractice();
       return true;
     },
@@ -594,6 +594,8 @@ export function createApp(store: Store) {
     async countFresh(select: Select): Promise<number> {
       return store.library.flashCount(state.snapshot, flashWant(state.snapshot, select, 30));
     },
+    /** 연습 화면이 종류마다의 수를 셀 때 쓰는 보기의 재료 */
+    quizPool(lang: Lang): Promise<LibEntry[]> { return quizRows({ lang }, 'pickKo', 100); },
     openPractice(): void {
       if (!state.practice) return;
       if (state.view === 'notebook' || state.view === 'home') pickedFrom = state.view;

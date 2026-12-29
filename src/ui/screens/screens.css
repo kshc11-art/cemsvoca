@@ -952,7 +952,6 @@ li[data-off] { box-shadow: none; outline: 1.5px dashed var(--color-border-emphas
 [data-text='large'] .opts small { max-inline-size: none; }
 [data-text='large'] .spine { grid-template-columns: minmax(0, 1fr); }
 [data-text='large'] .spine > li { display: block; }
-[data-text='large'] .quiz-foot > div { grid-template-columns: minmax(0, 1fr); }
 [data-text='large'] .quiz-foot > p { line-height: 1.4; }
 [data-text='large'] .over > ul:not(.nb-list) > li { grid-template-columns: 24px minmax(0, 1fr); }
 [data-text='large'] .over li > em { grid-column: 2; text-align: start; }
