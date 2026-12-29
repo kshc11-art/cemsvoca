@@ -220,8 +220,8 @@ export function fixItem(s: Snapshot, itemId: string, patch: FixPatch, c: Clock, 
   const old = markOf(s, itemId, c.ms);
   const ko = put(old.fix?.ko, item.ko, direct ? undefined : patch.ko?.trim() || undefined, c.ms);
   const read = put(old.fix?.read, item.read ?? '', direct ? undefined : patch.read?.trim() || undefined, c.ms);
-  const cells = direct ? {} : putCells(old.fix, item, patch, c.ms);
-  let mark = withAttrs(withFix(old, bare<Fix>({ ko: ko.fix, read: read.fix, ...cells })), patch.attrs);
+  const cells = direct ? undefined : putCells(old.fix, item, patch, c.ms);
+  let mark = withAttrs(withFix(old, bare<Fix>({ ko: ko.fix, read: read.fix, ...cells?.fix })), patch.attrs);
   if (patch.tw !== undefined) {
     const { tw: _t, ...attrs } = mark.attrs ?? {};
     const next = patch.tw ? { ...attrs, tw: { v: 'other', by: 'user' as const } } : attrs;
@@ -234,7 +234,7 @@ export function fixItem(s: Snapshot, itemId: string, patch: FixPatch, c: Clock, 
   const apply = <T extends Pick<Item, 'ko' | 'read' | 'pos' | 'extra'>>(it: T): T => {
     const next = { ...it, ko: ko.value };
     if (read.value !== '' || it.read !== undefined) next.read = read.value;
-    return withCells(next, cells);
+    return (cells ? cells.set(next) : next) as T;
   };
   if (own && !direct && !same(apply(own), own)) ch.items = [apply(own)];
   if (packs.length) ch.packs = packs.filter((p) => p.items.some((it) => it.id === itemId && !same(apply(it), it))).map((p) => ({ ...p, items: p.items.map((it) => (it.id === itemId ? apply(it) : it)) }));

@@ -26,8 +26,12 @@ export function put(f: Fixed | undefined, cur: string, v: string | undefined, at
 
 type Cells = { pos?: string; extra?: Record<string, string> };
 
-/** 풀이의 칸으로 고칠 수 있는 이름(낱말 파일의 칸 그대로) */
-export const CELLS = ['en', 'syn', 'similar', 'ant', 'colloc', 'formal', 'error', 'usage', 'literal', 'function', 'measure', 'tw', 'simp'];
+/**
+ * 풀이의 칸으로 고칠 수 있는 이름: 두 낱말 파일의 extra에 있는 칸 모두다 [측정 2026.12.29.: 영어 en, syn, ant, colloc, topic2, error, usage, similar, function, koAlt, literal, formal,
+ * separable, transparency, origin. 중국어 simp, syn, ant, colloc, measure, readCN, tw, koSuggest]. 모르는 이름은 말없이 버리지 않고 던진다(cellName)
+ */
+export const CELLS = ['en', 'koAlt', 'koSuggest', 'syn', 'similar', 'ant', 'colloc', 'formal', 'error', 'usage', 'literal', 'function', 'separable', 'transparency', 'origin', 'topic2', 'measure', 'tw', 'simp', 'readCN'];
+const cellName = (k: string): string => { if (!CELLS.includes(k)) throw new Error(`모르는 칸: ${k}`); return k; };
 
 /** 품사와 풀이의 칸에 고침을 입힌 것. 바뀌는 것이 없으면 받은 것 그대로 */
 export function withCells<T extends Cells>(x: T, fix: Fix | undefined): T {
@@ -40,16 +44,27 @@ export function withCells<T extends Cells>(x: T, fix: Fix | undefined): T {
   return JSON.stringify(next) === JSON.stringify(x) ? x : next;
 }
 
-/** 품사와 풀이의 칸을 고친다(cur는 고침을 입힌 지금의 값). 받은 칸만 바꾸고, 자료의 값으로 돌아간 칸의 고침은 없어진다 */
-export function putCells(fix: Fix | undefined, cur: Cells, patch: FixPatch, at: number): Pick<Fix, 'pos' | 'extra'> {
-  const pos = put(fix?.pos, cur.pos ?? '', patch.pos?.trim(), at).fix;
+/**
+ * 품사와 풀이의 칸을 고친다(cur는 고침을 입힌 지금의 값). 받은 칸만 바꾸고, 자료의 값으로 돌아간 칸의 고침은 없어진다.
+ * set: 받은 칸마다 이제 서야 할 값(빈 글이면 그 칸이 없다). 고침이 없어진 칸은 자료의 값이다
+ */
+export function putCells(fix: Fix | undefined, cur: Cells, patch: FixPatch, at: number): { fix: Pick<Fix, 'pos' | 'extra'>; set: (x: Cells) => Cells } {
+  const pos = put(fix?.pos, cur.pos ?? '', patch.pos?.trim(), at);
   const extra: Record<string, Fixed> = { ...fix?.extra };
+  const values: Record<string, string> = {};
   for (const [k, v] of Object.entries(patch.extra ?? {})) {
-    if (!CELLS.includes(k)) continue;
-    const f = put(fix?.extra?.[k], cur.extra?.[k] ?? '', v.trim().slice(0, 2000), at).fix;
-    if (f) extra[k] = f; else delete extra[k];
+    const r = put(fix?.extra?.[cellName(k)], cur.extra?.[k] ?? '', v.trim().slice(0, 2000), at);
+    if (r.fix) extra[k] = r.fix; else delete extra[k];
+    values[k] = r.value;
   }
-  return { ...(pos ? { pos } : {}), ...(Object.keys(extra).length ? { extra } : {}) };
+  const set = (x: Cells): Cells => {
+    const next = { ...x.extra };
+    for (const [k, v] of Object.entries(values)) { if (v) next[k] = v; else delete next[k]; }
+    const { pos: _p, extra: _e, ...rest } = x;
+    const p = patch.pos === undefined ? x.pos : pos.value;
+    return { ...rest, ...(p ? { pos: p } : {}), ...(Object.keys(next).length ? { extra: next } : {}) };
+  };
+  return { fix: { ...(pos.fix ? { pos: pos.fix } : {}), ...(Object.keys(extra).length ? { extra } : {}) }, set };
 }
 
 /** 새 자료(src, 없어졌으면 undefined)와 견준 품사와 풀이의 칸의 고침 */
@@ -62,7 +77,7 @@ export function settleCells(fix: Fix, src: Cells | undefined): Pick<Fix, 'pos' |
 /** 직접 만든 말은 원본이 없다: 칸을 그대로 바꾼다(고침을 적지 않는다) */
 export function directCells<T extends Cells>(x: T, patch: FixPatch): T {
   const extra = { ...x.extra };
-  for (const [k, v] of Object.entries(patch.extra ?? {})) { if (!CELLS.includes(k)) continue; if (v.trim()) extra[k] = v.trim().slice(0, 2000); else delete extra[k]; }
+  for (const [k, v] of Object.entries(patch.extra ?? {})) { cellName(k); if (v.trim()) extra[k] = v.trim().slice(0, 2000); else delete extra[k]; }
   const { pos: _p, extra: _e, ...rest } = x;
   const pos = patch.pos !== undefined ? patch.pos.trim() : x.pos;
   return { ...rest, ...(pos ? { pos } : {}), ...(Object.keys(extra).length ? { extra } : {}) } as T;
