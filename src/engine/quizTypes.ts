@@ -18,10 +18,13 @@ export type QuizFamily = 'pick' | 'type' | 'hear' | 'pair';
  * 문제에 보이는 것(있는 것만 그린다). word 단어(글자), read 병음, ko 뜻, before·after 빈칸의 앞뒤 글(문장이나 연어), lineKo 그 문장의 번역(답한 뒤에),
  * say 들려줄 글(듣는 문제는 이것만 있고 글자는 답한 뒤에 보인다), ref 그 문장
  */
-export type QuizShow = { word?: string; read?: string; ko?: string; before?: string; after?: string; lineKo?: string; say?: string; ref?: string };
+/** lines: 연어의 문제에서 같은 빈칸을 가진 구들(셋까지). before와 after는 그 첫 줄이다 */
+export type QuizShow = { word?: string; read?: string; ko?: string; before?: string; after?: string; lineKo?: string; say?: string; ref?: string; lines?: { before: string; after: string }[] };
 
 /** 고르는 문제. options: 보기(다섯, 재료가 모자라면 넷). right: 맞는 보기의 번호들(양사는 여럿일 수 있다). 오답 보기는 정답도 될 수 있는 말을 쓰지 않는다(quiz.ts) */
-export type ChoiceQuiz = { form: 'choice'; kind: QuizKind; itemId: string; lang: Lang; show: QuizShow; options: { text: string; read?: string; say?: string }[]; right: number[] };
+/** 보기. other: 그 보기가 무엇인지(답한 뒤에 보인다). 뜻이 보기면 그 단어와 읽기, 단어가 보기면 그 뜻. 불변화사와 양사에는 없다 */
+export type QuizOption = { text: string; read?: string; say?: string; other?: { text: string; read?: string } };
+export type ChoiceQuiz = { form: 'choice'; kind: QuizKind; itemId: string; lang: Lang; show: QuizShow; options: QuizOption[]; right: number[] };
 /**
  * 쳐 넣는 문제. accept: 받는 답(맞추어 견줄 꼴로 바꾼 것. 화면은 쓰지 않는다). answer: 답으로 보일 글. hint: 첫 글자(중국어는 첫 음절)와 글자 수.
  * tones: 병음에서 성조까지 맞아야 하는가(설정). 거짓이면 성조 없이 같아도 맞고, 답에는 성조를 보인다
@@ -36,7 +39,8 @@ export type QuizAnswer = { form: 'choice'; pick: number; ms?: number } | { form:
  * counted: 이 답이 일정에 한 일. none 기록만, miss 그 카드의 몰랐음, right 맞힘(알았음), hard 맞힘(어려움: 한 글자 실수나 힌트), block 말하기 쪽의 막힘(틀린 병음).
  * 카드가 없거나 오늘 이미 계산했으면 none이다. again: 판 끝에 다시 나올 문제
  */
-export type QuizResult = { ok: boolean; near?: true; tone?: true; right: string; counted: 'none' | 'miss' | 'right' | 'hard' | 'block'; again?: true };
+/** next: 계산된 답이면 그 카드를 다음에 묻는 날 */
+export type QuizResult = { ok: boolean; near?: true; tone?: true; right: string; counted: 'none' | 'miss' | 'right' | 'hard' | 'block'; again?: true; next?: number };
 
 /**
  * 진행 중인 판. 연습과 같은 자리 하나에 저장한다(kind: 'quiz'). quiz: 이 판의 문제. retry: 다시 낼 문제의 번호(판 끝에 quiz의 뒤에 붙는다).
@@ -47,6 +51,8 @@ export type QuizState = {
   quiz: Quiz[]; at: number; results: QuizResult[]; first: number; tries: Record<number, number>; uses: Use[][];
   /** again: 틀린 것을 다시 내는 횟수(판을 시작할 때의 설정). refs: 말마다의 첫 문장(복습에 넣을 때의 처음 문장). added: [복습에 넣기]로 넣은 말 */
   again: number; refs: Record<string, string>; added: string[];
+  /** 섞어서의 판: 문제의 번호마다, 다시 낼 때 쓸 다른 종류의 문제(같은 말을 같은 종류로 잇달아 묻지 않는다). 없으면 같은 문제를 다시 낸다 */
+  spare?: Record<number, Quiz>;
   cards: Record<string, Card>; items: Record<string, Item>; speak: Record<string, string>; record: DayRecord; changes: Changes;
   /** 마지막 답을 거둘 때 쓰는 것 */
   undo?: Record<string, { before: Card | null; after: Card; log?: string }>; lastLog?: string;
@@ -90,8 +96,8 @@ export type QuizEngine = {
   flagQuiz(p: QuizState, why: FlagWhy, c: Clock): QuizState;
   /** [복습에 넣기]: 카드 없이 틀린 말을 직접 넣은 후보로(플래시카드의 것과 같다) */
   quizAdd(p: QuizState, ids: string[], c: Clock): QuizState;
-  /** 섞어서가 그 말에 고르는 종류(상태와 켜 둔 종류로). n: 판 안의 차례(번갈아 낼 때 쓴다) */
-  fitKind(row: { item: Item; status: Status; lang: Lang }, kinds: QuizKind[], n: number): QuizKind | null;
+  /** 섞어서가 그 말에 고르는 종류들(앞의 것부터 해 본다. 재료가 없으면 다음 것). 상태와 켜 둔 종류로 정한다. n: 판 안의 차례(번갈아 낼 때 쓴다) */
+  fitKinds(row: { item: Item; status: Status; lang: Lang }, kinds: QuizKind[], n: number): QuizKind[];
   /** 친 답을 견줄 꼴로: 영어는 소문자·문장부호·관사를 떼고, 병음은 성조 숫자로 맞춘다(tones가 거짓이면 성조를 뗀다) */
   typedForm(lang: Lang, kind: QuizKind, text: string, tones?: boolean): string;
 };
