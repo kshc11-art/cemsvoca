@@ -179,13 +179,3 @@ export function drawProbes(s: Pick<Snapshot, 'items' | 'cards' | 'variants' | 'm
     items: picked.map(({ it }) => { const { passed: _p, ...rest } = it; return { ...rest, probed: day }; }),
   };
 }
-
-/**
- * 이미 카드인 말의 처음 문장이 자료에서 '다른 뜻으로 쓰임'으로 판정되었거나 깨진 문장으로 빠졌을 때(gone): 그 말의 좋은 문장으로 옮긴다(없으면 밋밋한 것, 그것도 없으면 그대로).
- * 기억은 말의 것이고 그 문장은 말을 잘못 보여 주었다. 밋밋한 문장은 옮기지 않는다. 사용자가 고쳤거나 직접 쓴 문장(kept)도 옮기지 않는다. 보인 문장의 기록(shown)은 그대로 둔다
- */
-export function moveFirst(card: Card, variants: Variant[], gone: Set<string>, kept: Set<string>): Card {
-  if (!card.srcRef || !gone.has(card.srcRef) || kept.has(card.srcRef)) return card;
-  const own = variants.filter((v) => v.item === card.itemId && !gone.has(v.id));
-  return own.length ? { ...card, srcRef: firstOf(own).id } : card;
-}

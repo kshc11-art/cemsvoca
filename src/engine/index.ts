@@ -15,7 +15,7 @@ export { checkPack, checkFile } from './checkPack.ts';
 export { notebook, markItem, addToReview, holdItem, resumeItem, peekItem, unflag, statusOf, restoreLost, notebookCounts } from './notebook.ts';
 export { applyToDay, applyToPractice } from './outside.ts';
 export { practicePreview, startPractice, practiceStep, practiceDispatch } from './practice.ts';
-export { checkOf, checkPage, probeWords, drawProbes, moveFirst, probeGap } from './deckday.ts';
+export { checkOf, checkPage, probeWords, drawProbes, probeGap } from './deckday.ts';
 export { FIRST } from './constants.ts';
 export { libTally } from './decks.ts';
 export { reviewQueue } from './candidates.ts';

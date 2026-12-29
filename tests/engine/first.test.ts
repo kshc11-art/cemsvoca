@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { DayState, LibEntry } from '../../src/engine/index.ts';
-import { FIRST, checkLibFile, checkOf, moveFirst, checkPage, dispatch, libTally, notebook, probeWords, promote, reviewQueue, startPart, statsOf } from '../../src/engine/index.ts';
+import { FIRST, checkLibFile, checkOf, checkPage, dispatch, libTally, notebook, probeWords, promote, reviewQueue, startPart, statsOf } from '../../src/engine/index.ts';
 import { ace, at, bothWorld, enRow, keptRecord, runDay, save, steady, type World } from './helpers.ts';
 
 const DAY = 24_500;
@@ -153,15 +153,4 @@ test('0.12.0에서 하다 만 낱말 확인(영어, 중국어)을 옛 단추로 
     assert.deepEqual([cards(w.s), items(w.s), rec(w.s), w.log.length], [cards(from.end.s), items(from.end.s), rec(from.end.s), from.end.log.length], lang);
     assert.equal(w.s.cards.some((k) => k.probe !== undefined) || w.s.items.some((it) => it.passed !== undefined || it.probed !== undefined), false);
   }
-});
-
-test('이미 카드인 말: 처음 문장이 다른 뜻으로 판정되었거나 빠졌으면 좋은 문장으로 옮긴다. 밋밋한 것, 사용자가 고친 것은 그대로다. 기억과 보인 기록은 바뀌지 않는다', () => {
-  const v = (n: number, dull = false) => ({ id: `v:en:word7:uw1:${n}`, item: 'en:word7:uw1', text: `t${n}`, ko: '', r: [[0, 1]] as [number, number][], origin: 'user' as const, ...(dull ? { dull: true as const } : {}) });
-  const card = { itemId: 'en:word7:uw1', dir: 'read' as const, status: 'active' as const, evidenceAt: [1], srcRef: v(1).id, s: 9, d: 5, dueDay: 30, lastDay: 20, reps: 3, lapses: 0, shown: { [v(1).id]: { day: 20, n: 3 } } };
-  const all = [v(1), v(2, true), v(3)];
-  assert.deepEqual(moveFirst(card, all, new Set([v(1).id]), new Set()), { ...card, srcRef: v(3).id });
-  assert.equal(moveFirst(card, all, new Set(), new Set()), card);
-  assert.equal(moveFirst(card, all, new Set([v(1).id]), new Set([v(1).id])), card);
-  assert.equal(moveFirst(card, [v(1)], new Set([v(1).id]), new Set()), card);
-  assert.equal(moveFirst(card, [v(1), v(2, true)], new Set([v(1).id]), new Set()).srcRef, v(2).id);
 });
