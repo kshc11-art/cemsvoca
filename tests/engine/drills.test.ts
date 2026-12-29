@@ -122,7 +122,8 @@ test('빈칸(영어): 내 글의 문장에서 찾아본 표현을 지우고 쳐 
   const d = drillOf(p)!;
   assert.ok(d.kind === 'cloze');
   assert.deepEqual([d.before.endsWith('he would '), d.after.startsWith(' within a month'), d.ko, d.right], [true, true, '그만두다', ['give up']]);
-  assert.deepEqual([' Give  up. ', 'give up', 'gave up', 'quit'].map((text) => markDrill(d, { kind: 'cloze', text }).ok), [true, true, false, false]);
+  // 한 글자 다른 꼴(gave up)은 0.10.0부터 맞힌 것으로 받되 '어려움'이다(near)
+  assert.deepEqual([' Give  up. ', 'give up', 'gave up', 'quit'].map((text) => [markDrill(d, { kind: 'cloze', text }).ok, markDrill(d, { kind: 'cloze', text }).near ?? false]), [[true, false], [true, false], [true, true], [false, false]]);
   const before = structuredClone(w.s.cards);
   p = answerDrill(p, { kind: 'cloze', text: 'quit' }, at(DAY, 5));
   save(w, p.changes);

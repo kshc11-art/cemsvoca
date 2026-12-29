@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import test, { mock } from 'node:test';
-import { addToReview, answerFlash, applyToDay, applyToPractice, backFlash, cardKey, checkLibFile, dispatch, holdItem, markItem, memoryOf, notebook, practiceDispatch, practiceStep, promote, readOf, startDay, startPractice, stepOf } from '../../src/engine/index.ts';
-import type { Changes, DayEvent, DayState, Filter, FlashState, Item, LibEntry, LibFile, LogEntry, Pack, PracticeEvent, PracticeState } from '../../src/engine/index.ts';
+import { addToReview, cardKey, checkLibFile, dispatch, holdItem, markItem, memoryOf, notebook, practiceDispatch, practiceStep, promote, readOf, startDay, startPractice, stepOf } from '../../src/engine/index.ts';
+import type { Card, Changes, DayEvent, DayState, Filter, Item, LibEntry, LibFile, LogEntry, Pack, PracticeEvent, PracticeState } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import { DB_VERSION, type StoreErrorCode } from '../../src/store/db.ts';
 import { applyChanges } from '../../src/ui/changes.ts';
@@ -442,8 +442,8 @@ test('0.8.0에서 하다 만 하루 넷(복습, 대화, 글, 더 하기)을 저�
       await app.saveChanges(day.changes, { day });
     }
     const [now, was] = [sorted((await openApp(idb, { builtins: [] }).loadSnapshot()).snapshot), sorted(left.end.s)];
-    // app은 기록을 적은 앱의 버전이다
-    const logs = (list: LogEntry[]) => plain(list).map(({ app: _app, ...entry }) => entry);
+    // app은 기록을 적은 앱의 버전이다. rule, how, want는 0.10.0이 등급이 있는 줄에 더 적는 칸이다
+    const logs = (list: LogEntry[]) => plain(list).map(({ app: _app, rule: _r, how: _h, want: _w, ...entry }) => entry);
     assert.deepEqual([now.cards, now.progress, now.days], [was.cards, was.progress, was.days], name);
     assert.deepEqual(logs(await app.logSince(0)), logs(left.end.log), name);
     assert.deepEqual([day.phase, day.record], ['done', left.end.day.record], name);
@@ -473,25 +473,21 @@ test('0.9.0의 기록: 열어도 카드와 기록은 한 칸도 바뀌지 않고
   assert.deepEqual(notebook(opened.snapshot, recent, { recent: 'missed' }, 'due', c).rows.map((r) => r.item.id).sort(), views.missed);
   assert.deepEqual(plain(Object.fromEntries(notebook(opened.snapshot, recent, {}, 'due', c).rows.map((r) => [r.item.id, r.status]))), plain(views.status));
 
-  let [day, flash] = [opened.day!, opened.practice as FlashState];
+  // 이어 마치기(0.10.0): 플래시카드의 답은 이제 복습으로 계산되므로 그 단어들은 0.9.0과 달라진다(일부러). 복습의 사건만 보내면 그 밖의 카드는 0.9.0이 마친 것과 같다
+  let day = opened.day!;
+  const flashed = new Set(kept.flash.flash.map((x) => x.itemId));
   for (const [to, event, ms] of kept.events) {
-    const at1 = { ms, tz: 540 };
-    if (to === 'flash') {
-      flash = 'back' in event ? backFlash(flash, at1) : answerFlash(flash, event.known, at1);
-      day = applyToDay(day, flash.changes);
-      await app.saveChanges(flash.changes, { practice: flash, day });
-    } else {
-      const next = dispatch(day, { ...event, at: day.seq } as DayEvent, at1);
-      assert.notEqual(next, day, `${event.type}을 받지 않음`);
-      day = next;
-      flash = applyToPractice(flash, day.changes);
-      await app.saveChanges(day.changes, { day, practice: flash });
-    }
+    if (to !== 'day') continue;
+    const next = dispatch(day, { ...event, at: day.seq } as DayEvent, { ms, tz: 540 });
+    assert.notEqual(next, day, `${event.type}을 받지 않음`);
+    day = next;
+    await app.saveChanges(day.changes, { day });
   }
   const [now, was] = [sorted((await openApp(idb, { builtins: [] }).loadSnapshot()).snapshot), sorted(kept.end.s)];
-  const logs = (list: LogEntry[]) => plain(list).map(({ app: _app, ...entry }) => entry);
-  assert.deepEqual([now.cards, now.progress, now.days], [was.cards, was.progress, was.days]);
-  assert.deepEqual(logs(await app.logSince(0)), logs(kept.end.log));
+  const rest = (cards: Card[]) => cards.filter((k) => !flashed.has(k.itemId));
+  assert.deepEqual([rest(now.cards), now.progress, now.cards.length], [rest(was.cards), was.progress, was.cards.length]);
+  const after = new Map((await app.logSince(0)).map((e) => [e.id, e]));
+  assert.ok(kept.log.every((e) => JSON.stringify(plain(after.get(e.id))) === JSON.stringify(e)), '옛 줄은 한 칸도 바뀌지 않는다');
 });
 
 test('판을 올리다 실패하면 옛 판 그대로이고, 다음에 열면 된다', async () => {

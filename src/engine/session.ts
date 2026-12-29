@@ -3,7 +3,7 @@ import { REVIEW_STEP_MAX_SECS, STEP_MAX_SECS } from './constants.ts';
 import { cardKey, fromText, guardRemovals, keyOf, lastByKey, lineRef, must } from './util.ts';
 import { lineSentence } from './sentences.ts';
 import { gloss } from './candidates.ts';
-import { OutsideCard, act, evidence, putCard, unact, reviewGrade, saidOtherwise, tryoutOk, tryoutOther } from './grading.ts';
+import { OutsideCard, act, evidence, gradeOf, putCard, unact, reviewGrade, saidOtherwise, tryoutOk, tryoutOther } from './grading.ts';
 import { completeStage, current, hasWork, isReadStage, liveTargets, ownLines, settle } from './lesson.ts';
 import { readEvent } from './readday.ts';
 import { emptyChanges } from './plan.ts';
@@ -126,10 +126,9 @@ function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
   switch (e.type) {
     case 'review': {
       if (produce) return false;
-      const missed = new Set(e.missed);
       for (const key of live) {
-        const g: Grade = missed.has(card(key).itemId) ? 1 : e.replayed && screen.dir === 'listen' ? 2 : 3;
-        tally(g, reviewGrade(d, c, key, g, screen, no, extra, how), card(key).itemId);
+        const a = gradeOf(e, card(key).itemId, screen, live.length);
+        tally(a.g, reviewGrade(d, c, key, a.g, screen, no, extra, { ...how, how: a.how }), card(key).itemId);
       }
       return close(true);
     }
@@ -138,9 +137,9 @@ function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
       for (const key of live) {
         if (e.result === 'other') saidOtherwise(d, c, key, screen, no, extra);
         else {
-          // 앞면에 뜻을 함께 보여 준 화면의 '알았음'은 '겨우'로 기록한다(5.5)
-          const g: Grade = e.result === 'missed' ? 1 : e.result === 'partly' || screen.hinted ? 2 : 3;
-          tally(g, reviewGrade(d, c, key, g, screen, no, extra, how), card(key).itemId);
+          // 앞면에 뜻을 함께 보여 준 화면의 '알았음'과 '쉬움'은 '어려움'으로 기록한다(5.5)
+          const a = gradeOf(e, card(key).itemId, screen);
+          tally(a.g, reviewGrade(d, c, key, a.g, screen, no, extra, { ...how, how: a.how }), card(key).itemId);
         }
       }
       return close(true);

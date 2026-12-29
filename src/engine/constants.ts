@@ -9,6 +9,8 @@ export const W = [
 ];
 export const RETENTION = 0.9;
 export const MAX_INTERVAL = 365;
+// 기한 전의 맞힘을 계산하기 시작하는 때: 간격의 이만큼이 지난 뒤(0.10.0). 그 전의 맞힘은 기록만 남는다
+export const EARLY_SHARE = 0.5;
 
 export const SHARE = { review: 0.4, text: 0.4, tryout: 0.2 };
 export const HOLD_REVIEW_SHARE = 0.6;

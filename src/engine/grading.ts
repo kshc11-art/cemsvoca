@@ -1,10 +1,10 @@
-import type { Act, Card, Clock, DayState, Dir, Grade, LogEntry, PlannedScreen } from './types.ts';
-import { APP, PARAMS, SUSPEND_MISSES } from './constants.ts';
+import type { Act, Card, Clock, DayState, Dir, Grade, How, LogEntry, PlannedScreen } from './types.ts';
+import { APP, PARAMS, RETENTION, RULE, SUSPEND_MISSES } from './constants.ts';
 import { ymd } from './day.ts';
-import { grade, retrievability } from './memory.ts';
+import { dueAfter, grade, retrievability, type Early } from './memory.ts';
 import { cardKey, keyOf, must } from './util.ts';
 
-type LogExtra = Pick<LogEntry, 'screen' | 'targets' | 'hinted' | 'sentenceRef' | 'sentenceShown' | 'revealMs' | 'totalMs' | 'plays' | 'due' | 'peeked' | 'undoes'>;
+type LogExtra = Pick<LogEntry, 'screen' | 'targets' | 'hinted' | 'sentenceRef' | 'sentenceShown' | 'revealMs' | 'totalMs' | 'plays' | 'due' | 'peeked' | 'undoes' | 'how'>;
 
 /** 판정을 받아 적는 곳: 하루(DayState)와 연습(PracticeState)이 함께 쓴다 */
 export type Board = Pick<DayState, 'day' | 'cards' | 'items' | 'changes' | 'logBase' | 'logN' | 'record'> & Pick<Partial<DayState>, 'elsewhere'>;
@@ -37,6 +37,8 @@ export function log(d: Board, c: Clock, before: Card, after: Card, src: LogEntry
     sBefore: before.s, dBefore: before.d, rBefore: hadState ? retrievability(before, d.day) : undefined,
     sAfter: after.s, dAfter: after.d, dueDayAfter: after.dueDay,
     ...extra,
+    // 등급이 있는 줄에는 채점 규칙의 이름과 그때의 목표 기억률을 적는다(0.10.0). 이름이 없는 줄은 0.9.0까지의 규칙이다
+    ...(g !== undefined ? { rule: RULE, want: RETENTION } : {}),
     app: APP, params: PARAMS,
   });
 }
@@ -51,7 +53,44 @@ export type GradeHow = {
   countMiss: boolean;
   /** 낸 문장으로 기록할지(5.6) */
   show: boolean;
+  /** 기한 전의 맞힘: 누르지 않은 말은 'ignore'(없으면 이것), 사용자가 스스로 답한 것은 'half' */
+  early?: Early;
+  how?: How;
 };
+
+type Answer = { type: 'review'; missed: string[]; hard?: string[]; easy?: boolean; replayed: boolean } | { type: 'produce'; result: 'missed' | 'partly' | 'known' | 'easy' | 'other' };
+
+/**
+ * 문장 화면과 말하기의 답을 등급으로(0.10.0, 하루와 연습이 함께 쓴다). 틀린 것은 언제나 1이다.
+ * 문장 화면: 한 번 누름 1, 두 번 누름 2, 답 전에 다시 들은 듣기 화면의 누르지 않은 말 2, 누르지 않음 3. 쉬움(4)은 말 하나만 묻는 화면에서만 받는다.
+ * 말하기: 단추 넷. 앞면에 뜻을 함께 보인 화면(hinted)의 알았음과 쉬움은 2다.
+ * explicit: 사용자가 그 말에 스스로 답했다(단추, 두 번 누름). 누르지 않은 것은 답한 것이 아니다
+ */
+export function gradeOf(e: Answer, itemId: string, screen: Pick<PlannedScreen, 'dir' | 'hinted' | 'targets'>, live = screen.targets.length): { g: Grade; how: How; explicit: boolean } {
+  if (e.type === 'produce') {
+    const g: Grade = e.result === 'missed' ? 1 : e.result === 'partly' || screen.hinted ? 2 : e.result === 'easy' ? 4 : 3;
+    return { g, how: 'button', explicit: true };
+  }
+  if (e.missed.includes(itemId)) return { g: 1, how: 'tap', explicit: true };
+  if (e.hard?.includes(itemId)) return { g: 2, how: 'twice', explicit: true };
+  if (e.easy && live === 1 && !screen.hinted) return { g: 4, how: 'button', explicit: true };
+  return { g: e.replayed && screen.dir === 'listen' ? 2 : 3, how: 'untouched', explicit: false };
+}
+
+/**
+ * 화면이 답마다 보일 다음 날. 하루의 복습은 기한인 카드를 묻는다(확인일로 나온 기한 전 카드의 맞힘은 전처럼 확인일만 지운다).
+ * 연습(practice)에서 스스로 답한 것은 간격의 절반이 지났으면 계산한다. 쉬움은 말 하나만 묻고 뜻을 함께 보이지 않은 화면에만 있다
+ */
+export function daysOf(card: Card, s: Pick<PlannedScreen, 'dir' | 'hinted'>, alone: boolean, day: number, countMiss: boolean, practice: boolean): { ifKnown: number; ifPartly: number; ifMissed: number | null; heldIfMissed: boolean; ifEasy: number | null } {
+  const said: Early = practice ? 'half' : 'ignore';
+  const partly = dueAfter(card, 2, day, said);
+  const holds = holdsOnMiss(card, countMiss);
+  return {
+    ifKnown: s.hinted ? partly : dueAfter(card, 3, day, s.dir === 'produce' ? said : 'ignore'), ifPartly: partly,
+    ifMissed: holds ? null : dueAfter(card, 1, day, said), heldIfMissed: holds,
+    ifEasy: alone && !s.hinted ? dueAfter(card, 4, day, said) : null,
+  };
+}
 
 /** 지금 '몰랐음'이면 쉬어 가게 되는 카드인지(5.9) */
 export function holdsOnMiss(card: Card, counts: boolean): boolean {
@@ -61,7 +100,7 @@ export function holdsOnMiss(card: Card, counts: boolean): boolean {
 /** 문장 화면의 판정 하나(5.4, 5.5). 기한 전의 성공은 상태를 바꾸지 않는다 */
 export function reviewGrade(d: Board, c: Clock, key: string, g: Grade, screen: PlannedScreen, screenNo: number, extra: LogExtra, how: GradeHow): { changed: boolean; wasNew: boolean; held: boolean } {
   const before = must(d.cards[key]);
-  const res = grade(before, g, d.day, 'ignore');
+  const res = grade(before, g, d.day, how.early ?? 'ignore');
   const ref = screen.sentence.ref;
   const n = (before.shown[ref]?.n ?? 0) + (how.show ? 1 : 0);
   let card: Card = how.show ? { ...res.card, shown: { ...before.shown, [ref]: { day: d.day, n } }, lastRef: ref } : res.card;
@@ -74,7 +113,7 @@ export function reviewGrade(d: Board, c: Clock, key: string, g: Grade, screen: P
   if (how.countMiss) {
     // 이어진 '몰랐음'만 센다. 전체로 세면 오래 본 표현이 모두 언젠가 쉬어 가게 된다
     if (g === 1) card.lapses = before.lapses + 1;
-    else if (g === 3 && res.changed && before.lapses > 0) card.lapses = 0;
+    else if (g >= 3 && res.changed && before.lapses > 0) card.lapses = 0;
     if (holdsOnMiss(before, how.countMiss) && g === 1) {
       card.status = 'suspended';
       card.heldBy = 'misses';
@@ -85,7 +124,7 @@ export function reviewGrade(d: Board, c: Clock, key: string, g: Grade, screen: P
   // 뜻을 본 날의 '알았음'은 계산한 대로 2로 적는다
   log(d, c, before, card, how.src, res.peeked ? 2 : g, res.changed, {
     ...extra, screen: screenNo, targets: screen.targets.length, hinted: screen.hinted || undefined,
-    sentenceRef: ref, sentenceShown: n, peeked: res.peeked || undefined,
+    sentenceRef: ref, sentenceShown: n, peeked: res.peeked || undefined, ...(how.how ? { how: how.how } : {}),
   });
   return { changed: res.changed, wasNew: res.changed && before.status === 'candidate', held: card.status === 'suspended' };
 }
@@ -243,4 +282,57 @@ function graded(d: Board, c: Clock, before: Card, g: Grade, src: 'lookup' | 'try
   const card = res.changed ? { ...res.card, lastMs: c.ms } : res.card;
   if (card !== before) putCard(d, card);
   log(d, c, before, card, src, g, res.changed);
+}
+
+// ── 쳐 넣은 답(빈칸, 0.10.0) ─────────────────────────────
+
+/**
+ * 한두 글자만 다른 답인가(영어). 낱말 수가 같고, 낱말마다 같거나 '네 글자 이상이고 첫 글자가 같고 한 글자(아홉 글자부터는 두 글자)만 다르다'.
+ * 세 글자 이하의 낱말(up, in, on)과 첫 글자는 같아야 한다: give up과 give in, live up은 다른 말이다. 중국어에는 쓰지 않는다(한 글자가 다르면 다른 말이다)
+ */
+export function nearly(right: string, said: string): boolean {
+  const [a, b] = [right.split(' '), said.split(' ')];
+  if (a.length !== b.length || right === said) return false;
+  return a.every((x, i) => {
+    const y = b[i]!;
+    if (x === y) return true;
+    if (x.length < 4 || y.length < 3 || x[0] !== y[0]) return false;
+    return distance(x, y) <= (x.length >= 9 ? 2 : 1);
+  });
+}
+
+function distance(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length]!;
+}
+
+type Typed = Board & { typed?: { key: string; before: Card; after: Card; log: string } };
+
+/**
+ * 맞게 쳐 넣은 빈칸은 그 말의 읽기 카드의 맞힘이다(쳐 넣을 수 있으면 읽을 수 있다). 기한이면 그날의 복습, 기한 전이면 간격의 절반이 지났을 때만 계산한다.
+ * 틀린 답은 부르지 않는다: 쳐 넣지 못한 것이 읽지 못한 것은 아니다. 카드가 없거나 후보이면 아무 일도 없다
+ */
+export function typedRight(p: Typed, c: Clock, itemId: string, g: Grade, ref: string): void {
+  delete p.typed;
+  const key = keyOf(itemId, 'read');
+  const before = p.cards[key];
+  if (!before || before.status !== 'active') return;
+  const due = (before.dueDay ?? Infinity) <= p.day;
+  const screen: PlannedScreen = { id: `t${p.day}-${p.logBase}-${p.logN}`, dir: 'read', sentence: { ref, lang: 'en', text: '', ko: '', spans: [], variant: false }, targets: [key], hinted: false, est: 0 };
+  reviewGrade(p, c, key, g, screen, 0, { due }, { src: 'practice', countMiss: false, show: false, early: 'half', how: 'typed' });
+  p.typed = { key, before, after: p.cards[key]!, log: `${p.day}:${p.logBase}:${p.logN}` };
+}
+
+/** 마지막에 쳐 넣은 답을 거둔다: 카드는 전의 모습으로, 기록에는 되돌림 줄 */
+export function typedBack(p: Typed, c: Clock): void {
+  const u = p.typed;
+  delete p.typed;
+  if (!u || JSON.stringify(p.cards[u.key]) !== JSON.stringify(u.after) || JSON.stringify(u.after) === JSON.stringify(u.before)) return;
+  log(p, c, u.after, u.before, 'undo', undefined, true, { undoes: u.log });
+  putCard(p, u.before);
 }

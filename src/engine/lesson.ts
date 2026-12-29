@@ -179,7 +179,9 @@ function tryStartPack(d: DayState): boolean {
 }
 
 export function liveTargets(d: DayState, i: number): string[] {
-  return (d.screens[i]?.targets ?? []).filter((k) => d.cards[k] && d.cards[k].status !== 'suspended');
+  // 아직 내지 않은 화면의 말이 오늘 이미 계산됐으면(플래시카드, 빈칸, 글에서 다시 찾아봄) 묻지 않는다(0.10.0): 그 답이 오늘의 복습이고, 다시 물어도 둘째 답은 기록만 남는다
+  const done = (k: string) => i >= d.screenAt && d.phase === 'review' && d.cards[k]!.status === 'active' && d.cards[k]!.lastDay === d.day;
+  return (d.screens[i]?.targets ?? []).filter((k) => d.cards[k] && d.cards[k].status !== 'suspended' && !done(k));
 }
 
 /** 다음에 보여 줄 화면으로 옮긴다. 없으면 하루를 마친다 */

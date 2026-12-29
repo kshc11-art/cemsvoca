@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { brotliDecompressSync } from 'node:zlib';
 import { builtinPacks } from '../../src/content/index.ts';
-import type { Card, Changes, CheckStep, Clock, DayEvent, DayState, FlashState, HomeRow, LibFile, LogEntry, Pack, ReadStep, Snapshot, Step } from '../../src/engine/index.ts';
-import { applyToDay, cardKey, checkOf, dispatch, readOf, startDay, stepOf } from '../../src/engine/index.ts';
+import type { Card, Changes, CheckStep, Clock, DayEvent, DayState, FlashState, HomeRow, LibEntry, LibFile, LogEntry, Pack, ReadStep, Snapshot, Step } from '../../src/engine/index.ts';
+import { applyToDay, cardKey, checkOf, dispatch, makeDeck, readOf, startDay, stepOf } from '../../src/engine/index.ts';
+import { planText } from '../../src/engine/reading.ts';
 import { DAY_MS } from '../../src/engine/day.ts';
 
 // 시험에서만 쓰는 고정 난수(mulberry32)
@@ -260,3 +261,31 @@ export type KeptRecord = {
   views: { ms: number; curves: Record<string, { status: string; dueDay: number | null; s: number | null; intervals: number[]; reviews: { day: number; grade: number }[]; points: number } | null>; missed: string[]; status: Record<string, string>; decks: Snapshot['status']; home: HomeRow[] };
 };
 export const keptRecord = (): KeptRecord => JSON.parse(brotliDecompressSync(readFileSync(new URL('./fixtures/record-0.9.0.json.br', import.meta.url))).toString());
+
+const CH = '乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥天地玄黃宇宙洪荒日月盈昃辰宿列張寒來暑往秋收冬藏';
+export const enRow = (i: number): LibEntry => ({ id: `en:word${i}:uw1`, rev: 1, lang: 'en', kind: 'word', lemma: `lantern${i}`, key: `lantern${i}`, ko: `등불 ${i}`, attrs: {}, tags: ['sheet:word'], upload: 'u1', n: i, ex: [{ text: `The lantern${i} stood by the gate.`, ko: '번역' }] });
+export const zhRow = (i: number): LibEntry => ({ id: `zh:甲${i}:uw1`, rev: 1, lang: 'zh-TW', kind: 'word', lemma: `${CH[i % 40]}${CH[Math.floor(i / 40)]}甲`, key: `${CH[i % 40]}${CH[Math.floor(i / 40)]}甲`, read: 'jiǎ yǐ', ko: `뜻 ${i}`, attrs: {}, tags: ['sheet:word'], upload: 'u1', n: i, ex: [{ text: `這個${CH[i % 40]}${CH[Math.floor(i / 40)]}甲很好。`, ko: '번역', seg: ['這個', `${CH[i % 40]}${CH[Math.floor(i / 40)]}甲`, '很', '好', '。'] }] });
+export const STORY = (n: number) => `The old harbour number ${n} was quiet that morning, and nobody on the long grey quay had anything to say about the weather. By noon the harbour was full of boats again.`;
+
+/** 두 과정(중국어 대화, 영어 글)과 두 덱이 켜진 세계. 낱말은 지어낸 것이다. 며칠 배운 뒤다: 기한인 카드, 하다 만 대화, 읽을 글, 새 단어가 모두 있다 */
+export function bothWorld(DAY: number, minutes: 10 | 20 | 30 = 30): World {
+  const w = world(builtin(), minutes);
+  w.s.settings.courses = [ZH, 'en.reading'];
+  save(w, makeDeck(w.s, { name: '영어', kind: 'words', on: true, query: { lang: 'en' } }, at(DAY - 9)));
+  save(w, makeDeck(w.s, { name: '중국어', kind: 'words', on: true, query: { lang: 'zh-TW' } }, at(DAY - 9, 1)));
+  const feed = () => {
+    const [en, zh] = w.s.decks!;
+    const unmet = (rows: LibEntry[]) => rows.filter((e) => !w.s.items.some((it) => it.id === e.id));
+    w.s.feed = { [en!.id]: unmet(Array.from({ length: 200 }, (_, i) => enRow(i))), [zh!.id]: unmet(Array.from({ length: 200 }, (_, i) => zhRow(i))) };
+    w.s.counts = { [en!.id]: { total: 200, unseen: w.s.feed[en!.id]!.length }, [zh!.id]: { total: 200, unseen: w.s.feed[zh!.id]!.length } };
+  };
+  const seen = new Set<string>();
+  for (let i = 0; i < 6; i++) {
+    if (i % 2 === 0) w.s.packs.push(...planText(STORY(i), '', w.s, at(DAY - 8 + i, 2)).packs);
+    feed();
+    runDay(w, DAY - 8 + i, beginner(seen), { check: (k) => k.index % 5 !== 0 });
+  }
+  w.s.packs.push(...planText(STORY(9), '', w.s, at(DAY - 1, 2)).packs);
+  feed();
+  return w;
+}
