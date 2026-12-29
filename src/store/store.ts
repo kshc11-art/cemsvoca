@@ -1,6 +1,6 @@
 // 저장의 창구(설계서 6.4, 6.6, 6.7). 규칙은 엔진이 정하고 여기서는 받은 값을 그대로 넣고 꺼낸다.
 // 저장소의 문제는 StoreError로 던지고, 파일의 문제(틀린 묶음, 틀린 백업)는 값으로 돌려준다.
-import { applyToDay, applyToPractice, cardKey, fixCsv, fixRows, FREQ, guardRemovals, promote, removeText, studyDay, tidy, ymd } from '../engine/index.ts';
+import { applyToDay, applyToPractice, cardKey, fixCsv, fixRows, FREQ, guardRemovals, promote, recordsCsv, removeText, studyDay, tidy, ymd } from '../engine/index.ts';
 import type { AnyPractice, Card, Changes, Clock, DayState, FixRow, Item, LibEntry, LogEntry, Pack, Settings, Snapshot, Tally, Upload } from '../engine/index.ts';
 import type { FeedState, Secrets } from '../engine/feedTypes.ts';
 import { ALL, ask, LONG_WORK_MS, StoreError, transact, type StoreName } from './db.ts';
@@ -153,6 +153,9 @@ export function changedSince(before: Snapshot, after: Snapshot): Changes {
     flags: [...flags.put, ...flags.gone.map(({ sentenceRef, at, kind }) => ({ sentenceRef, at, kind, resolved: true }))],
   };
 }
+
+/** 내보내는 표 파일. 앞의 글자 하나(BOM)는 엑셀이 한글을 읽게 한다 */
+const table = (what: string, csv: string, now: Date) => ({ name: `cems-${what}-${ymd(studyDay({ ms: now.getTime(), tz: -now.getTimezoneOffset() }))}.csv`, text: `\ufeff${csv}` });
 
 export type Store = ReturnType<typeof createStore>;
 
@@ -375,10 +378,16 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     library,
     fixes,
 
-    /** 고친 것을 엑셀 원본에 넣을 표(CSV). 비공개 저장소의 엑셀에는 tools/library.ts가 넣는다. 앞의 글자 하나(BOM)는 엑셀이 한글을 읽게 한다 */
+    /** 고친 것을 엑셀 원본에 넣을 표(CSV). 비공개 저장소의 엑셀에는 tools/library.ts가 넣는다 */
     async exportFixes(now = new Date()): Promise<{ name: string; text: string }> {
-      const tz = -now.getTimezoneOffset();
-      return { name: `cems-fixes-${ymd(studyDay({ ms: now.getTime(), tz }))}.csv`, text: `\ufeff${fixCsv(await fixes(), tz)}` };
+      return table('fixes', fixCsv(await fixes(), -now.getTimezoneOffset()), now);
+    },
+
+    /** 만난 단어와 학습 기록의 표(CSV, 엔진의 recordsCsv) */
+    async exportRecords(now = new Date()): Promise<{ name: string; text: string }> {
+      await flush().catch(() => {});
+      const [{ snapshot }, count] = [await readAll(), await tally().catch(() => undefined)];
+      return table('records', recordsCsv({ ...snapshot, ...(count && { tally: count }) }, { ms: now.getTime(), tz: -now.getTimezoneOffset() }), now);
     },
 
     /** 열쇠. 설정, 백업, 하루의 어디에도 들어가지 않는다 */

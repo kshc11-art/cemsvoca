@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import test, { mock } from 'node:test';
-import { answerDrill, answerFlash, answerQuiz, backQuiz, quizOf, applyToDay, applyToPractice, backFlash, addToReview, cardKey, checkLibFile, dispatch, fixItem, freqOf, hideWord, holdItem, markItem, memoryOf, mergeWords, notebook, restartWord, saveFilter, setPrefs, tagItems, unhideWord, unmergeWord, practiceDispatch, practiceStep, promote, quizWant, readOf, startDay, startPart, startQuiz, startPractice, stepOf } from '../../src/engine/index.ts';
+import { answerDrill, answerFlash, answerQuiz, backQuiz, quizOf, applyToDay, applyToPractice, backFlash, addToReview, cardKey, checkLibFile, dispatch, fixItem, freqOf, hideWord, holdItem, markItem, memoryOf, mergeWords, notebook, restartWord, saveFilter, setPrefs, tagItems, unhideWord, unmergeWord, practiceDispatch, practiceStep, promote, quizWant, readOf, recordsCsv, startDay, startPart, startQuiz, startPractice, stepOf } from '../../src/engine/index.ts';
 import type { Card, Changes, DayEvent, DayState, DrillState, Filter, FlashState, Item, LibEntry, LibFile, LogEntry, Mark, Pack, PracticeEvent, PracticeState, QuizState, Snapshot, Tally } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import { DB_VERSION, type StoreErrorCode } from '../../src/store/db.ts';
+import { readTable } from '../../src/store/table.ts';
 import { applyChanges } from '../../src/ui/changes.ts';
 import { createFeeder } from '../../src/ui/feed.ts';
 import { at, beginner, keptRecord, leftDays, save, world, ZH, type KeptRecord, type Learner } from '../engine/helpers.ts';
@@ -715,6 +716,23 @@ test('글과 단어 자료 지우기: 그 글과 자료만 없어지고 배운 �
     assert.equal((await app.logSince(0)).length, kept.log.length);
     assert.deepEqual([s.packs.filter((p) => p.source.type === 'pasted').length, s.uploads!.length], what === 'texts' ? [0, 2] : [before.packs.filter((p) => p.source.type === 'pasted').length, 0]);
   }
+});
+
+test('단어와 기록의 표: 만난 말의 뜻(고친 것)과 횟수가 표 파일로 나온다. 엑셀이 읽는 파일이고, 저장소는 그대로다', async () => {
+  const kept = keptRecord('0.11.0');
+  const idb = await deviceOf(kept);
+  const app = openApp(idb, { builtins: [] });
+  const { snapshot: s } = await app.loadSnapshot();
+  const before = await contents(idb);
+  const now = new Date(kept.views.ms);
+  const { name, text } = await app.exportRecords(now);
+  assert.match(name, /^cems-records-\d{8}\.csv$/);
+  assert.ok(text.startsWith('\ufeff'));
+  assert.equal(text.slice(1), recordsCsv(s, { ms: now.getTime(), tz: -now.getTimezoneOffset() }));
+  const [table] = await readTable(new TextEncoder().encode(text), name);
+  const column = table!.rows[0]!.indexOf('lemma');
+  assert.ok(column >= 0 && table!.rows.length > 30 && table!.rows.some((r) => r[column] === 'kettle' && r.includes('물 끓이는 주전자')));
+  assert.deepEqual(await contents(idb), before);
 });
 
 test('통계가 드는 기록: 보이는 기간을 먼저, 그 앞을 뒤에 읽어도 한 번에 읽은 것과 같다. 닫으면 새로 읽는다', async () => {
