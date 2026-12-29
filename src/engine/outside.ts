@@ -1,5 +1,7 @@
-import type { Card, Changes, DayState, DrillState, FlashState, LibEntry, LineFix, PracticeState } from './types.ts';
+import type { Card, Changes, DayState, LibEntry, LineFix, PracticeState } from './types.ts';
 import { foldDrill, refreshTones } from './drills.ts';
+import { foldQuiz } from './quizrun.ts';
+import type { AnyPractice } from './types.ts';
 import { foldFlash } from './flash.ts';
 import { readJoin, readSplit } from './fixes.ts';
 import { liveTargets, settle } from './lesson.ts';
@@ -326,8 +328,9 @@ export function applyToDay(d0: DayState, ch: Changes): DayState {
 }
 
 /** 진행 중인 연습에 접는다 */
-export function applyToPractice<T extends PracticeState | DrillState | FlashState>(p0: T, ch: Changes): T {
+export function applyToPractice<T extends AnyPractice>(p0: T, ch: Changes): T {
   if (p0.kind === 'flash') return foldFlash(p0, ch) as T;
+  if (p0.kind === 'quiz') return foldQuiz(p0, ch) as T;
   // 채점하는 연습(0.8.0)도 같은 자리에 있다: 화면이 아니라 문제를 들고 있어 따로 접는다
   if ('drills' in p0) return foldDrill(p0, ch) as T;
   // 하루가 열린 채 하는 연습(0.9.0): 하루가 쓴 하루 기록을 받는다. 받지 않으면 연습이 든 옛 사본이 하루의 수(쓴 시간, 복습한 수, 마친 부분)를 덮는다

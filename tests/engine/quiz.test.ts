@@ -1,10 +1,10 @@
 // 0.12.0 연습의 새 종류: 문제 만들기와 오답 보기, 친 답 보기. 낱말은 모두 지어낸 것이다(ROADMAP 0.12.0의 '먼저 쓸 시험')
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { ChoiceQuiz, LibEntry, Quiz, QuizKind, TypedQuiz } from '../../src/engine/index.ts';
-import { QUIZ_KINDS, markQuiz, promote, quizCount, quizWant, startQuiz } from '../../src/engine/index.ts';
+import type { Card, ChoiceQuiz, DayEvent, DayState, DrillState, FlashState, LibEntry, LogEntry, Quiz, QuizKind, QuizResult, Snapshot, TypedQuiz } from '../../src/engine/index.ts';
+import { QUIZ_KINDS, answerDrill, answerFlash, answerQuiz, applyToDay, applyToPractice, backFlash, backQuiz, dispatch, flagQuiz, hideWord, isRetry, markQuiz, promote, quizAdd, quizCount, quizEnd, quizOf, quizWant, startQuiz } from '../../src/engine/index.ts';
 import { sameMeaning } from '../../src/engine/decks.ts';
-import { at, save, world, type World } from './helpers.ts';
+import { at, keptRecord, save, world, type World } from './helpers.ts';
 
 const DAY = 24_300;
 const EN_POS = ['noun', 'verb', 'adj'];
@@ -145,4 +145,142 @@ test('쳐 넣은 답: 영어는 대소문자·문장부호·관사를 보지 않
   const heard = (round(x, 'zh-TW', 'dictate') as TypedQuiz[])[0]!;
   const h = all.get(heard.itemId)!;
   assert.deepEqual([heard.show.say, heard.show.word, typed(heard, h.lemma), typed(heard, h.read!)], [h.lemma, undefined, [true, false, false], [true, false, false]]);
+});
+
+// ── 채점과 일정 ─────────────────────────────────────────
+
+const due = (itemId: string, dir: Card['dir'], o: Partial<Card> = {}): Card => ({ itemId, dir, status: 'active', evidenceAt: [DAY - 9], srcRef: `v:${itemId}:1`, s: 4, d: 5, dueDay: DAY, lastDay: DAY - 4, lastGrade: 3, reps: 2, lapses: 0, shown: {}, ...o });
+/** 만난 말마다 기한인 카드(영어 읽기, 중국어 듣기)와 중국어 말하기 카드 몇 */
+function carded() {
+  const x = quizWorld();
+  x.w.s.cards = [...EN.slice(0, 60), ...PVS].map((e) => due(e.id, 'read')).concat(ZH.slice(0, 60).map((e) => due(e.id, 'listen')), ZH.slice(0, 30).map((e) => due(e.id, 'produce')));
+  return x;
+}
+const cardOf = (w: World, id: string, dir: Card['dir']) => w.s.cards.find((k) => k.itemId === id && k.dir === dir);
+const wrongPick = (q: ChoiceQuiz) => ({ form: 'choice' as const, pick: q.options.findIndex((_, i) => !q.right.includes(i)) });
+const rightPick = (q: ChoiceQuiz) => ({ form: 'choice' as const, pick: q.right[0]! });
+
+test('일정에 닿는 답은 넷뿐이다: 뜻·단어·듣고 고르기의 틀림은 그 카드의 몰랐음, 맞게 친 철자는 읽기 카드의 맞힘, 틀린 병음은 말하기의 막힘. 그 밖의 답은 맞혀도 틀려도 카드를 바꾸지 않는다', () => {
+  const table: [QuizKind, 'en' | 'zh-TW', 'right' | 'wrong', QuizResult['counted'], Card['dir']][] = [
+    ['pickKo', 'en', 'wrong', 'miss', 'read'], ['pickKo', 'en', 'right', 'none', 'read'], ['pickWord', 'zh-TW', 'wrong', 'miss', 'listen'], ['pickWord', 'zh-TW', 'right', 'none', 'listen'],
+    ['pickHear', 'zh-TW', 'wrong', 'miss', 'listen'], ['pickHear', 'en', 'right', 'none', 'read'], ['pickBlank', 'en', 'wrong', 'none', 'read'], ['pickBlank', 'zh-TW', 'right', 'none', 'listen'],
+    ['colloc', 'en', 'wrong', 'none', 'read'], ['colloc', 'zh-TW', 'right', 'none', 'listen'], ['particle', 'en', 'wrong', 'none', 'read'], ['measure', 'zh-TW', 'wrong', 'none', 'listen'],
+    ['script', 'zh-TW', 'wrong', 'none', 'listen'], ['dictate', 'en', 'right', 'none', 'read'], ['dictate', 'zh-TW', 'wrong', 'none', 'listen'],
+    ['spell', 'en', 'right', 'right', 'read'], ['spell', 'en', 'wrong', 'none', 'read'], ['pinyin', 'zh-TW', 'wrong', 'block', 'produce'], ['pinyin', 'zh-TW', 'right', 'none', 'produce'],
+  ];
+  for (const [kind, lang, how, counted, dir] of table) {
+    const x = carded();
+    let p = startQuiz(x.w.s, [], { lang }, kind, { size: 10 }, x.pool[lang], at(DAY))!;
+    const q = quizOf(p)!;
+    const before = structuredClone(x.w.s.cards);
+    const a = q.form === 'choice' ? (how === 'right' ? rightPick(q) : wrongPick(q)) : { form: 'typed' as const, text: how === 'right' ? (q.kind === 'dictate' && lang === 'zh-TW' ? q.answer.split(' ')[0]! : q.answer) : 'zzz' };
+    p = answerQuiz(p, a, at(DAY, 5));
+    save(x.w, p.changes);
+    const line = x.w.log.find((e) => e.drill?.kind === kind)!;
+    assert.deepEqual([p.results[0]!.ok, p.results[0]!.counted, line.drill!.ok, line.itemId], [how === 'right', counted, how === 'right', q.itemId], `${kind} ${lang} ${how}`);
+    const changed = x.w.s.cards.filter((k, i) => JSON.stringify(k) !== JSON.stringify(before[i]));
+    if (counted === 'none') assert.deepEqual(changed, [], `${kind} ${lang} ${how}: 카드가 바뀌었다`);
+    else {
+      assert.deepEqual(changed.map((k) => [k.itemId, k.dir, k.lastGrade]), [[q.itemId, dir, counted === 'right' ? 3 : 1]], `${kind} ${lang} ${how}`);
+      p = backQuiz(p, at(DAY, 6));
+      save(x.w, p.changes);
+      assert.deepEqual([x.w.s.cards, p.at, p.results, x.w.log.at(-1)!.src], [before, 0, [], 'undo'], `${kind}: 거두면 전의 모습`);
+    }
+  }
+});
+
+test('쳐 넣기: 한 글자 실수와 힌트를 본 맞힘은 어려움이다. 말하기 카드가 없는 말의 틀린 병음은 말해 볼 문장이 있을 때 말하기 후보가 된다', () => {
+  const x = carded();
+  let p = startQuiz(x.w.s, [], { lang: 'en', group: ['phrasal'] }, 'spell', { size: 10 }, [], at(DAY))!;
+  const first = quizOf(p)! as TypedQuiz;
+  p = answerQuiz(p, { form: 'typed', text: first.answer, hinted: true }, at(DAY, 5));
+  save(x.w, p.changes);
+  assert.deepEqual([p.results[0]!.counted, cardOf(x.w, first.itemId, 'read')!.lastGrade, x.w.log.at(-1)!.how], ['hard', 2, 'typed']);
+  const y = carded();
+  y.w.s.cards = y.w.s.cards.filter((k) => k.dir !== 'produce');
+  let q = startQuiz(y.w.s, [], { lang: 'zh-TW' }, 'pinyin', { size: 10 }, [], at(DAY))!;
+  const word = quizOf(q)!;
+  q = answerQuiz(q, { form: 'typed', text: 'zzz' }, at(DAY, 5));
+  save(y.w, q.changes);
+  const made = cardOf(y.w, word.itemId, 'produce');
+  assert.deepEqual([q.results[0]!.counted, made?.status, made?.srcRef !== undefined], ['block', 'candidate', true]);
+  q = backQuiz(q, at(DAY, 6));
+  save(y.w, q.changes);
+  assert.equal(cardOf(y.w, word.itemId, 'produce'), undefined);
+});
+
+test('틀린 것 다시: 판 끝에 다시 나오고, 다시 낸 답은 맞혀도 틀려도 카드를 바꾸지 않으며 기록에 다시 낸 것으로 적힌다. 횟수는 설정이고 0이면 다시 내지 않는다', () => {
+  const x = carded();
+  let p = startQuiz(x.w.s, [], { lang: 'en' }, 'pickKo', { size: 3 }, x.pool.en, at(DAY))!;
+  const first = quizOf(p)! as ChoiceQuiz;
+  for (let t = 5; p.at < 3; t += 3) { const q = quizOf(p)! as ChoiceQuiz; p = answerQuiz(p, p.at === 0 ? wrongPick(q) : rightPick(q), at(DAY, t)); save(x.w, p.changes); }
+  assert.deepEqual([p.quiz.length, p.first, isRetry(p), quizOf(p)!.itemId, p.results[0]!.again], [4, 3, true, first.itemId, true]);
+  const missed = structuredClone(cardOf(x.w, first.itemId, 'read')!);
+  assert.equal(missed.lastGrade, 1);
+  p = answerQuiz(p, wrongPick(quizOf(p)! as ChoiceQuiz), at(DAY, 30));
+  save(x.w, p.changes);
+  assert.deepEqual([cardOf(x.w, first.itemId, 'read'), x.w.log.at(-1)!.retry, p.results.at(-1)!.counted, p.quiz.length, quizOf(p)], [missed, true, 'none', 4, null], '설정이 한 번이라 또 틀려도 더 내지 않는다');
+  assert.deepEqual(quizEnd(p), { asked: 3, right: 2, retried: 1, secs: quizEnd(p).secs, counted: 1, missedNoCard: [] });
+  // 0번
+  x.w.s.settings = { ...x.w.s.settings, prefs: { preset: 'all', practice: { again: 0 } } as never };
+  let q = startQuiz(x.w.s, [], { lang: 'zh-TW' }, 'pickKo', { size: 2 }, x.pool['zh-TW'], at(DAY, 40))!;
+  q = answerQuiz(q, wrongPick(quizOf(q)! as ChoiceQuiz), at(DAY, 45));
+  assert.deepEqual([q.quiz.length, q.results[0]!.again], [2, undefined]);
+});
+
+test('신고: 답한 문제를 모호하다고 알리면 그 답을 거두고(카드는 전의 모습) 그 문제는 판에서 빠진다. 문장이 있는 문제면 그 문장이 제외된다', () => {
+  const x = carded();
+  let p = startQuiz(x.w.s, [], { lang: 'en' }, 'pickKo', { size: 3 }, x.pool.en, at(DAY))!;
+  const before = structuredClone(x.w.s.cards);
+  const q = quizOf(p)! as ChoiceQuiz;
+  p = answerQuiz(p, wrongPick(q), at(DAY, 5));
+  save(x.w, p.changes);
+  p = flagQuiz(p, 'vague', at(DAY, 7));
+  save(x.w, p.changes);
+  assert.deepEqual([x.w.s.cards, p.quiz.length, p.first, p.at, p.quiz.some((k) => k.itemId === q.itemId), x.w.s.flags], [before, 2, 2, 0, false, []]);
+  let b = startQuiz(x.w.s, [], { lang: 'en' }, 'pickBlank', { size: 3 }, x.pool.en, at(DAY, 9))!;
+  const ref = quizOf(b)!.show.ref!;
+  b = flagQuiz(b, 'answer', at(DAY, 10));
+  save(x.w, b.changes);
+  assert.deepEqual([x.w.s.flags.map((f) => [f.sentenceRef, f.kind, f.resolved]), b.quiz.length], [[[ref, 'answer', false]], 2]);
+});
+
+test('카드 없이 틀린 말은 판이 끝나면 복습에 넣을 수 있다. 밖에서 지우거나 합친 말의 남은 문제는 빠진다', () => {
+  const x = quizWorld();
+  let p = startQuiz(x.w.s, [], { lang: 'en' }, 'pickKo', { size: 3 }, x.pool.en, at(DAY))!;
+  const ids = p.quiz.map((q) => q.itemId);
+  const gone = hideWord(x.w.s, ids[2]!, at(DAY, 1));
+  save(x.w, gone);
+  p = applyToPractice(p, gone);
+  assert.deepEqual(p.quiz.map((q) => q.itemId), ids.slice(0, 2));
+  while (quizOf(p)) { const q = quizOf(p)! as ChoiceQuiz; p = answerQuiz(p, p.at === 0 && !isRetry(p) ? wrongPick(q) : rightPick(q), at(DAY, 5 + p.at * 3)); save(x.w, p.changes); }
+  assert.deepEqual(quizEnd(p).missedNoCard.map((m) => m.itemId), [ids[0]]);
+  p = quizAdd(p, [ids[0]!], at(DAY, 60));
+  save(x.w, p.changes);
+  const added = cardOf(x.w, ids[0]!, 'read')!;
+  assert.deepEqual([added.status, added.pinned, added.srcRef, quizEnd(p).missedNoCard], ['candidate', true, `v:${ids[0]}:1`, []]);
+});
+
+test('0.11.0에서 하다 만 플래시카드, 성조 연습, 복습을 이어 마치면 0.11.0이 마친 것과 같은 카드와 기록이 된다', () => {
+  const kept = keptRecord('0.11.0');
+  const core = (cards: Card[]) => JSON.parse(JSON.stringify(cards.map(({ shown: _s, lastRef: _l, lastMs: _m, ...k }) => k).sort((a, b) => (`${a.itemId}|${a.dir}` < `${b.itemId}|${b.dir}` ? -1 : 1))));
+  const lines = (log: LogEntry[]) => JSON.parse(JSON.stringify(log.map(({ app: _a, ...e }) => e).sort((a, b) => (a.id < b.id ? -1 : 1))));
+  const run = (from: { s: Snapshot; log: LogEntry[]; day: DayState; practice: FlashState | DrillState; events: unknown[] }) => {
+    const w: World = { s: structuredClone(from.s), log: structuredClone(from.log) };
+    let [day, practice] = [structuredClone(from.day), structuredClone(from.practice)];
+    for (const [to, event, ms] of from.events as [string, Record<string, unknown>, number][]) {
+      const c = { ms, tz: 540 };
+      if (to === 'day') { day = dispatch(day, { ...event, at: day.seq } as DayEvent, c); save(w, day.changes); practice = applyToPractice(practice, day.changes); continue; }
+      practice = to === 'drill' ? answerDrill(practice as DrillState, event as never, c) : 'back' in event ? backFlash(practice as FlashState, c) : answerFlash(practice as FlashState, (event as { g?: 1 | 2 | 3 | 4 }).g ?? ((event as { known?: boolean }).known ? 3 : 1), c);
+      save(w, practice.changes);
+      day = applyToDay(day, practice.changes);
+      save(w, day.changes);
+    }
+    return w;
+  };
+  const a = run({ s: kept.s, log: kept.log, day: kept.day, practice: kept.flash, events: kept.events });
+  assert.deepEqual([core(a.s.cards), lines(a.log)], [core(kept.end.s.cards), lines(kept.end.log)]);
+  const t = kept.tone!;
+  const b = run(t);
+  assert.deepEqual([core(b.s.cards), lines(b.log)], [core(t.end.s.cards), lines(t.end.log)]);
 });
