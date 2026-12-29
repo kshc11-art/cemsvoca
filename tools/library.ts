@@ -105,11 +105,11 @@ function savedOn(bytes: Buffer): string {
   return '';
 }
 
-/** 예문의 쓰임을 적는 열. '1 D; 3 O 동사: 반박하다'처럼 예문 열의 번호(Example3이면 3), D(밋밋함) 또는 O(이 행과 다른 뜻), O에는 실제의 품사와 뜻 */
+/** 예문의 쓰임을 적는 열. '1 D; 3 O 동사: 반박하다'처럼 예문 열의 번호(Example3이면 3), D(밋밋함), O(이 행과 다른 뜻. 뒤에 실제의 품사와 뜻), X(깨진 문장. 뒤의 문장의 번호가 바뀌지 않게 자리만 지킨다) */
 const NOTE = 'Example_Note';
 const noteOf = (cell: string | undefined) => (cell ?? '').split(';').map((x) => x.trim()).filter(Boolean).map((text) => {
-  const [, n, kind, sense] = /^(\d+)\s+(?:(D)|(?:O(?:\s+(.+))?))$/s.exec(text) ?? [];
-  return { text, n: n === undefined ? null : Number(n), isDull: kind === 'D', sense };
+  const [, n, kind, sense] = /^(\d+)\s+(?:([DX])|O(?:\s+(.+))?)$/s.exec(text) ?? [];
+  return { text, n: n === undefined ? null : Number(n), kind, sense };
 });
 /** 예문 하나의 판정을 지운 칸 */
 const noteWithout = (cell: string, n: number) => noteOf(cell).filter((x) => x.n !== n).map((x) => x.text).join('; ');
@@ -182,7 +182,7 @@ function entryOf(row: Row, lang: Lang): Entry {
     if (!shape && !findForm(lang, lemma, sentence)) bad(row, `${lemma}: ${text}에서 단어를 찾지 못함. ${form ? `${form}에 예문 속 형태 필요` : '단어가 그대로 든 예문 필요'}`);
     ex.push({ text: sentence, ...(c[translation] && { ko: c[translation] }), ...(c[ai] && { ai: true }), ...(at >= 0 && { at: [at, at + shape!.length] }), ...(read && readingOf(row, sentence, c[read])),
       // 다른 뜻의 예문에는 bad도 적는다: 0.12.0까지의 앱도 그 문장으로 이 말을 묻지 않고, 그런 예문뿐인 행은 덱에서 빠진다
-      ...(judged && (judged.isDull ? { dull: true } : { bad: true, other: true, ...(judged.sense && { otherKo: judged.sense }) })) });
+      ...(judged && (judged.kind === 'D' ? { dull: true } : judged.kind === 'X' ? { bad: true } : { bad: true, other: true, ...(judged.sense && { otherKo: judged.sense }) })) });
   }
 
   const key = libKey(lang, lemma);

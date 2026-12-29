@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  adopt, applyToDay, checkOf, deckStatus, dispatch, fixItem, fixLine, flashWant, freqOf, groupOf, hideWord, homeSummary, mainlandReads, makeDeck, matchTags, mergeWords, nextUnseen, parseWords, phraseKeysOf, planText, planUpload, promote, readAnswer, recognize, removeDeck, usesOf, removeText, seedOf, setPrefs, startDay, startPractice, tagItems, tagList, tagsAt, tagsFor, tagsOf, unmergeWord, WORDS,
+  addSentence, adopt, applyToDay, checkOf, deckStatus, dispatch, fixItem, fixLine, flashWant, freqOf, groupOf, hideWord, homeSummary, mainlandReads, makeDeck, matchTags, mergeWords, nextUnseen, parseWords, phraseKeysOf, planText, planUpload, promote, readAnswer, recognize, removeDeck, usesOf, removeText, seedOf, setPrefs, sortPage, sortWords, startDay, startPart, startPractice, tagItems, tagList, tagsAt, tagsFor, tagsOf, unmergeWord, WORDS,
 } from '../../src/engine/index.ts';
 import type { AttrValue, Card, Changes, DayEvent, Deck, DeckQuery, Item, LibEntry, LibFile, Order, Snapshot, Table, Variant } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import { at, beginner, runDay, world } from '../engine/helpers.ts';
 import type { Store } from '../../src/store/store.ts';
 import { dump, everything, failAt, newDevice, openApp, plain } from './device.ts';
-import { entry, file, manyEntries } from './lib.ts';
+import { entry, file, madeUpWord, manyEntries } from './lib.ts';
 import { createFeeder } from '../../src/ui/feed.ts';
 import { changedSince } from '../../src/store/store.ts';
 
@@ -313,6 +313,130 @@ test('번역과 판정이 붙은 새 파일: 이미 배우는 말의 문장에�
   const there = (await moved.loadSnapshot()).snapshot;
   assert.deepEqual([plain(there.variants), (await moved.library.entries([row!.id]))[0]!.ex], [plain(s.variants), row!.ex]);
   assert.deepEqual((await app.library.quizRows(s, { lang: 'en', pos: [''], levels: [], n: 9 }, 1)).find((e) => e.lemma === 'candle')!.ex, row!.ex);
+});
+
+
+test('목록에서 모른다고 누른 말은 덱의 어디에 있든 새 단어의 맨 앞에 누른 차례로 온다: 하루, 플래시카드. 수는 그대로이고, 만난 말과 지운 말은 빠지며, 목록에는 다시 나오지 않는다. 한 저녁에 600개를 가를 수 있다', async () => {
+  const app = openApp(newDevice(), { builtins: [] });
+  await app.loadSnapshot();
+  await put(app, file(Array.from({ length: 700 }, (_, i) => entry(madeUpWord(i)))));
+  await app.saveChanges({ ...NOTHING, decks: [{ ...words(), sort: ['file'] }], settings: { minutes: 20 } });
+  const load = async () => { const { snapshot: s } = await app.loadSnapshot(); return { ...s, ...(await createFeeder(app.library).load(s, at(DAY))) }; };
+  const all = Array.from({ length: 700 }, (_, i) => `en:${madeUpWord(i)}:uw1`);
+  const first = [all[650]!, all[5]!, all[300]!];
+  const plainDeck = await load();
+  await app.saveChanges({ ...NOTHING, decks: [{ ...plainDeck.decks![0]!, first }] });
+  let s: Snapshot = await load();
+  assert.deepEqual(s.feed![deck.id]!.slice(0, 6).map((e) => e.id), [...first, all[0], all[1], all[2]]);
+  assert.deepEqual(plain(s.status), plain(plainDeck.status));
+  assert.deepEqual(startPart(s, null, 'words:en', at(DAY))!.check!.feed.slice(0, 4).map((e) => e.id), [...first, all[0]]);
+  const want = flashWant(s, { lang: 'en', fresh: true, deck: deck.id }, 10)!;
+  assert.deepEqual((await app.library.flashRows(s, want)).map((e) => e.id), [...first, ...all.slice(0, 5), all[6], all[7]]);
+  assert.equal(await app.library.flashCount(s, want), 700);
+  await app.saveChanges(adopt(s, (await app.library.entries([first[0]!]))[0]!, at(DAY)));
+  await app.saveChanges(hideWord(await load(), first[2]!, at(DAY), (await app.library.entries([first[2]!]))[0]));
+  assert.deepEqual((await load()).feed![deck.id]!.slice(0, 2).map((e) => e.id), [first[1], all[0]]);
+
+  // 덱이 끝날 때까지 이어 가른다. 쪽마다 셋을 누른다. 넘긴 말도 누른 말도 다시 나오지 않는다
+  await app.saveChanges({ ...NOTHING, decks: [{ ...plainDeck.decks![0]!, first: [] }] });
+  const seen: string[] = [];
+  const tapped: string[] = [];
+  for (let n = 0; n < 100; n += 1) {
+    s = await load();
+    const page = sortPage(s, deck.id).map((e) => e.id);
+    if (!page.length) break;
+    assert.ok(page.every((x) => !seen.includes(x)), `${n}쪽`);
+    seen.push(...page);
+    tapped.push(...page.slice(0, 3));
+    await app.saveChanges(sortWords(s, deck.id, page, page.slice(0, 3), at(DAY, n * 20), 12));
+  }
+  assert.equal(seen.length, 698, '만난 말과 지운 말을 뺀 모두를 한 번씩');
+  s = await load();
+  assert.deepEqual([s.feed![deck.id]!.slice(0, 60).map((e) => e.id), s.decks![0]!.first], [tapped.slice(0, 60), tapped]);
+});
+
+test('깨진 문장의 자리에 새 문장이 온 파일: 그 문장으로 배우던 카드는 기억 그대로 새 문장과 번역을 보인다. 사용자가 고친 문장은 고친 대로다', async () => {
+  const [bad, fine] = [(w: string) => `The ${w} it was broken of.`, (w: string) => `Nobody saw the ${w} fall.`];
+  const lemmas = ['ladder', 'kettle', 'basket'];
+  const old = file(lemmas.map((w) => entry(w, { ex: [{ text: bad(w) }, { text: fine(w) }] })));
+  const next = file(lemmas.map((w) => entry(w, { ex: [{ text: `A new ${w} stood in the hall.`, ko: `${w}: 새 번역`, ai: true }, { text: fine(w), ko: `${w}: 번역` }] })));
+  const app = openApp(newDevice(), { builtins: [] });
+  await app.loadSnapshot();
+  await put(app, old);
+  const load = async () => (await app.loadSnapshot()).snapshot;
+  for (const w of lemmas) await app.saveChanges(adopt(await load(), (await app.library.entries([`en:${w}:uw1`]))[0]!, at(DAY)));
+  await app.saveChanges({ ...NOTHING, cards: (await load()).cards.map((k): Card => ({ ...k, status: 'active', s: 6, d: 5, reps: 1, lastDay: DAY, dueDay: DAY + 2, lastGrade: 3 })) });
+  await app.saveChanges(fixLine(await load(), 'v:en:kettle:uw1:1', { text: 'The kettle was broken by the cat.', ko: '고양이가 깼다.' }, at(DAY)));
+  const before = await load();
+  assert.ok(before.cards.every((k) => /:1$/.test(k.srcRef!)));
+  await put(app, next, 2);
+  const s = await load();
+  assert.deepEqual(plain(s.cards.map(({ srcRef: _s, ...k }) => k)), plain(before.cards.map(({ srcRef: _s, ...k }) => k)), '기억은 그대로다');
+  const shown = Object.fromEntries(startDay(s, at(DAY + 2)).screens.map((x) => [x.targets[0]!.split(':')[1], [x.sentence.text, x.sentence.ko]]));
+  assert.deepEqual(shown, { ladder: ['A new ladder stood in the hall.', 'ladder: 새 번역'], kettle: ['The kettle was broken by the cat.', '고양이가 깼다.'], basket: ['A new basket stood in the hall.', 'basket: 새 번역'] });
+  assert.ok(!s.variants.some((v) => v.text === bad('ladder') || v.text === bad('basket')), '깨진 문장은 남지 않는다');
+});
+
+test('깨졌거나 다른 뜻이라고 판정된 문장으로 배우던 카드: 쓸 다른 예문이 있으면 그 문장으로 묻고, 없으면 있던 문장으로 묻는다', async () => {
+  const texts = (w: string) => [`The ${w} it was broken of.`, `A dull ${w} here.`, `Nobody saw the ${w} fall.`];
+  const made = (judged: boolean) => file(['ladder', 'kettle', 'basket'].map((w, i) => entry(w, { ex: texts(w).slice(0, w === 'basket' ? 1 : 3).map((text, k) => ({ text, ...(judged && k === 0 && { bad: true, ...(i === 1 && { other: true as const, otherKo: '다른 뜻' }) }), ...(judged && k === 1 && { dull: true as const }) })) })));
+  const app = openApp(newDevice(), { builtins: [] });
+  await app.loadSnapshot();
+  await put(app, made(false));
+  const load = async () => (await app.loadSnapshot()).snapshot;
+  for (const w of ['ladder', 'kettle', 'basket']) await app.saveChanges(adopt(await load(), (await app.library.entries([`en:${w}:uw1`]))[0]!, at(DAY)));
+  await app.saveChanges({ ...NOTHING, cards: (await load()).cards.map((k): Card => ({ ...k, status: 'active', s: 6, d: 5, reps: 1, lastDay: DAY, dueDay: DAY + 2, lastGrade: 3 })) });
+  await put(app, made(true), 2);
+  const shown = Object.fromEntries(startDay(await load(), at(DAY + 2)).screens.map((x) => [x.targets[0]!.split(':')[1], x.sentence.text]));
+  assert.deepEqual(shown, { ladder: texts('ladder')[2], kettle: texts('kettle')[2], basket: texts('basket')[0] });
+});
+
+test('낱말 확인의 단추 넷과 목록: 아는 말 확인의 카드, 넘긴 말, 단추마다의 수가 저장소, 새 자료, 백업, 학습 기록 지우기를 지난다. 한 낱말 뒤로를 저장하면 답하기 전과 같다', async () => {
+  const idb = newDevice();
+  const app = openApp(idb, { builtins: [] });
+  await app.loadSnapshot();
+  const list = (more: string) => file(Array.from({ length: 40 }, (_, i) => entry(madeUpWord(i), { ko: `뜻 ${i}${more}`, attrs: { priority: 'P1' }, by: { priority: 'calc' } })));
+  await put(app, list(''));
+  await app.saveChanges({ ...NOTHING, decks: [{ ...words(), targetDay: DAY + 3 }], settings: { minutes: 60 } });
+  const fed = async (day: number): Promise<Snapshot> => { const { snapshot: s } = await app.loadSnapshot(); return { ...s, ...(await createFeeder(app.library).load(s, at(day))) }; };
+  let [day, n] = [startPart(await fed(DAY), null, 'words:en', at(DAY))!, 0];
+  await app.saveChanges(day.changes, { day });
+  const say = async (e: object) => { const next = dispatch(day, { ...e, at: day.seq } as DayEvent, at(DAY, n += 1)); assert.notEqual(next, day, JSON.stringify(e)); day = next; await app.saveChanges(day.changes, { day }); };
+  for (const g of [1, 2, 3, 4] as const) {
+    const before = await everything(idb, []);
+    await say({ type: 'check', known: g > 1, g });
+    await say({ type: 'checkBack' });
+    const after = await everything(idb, []);
+    for (const name of ['cards', 'items', 'variants', 'marks'] as const) assert.deepEqual(after.loaded.snapshot[name], before.loaded.snapshot[name], `${g} ${name}`);
+    await say({ type: 'check', known: g > 1, g });
+  }
+  // 목록(아는 단어 먼저 빼기): 누르지 않은 말은 넘김, 누른 말은 만나지 않은 채 덱에 적힌다
+  const page = sortPage(await fed(DAY), deck.id, 10).map((e) => e.id);
+  await app.saveChanges(sortWords(await fed(DAY), deck.id, page, [page[2]!], at(DAY, 500)));
+  const s = (await app.loadSnapshot()).snapshot;
+  const id = (k: number) => day.check!.feed[k]!.id;
+  assert.deepEqual([s.cards.find((c) => c.itemId === id(2))!.probe, s.cards.some((c) => c.itemId === id(3)), s.items.find((it) => it.id === id(4))!.passed, s.items.filter((it) => it.passed === DAY).length, s.decks![0]!.first, s.items.some((it) => it.id === page[2])], [DAY, false, DAY, 9, [page[2]], false]);
+  assert.deepEqual(s.days.at(-1)!.checkBy, day.record.checkBy);
+  // 새 자료를 받아도 넘긴 말은 넘긴 말이고, 확인에 뽑힌 날도 남는다
+  await app.saveChanges({ ...NOTHING, items: [{ ...s.items.find((it) => it.id === id(5))!, probed: DAY + 30 }] });
+  await put(app, list(' 새 판'), 2);
+  const next = (await app.loadSnapshot()).snapshot;
+  const flags = (x: Snapshot) => plain(x.items.map((it) => [it.id, it.passed, it.probed, it.met]).sort());
+  const wanted = plain(s.items.map((it) => [it.id, it.passed, it.id === id(5) ? DAY + 30 : it.probed, it.met]).sort());
+  assert.deepEqual(flags(next), wanted);
+  assert.ok(next.items.every((it) => / 새 판$/.test(it.ko)));
+  assert.deepEqual(plain(next.cards), plain(s.cards));
+  const moved = openApp(newDevice(), { builtins: [] });
+  await moved.loadSnapshot();
+  assert.ok((await moved.restoreBackup((await app.exportBackup()).text)).ok);
+  const there = (await moved.loadSnapshot()).snapshot;
+  assert.deepEqual([flags(there), plain(there.cards), plain(there.days)], [wanted, plain(next.cards), plain(next.days)]);
+  // 학습 기록을 지우면 넘긴 말도 다시 새 단어다. 문장을 더해 남는 말에도 넘김이 남지 않는다
+  await app.saveChanges(addSentence(next, id(4), { text: `Here is a ${day.check!.feed[4]!.lemma}.` }, at(DAY + 1)));
+  await (await app.prepareErase('records')).erase();
+  const fresh = (await app.loadSnapshot()).snapshot;
+  assert.deepEqual(fresh.items.map((it) => [it.id, it.passed, it.probed]), [[id(4), undefined, undefined]]);
+  assert.ok(fresh.cards.every((c) => c.probe === undefined));
 });
 
 test('원본에서 한 행으로 합친 두 뜻: 없어진 쪽을 배우고 있었으면 합친 행의 말이 카드를 이어받는다. 덱은 그 말을 새 단어로 또 내지 않고, 하던 하루도 이어진다', async () => {
@@ -967,6 +1091,33 @@ test('덱의 순서: 우선순위, 빈도, 급수, 가나다. 급수순은 값�
   assert.equal(await order(), await order(['file']));
   await put(app, file([e('vapa', undefined, 9)]), 3);
   assert.equal(await order(['file']), 'azeno vapa', '다시 넣은 파일은 뒤');
+});
+
+test('낱말 확인에서 제외한 예문(카드 없는 말): 이유와 함께 백업과 고친 것의 표에 나가고, 새 자료를 받아도 남는다. 거두면 표에서 빠진다', async () => {
+  const app = openApp(newDevice(), { builtins: [] });
+  await app.loadSnapshot();
+  const list = (ko: string) => file(['ladder', 'kettle'].map((w) => entry(w, { ex: [{ text: `The ${w} is odd.`, ko }, { text: `Nobody saw the ${w}.`, ko }] })));
+  await put(app, list('하나'));
+  await app.saveChanges({ ...NOTHING, decks: [{ ...words(), sort: ['file'], targetDay: DAY + 3 }], settings: { minutes: 60 } });
+  const load = async () => { const { snapshot: s } = await app.loadSnapshot(); return { ...s, ...(await createFeeder(app.library).load(s, at(DAY))) }; };
+  let day = startPart(await load(), null, 'words:en', at(DAY))!;
+  const say = async (e: object, n: number) => { const next = dispatch(day, { ...e, at: day.seq } as DayEvent, at(DAY, n)); assert.notEqual(next, day); day = next; await app.saveChanges(day.changes, { day }); };
+  await say({ type: 'flag', why: 'vague' }, 1);
+  const table = async () => (await app.fixes()).map((r) => [r.id, r.lemma, r.field, r.ref, r.of, r.old, r.now]);
+  const row = ['en:ladder:uw1', 'ladder', 'ex.removed', 'v:en:ladder:uw1:1', 'The ladder is odd.', 'The ladder is odd.', ''];
+  const flags = async (x: Store) => plain((await x.loadSnapshot()).snapshot.flags.map(({ at: _at, ...f }) => f));
+  assert.deepEqual([await table(), await flags(app), (await load()).items], [[row], [{ kind: 'vague', of: 'The ladder is odd.', resolved: false, sentenceRef: 'v:en:ladder:uw1:1' }], []]);
+  const moved = openApp(newDevice(), { builtins: [] });
+  await moved.loadSnapshot();
+  assert.ok((await moved.restoreBackup((await app.exportBackup()).text)).ok);
+  assert.deepEqual(await flags(moved), await flags(app));
+  await put(app, list('새 번역'), 2);
+  assert.deepEqual([await table(), (await flags(app)).length], [[row], 1]);
+  // 원본에서 빠진 판을 받으면 표에서도 빠진다
+  await put(moved, file(['ladder', 'kettle'].map((w) => entry(w, { ex: [{ text: `Nobody saw the ${w}.` }] }))), 3);
+  assert.deepEqual(await moved.fixes(), []);
+  await say({ type: 'checkBack' }, 2);
+  assert.deepEqual([await table(), day.check!.at], [[], 0]);
 });
 
 test('찾기: 열쇠로, 글자로(성조와 띄어쓰기 없이), 뜻으로', async () => {
