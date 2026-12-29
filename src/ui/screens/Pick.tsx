@@ -4,10 +4,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Switch } from '@astryxdesign/core/Switch';
-import type { Drill, Group, HomeRow, Lang, LibEntry, Quick, QuizKind, Round, Select, Settings } from '../../engine/index.ts';
+import type { Drill, Group, HomeRow, Lang, Quick, QuizKind, Round, Select, Settings } from '../../engine/index.ts';
 import { drillCount, flashCount, home, notebook, practicePreview, prefsOf, quizCount, selectCounts, selectFilter } from '../../engine/index.ts';
+import { flushSync } from 'react-dom';
 import { isOpen, isQuizMode, type PracticeChoice, roundOf, useApp, useAppState } from '../app.ts';
 import { queryText } from '../decks.ts';
+import { focusField, usePool } from './Quiz.tsx';
 import { chipsOf } from '../filters.ts';
 import { GROUP, langName, num, QUICK } from '../format.ts';
 import { Icon } from '../icons.tsx';
@@ -59,9 +61,9 @@ export function PickPractice() {
   const { order, practice: { kinds: on } } = prefsOf(snapshot.settings);
   const families = FAMILIES.map((f) => ({ ...f, kinds: f.kinds.filter((k) => k.langs.includes(lang) && (!isQuizMode(k.kind) || on.includes(k.kind as QuizKind))) }));
   const quizzes = families.flatMap((f) => f.kinds).map((k) => k.kind).filter(isQuizMode);
-  const pool = usePool(quizzes.length ? lang : null);
+  const pool = usePool(quizzes.length ? met : null);
   const has = useMemo(() => {
-    const count = (kind: Kind): number => (kind === 'flash' ? flashCount(snapshot, recent, met, now) : kind === 'recall' ? practicePreview(snapshot, recent, filter, now).items : isQuizMode(kind) ? quizCount(snapshot, recent, met, kind, now, pool) : drillCount(snapshot, recent, filter, kind as Drill['kind'], now));
+    const count = (kind: Kind): number => (kind === 'flash' ? flashCount(snapshot, recent, met, now) : kind === 'recall' ? practicePreview(snapshot, recent, filter, now).items : isQuizMode(kind) ? quizCount(snapshot, recent, met, kind, now, pool ?? undefined) : drillCount(snapshot, recent, filter, kind as Drill['kind'], now));
     return Object.fromEntries([...(quizzes.length ? ['mix' as const] : []), ...families.flatMap((f) => f.kinds.map((k) => k.kind))].map((kind) => [kind, count(kind)])) as Partial<Record<Kind, number>>;
   }, [snapshot, recent, filter, now, lang, quizzes.join(), pool]);
   const fresh = sumOf(useFresh(lang), group);
@@ -75,9 +77,10 @@ export function PickPractice() {
   const most = Math.max(0, ...Object.values(has));
   const [isBusy, setBusy] = useState(false);
   const start = async () => {
-    setBusy(true);
-    const isOn = await app.startRound({ ...choice, kind: kind.kind, select: { ...select, fresh: isFresh || undefined } });
-    if (!isOn) setBusy(false);
+    let going: Promise<boolean> | null = null;
+    flushSync(() => { setBusy(true); going = app.startRound({ ...choice, kind: kind.kind, select: { ...select, fresh: isFresh || undefined } }, pool ?? undefined); });
+    focusField();
+    if (!await going!) setBusy(false);
   };
   const chips = select.filter ? chipsOf(select.filter, notebook(snapshot, recent, {}, 'due', now).facets, snapshot.uploads, snapshot.decks) : [];
   const going = practice && `${Math.min(practice.at + 1, roundOf(practice))} / ${roundOf(practice)}`;
@@ -147,15 +150,6 @@ export function PickPractice() {
       </div>
     </Frame>
   );
-}
-
-/** 보기의 재료: 만난 말이 적어도 낱말 파일의 말로 문제가 된다. 읽는 동안은 만난 말만 */
-function usePool(lang: Lang | null): LibEntry[] {
-  const app = useApp();
-  const { snapshot: { items, uploads } } = useAppState();
-  const [found, setFound] = useState<{ lang: Lang; rows: LibEntry[] } | null>(null);
-  useEffect(() => { let here = true; if (lang) void app.quizPool(lang).then((rows) => { if (here) setFound({ lang, rows }); }); return () => { here = false; }; }, [app, lang, items, uploads]);
-  return useMemo(() => (found && found.lang === lang ? found.rows : []), [found, lang]);
 }
 
 function LangTabs({ lang, onChange, note }: { lang: Lang; onChange: (lang: Lang) => void; note?: (lang: Lang) => string }) {

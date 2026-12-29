@@ -232,7 +232,7 @@ export function createApp(store: Store) {
     const loaded = await store.loadSnapshot();
     const recent = await store.recentLog(RECENT_DAYS, now);
     const words = await feeder.load(loaded.snapshot, now).catch(() => ({}));
-    return { ...loaded, practice: loaded.practice as Running | null, now, recent, snapshot: { ...loaded.snapshot, ...words } };
+    return { ...loaded, now, recent, snapshot: { ...loaded.snapshot, ...words } };
   }
 
   /** 다시 읽은 것 모두를 화면에 넣는다. renew의 put에서만 부른다. 보던 하루와 연습은 그대로 둔다: 04시를 넘겼어도 쉬지 않고 하던 것이다 */
@@ -575,10 +575,11 @@ export function createApp(store: Store) {
     },
     leavePick(): void { show(pickedFrom); },
     /** 정한 대로 시작한다. 낼 것이 없거나 다시 읽는 중이면 false. 안 배운 단어는 저장 층이 그때 읽는다 */
-    async startRound(choice: PracticeChoice): Promise<boolean> {
+    async startRound(choice: PracticeChoice, ready?: LibEntry[]): Promise<boolean> {
       const { kind, select, size } = choice;
       const rows = select.fresh ? await freshRows(select, size) : [];
-      const pool = isQuizMode(kind) ? await quizRows(select, kind, size) : [];
+      // 미리 읽어 둔 재료가 있으면 기다리지 않는다: 아이폰은 누른 그 순간에만 자판을 열고 소리를 낸다
+      const pool = !isQuizMode(kind) || kind === 'spell' || kind === 'pinyin' || kind === 'dictate' ? [] : ready ?? await quizRows(select, kind, size);
       if (state.isOutdated) return false;
       const { snapshot, recent } = state;
       const c = clock();
@@ -594,8 +595,8 @@ export function createApp(store: Store) {
     async countFresh(select: Select): Promise<number> {
       return store.library.flashCount(state.snapshot, flashWant(state.snapshot, select, 30));
     },
-    /** 연습 화면이 종류마다의 수를 셀 때 쓰는 보기의 재료 */
-    quizPool(lang: Lang): Promise<LibEntry[]> { return quizRows({ lang }, 'pickKo', 100); },
+    /** 그 대상의 보기의 재료: 연습 화면이 종류마다의 수를 세고 그대로 시작하는 데 쓴다 */
+    quizPool(select: Select): Promise<LibEntry[]> { return quizRows(select, 'pickKo', 100); },
     openPractice(): void {
       if (!state.practice) return;
       if (state.view === 'notebook' || state.view === 'home') pickedFrom = state.view;
