@@ -723,6 +723,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .nb-bar { display: flex; align-items: center; gap: 4px; min-block-size: 44px; margin-block-end: -4px; font-size: var(--font-size-sm); color: var(--color-text-secondary); }
 .nb-bar > :nth-child(3) { margin-inline: auto -8px; }
 .choose { white-space: nowrap; font-weight: 600; }
+[role='menuitemradio'] { min-block-size: 44px; }
 .nb-word > .word-tag { margin-inline-start: 6px; vertical-align: 2px; font-family: var(--font-body, inherit); font-size: var(--font-size-2xs); }
 .nb-tick { display: grid; place-items: center; grid-row: 1 / 3; align-self: center; inline-size: 26px; block-size: 26px; margin-inline-end: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--color-border-emphasized); }
 [aria-checked='true'] > .nb-tick { background: var(--color-accent); color: var(--color-on-accent); box-shadow: none; }

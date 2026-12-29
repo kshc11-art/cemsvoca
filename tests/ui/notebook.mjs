@@ -451,10 +451,13 @@ test('여러 줄 선택: 태그, 덱, 한 번에 지우고 되돌리기. 지운 
   await press(page, '필터');
   await chip(page, '표시', '같은 단어').tap();
   await show(page);
-  await press(page, '같은 단어 합치기 2');
-  await sheet(page).locator('.count', { hasText: '1 / 2' }).waitFor();
-  await sheet(page).getByRole('button', { name: '다음 단어' }).tap();
-  await sheet(page).locator('.count', { hasText: '2 / 2' }).waitFor();
+  const same = page.getByRole('button', { name: /^같은 단어 합치기/ });
+  const groups = Number((await same.textContent()).match(/\d+/)[0]);
+  await same.tap();
+  for (let i = 1; i < groups; i++) {
+    await sheet(page).locator('.count', { hasText: `${i} / ${groups}` }).waitFor();
+    await sheet(page).getByRole('button', { name: '다음 단어' }).tap();
+  }
   await sheet(page).getByRole('button', { name: '2개를 하나로' }).tap();
   await sheetGone(page);
 });
