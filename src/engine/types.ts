@@ -61,6 +61,8 @@ export type Variant = {
   id: string;
   item: string;
   text: string;
+  /** 밋밋한 예문(0.13.0): 처음 묻는 문장으로 고르지 않는다 */
+  dull?: true;
   seg?: string[];
   read?: string[];
   /** 올린 파일의 예문에는 번역이 없을 수 있다('') */
@@ -140,6 +142,8 @@ export type Card = CardKey & {
   heldDay?: number;
   /** 사람이 직접 넣은 후보(낱말 확인의 '몰랐음', 복습에 넣기). 카드가 될 때까지 지워지지 않는다 */
   pinned?: boolean;
+  /** 아는 말 확인(0.13.0): 낱말 확인에서 '알았음'이라 한 학습일. 예정일에 한 번 묻고, 맞히면 카드가 없어지고 틀리면 새 카드로 다시 시작한다. 덱의 수에서는 아는 말이다 */
+  probe?: number;
   /** 확인일: 예정일은 두고 상태를 바꾸지 않은 채 다시 묻는 날(8장) */
   checkDay?: number;
   /** 표현장에서 뜻을 본 학습일. 그날의 '알았음'은 2로 계산 */
@@ -215,6 +219,8 @@ export type DayRecord = {
   words?: string;
   deckNew?: number;
   checked?: number;
+  /** 낱말 확인의 단추마다의 수(0.13.0): 몰랐음, 어려움, 알았음, 쉬움. 옛 사건(known)은 몰랐음과 쉬움에 센다 */
+  checkBy?: [number, number, number, number];
   /** 그날의 낱말 확인을 마침(멈출 조건에 닿았거나 덱을 끔). 다시 시작해도 확인을 내지 않는다 */
   checkDone?: boolean;
   /** 0.9.0: 그날 마친 부분. 하나라도 있으면 학습한 날이다. done은 [오늘 시작]을 끝까지 한 날, 복습한 날은 parts에 'review' */
@@ -316,6 +322,8 @@ export type LogEntry = {
   plays?: number;
   /** 0.12.0: 판 끝에 다시 낸 문제의 답(일정에 넣지 않는다. 통계의 종류마다의 수에서도 뺀다) */
   retry?: true;
+  /** 아는 말 확인의 답(0.13.0). 실제 기억률에 넣지 않는다 */
+  probe?: true;
   /** 0.10.0: 채점 규칙의 이름(RULE). 없는 줄은 0.9.0까지의 규칙이다: 읽기와 듣기는 1과 3(다시 들으면 2), 말하기는 1, 2, 3, 쉬움은 없다 */
   rule?: string;
   /** 0.10.0: 답한 방법과 그때의 목표 기억률 */

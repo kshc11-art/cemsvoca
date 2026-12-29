@@ -17,6 +17,8 @@ export type LibExample = {
   ko?: string;
   ai?: boolean;
   bad?: boolean;
+  /** 밋밋한 예문(0.13.0, 자료의 판정): 처음 묻는 문장으로 고르지 않는다. 순서와 문장의 ID는 그대로다 */
+  dull?: boolean;
   /** 예문 속 기본형의 자리. 없으면 엔진이 찾는다 */
   at?: [number, number];
   /** 중국어 예문의 단어 나눔과 단어마다의 병음(0.4.0). seg를 이으면 text이고 문장부호의 병음은 빈 글자다 */
