@@ -110,6 +110,7 @@ const GROUPS: ((f: Filter, x: Ctx, today: number) => boolean)[] = [
     if (!f.status?.length) return true;
     return cards.length ? cards.some((c) => f.status!.includes(c.status)) : f.status.includes('none');
   },
+  (f, { row }) => !f.ids || f.ids.includes(row.item.id),
   (f, { row }) => any(f.kind, [row.item.kind]),
   (f, { met }) => any(f.course, met.packs.map(courseOf)),
   (f, { met }) => any(f.packs, met.packs.map((p) => p.id)),

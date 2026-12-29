@@ -67,7 +67,7 @@ export function Day() {
             onRecognise={(said, replayed, t) => send({ type: 'review', ...said, replayed, ...t })}
             onProduce={(result, t) => send({ type: 'produce', result, ...t })}
             onLookup={(itemId, pos) => send({ type: 'lookup', itemId, pos, line: 0 })} onUndo={(itemIds) => undo(itemIds, step.screen.dir)}
-            onFlag={() => send({ type: 'flag' })} onMore={setMore} onLeave={onLeave}
+            onFlag={(why) => send({ type: 'flag', why })} onMore={setMore} onLeave={onLeave}
           />
           <ItemSheet itemId={more} dir={step.screen.dir} onClose={() => setMore(null)} />
         </>

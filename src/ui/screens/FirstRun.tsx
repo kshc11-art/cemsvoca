@@ -8,7 +8,7 @@ import { Frame, Title } from '../parts/Frame.tsx';
 import { Shelf } from '../scenes/Scene.tsx';
 import { CourseList, coursesIn } from './Courses.tsx';
 
-export const MINUTES: Settings['minutes'][] = [10, 20, 30];
+export const MINUTES: Settings['minutes'][] = [10, 20, 30, 45, 60];
 
 export function FirstRun() {
   const app = useApp();

@@ -30,6 +30,7 @@ export { StoreError } from './db.ts';
 export { changedSince } from './store.ts';
 export type { StoreErrorCode } from './db.ts';
 export type { Loaded, RestoreResult, Running } from './store.ts';
+export type { Erase } from './erase.ts';
 export type { ImportResult, PackReport } from './packs.ts';
 export type { BackupError } from './backup.ts';
 export { FileError } from './table.ts';

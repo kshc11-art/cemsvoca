@@ -1,6 +1,7 @@
 // 0.7.0 단어(단어 넣기, 모르는 단어, 말하기로 넘어가기, 보이는 수)와 0.8.0 채점하는 연습·다시 열기의 형. 규칙은 docs/ROADMAP.md 6장.
 // 형만 있다. 함수는 아직 없다
 import type { Card, Changes, Clock, DayRecord, DayState, Deck, DeckQuery, DictEntry, Dir, Filter, Grade, Item, Lang, LibEntry, LogEntry, Pack, PackStep, Range, Snapshot, Stage } from './types.ts';
+import type { QuizKind } from './quizTypes.ts';
 
 // ── 0.7.0 ① 단어 넣기 ────────────────────────────────────────
 
@@ -152,7 +153,8 @@ export type DrillResult = { ok: boolean; wrongAt?: number; right: string; spoken
  * 틀린 성조가 말하기 카드를 움직였으면 그 판정은 따로 한 줄(지금의 'lookup'과 같은 줄)로 적힌다
  */
 /** g: 0.10.0의 플래시카드에서 카드가 없는 단어에 답한 등급(일정에 쓰이지 않는다. 카드가 있는 단어의 답은 복습과 같은 줄로 적힌다) */
-export type DrillLog = { kind: Drill['kind'] | 'flash'; ok: boolean; said?: string; g?: Grade };
+/** 0.12.0: kind에 새 종류(QuizKind). pick: 고른 보기의 글, near·hinted: 한 글자 실수와 힌트 */
+export type DrillLog = { kind: Drill['kind'] | 'flash' | QuizKind; ok: boolean; said?: string; g?: Grade; pick?: string; near?: true; hinted?: true };
 
 /**
  * 진행 중인 연습. 지금의 연습(PracticeState, kind가 'recall')과 같은 자리 하나에 저장한다: 진행 중인 연습은 종류를 가리지 않고 하나다.

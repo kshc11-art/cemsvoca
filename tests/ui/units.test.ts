@@ -392,7 +392,7 @@ function clockAt(iso: string): { go: (iso: string) => void; back: () => void } {
 }
 
 test('볼 것이 없어진 화면은 비지 않고 홈으로 간다: 하루 없는 하루 화면, 연습 없는 연습 화면', async () => {
-  const views: Record<View, true> = { home: true, day: true, notebook: true, words: true, ask: true, pick: true, new: true, practice: true, settings: true, texts: true, key: true };
+  const views: Record<View, true> = { home: true, day: true, notebook: true, words: true, ask: true, pick: true, new: true, practice: true, stats: true, settings: true, texts: true, key: true };
   const { app, store, midway } = openMidway();
   await app.load();
   app.saveSettings({ courses: ['zh-TW.dialogue'], minutes: 20, levels: {} });

@@ -52,16 +52,16 @@ test('연습을 정하는 화면: 구분과 빠른 선택마다 수가 있고, �
   await group(page, '구동사').tap();
   assert.match(await group(page, '구동사').innerText(), /3$/);
   assert.match(await group(page, '단어').innerText(), /1$/);
-  assert.match(await kindOf(page, '플래시카드').innerText(), /3$/);
+  assert.match(await kindOf(page, '플래시카드').getAttribute('aria-label'), / 3$/);
   await kindOf(page, '플래시카드').tap();
   await page.getByRole('radiogroup', { name: '한 판의 양' }).getByRole('radio', { name: '10' }).tap();
   await lang(page, '중국어').tap();
   assert.equal(await group(page, '구동사').count(), 0, '중국어에는 구동사가 없다');
-  assert.equal(await kindOf(page, '빈칸').count(), 0);
+  assert.equal(await kindOf(page, '불변화사').count(), 0, '구동사가 없으니 불변화사도 없다');
   await kindOf(page, '성조').waitFor();
   await lang(page, '영어').tap();
   await group(page, '구동사').tap();
-  assert.ok(await quick(page, '약함').isDisabled(), '없는 것은 누를 수 없다');
+  assert.equal(await quick(page, '약함').count(), 0, '없는 것은 보이지 않는다');
   await quick(page, '오늘 넣음').tap();
   await startOf(page).tap();
   await page.locator('.topbar .count', { hasText: '1 / 3' }).waitFor();
@@ -530,4 +530,59 @@ for (const [name, options, size] of LOOKS) test(`${name}: 단추 넷과 쓰임�
     await settled(page);
   }
   assert.ok(seen.length > 0);
+});
+
+/** 손가락 하나로 민다: 브라우저가 세로 스크롤을 가져가는 것까지 진짜와 같다 */
+async function drag(page, [x0, y0], [x1, y1], hold) {
+  const cdp = await page.context().newCDPSession(page);
+  const at = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  await at('touchStart', x0, y0);
+  for (let i = 1; i <= 8; i++) { await at('touchMove', x0 + ((x1 - x0) * i) / 8, y0 + ((y1 - y0) * i) / 8); await page.waitForTimeout(16); }
+  await hold?.();
+  await at('touchEnd');
+  await cdp.detach();
+}
+for (const [look, options, size] of [['', {}, null], ['어두운 화면과 가장 큰 글자에서 ', { colorScheme: 'dark' }, 53]]) test(`${look}플래시카드를 밀어서 답한다: 오른쪽 알았음, 왼쪽 몰랐음. 덜 밀면 제자리, 세로로 읽어 내리는 것은 답이 아니고, 앞 장 다시로 거둔다`, { timeout: 90_000 }, async () => {
+  const phone = await kit.phone(options);
+  if (size) await setTextSize(phone, size);
+  let page = await phone.open();
+  await learning(page, undefined, undefined, undefined, true);
+  await press(page, '설정'); await settled(page);
+  await page.getByRole('button', { name: /^연습/ }).tap(); await settled(page);
+  await page.getByRole('switch', { name: '플래시카드 밀어서 답하기' }).tap();
+  await press(page, '설정으로'); await press(page, '홈으로'); await settled(page);
+  await flash(page, '영어', true);
+  const shoot = async (name) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${size ? 'big' : 'base'}-밀기-${name}.png` }); };
+  const count = (n) => page.locator('.topbar .count', { hasText: new RegExp(`^${n} /`) }).waitFor();
+  const grades = async () => (await rowsIn(page, 'running')).find((r) => r.name === 'practice').state.known;
+  const back = async () => { await page.locator('.foot-stack').getByRole('button', { name: '뜻 보기' }).tap(); await settled(page); await page.locator('.swipe').waitFor(); };
+  await back();
+  assert.equal(await page.locator('.flash[data-first]').count(), 1, '처음 한 번만 살짝 움직인다');
+  await page.waitForTimeout(1400);
+  await audit(page, '밀 수 있는 뒷면');
+  await shoot('1');
+  // 덜 밀고 놓으면 제자리
+  await drag(page, [120, 300], [180, 302]);
+  await soon(async () => assert.equal(await page.locator('.swipe[data-move]').count(), 0));
+  await count(1);
+  // 세로로 움직이다 옆으로 가도 답이 아니다
+  await drag(page, [180, 420], [230, 240]);
+  await drag(page, [180, 240], [200, 420]);
+  await count(1);
+  await drag(page, [100, 300], [240, 306], async () => { assert.match(await page.locator('.swipe-say').innerText(), /^알았음/); await shoot('2'); });
+  await count(2);
+  await soon(async () => assert.deepEqual(await grades(), [true]));
+  await settled(page);
+  await back();
+  assert.equal(await page.locator('.flash[data-first]').count(), 0);
+  // 단추에서 밀기 시작해도 그 단추는 눌리지 않는다
+  const button = await page.getByRole('button', { name: '단어 듣기' }).boundingBox();
+  await drag(page, [button.x + 20, button.y + 20], [button.x - 130, button.y + 24], async () => { assert.match(await page.locator('.swipe-say').innerText(), /^몰랐음/); await shoot('3'); });
+  await count(3);
+  await soon(async () => assert.deepEqual(await grades(), [true, false]));
+  await settled(page);
+  await press(page, '앞 장 다시');
+  await count(2);
+  await soon(async () => assert.deepEqual(await grades(), [true]));
+  assert.equal(await overflowX(page), 0);
 });

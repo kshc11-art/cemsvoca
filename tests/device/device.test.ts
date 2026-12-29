@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { afterEach, mock } from 'node:test';
 import { pickFile, saveFile } from '../../src/device/files.ts';
+import { askBadge, badgeState, showBadge } from '../../src/device/badge.ts';
 import { keepAwake, requestPersistence } from '../../src/device/keep.ts';
 import { pass, phone, settled } from './fakes.ts';
 
@@ -20,6 +21,31 @@ function wakeLock(p: ReturnType<typeof phone>, o: { fail?: boolean; delay?: numb
   };
   return { locks, drop };
 }
+
+test('아이콘의 숫자: 허락하기 전에는 놓지 않고, 단추를 눌렀을 때만 묻는다. 99까지이고 0이면 지운다. 없는 기기와 거절은 값으로 안다', async () => {
+  const { nav } = phone();
+  const g = globalThis as { Notification?: { permission: string; requestPermission: () => Promise<string> } };
+  try {
+    assert.equal(badgeState(), 'none', 'Safari의 화면에는 없다');
+    const set: (number | null)[] = [];
+    Object.assign(nav, { setAppBadge: async (n: number) => { if (g.Notification?.permission !== 'granted') throw new DOMException('', 'NotAllowedError'); set.push(n); }, clearAppBadge: async () => { set.push(null); } });
+    assert.equal(badgeState(), 'none');
+    let [answer, asked] = ['granted', 0];
+    g.Notification = { permission: 'default', async requestPermission() { asked += 1; return (this.permission = answer); } };
+    await showBadge(5);
+    assert.deepEqual([badgeState(), set, asked], ['ask', [], 0]);
+    assert.equal(await askBadge(), 'on');
+    for (const n of [5, 240, 0]) await showBadge(n);
+    assert.deepEqual([set, await askBadge(), asked], [[5, 99, null], 'on', 1]);
+    answer = 'denied';
+    g.Notification.permission = 'default';
+    assert.equal(await askBadge(), 'denied');
+    await showBadge(3);
+    assert.deepEqual([set.length, await askBadge(), asked], [3, 'denied', 2], '거절한 뒤에는 다시 묻지 않는다');
+  } finally {
+    delete g.Notification;
+  }
+});
 
 test('화면 켜 두기: 뒤로 갔다 오면 다시 잡고, 놓으면 다시 잡지 않는다', async () => {
   const p = phone();

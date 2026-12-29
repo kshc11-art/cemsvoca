@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  adopt, applyToDay, checkOf, deckStatus, dispatch, fixItem, flashWant, freqOf, groupOf, hideWord, homeSummary, mainlandReads, makeDeck, matchTags, nextUnseen, parseWords, phraseKeysOf, planText, planUpload, promote, readAnswer, recognize, removeDeck, usesOf, removeText, seedOf, setPrefs, startDay, startPractice, tagItems, tagList, tagsAt, tagsFor, tagsOf, unmergeWord, WORDS,
+  adopt, applyToDay, checkOf, deckStatus, dispatch, fixItem, flashWant, freqOf, groupOf, hideWord, homeSummary, mainlandReads, makeDeck, matchTags, mergeWords, nextUnseen, parseWords, phraseKeysOf, planText, planUpload, promote, readAnswer, recognize, removeDeck, usesOf, removeText, seedOf, setPrefs, startDay, startPractice, tagItems, tagList, tagsAt, tagsFor, tagsOf, unmergeWord, WORDS,
 } from '../../src/engine/index.ts';
 import type { AttrValue, Changes, DayEvent, Deck, DeckQuery, Item, LibEntry, LibFile, Order, Snapshot, Table, Variant } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
@@ -563,6 +563,52 @@ test('안 배운 단어의 수는 플래시카드의 행과 같은 규칙으로 
   const then = await same();
   assert.deepEqual([then[0], then[4]], [first[0]! - 3, 1]);
   assert.equal(await app.library.flashCount(snapshot, null), 0);
+});
+
+test('오답 보기의 재료: 구분과 품사마다 n개까지 앞의 급수부터, 고친 뜻으로. 숨긴 말과 합쳐진 말은 없고, 씨앗이 같으면 같은 행이다', async () => {
+  const app = openApp(newDevice(), { builtins: [] });
+  await app.loadSnapshot();
+  const POS = ['명사', '동사', '형용사, 명사', '전치사'];
+  const en = manyEntries(400).map((e, i) => (e.kind === 'word' ? { ...e, pos: POS[i % 40 === 1 ? 3 : i % 3]! } : { ...e, tags: e.tags.map((t) => (t === 'sheet:idiom' && i % 10 ? 'sheet:phrasalverb' : t)) }));
+  await put(app, file(en));
+  await put(app, file(manyEntries(60, 'zh-TW').map((e) => ({ ...e, pos: '명사' })), { lang: 'zh-TW' }), 2);
+  const load = async () => (await app.loadSnapshot()).snapshot;
+  const levels = ['cefr:B1', 'cefr:B2'];
+  const far = (e: { attrs: Record<string, string> }) => { const i = levels.indexOf(`cefr:${e.attrs.cefr}`); return i < 0 ? 2 : i; };
+  const has = (e: { pos?: string }, pos: string) => (pos === '' ? !e.pos : (e.pos ?? '').split(', ').includes(pos));
+  const want = { lang: 'en' as const, pos: ['명사', '동사', '전치사'], levels, n: 25 };
+  const rows = await app.library.quizRows(await load(), want, 7);
+  assert.equal(new Set(rows.map((e) => e.id)).size, rows.length);
+  for (const pos of want.pos) {
+    const all = en.filter((e) => has(e, pos));
+    // 한 행이 두 품사에 들 수 있다('형용사, 명사'): 품사마다 앞의 급수부터 씨앗의 차례로 n개를 보고, 모두 들어 있는지
+    const place = (e: { id: string }) => seedOf(`7:${e.id}`);
+    const first = [...all].sort((a, b) => far(a) - far(b) || place(a) - place(b)).slice(0, want.n);
+    for (const e of first) assert.ok(rows.some((r) => r.id === e.id), `${pos} ${e.id}`);
+  }
+  assert.ok(rows.every((e) => want.pos.some((pos) => has(e, pos))) && rows.length <= want.n * 3);
+  assert.deepEqual((await app.library.quizRows(await load(), want, 7)).map((e) => e.id), rows.map((e) => e.id));
+  assert.notDeepEqual((await app.library.quizRows(await load(), want, 8)).map((e) => e.id), rows.map((e) => e.id));
+  // 품사가 없는 것은 구분으로 가른다
+  for (const group of ['phrasal', 'expr'] as const) {
+    const got = await app.library.quizRows(await load(), { ...want, pos: [''], n: 12, group: [group] }, 3);
+    assert.ok(got.length === 12 && got.every((e) => groupOf(e) === group && !e.pos), group);
+  }
+  assert.equal((await app.library.quizRows(await load(), { ...want, pos: [''], n: 5, group: ['phrasal', 'expr'] }, 3)).length, 10, '짝마다 다섯');
+  assert.deepEqual([await app.library.quizRows(await load(), null, 1), await app.library.quizRows(await load(), { ...want, pos: ['없는 품사'] }, 1)], [[], []]);
+  assert.ok((await app.library.quizRows(await load(), { lang: 'zh-TW', pos: ['명사'], levels: [], n: 9 }, 1)).every((e) => e.lang === 'zh-TW'));
+  // 숨긴 말, 다른 말로 합쳐진 말, 고친 뜻
+  const [hidden, joined, into, mine] = rows;
+  for (const e of [joined!, into!]) await app.saveChanges(adopt(await load(), e, at(DAY)));
+  await app.saveChanges(hideWord(await load(), hidden!.id, at(DAY), hidden));
+  const ch = mergeWords(await load(), joined!.id, into!.id, at(DAY));
+  assert.ok('cards' in ch);
+  await app.saveChanges(ch);
+  await app.saveChanges(fixItem(await load(), mine!.id, { ko: '고친 뜻' }, at(DAY), mine));
+  const next = await app.library.quizRows(await load(), want, 7);
+  assert.ok(!next.some((e) => e.id === hidden!.id || e.id === joined!.id));
+  assert.equal(next.find((e) => e.id === mine!.id)!.ko, '고친 뜻');
+  assert.ok(rows.slice(2).every((e) => next.some((x) => x.id === e.id)), '나머지는 그대로다');
 });
 
 test('짝의 뜻(비슷한 말, 반대말, 격식의 짝)을 한 번에: 고친 뜻으로, 뜻이 여럿이면 어느 것인지 아는 때만, 모르면 뺀다', async () => {

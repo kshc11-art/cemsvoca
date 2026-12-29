@@ -29,7 +29,7 @@ test('약함으로 걸러 연습하고 표현장으로 돌아온다', LIMIT, asy
   await page.getByRole('button', { name: `연습 ${n}` }).tap();
   await settled(page);
   await page.getByRole('button', { name: '표현장의 조건 지우기' }).getByText('약함').waitFor();
-  assert.match(await kindOf(page, '뜻 떠올리기').innerText(), new RegExp(`${n}$`));
+  assert.match(await kindOf(page, '뜻 떠올리기').getAttribute('aria-label'), new RegExp(` ${n}$`));
   await kindOf(page, '뜻 떠올리기').tap();
   await page.getByRole('button', { name: /^시작/ }).tap();
   await practise(page);

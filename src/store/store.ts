@@ -1,17 +1,18 @@
 // 저장의 창구(설계서 6.4, 6.6, 6.7). 규칙은 엔진이 정하고 여기서는 받은 값을 그대로 넣고 꺼낸다.
 // 저장소의 문제는 StoreError로 던지고, 파일의 문제(틀린 묶음, 틀린 백업)는 값으로 돌려준다.
-import { applyToDay, applyToPractice, cardKey, fixCsv, fixRows, FREQ, guardRemovals, promote, studyDay, tidy, ymd } from '../engine/index.ts';
-import type { Card, Changes, Clock, DayState, DrillState, FixRow, FlashState, Item, LibEntry, LogEntry, Pack, PracticeState, Settings, Snapshot, Tally, Upload } from '../engine/index.ts';
+import { applyToDay, applyToPractice, cardKey, fixCsv, fixRows, FREQ, guardRemovals, promote, recordsCsv, removeText, studyDay, tidy, ymd } from '../engine/index.ts';
+import type { AnyPractice, Card, Changes, Clock, DayState, FixRow, Item, LibEntry, LogEntry, Pack, Settings, Snapshot, Tally, Upload } from '../engine/index.ts';
 import type { FeedState, Secrets } from '../engine/feedTypes.ts';
 import { ALL, ask, LONG_WORK_MS, StoreError, transact, type StoreName } from './db.ts';
 import { itemsIn, PACK_STORES, packsIn, putChecked, putNewer, type ImportResult, type ItemRow } from './packs.ts';
 import { pack, unpack, type BackupError, type Rows } from './backup.ts';
+import { ERASED, eraseRecords, settingsLeft, type Erase } from './erase.ts';
 import { createLibrary } from './library.ts';
 import { textOf } from './libfile.ts';
 
 /** 도중에 앱이 닫혀도 이어 갈 하루와 연습. 지난 날의 것일 수 있다 */
-/** practice: 표현장의 연습 하나. 스스로 판정하는 것과 채점하는 것(0.8.0)이 같은 자리에 있다 */
-export type Running = { day: DayState | null; practice: PracticeState | DrillState | FlashState | null };
+/** practice: 연습 하나. 스스로 판정하는 것, 채점하는 것(0.8.0), 플래시카드(0.9.0), 고르기와 쳐 넣기(0.12.0)가 같은 자리에 있다 */
+export type Running = { day: DayState | null; practice: AnyPractice | null };
 export type Loaded = Running & { snapshot: Snapshot };
 export type RestoreResult = { ok: true; exportedAt: string } | { ok: false; error: BackupError };
 
@@ -153,12 +154,17 @@ export function changedSince(before: Snapshot, after: Snapshot): Changes {
   };
 }
 
+/** 내보내는 표 파일. 앞의 글자 하나(BOM)는 엑셀이 한글을 읽게 한다 */
+const table = (what: string, csv: string, now: Date) => ({ name: `cems-${what}-${ymd(studyDay({ ms: now.getTime(), tz: -now.getTimezoneOffset() }))}.csv`, text: `\ufeff${csv}` });
+
 export type Store = ReturnType<typeof createStore>;
 
 /** 창 하나의 저장소. 앱은 index.ts의 store를 쓰고, 시험은 여러 창을 만든다. */
 export function createStore({ builtins = [], app = '', idb, version }: StoreOptions = {}) {
   /** 이 창이 마지막으로 읽거나 쓴 저장 번호. 저장소의 번호와 다르면 다른 창이 먼저 저장한 것이다 */
   let seen: number | null = null;
+  /** 이 창이 설정 말고 저장한 횟수. 백업을 만든 뒤에 배운 것이 있으면 지우지 않는다(prepareErase) */
+  let edits = 0;
   /** 저장하지 못한 변경. 다음 저장에 함께 넣는다 */
   let unsaved: { changes: Changes[]; running: Partial<Running> } | null = null;
 
@@ -187,12 +193,13 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
       settings: await readSettings(tx),
     };
     const state = async <T>(name: keyof Running) => (await ask<{ state: T } | undefined>(tx.objectStore('running').get(name)))?.state ?? null;
-    return { snapshot, day: await state<DayState>('day'), practice: await state<PracticeState | DrillState | FlashState>('practice'), rev: await readRev(tx) };
+    return { snapshot, day: await state<DayState>('day'), practice: await state<AnyPractice>('practice'), rev: await readRev(tx) };
   }, LONG_WORK_MS);
 
   const save = (changes: Changes, running: Partial<Running>) => inOrder(async () => {
     const given = Object.fromEntries(Object.entries(running).filter(([, state]) => state !== undefined));
     const batch = { changes: [...(unsaved?.changes ?? []), changes], running: { ...unsaved?.running, ...given } };
+    if (Object.keys(given).length || Object.entries(changes).some(([name, x]) => name !== 'settings' && (Array.isArray(x) ? x.length : x))) edits += 1;
     try {
       seen = await run('readwrite', SAVED, async (tx) => {
         const rev = await readRev(tx);
@@ -240,7 +247,7 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
       return all;
     }
     /** 접지 못하는 연습(손상된 것, 이 앱이 모르는 종류)은 버린다. 답은 누를 때마다 저장했으므로 없어지는 것은 남은 문제뿐이다 */
-    const folded = (practice: PracticeState | DrillState | FlashState): PracticeState | DrillState | FlashState | null => {
+    const folded = (practice: AnyPractice): AnyPractice | null => {
       try { return applyToPractice(practice, changes); } catch (error) { console.error('접지 못한 연습을 버림', error); return null; }
     };
     try {
@@ -297,6 +304,53 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
 
   const library = createLibrary({ run, inOrder });
 
+  /** 같은 백업을 gzip으로 누른 파일. 정리본 둘이 들어 있으면 글 그대로는 10MB가 넘고 이것은 2MB 남짓이다. */
+  async function exportBackupFile(now?: Date): Promise<{ name: string; bytes: Uint8Array }> {
+    const { name, text } = await exportBackup(now);
+    const packed = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
+    return { name: `${name}.gz`, bytes: new Uint8Array(await new Response(packed).arrayBuffer()) };
+  }
+
+  /**
+   * 지우기의 앞: 백업 파일을 만들어 준다. 화면은 이것을 먼저 저장하게 한 뒤에 erase를 부른다. 그 사이에 배운 것이 있으면 백업에 없으므로 지우지 않고 'stale'을 던진다(다시 준비한다).
+   * 지운 뒤에는 loadSnapshot을 다시 불러야 한다. words와 texts는 하던 하루를 두므로, 자료를 지운 때처럼 다시 읽은 것과의 차이를 접는다
+   */
+  async function prepareErase(what: Erase, now = new Date()): Promise<{ name: string; bytes: Uint8Array; erase: () => Promise<void> }> {
+    await flush();
+    const before = edits;
+    const file = await exportBackupFile(now);
+    const c = { ms: now.getTime(), tz: -now.getTimezoneOffset() };
+    /** 다른 창이 앞서 갔으면 rev가 다르다 */
+    const isSame = async (tx: IDBTransaction) => { if (edits !== before || (await readRev(tx)) !== seen) throw new StoreError('stale'); };
+    const erase = async () => {
+      await flush();
+      if (what === 'words' || what === 'texts') {
+        await run('readonly', ['running'], isSame);
+        if (what === 'words') for (const u of await library.uploads()) await library.removeUpload(u.id);
+        else for (;;) {
+          const { snapshot } = await readAll();
+          const text = snapshot.packs.find((p) => p.source.type === 'pasted');
+          if (!text) return;
+          await save(removeText(snapshot, text.id, c), {});
+        }
+        return;
+      }
+      await inOrder(() => run('readwrite', ERASED[what], async (tx) => {
+        await isSame(tx);
+        const rev = await readRev(tx);
+        if (what === 'records') await eraseRecords(tx, studyDay(c));
+        else {
+          const [settings, secrets] = [await readSettings(tx), await readSecrets(tx)];
+          for (const name of ALL) tx.objectStore(name).clear();
+          tx.objectStore('settings').put({ ...settingsLeft(settings), name: MAIN });
+          if (Object.keys(secrets).length) tx.objectStore('settings').put({ ...secrets, name: SECRETS });
+        }
+        tx.objectStore('running').put({ name: REV, n: rev + 1 });
+      }, LONG_WORK_MS));
+    };
+    return { ...file, erase };
+  }
+
   /**
    * 고친 것과 제외한 문장의 목록. 만난 적 없는 말의 기본형과 분류의 전의 값은 Snapshot에 없어 자료실에서 채운다. 화면의 목록과 내보내는 표가 함께 쓴다.
    * 분류, 태그, 지움은 원본에 들어간 뒤에도 표시(Mark)에 남는다: 받은 자료가 이미 그렇게 말하면 목록에서 뺀다
@@ -324,10 +378,16 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     library,
     fixes,
 
-    /** 고친 것을 엑셀 원본에 넣을 표(CSV). 비공개 저장소의 엑셀에는 tools/library.ts가 넣는다. 앞의 글자 하나(BOM)는 엑셀이 한글을 읽게 한다 */
+    /** 고친 것을 엑셀 원본에 넣을 표(CSV). 비공개 저장소의 엑셀에는 tools/library.ts가 넣는다 */
     async exportFixes(now = new Date()): Promise<{ name: string; text: string }> {
-      const tz = -now.getTimezoneOffset();
-      return { name: `cems-fixes-${ymd(studyDay({ ms: now.getTime(), tz }))}.csv`, text: `\ufeff${fixCsv(await fixes(), tz)}` };
+      return table('fixes', fixCsv(await fixes(), -now.getTimezoneOffset()), now);
+    },
+
+    /** 만난 단어와 학습 기록의 표(CSV, 엔진의 recordsCsv) */
+    async exportRecords(now = new Date()): Promise<{ name: string; text: string }> {
+      await flush().catch(() => {});
+      const [{ snapshot }, count] = [await readAll(), await tally().catch(() => undefined)];
+      return table('records', recordsCsv({ ...snapshot, ...(count && { tally: count }) }, { ms: now.getTime(), tz: -now.getTimezoneOffset() }), now);
     },
 
     /** 열쇠. 설정, 백업, 하루의 어디에도 들어가지 않는다 */
@@ -401,6 +461,28 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     /** 그 학습일부터의 기록 */
     logSince,
 
+    /**
+     * 통계 화면이 열려 있는 동안 드는 기록. since(그 학습일부터)는 아직 읽지 않은 앞부분만 더 읽는다: 보이는 기간을 먼저 그리고 나머지(since(0))를 뒤에 읽는다.
+     * 한 해의 기록(4만 줄)을 다 읽는 데 1초다. 화면을 닫을 때 close로 놓는다
+     */
+    openLog(): { since(day: number): Promise<LogEntry[]>; close(): void } {
+      let [held, from, last]: [LogEntry[], number, Promise<unknown>] = [[], Infinity, flush().catch(() => {})];
+      return {
+        since(day) {
+          const next = last.then(async () => {
+            if (day < from) {
+              const more = await logBy('day', () => (from === Infinity ? IDBKeyRange.lowerBound(day) : IDBKeyRange.bound(day, from, false, true)));
+              [held, from] = [[...more, ...held], day];
+            }
+            return day === from ? held : held.filter((e) => e.day >= day);
+          });
+          last = next.catch(() => {});
+          return next;
+        },
+        close: () => { held = []; from = Infinity; },
+      };
+    },
+
     /** 오늘을 포함해 최근 며칠의 기록 */
     recentLog: (days: number, c: Clock): Promise<LogEntry[]> => logSince(studyDay(c) - days + 1),
 
@@ -417,12 +499,10 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     /** 백업 파일의 이름과 내용. 저장한 뒤 saveSettings({ lastBackupAt })를 부른다. */
     exportBackup,
 
-    /** 같은 백업을 gzip으로 누른 파일. 정리본 둘이 들어 있으면 글 그대로는 10MB가 넘고 이것은 2MB 남짓이다. */
-    async exportBackupFile(now?: Date): Promise<{ name: string; bytes: Uint8Array }> {
-      const { name, text } = await exportBackup(now);
-      const packed = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
-      return { name: `${name}.gz`, bytes: new Uint8Array(await new Response(packed).arrayBuffer()) };
-    },
+    exportBackupFile,
+
+    /** 종류마다 지우기와 모두 지우기. 백업 없이 지우는 길은 없다 */
+    prepareErase,
 
     /**
      * 지금 있는 것을 모두 지우고 백업의 것으로 바꾼다. 도중에 실패하면 아무것도 바뀌지 않는다.

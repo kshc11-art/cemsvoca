@@ -1,5 +1,5 @@
 // 화면에 쓰는 날짜와 이름.
-import type { Group, PartId, Quick, Clock, Dir, Item, Lang, Row, Status } from '../engine/index.ts';
+import type { Group, PartId, Quick, Clock, Dir, Item, Lang, Row, Settings, Status } from '../engine/index.ts';
 import { dateOf, dayOfYmd, ymd } from '../engine/index.ts';
 
 /** 12.24. */
@@ -80,3 +80,20 @@ export const titleTag = (title: string): string | undefined => (/\p{Script=Han}/
 
 /** 항목의 언어. 묶음의 항목에는 언어가 없고 ID의 앞머리(`en:`, `zh:`)가 알려 준다 */
 export const itemLang = ({ id, lang }: Pick<Item, 'id' | 'lang'>): Lang => lang ?? (id.startsWith('en:') ? 'en' : 'zh-TW');
+
+export const LANGS: Lang[] = ['en', 'zh-TW'];
+
+// ── 연습의 종류 ──
+type Kind = NonNullable<Settings['practice']>['kind'];
+type KindOf = { kind: Kind; name: string; /** 하나의 시간 */ secs: number; langs: Lang[] };
+/** 갈래마다 한 줄. 낼 것이 있는 종류만 보인다. 새 종류(엔진의 QUIZ_KINDS)는 설정에서 켠 것만 */
+export const FAMILIES: { name: string; kinds: KindOf[] }[] = [
+  { name: '카드', kinds: [{ kind: 'flash', name: '플래시카드', secs: 8, langs: LANGS }, { kind: 'recall', name: '뜻 떠올리기', secs: 12, langs: LANGS }] },
+  { name: '고르기', kinds: [{ kind: 'pickKo', name: '뜻', secs: 6, langs: LANGS }, { kind: 'pickWord', name: '단어', secs: 6, langs: LANGS }, { kind: 'pickBlank', name: '빈칸', secs: 10, langs: LANGS }, { kind: 'pickHear', name: '듣고', secs: 7, langs: LANGS }] },
+  { name: '쳐 넣기', kinds: [{ kind: 'spell', name: '철자', secs: 14, langs: ['en'] }, { kind: 'pinyin', name: '병음', secs: 14, langs: ['zh-TW'] }, { kind: 'dictate', name: '받아쓰기', secs: 14, langs: LANGS }] },
+  { name: '짝', kinds: [{ kind: 'colloc', name: '연어', secs: 8, langs: LANGS }, { kind: 'particle', name: '불변화사', secs: 7, langs: ['en'] }, { kind: 'measure', name: '양사', secs: 6, langs: ['zh-TW'] }, { kind: 'script', name: '간체', secs: 6, langs: ['zh-TW'] }] },
+  { name: '그 밖', kinds: [{ kind: 'tone', name: '성조', secs: 6, langs: ['zh-TW'] }, { kind: 'order', name: '문장 순서', secs: 25, langs: LANGS }, { kind: 'cloze', name: '내 글의 빈칸', secs: 25, langs: ['en'] }] },
+];
+export const MIX: KindOf = { kind: 'mix', name: '섞어서', secs: 10, langs: LANGS };
+/** 갈래까지 적은 이름: 통계와 홈처럼 갈래가 곁에 없는 곳에서 쓴다 */
+export const KIND_NAMES = Object.fromEntries([[MIX.kind, MIX.name], ...FAMILIES.flatMap((f) => f.kinds.map(({ kind, name }) => [kind, f.name === '고르기' ? { pickBlank: '빈칸 고르기', pickHear: '듣고 고르기' }[kind as string] ?? `${name} 고르기` : name]))]) as Record<Kind, string>;

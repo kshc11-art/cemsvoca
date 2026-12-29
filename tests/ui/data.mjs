@@ -311,3 +311,44 @@ test('그림 없는 대화의 홈은 종이 한 장이다. 듣기 전에는 줄�
   assert.match(await page.locator('.page-top').innerText(), /2일째/);
   assert.ok(await page.locator('.page-body span').count() > 4);
 });
+
+test('지우기: 백업을 저장해야 지울 수 있고, 남는 것을 먼저 말하고, 고른 것만 지운다. 그 백업으로 되돌아간다', { timeout: 90_000 }, async () => {
+  const phone = await kit.phone({ acceptDownloads: true });
+  const page = await phone.open();
+  await restore(page, await history({ days: 3 }));
+  const before = await everything(page);
+  await press(page, '설정');
+  // 단어와 기록의 표
+  const [csv] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /^표로 내보내기/ }).tap()]);
+  const rows = (await readFile(await csv.path(), 'utf8')).trim().split('\n');
+  assert.match(csv.suggestedFilename(), /\.csv$/);
+  assert.match(rows[0], /lemma.*due/);
+  assert.ok(rows.length > 5);
+  await page.getByText(/내보냄/).first().waitFor();
+  await page.getByRole('button', { name: /^지우기/ }).tap();
+  await settled(page);
+  await audit(page, '지우기');
+  await page.getByRole('radio', { name: /^학습 기록/ }).tap();
+  assert.equal(await page.getByRole('button', { name: '학습 기록 지우기' }).count(), 0, '백업 전에는 지울 수 없다');
+  const save = () => Promise.all([page.waitForEvent('download'), press(page, '백업 저장')]).then(([d]) => d);
+  const text = await readFile(await (await save()).path());
+  // 다른 것으로 바꾸면 다시 백업부터
+  await page.getByRole('button', { name: '학습 기록 지우기' }).waitFor();
+  await page.getByRole('radio', { name: /^글/ }).tap();
+  await page.getByRole('button', { name: '백업 저장' }).waitFor();
+  await page.getByRole('radio', { name: /^학습 기록/ }).tap();
+  await press(page, '학습 기록 지우기');
+  const ask = page.getByRole('alertdialog');
+  assert.match(await ask.innerText(), /지움: 카드[\s\S]*남음: 단어 자료/);
+  await audit(page, '지우기의 확인');
+  await ask.getByRole('button', { name: '취소' }).tap();
+  assert.deepEqual(await everything(page), before);
+  await press(page, '학습 기록 지우기');
+  await ask.getByRole('button', { name: '지우기' }).tap();
+  await page.getByRole('status').getByText('학습 기록 지움').waitFor();
+  assert.deepEqual([await rowsIn(page, 'cards'), await rowsIn(page, 'log')], [[], []]);
+  await press(page, '설정으로');
+  await restoreFile(page, text);
+  await page.getByText(/복원 완료/).first().waitFor();
+  assert.deepEqual(await everything(page), before);
+});
