@@ -39,8 +39,6 @@ export function Day() {
   /** 이 화면에서 성조를 묻기 시작했다 */
   const isAsked = useRef(false);
   if (day && toneOf(day)) isAsked.current = true;
-  /** 이 화면에서 새 단어를 보았고 그 결과를 아직 넘기지 않았다 */
-  const isSorting = useRef(false);
   useEffect(() => keepAwake(), []);
   const step = useMemo(() => (day ? screenOf(day) : null), [day]);
   usePartners(useMemo(() => Object.values(day?.items ?? {}), [day?.items]));
@@ -57,14 +55,14 @@ export function Day() {
     }
   };
   const next = () => send({ type: 'next' });
-  // 새 단어를 다 본 자리: 다음 부분으로 가기 전에 결과가 한 번 나온다. 다시 열었을 때는 없다
-  if (step.kind === 'check') isSorting.current = true;
-  else if (isSorting.current && day.check?.at) return <Checked day={day} onNext={() => { isSorting.current = false; if (step.kind === 'done' && day.parts?.only) onLeave(); else app.go(); }} onBack={() => send({ type: 'checkBack' })} onLeave={onLeave} />;
 
   switch (step.kind) {
     case 'check':
       // 문장을 제외하면 seq가 늘지만 같은 단어다: 열어 둔 뜻이 다시 닫히지 않게 단어로 구분한다
       return <Check key={`${day.day}:${step.entry.id}`} day={day} step={step} onAnswer={(g) => send({ type: 'check', known: g > 2, g })} onBack={() => send({ type: 'checkBack' })} onFlag={(why) => send({ type: 'flag', why })} onLeave={onLeave} />;
+    // 나가도 이 부분은 마친 것이다
+    case 'checked':
+      return <Checked key={key} day={day} canBack={step.canBack} onNext={next} onBack={() => send({ type: 'checkBack' })} onLeave={() => { next(); onLeave(); }} />;
     case 'review':
       return (
         <>

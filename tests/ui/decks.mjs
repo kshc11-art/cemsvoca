@@ -181,6 +181,14 @@ for (const [name, size, more] of [['', null, {}], ['어두운 화면과 가장 �
         await grade(g).tap();
         await settled(page);
       }
+      // 마지막 답도 거둘 수 있다: 끝에 멈추어 있다
+      await press(page, '앞 단어 다시');
+      await settled(page);
+      assert.equal(await word(), given.at(-1)[0]);
+      await press(page, '뜻 보기');
+      await settled(page);
+      await grade(given.at(-1)[1]).tap();
+      await settled(page);
       const news = given.filter(([, g]) => g < 3);
       assert.equal(await page.locator('.new-n b').innerText(), String(news.length));
       assert.deepEqual(await page.locator('.flash-days b .num').allTextContents(), [1, 2, 3, 4].map((g) => String(given.filter((x) => x[1] === g).length)));

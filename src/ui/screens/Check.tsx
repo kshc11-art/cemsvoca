@@ -180,7 +180,7 @@ function sortOf({ check, cards, day }: DayState): Sorted[] {
 const DOTS = 24;
 
 /** 한 자리를 마친 화면: 답마다의 수와 다음에 묻는 날, 덱에 남은 수, 오늘 새로 배운 단어 */
-export function Checked({ day, onNext, onBack, onLeave }: { day: DayState; onNext: () => void; onBack: () => void; onLeave: () => void }) {
+export function Checked({ day, canBack, onNext, onBack, onLeave }: { day: DayState; canBack: boolean; onNext: () => void; onBack: () => void; onLeave: () => void }) {
   const app = useApp();
   const state = useAppState();
   const [item, setItem] = useState<LibEntry | null>(null);
@@ -189,10 +189,12 @@ export function Checked({ day, onNext, onBack, onLeave }: { day: DayState; onNex
   const learned = rows.filter((x) => x.g <= 2);
   const left = leftIn(state, check.deck.id);
   const met = check.feed.slice(0, check.at).reduce((n, e) => n + 1 + (check.twins?.[e.id]?.length ?? 0), 0);
-  const part = partOf(day);
-  const isOver = day.phase === 'done' && day.parts?.only !== undefined;
-  const next = isOver ? '닫기' : part ? `${partName(part)}로` : '오늘 완료';
-  const go = <Button label={next} size={learned.length ? 'md' : 'lg'} variant={learned.length ? 'ghost' : 'primary'} width="100%" onClick={onNext} />;
+  // 넘긴 뒤의 하루가 다음에 할 것
+  const next = app.after({ type: 'next' });
+  const part = next && partOf(next);
+  const isOver = !next || (next.phase === 'done' && next.parts?.only !== undefined);
+  const name = isOver ? '닫기' : part ? `${partName(part)}로` : '오늘 완료';
+  const go = <Button label={name} size={learned.length ? 'md' : 'lg'} variant={learned.length ? 'ghost' : 'primary'} width="100%" onClick={onNext} />;
   const when = (g: Grade): string => {
     const days = rows.flatMap((x) => (x.g === g && x.day !== null ? [x.day] : [])).sort((a, b) => a - b);
     const [from, to] = [days[0], days.at(-1)];
@@ -207,7 +209,7 @@ export function Checked({ day, onNext, onBack, onLeave }: { day: DayState; onNex
       >
         <div className="new-end">
           <Title className="new-n"><b className="num">{learned.length}</b> <span>새로 배움 · {Math.max(1, Math.round(check.secs / 60))}분</span></Title>
-          {app.canMove({ type: 'checkBack' }) && <Button label={backName(day)} icon={<Icon name="undo" size={18} />} variant="ghost" size="sm" onClick={onBack} />}
+          {canBack && <Button label={backName(day)} icon={<Icon name="undo" size={18} />} variant="ghost" size="sm" onClick={onBack} />}
         </div>
         <div className="flash-days">
           <ul>{([1, 2, 3, 4] as Grade[]).map((g) => {

@@ -5,7 +5,7 @@ import type {
   AnyPractice, FlagWhy, Preset, PrefsPatch, QuizAnswer, QuizMode, QuizState, UploadPlan, WordLine,
 } from '../engine/index.ts';
 import {
-  addToReview, answerDrill, answerFlash, backFlash, flashAdd, flashAgain, flashMissed, flashOf, flashWant, selectFilter, startFlash, startPart, applyFound, applyToDay, applyToPractice, backDrill, checkOf, dispatch, drillOf, findInText, fixItem, hideWord, fixLine, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, prefsOf, probeWords, setPrefs, setPreset, seedOf, answerQuiz, backQuiz, flagQuiz, QUIZ_KINDS, quizAdd, quizEnd, quizOf, quizWant, startQuiz, readOf,
+  addToReview, answerDrill, answerFlash, backFlash, flashAdd, flashAgain, flashMissed, flashOf, flashWant, selectFilter, startFlash, startPart, applyFound, applyToDay, applyToPractice, backDrill, checkEnd, checkOf, dispatch, drillOf, findInText, fixItem, hideWord, fixLine, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, prefsOf, probeWords, setPrefs, setPreset, seedOf, answerQuiz, backQuiz, flagQuiz, QUIZ_KINDS, quizAdd, quizEnd, quizOf, quizWant, startQuiz, readOf,
   readSplit, removeText, resumeItem, startDay, startDrill, startPractice, stepOf, studyDay, tagItems, unfix, unhideWord, unflag, wordKeys,
 } from '../engine/index.ts';
 import { requestPersistence } from '../device/index.ts';
@@ -83,9 +83,14 @@ export function isUnderway({ day, snapshot, now }: Pick<AppState, 'day' | 'snaps
   return isOpen(day) || (record?.started === true && !record.done);
 }
 
-export type AnyStep = Step | CheckStep | ReadStep;
+/** 새 단어를 다 본 자리: 결과를 보이고 멈춰 있다. next가 다음 부분으로 넘긴다 */
+export type CheckedStep = { kind: 'checked'; canBack: boolean };
+export type AnyStep = Step | CheckStep | CheckedStep | ReadStep;
 /** 지금 보일 화면. 단어 확인과 읽기는 엔진의 Step에 없어 먼저 본다 */
-export const screenOf = (day: DayState): AnyStep => checkOf(day) ?? readOf(day) ?? stepOf(day);
+export function screenOf(day: DayState): AnyStep {
+  const end = checkEnd(day);
+  return end ? { kind: 'checked', canBack: end.canBack } : checkOf(day) ?? readOf(day) ?? stepOf(day);
+}
 
 /** 단어 확인을 소리로 묻는지. 덱에 방향이 없으면 중국어는 소리, 영어는 글자 */
 export const isHeard = ({ deck, entry }: CheckStep): boolean => (deck.dir ?? (entry.lang.startsWith('zh') ? 'listen' : 'read')) === 'listen';
@@ -425,10 +430,10 @@ export function createApp(store: Store) {
       playOpening(day);
       return true;
     },
-    /** 부분 사이에서 멈춘 화면(새 단어의 결과)에서 다음 부분으로 */
-    go(): void { if (state.day) { set({ now: clock() }); playOpening(state.day); } },
     /** 방금 본 단어들만 플래시카드로. 하던 하루는 그 자리에 있다 */
     flashThese(ids: string[], lang: Lang): void {
+      const { day } = state;
+      if (day && checkEnd(day)) this.move(day.seq, { type: 'next' });
       this.leaveDay();
       pickedFrom = 'home';
       void this.startRound({ kind: 'flash', size: ids.length > 20 ? 30 : ids.length > 10 ? 20 : 10, select: { lang, filter: { ids } } });
@@ -443,10 +448,9 @@ export function createApp(store: Store) {
       set({ view: 'day', now: clock() });
     },
     /** 이 사건이 지금 무엇을 바꾸는지. 되돌릴 것이 있을 때만 [취소]를 보이는 데 쓴다: 되돌릴 수 있는 조건은 엔진만 안다 */
-    canMove(e: DayMove): boolean {
-      const { day } = state;
-      return day !== null && dispatch(day, { ...e, at: day.seq } as DayEvent, clock()) !== day;
-    },
+    canMove(e: DayMove): boolean { return this.after(e) !== state.day; },
+    /** 이 사건 뒤의 하루. 저장하지 않는다 */
+    after(e: DayMove): DayState | null { const { day } = state; return day && dispatch(day, { ...e, at: day.seq } as DayEvent, clock()); },
     /** at: 누른 화면의 seq. 같은 화면을 두 번 눌러도 한 번만 반영된다. 화면이 바뀌면 그 화면의 소리를 낸다 */
     move(at: number, e: DayMove): DayState | null {
       if (leaveOldDay()) return null;
@@ -459,8 +463,7 @@ export function createApp(store: Store) {
       if (state.day !== next) return state.day;
       // 잘못 연 뜻을 되돌려도 보던 화면이다
       if (next.seq !== day.seq && e.type !== 'undo') {
-        // 새 단어를 다 본 때는 그 결과가 먼저 나온다. 다음 부분의 소리는 go가 낸다
-        if (next.phase === 'done' || (day.phase === 'check' && next.phase !== 'check')) sound.reset();
+        if (next.phase === 'done') sound.reset();
         else if (e.type === 'flag' && day.phase === 'check') playNext(day, next);
         else playOpening(next);
       }
