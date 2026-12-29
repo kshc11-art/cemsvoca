@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { addToReview, drillCount, practiceStep, selectFilter, type PracticeState, type PracticeStep } from '../../engine/index.ts';
 import { keepAwake } from '../../device/index.ts';
-import { isDrill, isFlash, type PracticeMove, useApp, useAppState } from '../app.ts';
+import { isDrill, isFlash, isQuiz, type PracticeMove, useApp, useAppState } from '../app.ts';
 import { isAiSentence } from '../attrs.ts';
 import { dateText, itemLang, langTag } from '../format.ts';
 import { Frame, Title } from '../parts/Frame.tsx';
@@ -12,6 +12,7 @@ import { ItemSheet } from '../sheets/ItemSheet.tsx';
 import { usePartners } from '../parts/Uses.tsx';
 import { Drills } from './Drills.tsx';
 import { Flash } from './Flash.tsx';
+import { Quiz } from './Quiz.tsx';
 import { Review } from './Review.tsx';
 
 export function Practice() {
@@ -27,6 +28,7 @@ export function Practice() {
   // 한 번 더: 마지막에 정한 그대로. 낼 것이 없어졌으면 단추가 없다
   const last = snapshot.settings.practice;
   if (practice && isFlash(practice)) return <Flash />;
+  if (practice && isQuiz(practice)) return <Quiz />;
   if (practice && isDrill(practice)) return <Drills onMore={last && drillCount(snapshot, recent, selectFilter(last.select), practice.kind, now) ? () => { void app.startRound({ ...last, kind: practice.kind }); } : null} />;
   if (practice?.kind !== 'recall' || !step) return null;
   const send = (e: PracticeMove) => app.movePractice(practice.seq, e);

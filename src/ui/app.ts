@@ -2,10 +2,10 @@
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import type {
   Changes, CheckStep, Clock, DayEvent, DayState, DictStore, DrillAnswer, DrillState, Filter, FixRow, Flash as FlashCard, FlashDir, FlashState, Front, Grade, Group, Item, Lang, PartId, Select, LibEntry, LibFile, LogEntry, Lookup, Pack, PracticeEvent, PracticeState, ReadStep, ReviewScreen, Settings, Snapshot, Step,
-  Preset, PrefsPatch, UploadPlan, WordLine,
+  AnyPractice, FlagWhy, Preset, PrefsPatch, QuizAnswer, QuizMode, QuizState, UploadPlan, WordLine,
 } from '../engine/index.ts';
 import {
-  addToReview, answerDrill, answerFlash, backFlash, flashAdd, flashAgain, flashMissed, flashOf, flashWant, selectFilter, startFlash, startPart, applyFound, applyToDay, applyToPractice, backDrill, checkOf, dispatch, drillOf, findInText, fixItem, hideWord, fixLine, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, prefsOf, setPrefs, setPreset, readOf,
+  addToReview, answerDrill, answerFlash, backFlash, flashAdd, flashAgain, flashMissed, flashOf, flashWant, selectFilter, startFlash, startPart, applyFound, applyToDay, applyToPractice, backDrill, checkOf, dispatch, drillOf, findInText, fixItem, hideWord, fixLine, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, prefsOf, setPrefs, setPreset, seedOf, answerQuiz, backQuiz, flagQuiz, QUIZ_KINDS, quizAdd, quizEnd, quizOf, quizWant, startQuiz, readOf,
   readSplit, removeText, resumeItem, startDay, startDrill, startPractice, stepOf, studyDay, tagItems, unfix, unhideWord, unflag, wordKeys,
 } from '../engine/index.ts';
 import { requestPersistence } from '../device/index.ts';
@@ -115,15 +115,19 @@ export function partnerLines(step: Extract<Step, { kind: 'role' }>) {
 function stopped(day: DayState, c: Clock): DayState | null {
   try { return dispatch(day, { type: 'stop', at: day.seq }, c); } catch { return null; }
 }
-export type Running = PracticeState | DrillState | FlashState;
+export type Running = AnyPractice;
 export const isFlash = (p: Running): p is FlashState => p.kind === 'flash';
-export const isDrill = (p: Running): p is DrillState => p.kind !== 'recall' && p.kind !== 'flash';
+export const isQuiz = (p: Running): p is QuizState => p.kind === 'quiz';
+export const isDrill = (p: Running): p is DrillState => p.kind !== 'recall' && p.kind !== 'flash' && p.kind !== 'quiz';
 /** 한 판의 수 */
-export const roundOf = (p: Running): number => (isFlash(p) ? p.flash.length : isDrill(p) ? p.drills.length : p.limit);
+export const roundOf = (p: Running): number => (isFlash(p) ? p.flash.length : isQuiz(p) ? p.first : isDrill(p) ? p.drills.length : p.limit);
 /** 연습 하나를 시작하는 데 드는 것. 마지막에 한 것이 설정에 남는다 */
-export type PracticeChoice = NonNullable<Settings['practice']>;
+export type PracticeChoice = Omit<NonNullable<Settings['practice']>, 'kind'> & { kind: NonNullable<Settings['practice']>['kind'] | QuizMode };
+/** 고르기와 쳐 넣기의 종류인가(플래시카드, 뜻 떠올리기, 성조, 배열, 내 글의 빈칸이 아닌 것) */
+export const isQuizMode = (kind: PracticeChoice['kind']): kind is QuizMode => kind === 'mix' || kind in QUIZ_KINDS;
 /** 채점하는 연습의 소리의 이름. 문제가 바뀌어도 같다: 맞힌 단어와 다음 문제의 소리가 한 재생에 이어진다 */
 export const DRILL_SOUND = 'drill';
+export const QUIZ_SOUND = 'quiz';
 export const FLASH_SOUND = 'flash';
 /** 플래시카드의 앞면. 장에 적힌 것은 단어 → 뜻의 앞면이다 */
 export const dirOf = (p: FlashState, x: FlashCard): FlashDir => x.dir ?? p.dir;
@@ -131,7 +135,7 @@ export const frontOf = (p: FlashState, x: FlashCard): Front => (dirOf(p, x) === 
 /** 마친 연습. 손상된 연습도 더 할 것이 없다 */
 function isPracticeOver(practice: Running): boolean {
   // 플래시카드는 몰랐던 단어를 복습에 넣는 일까지 남아 있다
-  try { if (isFlash(practice)) return flashOf(practice) === null && flashMissed(practice).length === 0; return isDrill(practice) ? drillOf(practice) === null : practiceStep(practice).kind === 'done'; } catch { return true; }
+  try { if (isQuiz(practice)) return quizOf(practice) === null && quizEnd(practice).missedNoCard.length === 0; if (isFlash(practice)) return flashOf(practice) === null && flashMissed(practice).length === 0; return isDrill(practice) ? drillOf(practice) === null : practiceStep(practice).kind === 'done'; } catch { return true; }
 }
 
 export function createApp(store: Store) {
@@ -262,7 +266,7 @@ export function createApp(store: Store) {
     turn++;
     if (changes !== NO_CHANGES) feedDay = null;
     set({ snapshot: applyChanges(state.snapshot, changes), recent: addLog(state.recent, changes), ...running });
-    const saving = store.saveChanges(changes, running).then(() => { saved(); return true; }, (error) => { failed(error); return false; });
+    const saving = store.saveChanges(changes, running as Parameters<Store['saveChanges']>[1]).then(() => { saved(); return true; }, (error) => { failed(error); return false; });
     lastSave = saving;
     return saving;
   }
@@ -574,13 +578,15 @@ export function createApp(store: Store) {
     async startRound(choice: PracticeChoice): Promise<boolean> {
       const { kind, select, size } = choice;
       const rows = select.fresh ? await freshRows(select, size) : [];
+      const pool = isQuizMode(kind) ? await quizRows(select, kind, size) : [];
       if (state.isOutdated) return false;
       const { snapshot, recent } = state;
       const c = clock();
       const practice = kind === 'flash' ? startFlash(snapshot, recent, select, { size, dir: prefsOf(snapshot.settings).order.dir }, rows, c)
+        : isQuizMode(kind) ? startQuiz(snapshot, recent, select, kind, { size }, pool, c)
         : kind === 'recall' ? startPractice(snapshot, recent, selectFilter(select), c, { size }) : startDrill(snapshot, recent, selectFilter(select), kind, c, { size });
       if (!practice) return false;
-      commit({ ...practice.changes, settings: { ...practice.changes.settings, practice: choice } }, { practice });
+      commit({ ...practice.changes, settings: { ...practice.changes.settings, practice: choice as Settings['practice'] } }, { practice });
       this.openPractice();
       return true;
     },
@@ -614,6 +620,13 @@ export function createApp(store: Store) {
     answerDrill(at: number, answer: DrillAnswer): void { moveDrill((p) => (p.seq === at ? answerDrill(p, answer, clock()) : p)); },
     /** 잘못 누름: 다음 답을 하기 전까지 마지막 답을 거둔다 */
     backDrill(): void { moveDrill((p) => backDrill(p, clock())); },
+    // ── 고르기와 쳐 넣기 ──
+    /** 답과 채점. 저장된 판의 결과를 준다(일정에 한 일이 적혀 있다). 받지 않았으면 null */
+    answerQuiz(at: number, answer: QuizAnswer): QuizState | null { return moveQuiz((p) => (p.seq === at ? answerQuiz(p, answer, clock()) : p)); },
+    backQuiz(): void { moveQuiz((p) => backQuiz(p, clock())); },
+    /** 문장이나 물음이 이상함: 그 문제를 판에서 뺀다 */
+    flagQuiz(why: FlagWhy): void { moveQuiz((p) => flagQuiz(p, why, clock())); },
+    addQuiz(ids: string[]): void { moveQuiz((p) => quizAdd(p, ids, clock())); },
     // ── 플래시카드 ──
     answerFlash(at: number, grade: Grade, o: { saw?: boolean; revealMs?: number }): void { moveFlash((p) => (p.seq === at ? answerFlash(p, grade, clock(), o) : p)); },
     backFlash(): void { moveFlash((p) => backFlash(p, clock())); },
@@ -687,6 +700,19 @@ export function createApp(store: Store) {
     if (state.practice === next) playPractice(next);
   }
 
+  /** 오답 보기의 재료. 읽지 못하면 만난 말만으로 만든다 */
+  const quizRows = (select: Select, mode: QuizMode, size: number): Promise<LibEntry[]> => store.library.quizRows(state.snapshot, quizWant(state.snapshot, state.recent, select, mode, size, clock()), seedOf(`${mode}:${clock().ms}`)).catch(() => []);
+
+  function moveQuiz(make: (p: QuizState) => QuizState): QuizState | null {
+    if (leaveOldDay()) return null;
+    touchedAt = Date.now();
+    const { practice, day } = state;
+    if (!practice || !isQuiz(practice)) return null;
+    const next = make(practice);
+    if (next !== practice) commit(next.changes, { practice: next, ...(day && { day: applyToDay(day, next.changes) }) });
+    return next === practice || state.practice !== next ? null : next;
+  }
+
   function moveDrill(make: (p: DrillState) => DrillState): void {
     if (leaveOldDay()) return;
     touchedAt = Date.now();
@@ -710,6 +736,7 @@ export function createApp(store: Store) {
       if (drill?.kind === 'tone' && drill.mode === 'hear') sound.play(DRILL_SOUND, drill.word, 'zh-TW');
       return;
     }
+    if (isQuiz(practice)) { const quiz = quizOf(practice); if (quiz?.show.say) sound.play(QUIZ_SOUND, quiz.show.say, quiz.lang); return; }
     const step = practiceStep(practice);
     const first = step.kind === 'review' ? screenSound(step.screen) : null;
     if (first) sound.play(first.key, first.lines, first.lang);

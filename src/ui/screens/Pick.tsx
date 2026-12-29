@@ -4,9 +4,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Switch } from '@astryxdesign/core/Switch';
-import type { Drill, Group, HomeRow, Lang, Quick, Round, Select } from '../../engine/index.ts';
-import { drillCount, flashCount, home, notebook, practicePreview, prefsOf, selectCounts, selectFilter } from '../../engine/index.ts';
-import { isOpen, type PracticeChoice, roundOf, useApp, useAppState } from '../app.ts';
+import type { Drill, Group, HomeRow, Lang, Quick, QuizKind, Round, Select, Settings } from '../../engine/index.ts';
+import { drillCount, flashCount, home, notebook, practicePreview, prefsOf, quizCount, selectCounts, selectFilter } from '../../engine/index.ts';
+import { isOpen, isQuizMode, type PracticeChoice, roundOf, useApp, useAppState } from '../app.ts';
 import { queryText } from '../decks.ts';
 import { chipsOf } from '../filters.ts';
 import { GROUP, langName, num, QUICK } from '../format.ts';
@@ -24,24 +24,28 @@ const QUICKS: Quick[] = ['due', 'weak', 'missed', 'star', 'today'];
 const ROUNDS: Round[] = [10, 20, 30];
 
 type Kind = PracticeChoice['kind'];
-/** none: 하나도 없을 때 무엇이 있으면 생기는지. secs: 하나의 시간 */
-const KINDS: { kind: Kind; name: string; none: string; secs: number; langs: Lang[] }[] = [
-  { kind: 'flash', name: '플래시카드', none: '예문이 있는 단어를 만나면', secs: 8, langs: LANGS },
-  { kind: 'recall', name: '뜻 떠올리기', none: '예문이 있는 단어를 만나면', secs: 12, langs: LANGS },
-  { kind: 'tone', name: '성조', none: '중국어 단어를 만나면', secs: 6, langs: ['zh-TW'] },
-  { kind: 'order', name: '문장 순서', none: '대화나 글을 읽으면', secs: 25, langs: LANGS },
-  { kind: 'cloze', name: '빈칸', none: '글에서 표현을 찾아보면', secs: 25, langs: ['en'] },
+type Of = { kind: Kind; name: string; /** 하나의 시간 */ secs: number; langs: Lang[] };
+/** 갈래마다 한 줄. 낼 것이 있는 종류만 보인다. 새 종류(엔진의 QUIZ_KINDS)는 설정에서 켠 것만 */
+const FAMILIES: { name: string; kinds: Of[] }[] = [
+  { name: '카드', kinds: [{ kind: 'flash', name: '플래시카드', secs: 8, langs: LANGS }, { kind: 'recall', name: '뜻 떠올리기', secs: 12, langs: LANGS }] },
+  { name: '고르기', kinds: [{ kind: 'pickKo', name: '뜻', secs: 6, langs: LANGS }, { kind: 'pickWord', name: '단어', secs: 6, langs: LANGS }, { kind: 'pickBlank', name: '빈칸', secs: 10, langs: LANGS }, { kind: 'pickHear', name: '듣고', secs: 7, langs: LANGS }] },
+  { name: '쳐 넣기', kinds: [{ kind: 'spell', name: '철자', secs: 14, langs: ['en'] }, { kind: 'pinyin', name: '병음', secs: 14, langs: ['zh-TW'] }, { kind: 'dictate', name: '받아쓰기', secs: 14, langs: LANGS }] },
+  { name: '짝', kinds: [{ kind: 'colloc', name: '연어', secs: 8, langs: LANGS }, { kind: 'particle', name: '불변화사', secs: 7, langs: ['en'] }, { kind: 'measure', name: '양사', secs: 6, langs: ['zh-TW'] }, { kind: 'script', name: '간체', secs: 6, langs: ['zh-TW'] }] },
+  { name: '그 밖', kinds: [{ kind: 'tone', name: '성조', secs: 6, langs: ['zh-TW'] }, { kind: 'order', name: '문장 순서', secs: 25, langs: LANGS }, { kind: 'cloze', name: '내 글의 빈칸', secs: 25, langs: ['en'] }] },
 ];
+const MIX: Of = { kind: 'mix', name: '섞어서', secs: 10, langs: LANGS };
+/** 갈래까지 적은 이름: 통계와 홈처럼 갈래가 곁에 없는 곳에서 쓴다 */
+export const KIND_NAMES = Object.fromEntries([[MIX.kind, MIX.name], ...FAMILIES.flatMap((f) => f.kinds.map(({ kind, name }) => [kind, f.name === '고르기' ? { pickBlank: '빈칸 고르기', pickHear: '듣고 고르기' }[kind as string] ?? `${name} 고르기` : name]))]) as Record<Kind, string>;
 
-export const KIND_NAMES = Object.fromEntries(KINDS.map(({ kind, name }) => [kind, name])) as Record<Kind, string>;
+/** 새 종류를 하나라도 켰는지 */
+const on0 = (settings: Settings) => prefsOf(settings).practice.kinds.length > 0;
 
 export function PickPractice() {
   const app = useApp();
   const { snapshot, recent, now, practice } = useAppState();
   const last = snapshot.settings.practice;
-  const [choice, setChoice] = useState<PracticeChoice>(() => last ?? { kind: 'flash', size: 20, select: { lang: snapshot.settings.courses[0]?.startsWith('zh') ? 'zh-TW' : 'en' } });
+  const [choice, setChoice] = useState<PracticeChoice>(() => last ?? { kind: on0(snapshot.settings) ? 'mix' : 'flash', size: 20, select: { lang: snapshot.settings.courses[0]?.startsWith('zh') ? 'zh-TW' : 'en' } });
   const { select, size } = choice;
-  const { order } = prefsOf(snapshot.settings);
   const { lang } = select;
   const [group] = select.group ?? [];
   const change = (patch: Partial<Select>) => setChoice({ ...choice, select: { ...select, ...patch } });
@@ -52,14 +56,22 @@ export function PickPractice() {
   const quickOf = (q: Quick) => of(group).reduce((n, c) => n + c.quick[q], 0);
   const met: Select = { ...select, fresh: undefined };
   const filter = useMemo(() => selectFilter(met), [JSON.stringify(met)]);
-  const has = useMemo(() => Object.fromEntries(KINDS.map(({ kind }) => [kind, kind === 'flash' ? flashCount(snapshot, recent, met, now) : kind === 'recall' ? practicePreview(snapshot, recent, filter, now).items : drillCount(snapshot, recent, filter, kind as Drill['kind'], now)])) as Record<Kind, number>, [snapshot, recent, filter, now]);
+  const { order, practice: { kinds: on } } = prefsOf(snapshot.settings);
+  const families = FAMILIES.map((f) => ({ ...f, kinds: f.kinds.filter((k) => k.langs.includes(lang) && (!isQuizMode(k.kind) || on.includes(k.kind as QuizKind))) }));
+  const quizzes = families.flatMap((f) => f.kinds).map((k) => k.kind).filter(isQuizMode);
+  const has = useMemo(() => {
+    const count = (kind: Kind): number => (kind === 'flash' ? flashCount(snapshot, recent, met, now) : kind === 'recall' ? practicePreview(snapshot, recent, filter, now).items : isQuizMode(kind) ? quizCount(snapshot, recent, met, kind, now) : drillCount(snapshot, recent, filter, kind as Drill['kind'], now));
+    return Object.fromEntries([...(quizzes.length ? ['mix' as const] : []), ...families.flatMap((f) => f.kinds.map((k) => k.kind))].map((kind) => [kind, count(kind)])) as Partial<Record<Kind, number>>;
+  }, [snapshot, recent, filter, now, lang, quizzes.join()]);
   const fresh = sumOf(useFresh(lang), group);
-  const kinds = KINDS.filter((k) => k.langs.includes(lang));
+  const kinds = [...(quizzes.length ? [MIX] : []), ...families.flatMap((f) => f.kinds)];
   const wanted = kinds.find((k) => k.kind === choice.kind) ?? kinds[0]!;
   const isFresh = select.fresh === true && wanted.kind === 'flash';
   // 고른 종류에 낼 것이 없으면 낼 것이 있는 첫 종류
   const kind = isFresh || has[wanted.kind] ? wanted : kinds.find((k) => has[k.kind]) ?? wanted;
-  const n = Math.min(size, isFresh ? fresh : has[kind.kind]);
+  const n = Math.min(size, isFresh ? fresh : has[kind.kind] ?? 0);
+  /** 대상의 수: 이보다 적은 종류에만 수를 적는다 */
+  const most = Math.max(0, ...Object.values(has));
   const [isBusy, setBusy] = useState(false);
   const start = async () => {
     setBusy(true);
@@ -89,35 +101,48 @@ export function PickPractice() {
       }
     >
       <LangTabs lang={lang} onChange={(next) => setChoice({ ...choice, select: { lang: next, quick: select.quick } })} />
-      <div className="pick-groups" role="group" aria-label="구분">
-        {groupsOf(lang).map((g) => (
-          <button key={g} type="button" aria-pressed={group === g} onClick={() => change({ group: group === g ? undefined : [g] })}>
-            <b>{GROUP[g]}</b><span className="num">{num(all(g))}</span>
-          </button>
-        ))}
-      </div>
-      {select.filter ? (
-        <div className="nb-chips"><Button label="표현장의 조건 지우기" size="sm" variant="filter-on" endContent={<Icon name="close" size={16} />} onClick={() => change({ filter: undefined })}>{chips.map((c) => c.label).join(' · ') || '표현장'}</Button></div>
-      ) : (
-        <div className="pick-quick" role="group" aria-label="빠른 선택">
-          <button type="button" aria-pressed={!select.quick} onClick={() => change({ quick: undefined })}>전체<span className="num">{num(all(group))}</span></button>
-          {QUICKS.map((q) => <button key={q} type="button" aria-pressed={select.quick === q} disabled={!quickOf(q) && select.quick !== q} onClick={() => change({ quick: q })}>{QUICK[q]}<span className="num">{num(quickOf(q))}</span></button>)}
+      <div className="who">
+        <div className="pick-groups" role="group" aria-label="구분">
+          {groupsOf(lang).map((g) => (
+            <button key={g} type="button" aria-pressed={group === g} onClick={() => change({ group: group === g ? undefined : [g] })}>
+              <b>{GROUP[g]}</b><span className="num">{num(all(g))}</span>
+            </button>
+          ))}
         </div>
-      )}
-      <div className="kinds" role="radiogroup" aria-label="연습의 종류">
-        {kinds.map((k) => {
-          const isOn = k.kind === kind.kind;
-          return (
-            <div key={k.kind} className="pick-kind">
-              <button type="button" role="radio" className="kind" aria-checked={isOn} disabled={!has[k.kind] && !(k.kind === 'flash' && fresh)} onClick={() => setChoice({ ...choice, kind: k.kind })}>
-                <i aria-hidden="true" /><span><b>{k.name}</b>{!has[k.kind] && <small>{k.none}</small>}</span><span className="num">{num(has[k.kind])}</span>
-              </button>
-              {k.kind === 'flash' && isOn && !select.quick && !select.filter && fresh > 0 && (
-                <Switch label={`안 배운 ${group ? GROUP[group] : '것'}${group === 'word' || group === 'phrasal' ? '로' : '으로'} ${num(fresh)}`} labelPosition="start" labelSpacing="spread" width="100%" value={isFresh} onChange={(on) => change({ fresh: on || undefined })} />
-              )}
-            </div>
+        {select.filter ? (
+          <div className="nb-chips"><Button label="표현장의 조건 지우기" size="sm" variant="filter-on" endContent={<Icon name="close" size={16} />} onClick={() => change({ filter: undefined })}>{chips.map((c) => c.label).join(' · ') || '표현장'}</Button></div>
+        ) : (
+          <div className="pick-quick" role="group" aria-label="빠른 선택">
+            <button type="button" className="chip" aria-pressed={!select.quick} onClick={() => change({ quick: undefined })}>전체<small className="num">{num(all(group))}</small></button>
+            {QUICKS.filter((q) => quickOf(q) || select.quick === q).map((q) => <button key={q} type="button" className="chip" aria-pressed={select.quick === q} onClick={() => change({ quick: q })}>{QUICK[q]}<small className="num">{num(quickOf(q))}</small></button>)}
+          </div>
+        )}
+      </div>
+      <div className="menu" role="radiogroup" aria-label="연습의 종류">
+        {quizzes.length > 0 && (has.mix ?? 0) > 0 && (
+          <button type="button" role="radio" className="menu-mix" aria-checked={kind.kind === 'mix'} onClick={() => setChoice({ ...choice, kind: 'mix' })}>
+            <Icon name="shuffle" size={24} /><span><b>{MIX.name}</b><small>말마다 맞는 종류로</small></span><span className="num">{num(has.mix!)}</span>
+          </button>
+        )}
+        {families.map((f) => {
+          const list = f.kinds.filter((k) => has[k.kind] || (k.kind === 'flash' && (fresh > 0 || !most)));
+          return list.length > 0 && (
+            <section key={f.name} className="menu-row">
+              <h3>{f.name}</h3>
+              <div>
+                {list.map((k) => {
+                  const n = has[k.kind] ?? 0;
+                  // 수는 대상의 모두가 문제가 되지 않을 때만 적는다: 줄마다 같은 수가 서면 벽이 된다
+                  return <button key={k.kind} type="button" role="radio" className="chip" aria-checked={k.kind === kind.kind} aria-label={`${k.name} ${num(n)}`} disabled={!n && !fresh} onClick={() => setChoice({ ...choice, kind: k.kind })}>{k.name}{n !== most && <small className="num">{num(n)}</small>}</button>;
+                })}
+                {f.name === '카드' && kind.kind === 'flash' && !select.quick && !select.filter && fresh > 0 && (
+                  <Switch label={`안 배운 ${group ? GROUP[group] : '것'}${group === 'word' || group === 'phrasal' ? '로' : '으로'} ${num(fresh)}`} labelPosition="start" labelSpacing="spread" width="100%" value={isFresh} onChange={(on) => change({ fresh: on || undefined })} />
+                )}
+              </div>
+            </section>
           );
         })}
+        {!most && !fresh && <p className="note">예문이 있는 단어를 만나면 연습</p>}
       </div>
     </Frame>
   );
