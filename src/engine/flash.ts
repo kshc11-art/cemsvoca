@@ -1,5 +1,5 @@
 // 0.9.0 플래시카드: 앞은 단어나 뜻, 누르면 뒤(뜻, 예문, 소리). 연습과 같은 자리에 저장하는 셋째 종류다
-import type { Changes, Clock, DeckQuery, Filter, Flash, FlashDir, FlashState, Item, LibEntry, LogEntry, PlannedScreen, Round, Select, Snapshot } from './types.ts';
+import type { Changes, Clock, DeckQuery, Filter, Flash, FlashDir, FlashState, Grade, Item, NextDays, LibEntry, LogEntry, PlannedScreen, Round, Select, Snapshot } from './types.ts';
 import { APP, PARAMS, REVIEW_STEP_MAX_SECS } from './constants.ts';
 import { ymd } from './day.ts';
 import { isDue } from './memory.ts';
@@ -74,6 +74,9 @@ export function startFlash(s: Snapshot, recent: LogEntry[], sel: Select, o: { si
 
 export const flashOf = (p: FlashState): Flash | null => p.flash[p.at] ?? null;
 
+/** 형만 먼저 넣었다(0.10.0): 뒤의 커밋이 날을 채운다 */
+export const flashNext = (_p: FlashState): NextDays => ({ 1: null, 2: null, 3: null, 4: null, held: false, moves: false });
+
 function flashLog(p: FlashState, c: Clock, x: Flash, ok: boolean | null, undoes?: string): string {
   p.changes.log.push({
     id: `${p.day}:${p.logBase}:${++p.logN}`, ts: c.ms, day: p.day, ymd: ymd(p.day), tz: c.tz, itemId: x.itemId, dir: naturalDir(x.lang), kind: p.items[x.itemId]?.kind ?? p.fresh[x.itemId]?.kind ?? 'word',
@@ -86,7 +89,9 @@ function flashLog(p: FlashState, c: Clock, x: Flash, ok: boolean | null, undoes?
  * 답하기. 알았음은 기록만 남는다(기한 전의 성공도, 기한인 카드의 성공도 간격을 늘리지 않는다: 답을 스스로 매기는 빠른 훑기다).
  * 몰랐음은 기한이 된 카드에만 '몰랐음'으로 반영한다. 만나지 않은 단어를 알았음이라 하면 만난 단어가 된다(항목과 예문만 올라오고 카드는 없다: 단어 확인의 알았음과 같다)
  */
-export function answerFlash(p0: FlashState, known: boolean, c: Clock): FlashState {
+export function answerFlash(p0: FlashState, g: Grade | boolean, c: Clock, _o: { saw?: boolean; revealMs?: number } = {}): FlashState {
+  // 형만 먼저 넣었다(0.10.0): 등급의 계산은 뒤의 커밋이 한다. 지금은 0.9.0의 규칙 그대로(2 이상은 알았음)
+  const known = typeof g === 'boolean' ? g : g > 1;
   const x = flashOf(p0);
   if (!x) return p0;
   const p: FlashState = structuredClone(p0);

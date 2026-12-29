@@ -2,7 +2,7 @@
 export type * from './types.ts';
 export type { Memory, CurvePoint } from './curve.ts';
 export type { CheckResult, CheckError } from './checkPack.ts';
-export { APP, PARAMS } from './constants.ts';
+export { APP, PARAMS, RULE } from './constants.ts';
 export { studyDay, ymd, dayOfYmd, dateOf } from './day.ts';
 export { cardKey, courseOf, guardRemovals, aliasId, fromText } from './util.ts';
 export { returnDay, usablePack, pickCourse } from './plan.ts';
@@ -32,4 +32,5 @@ export { WORDS_IN, parseWords, skippedWords, wordKeys, findWords, takeWord, take
 export { askLater, unknownWords, askFor, readAnswer, takeAnswers, syllables, mainlandReads } from './answers.ts';
 export { DRILL, drillCount, startDrill, drillOf, answerDrill, backDrill, markDrill, toneOf, tonesOf, finished } from './drills.ts';
 export { startDay, startPart, partOf, groupOf, home, othersOf, selectFilter, selectCounts } from './parts.ts';
-export { flashCount, flashWant, startFlash, flashOf, answerFlash, backFlash, flashMissed, flashAdd, flashAgain } from './flash.ts';
+export { flashCount, flashWant, startFlash, flashOf, flashNext, answerFlash, backFlash, flashMissed, flashAdd, flashAgain } from './flash.ts';
+export { USES, usesOf, pickUses } from './uses.ts';

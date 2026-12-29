@@ -101,12 +101,12 @@ export function practiceStep(p: PracticeState): PracticeStep {
       const card = must(p.cards[key]);
       const item = must(p.items[card.itemId]);
       // 후보와 복습 밖 항목은 연습으로 카드가 되지 않는다
-      if (card.status !== 'active') return { item, card, ifKnown: null, ifPartly: null, ifMissed: null, heldIfMissed: false };
+      if (card.status !== 'active') return { item, card, ifKnown: null, ifPartly: null, ifMissed: null, heldIfMissed: false, ifEasy: null, uses: [] };
       const partly = dueAfter(card, 2, p.day, 'ignore');
       const holds = holdsOnMiss(card, isDue(card, p.day));
       return {
         item, card, ifKnown: s.hinted ? partly : dueAfter(card, 3, p.day, 'ignore'), ifPartly: partly,
-        ifMissed: holds ? null : dueAfter(card, 1, p.day, 'ignore'), heldIfMissed: holds,
+        ifMissed: holds ? null : dueAfter(card, 1, p.day, 'ignore'), heldIfMissed: holds, ifEasy: null, uses: [],
       };
     }),
   };

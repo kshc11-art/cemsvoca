@@ -6,7 +6,8 @@ import type { AttrValue } from './libraryTypes.ts';
 export type Lang = 'zh-TW' | 'en';
 export type PackKind = 'dialogue' | 'reading';
 export type Dir = 'listen' | 'read' | 'produce';
-export type Grade = 1 | 2 | 3;
+/** 1 몰랐음, 2 어려움(맞혔지만 힘들었다), 3 알았음, 4 쉬움(0.10.0). 틀린 것은 언제나 1이다 */
+export type Grade = 1 | 2 | 3 | 4;
 export type Range = [number, number];
 
 // ── 콘텐츠 ──────────────────────────────────────────────
@@ -303,6 +304,11 @@ export type LogEntry = {
   revealMs?: number;
   totalMs?: number;
   plays?: number;
+  /** 0.10.0: 채점 규칙의 이름(RULE). 없는 줄은 0.9.0까지의 규칙이다: 읽기와 듣기는 1과 3(다시 들으면 2), 말하기는 1, 2, 3, 쉬움은 없다 */
+  rule?: string;
+  /** 0.10.0: 답한 방법과 그때의 목표 기억률 */
+  how?: How;
+  want?: number;
   app: string;
   params: string;
 };
@@ -315,4 +321,4 @@ export type * from './fixTypes.ts';
 export type * from './studyTypes.ts';
 import type { FeedState, Secrets } from './feedTypes.ts';
 import type { Fix, LineFix } from './fixTypes.ts';
-import type { Drill, DrillLog, FlashDir, Group, PartId, Round, Select } from './studyTypes.ts';
+import type { Drill, DrillLog, FlashDir, Group, How, PartId, Round, Select } from './studyTypes.ts';

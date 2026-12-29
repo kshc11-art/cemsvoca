@@ -73,7 +73,7 @@ function screenOf(d: DayState, i: number): ReviewScreen {
       const holds = holdsOnMiss(card, true);
       return {
         item: must(d.items[card.itemId]), card, ifKnown: s.hinted ? partly : dueAfter(card, 3, d.day, 'ignore'), ifPartly: partly,
-        ifMissed: holds ? null : dueAfter(card, 1, d.day, 'ignore'), heldIfMissed: holds,
+        ifMissed: holds ? null : dueAfter(card, 1, d.day, 'ignore'), heldIfMissed: holds, ifEasy: null, uses: [],
       };
     }),
   };
