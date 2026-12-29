@@ -351,6 +351,14 @@ export function createApp(store: Store) {
     if (first) sound.play(first.key, first.lines, first.lang);
   }
 
+  /** 새 단어의 문장을 제외한 뒤: 같은 단어이면 단어가 아니라 새 문장을 읽는다 */
+  function playNext(before: DayState, day: DayState): void {
+    const [was, step] = [checkOf(before), checkOf(day)];
+    if (!step || was?.entry.id !== step.entry.id) return playOpening(day);
+    sound.reset();
+    if (isHeard(step)) sound.play(checkSound(step.entry)[1], step.sentence.text, step.sentence.lang);
+  }
+
   function setDay(day: DayState): void {
     if (day.phase === 'done' && state.snapshot.days.every((r) => !r.done || r.day === day.day)) void requestPersistence();
     const before = state.day?.phase;
@@ -453,6 +461,7 @@ export function createApp(store: Store) {
       if (next.seq !== day.seq && e.type !== 'undo') {
         // 새 단어를 다 본 때는 그 결과가 먼저 나온다. 다음 부분의 소리는 go가 낸다
         if (next.phase === 'done' || (day.phase === 'check' && next.phase !== 'check')) sound.reset();
+        else if (e.type === 'flag' && day.phase === 'check') playNext(day, next);
         else playOpening(next);
       }
       return next;

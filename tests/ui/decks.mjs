@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { audit } from './lib/audit.mjs';
 import { LIMIT, reopen, use } from './lib/day.mjs';
-import { rowsIn, setTextSize, setTime } from './lib/harness.mjs';
+import { rowsIn, setTextSize, setTime, soon } from './lib/harness.mjs';
+import { entry } from '../store/lib.ts';
 import { finishDay, press, settled, step, where } from './lib/learner.mjs';
 import { begin, chinese, deckSheet, english, inSheet, newDeck } from './lib/library.mjs';
 import { closeSheet, notebook, sheet, sheetGone, partsOf } from './lib/notebook.mjs';
@@ -198,6 +199,101 @@ for (const [name, size, more] of [['', null, {}], ['어두운 화면과 가장 �
       await settled(page);
       assert.equal(await where(page), 'home');
     }
+  });
+}
+
+test('새 단어의 문장 제외: 뜻을 연 채로 다음 예문이 나오고, 거두면 돌아오고, 쓸 예문이 없어지면 세지 않고 지나간다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await begin(page, english());
+  await newDeck(page, { preset: '자주 쓰는 단어' });
+  await closeSheet(page);
+  await press(page, '오늘 시작');
+  await settled(page);
+  await press(page, '뜻 보기');
+  await settled(page);
+  const line = () => page.locator('.new-say').innerText();
+  const [word, first] = [await page.locator('.new-word').innerText(), await line()];
+  const out = async () => { await press(page, '문장 제외'); await page.getByRole('menuitem', { name: '어색한 문장' }).tap(); };
+  await out();
+  await soon(async () => assert.notEqual(await line(), first));
+  await page.locator('.new-ko', { hasText: '항구' }).waitFor();
+  assert.deepEqual((await rowsIn(page, 'flags')).map((f) => [f.kind, f.resolved]), [['odd', false]]);
+  await audit(page, '문장을 제외한 새 단어');
+  await press(page, '제외한 문장 다시');
+  await soon(async () => assert.equal(await line(), first));
+  assert.deepEqual((await rowsIn(page, 'flags')).map((f) => f.resolved), [true]);
+  await out();
+  await soon(async () => assert.notEqual(await line(), first));
+  await out();
+  await soon(async () => assert.notEqual(await page.locator('.new-word').innerText(), word));
+  await settled(page);
+  await page.locator('.count', { hasText: /^0 \/ / }).waitFor();
+  assert.deepEqual(await rowsIn(page, 'cards'), []);
+  await press(page, '제외한 문장 다시');
+  await settled(page);
+  assert.equal(await page.locator('.new-word').innerText(), word);
+});
+
+const EN45 = 'apple basket button carpet castle ceiling cereal charcoal chimney cinnamon cottage cousin curtain cushion daisy drawer feather fence forest garlic gravel hammer honey insect island jacket kettle kitten lantern lemon meadow mirror mitten orchard oven parcel pebble pigeon pillow planet pocket pumpkin raisin ribbon saddle'.split(' ');
+const ZH22 = [['蘋果', 'píngguǒ', '사과'], ['香蕉', 'xiāngjiāo', '바나나'], ['葡萄', 'pútáo', '포도'], ['西瓜', 'xīguā', '수박'], ['檸檬', 'níngméng', '레몬'], ['草莓', 'cǎoméi', '딸기'], ['椅子', 'yǐzi', '의자'], ['桌子', 'zhuōzi', '책상'], ['窗戶', 'chuānghù', '창문'], ['枕頭', 'zhěntou', '베개'], ['毛巾', 'máojīn', '수건'], ['牙刷', 'yáshuā', '칫솔'], ['鏡子', 'jìngzi', '거울'], ['剪刀', 'jiǎndāo', '가위'], ['鑰匙', 'yàoshi', '열쇠'], ['手套', 'shǒutào', '장갑'], ['襪子', 'wàzi', '양말'], ['帽子', 'màozi', '모자'], ['圍巾', 'wéijīn', '목도리'], ['口袋', 'kǒudài', '주머니'], ['盒子', 'hézi', '상자'], ['瓶子', 'píngzi', '병']];
+const many = (lang) => (lang === '영어' ? english(() => EN45.map((w, i) => entry(w, { ko: `뜻 ${i + 1}`, ex: [{ text: `She left the ${w} on the table.`, ko: '탁자 위에 두고 갔다.' }] })))
+  : chinese(() => ZH22.map(([w, read, ko]) => entry(w, { lang: 'zh-TW', sheet: 'hsk', read, ko, ex: [{ text: `我找不到${w}。`, ko: `${ko}, 못 찾겠어.` }] }))));
+
+for (const [name, size, more] of [['', null, {}], ['어두운 화면과 가장 큰 글자에서 ', 53, { colorScheme: 'dark' }]]) {
+  test(`${name}아는 단어 먼저 빼기: 스무 개씩, 누른 것은 새 단어로 남아 먼저 나오고 나머지는 넘긴 말이 된다. 한 쪽 되돌릴 수 있다`, { timeout: 120_000 }, async () => {
+    const phone = await kit.phone(more);
+    if (size) await setTextSize(phone, size);
+    const page = await phone.open();
+    await begin(page, many('영어'), many('중국어'));
+    for (const lang of ['영어', '중국어']) {
+      const all = lang === '영어' ? 45 : 22;
+      await newDeck(page, { lang, preset: '전체' });
+      await closeSheet(page);
+      await page.getByRole('button', { name: /^새 단어/ }).tap();
+      await settled(page);
+      await page.getByRole('radio', { name: new RegExp(`^${lang}`) }).tap();
+      await audit(page, `${lang} 새 단어로 가는 길`); await shot(page, `${name}${lang}-빼기로`);
+      await page.getByRole('button', { name: /^아는 단어 먼저 빼기/ }).tap();
+      await settled(page);
+      const cells = page.locator('.scan > button');
+      const range = () => page.locator('.count').innerText();
+      const mine = async (store) => (await rowsIn(page, store)).filter((x) => (x.itemId ?? x.id).startsWith(lang === '영어' ? 'en' : 'zh') && (x.passed !== undefined || store === 'cards'));
+      assert.deepEqual([await cells.count(), await range()], [20, '1~20']);
+      const page1 = await cells.locator('b').allTextContents();
+      const heights = () => cells.evaluateAll((list) => list.map((b) => Math.round(b.getBoundingClientRect().top)));
+      const before = await heights();
+      for (const i of [1, 6]) await cells.nth(i).tap();
+      if (!size) assert.deepEqual(await heights(), before, '뜻이 나와도 줄이 움직이지 않는다');
+      assert.match(await cells.nth(1).innerText(), lang === '영어' ? /뜻 \d+/ : /[가-힣]/);
+      await page.locator('.scan-sum', { hasText: '아는 것 18' }).waitFor();
+      await audit(page, `${lang} 빼기`); await shot(page, `${name}${lang}-빼기`);
+      await press(page, `다음 ${Math.min(20, all - 20)}개`);
+      await settled(page);
+      assert.equal(await range(), `21~${Math.min(40, all)}`);
+      await soon(async () => assert.equal((await mine('items')).length, 18));
+      assert.deepEqual(await mine('cards'), [], '가르기만 한다');
+      // 되돌리면 누른 것까지 그대로다
+      await press(page, '앞의 쪽 다시');
+      await settled(page);
+      assert.deepEqual([await range(), await cells.locator('b').allTextContents()], ['1~20', page1]);
+      assert.equal(await page.locator('.scan > [aria-pressed="true"]').count(), 2);
+      await soon(async () => assert.equal((await mine('items')).length, 0));
+      for (let left = all; left > 0; left -= 20) { await press(page, left > 20 ? `다음 ${Math.min(20, left - 20)}개` : '완료'); await settled(page); }
+      await page.getByRole('heading', { name: '모두 봄' }).waitFor();
+      await audit(page, `${lang} 빼기의 끝`);
+      await page.locator('.foot-stack').getByRole('button', { name: '닫기' }).tap();
+      await settled(page);
+      assert.equal(await page.getByRole('button', { name: /^아는 단어 먼저 빼기/ }).count(), 1, '누른 둘은 아직 새 단어다');
+      // 새 단어에는 누른 말이 누른 차례로 먼저
+      await page.getByRole('button', { name: '2개 시작' }).tap();
+      await settled(page);
+      assert.equal(await page.locator('.new-word').innerText(), page1[1]);
+      await press(page, '홈으로');
+      await settled(page);
+    }
+    await notebook(page);
+    await page.getByRole('group', { name: '빠른 필터' }).getByRole('button', { name: '넘긴 말 63' }).waitFor();
   });
 }
 

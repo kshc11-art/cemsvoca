@@ -16,7 +16,11 @@ export function createFeeder(library: LibraryStore) {
       const out: Required<Feed> = { feed: {}, status: {} };
       for (const deck of decks) {
         const m = await library.members({ ...deck, ...wordsOrder(deck, s.settings) });
-        out.feed![deck.id] = await library.entries(nextUnseen(s, deck, m, WORDS.feed));
+        // 목록에서 모른다고 누른 말(Deck.first)은 새 단어로 남아 덱의 앞에 쌓인다. 그것만으로 차지 않게, 그 말들과 아직 보지 않은 말을 제 몫만큼씩 읽는다
+        const first = deck.first ?? [];
+        const [tapped, ids] = [new Set(first), nextUnseen(s, deck, m, WORDS.feed + first.length)];
+        const unseen = new Set(ids);
+        out.feed![deck.id] = await library.entries([...first.filter((id) => unseen.has(id)).slice(0, WORDS.feed), ...ids.filter((id) => !tapped.has(id))]);
         out.status![deck.id] = deckStatus(s, deck, m, c);
       }
       return out;

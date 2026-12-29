@@ -300,7 +300,7 @@ function Produce({ screen, today, mode, isAi, onProduce, onFlag, onMore, top, is
 /** 제외하는 이유 셋. 설정에서 이유와 함께 모아 복사한다 */
 export const FLAG_WHY: [why: FlagWhy, name: string][] = [['answer', '답이 틀림'], ['odd', '어색한 문장'], ['vague', '모호한 물음']];
 /** 제외한 문장은 다시 나오지 않고 이번 판정은 기록하지 않는다. 이유를 누르는 것이 확인이다. 되돌리는 곳은 자세히다 */
-function FlagButton({ onFlag }: { onFlag: (why: FlagWhy) => void }) {
+export function FlagButton({ onFlag }: { onFlag: (why: FlagWhy) => void }) {
   return (
     <DropdownMenu
       button={{ label: '문장 제외', variant: 'ghost', size: 'sm', children: '문장 제외' }} hasChevron={false} presentation="popover" alignment="end"
