@@ -80,7 +80,7 @@ test('긴 제목, 긴 문장, 긴 뜻이 넘치지 않는다', LIMIT, async () =
     for (const line of pack.lines) line.ko = '큰 컵으로 하시겠어요, 아니면 작은 컵으로 하시겠어요? 얼음과 설탕의 양도 함께 말씀해 주시면 준비해 드리겠습니다.';
     for (const item of pack.items) {
       item.ko = '아니면(둘 가운데 하나를 물을 때 쓰며, 평서문의 또는과는 다른 말)';
-      if (item.kind === 'word') item.read = 'zhuāngchuángshuāngguāng';
+      if (item.kind === 'word') item.read = 'zhuāngchuángshuāngyī'; // 자료의 가장 긴 읽기(152px)보다 조금 길다
     }
   } });
   const phone = await kit.phone();

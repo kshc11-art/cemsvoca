@@ -94,9 +94,10 @@ button.word:active { background: var(--color-accent-muted); }
 .due-ko { grid-column: 1; margin-block-start: 2px; font-size: var(--font-size-sm); line-height: 1.4; }
 .due-day { grid-column: 2; grid-row: 1 / span 2; display: grid; justify-items: end; }
 .due-label { font-size: var(--font-size-2xs); line-height: 1.4; color: var(--color-text-secondary); }
-/* 누른 뒤에 나오는 두 답은 날짜와 '자세히'가 있던 자리를 그대로 쓴다: 단어와 뜻이 다시 줄바꿈되지 않는다 */
-.due-day { inline-size: 7em; }
-.due-picks { display: grid; grid-template-columns: 1fr 1fr; inline-size: 148px; margin-inline: 4px 8px; overflow: hidden; border-radius: 12px; background: var(--color-background-surface); box-shadow: inset 0 0 0 1.5px var(--color-border-emphasized); }
+/* 누른 뒤에 나오는 두 답은 날짜와 '자세히'(36px)가 있던 자리를 그대로 쓴다: 단어와 뜻이 다시 줄바꿈되지 않는다. 남는 163px에 가장 긴 읽기(152px, 자료에서 잼)가 들어간다 */
+.due { --day: calc(var(--font-size-base) * 6.35); }
+.due-day { inline-size: var(--day); }
+.due-picks { display: grid; grid-template-columns: 1fr 1fr; inline-size: calc(var(--day) + 28px); margin-inline: 0 8px; overflow: hidden; border-radius: 12px; background: var(--color-background-surface); box-shadow: inset 0 0 0 1.5px var(--color-border-emphasized); }
 .due-pick { display: grid; align-content: center; justify-items: center; min-block-size: 52px; font-size: var(--font-size-sm); font-weight: 600; line-height: 1.25; text-align: center; color: var(--color-text-secondary); }
 .due-pick small { font-size: var(--font-size-2xs); font-weight: 500; color: inherit; }
 .due-pick[data-grade='1'][aria-pressed='true'] { background: var(--color-error); color: var(--color-on-error); }

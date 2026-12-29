@@ -27,7 +27,8 @@ export function DueRow({ item, lang, mark, notes, onNext, onMark, onMore }: Prop
         <span className="due-lemma" lang={langTag(lang)}>{item.lemma}</span>
         {item.read && <span className="due-read">{item.read}</span>}
       </span>
-      <span className="due-ko"><span data-learn>{item.ko}</span><AttrLine parts={registerParts(item.attrs ?? {})} /><Cautions item={item} /></span>
+      {/* 말 하나만 묻는 화면에는 쓰임 줄에 '대만에서는'이 있다 */}
+      <span className="due-ko"><span data-learn>{item.ko}</span><AttrLine parts={registerParts(item.attrs ?? {})} /><Cautions item={notes ? item : { check: item.check }} /></span>
     </>
   );
   const more = <IconButton label={`${item.lemma} 자세히`} icon={<Icon name="more" size={20} />} variant="ghost" size="sm" onClick={onMore} data-learn />;

@@ -341,6 +341,16 @@ test('빈칸과 영어의 긴 문장: 읽은 글의 표현을 쳐 넣고, 덩어
   await settled(page);
   await press(page, '다시 쓰기');
   await settled(page);
+  // 한 글자만 다르면 맞은 것이지만 멈추어 다른 곳을 보인다
+  await box.fill('gage up');
+  await press(page, '확인');
+  await page.getByText('맞음 · 글자만 다름').waitFor();
+  assert.equal(await page.locator('.cloze-mine del').innerText(), 'gage up');
+  await page.waitForTimeout(1500);
+  assert.equal(await page.locator('.cloze b').innerText(), 'gave up', '저절로 넘어가지 않는다');
+  await audit(page, '한 글자만 다른 빈칸');
+  await press(page, '다시 쓰기');
+  await settled(page);
   await box.fill('Give up');
   await box.press('Enter');
   await page.getByRole('heading', { name: '연습 완료' }).waitFor();
