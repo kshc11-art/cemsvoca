@@ -175,3 +175,34 @@ test('0.12.0에서 하다 만 낱말 확인(영어, 중국어)을 옛 단추로 
     assert.equal(w.s.cards.some((k) => k.probe !== undefined) || w.s.items.some((it) => it.passed !== undefined || it.probed !== undefined), false);
   }
 });
+
+test('낱말 확인의 문장 제외: 보이던 예문이 이유와 함께 제외되고 같은 말이 다음 쓸 예문으로 남는다(좋은 것 먼저). 쓸 예문이 없으면 그 말은 카드 없이, 세지 않고 지나간다. 한 걸음 뒤로 가면 제외도 거둔다', () => {
+  const row: LibEntry = { ...enRow(7), ex: [{ text: 'The lantern7 is here.', ko: '가', dull: true }, { text: 'She lit the lantern7 before the storm came.', ko: '나' }, { text: 'They hung a lantern7 over the door.', ko: '다' }] };
+  const w = bothWorld(DAY);
+  let d = checking(w);
+  d = { ...d, check: { ...d.check!, feed: [row, ...d.check!.feed.slice(d.check!.at)], at: 0 } };
+  const refs = () => [checkOf(d)!.item.id, checkOf(d)!.sentence.ref.split(':').pop()];
+  const send = (e: { type: 'flag'; why: 'odd' | 'vague' | 'answer' } | { type: 'checkBack' }, t: number) => { d = dispatch(d, { ...e, at: d.seq }, at(DAY, t)); save(w, d.changes); };
+  assert.deepEqual(refs(), [row.id, '2']);
+  send({ type: 'flag', why: 'vague' }, 900);
+  assert.deepEqual([refs(), w.s.flags.filter((f) => f.sentenceRef === `v:${row.id}:2`).map((f) => [f.kind, f.resolved, f.of]), checkOf(d)!.more.map((m) => m.text), checkOf(d)!.canBack], [[row.id, '3'], [['vague', false, row.ex[1]!.text]], [row.ex[0]!.text], true]);
+  // 뒤로: 제외를 거두고 그 문장으로 돌아온다
+  send({ type: 'checkBack' }, 905);
+  assert.deepEqual([refs(), w.s.flags.some((f) => f.sentenceRef === `v:${row.id}:2` && !f.resolved)], [[row.id, '2'], false]);
+  // 셋을 모두 제외: 좋은 것 둘, 그다음 밋밋한 것. 마지막을 제외하면 그 말은 지나간다
+  send({ type: 'flag', why: 'odd' }, 910);
+  send({ type: 'flag', why: 'odd' }, 915);
+  assert.deepEqual(refs(), [row.id, '1']);
+  const rec = JSON.stringify([recOf(w).checked ?? 0, recOf(w).checkBy]);
+  send({ type: 'flag', why: 'answer' }, 920);
+  assert.notEqual(checkOf(d)?.item.id, row.id);
+  assert.deepEqual([cardOf(w, row.id), w.s.items.some((it) => it.id === row.id), JSON.stringify([recOf(w).checked ?? 0, recOf(w).checkBy]), w.s.flags.filter((f) => f.sentenceRef.startsWith(`v:${row.id}:`) && !f.resolved).length], [undefined, true, rec, 3]);
+  // 표현장에서 찾을 수 있다(카드 없음)
+  assert.equal(notebook(w.s, [], { q: 'lantern7' }, 'due', at(DAY, 930)).rows.some((r) => r.item.id === row.id), true);
+  // 뒤로: 그 말이 마지막 문장과 함께 돌아온다
+  send({ type: 'checkBack' }, 935);
+  assert.deepEqual([refs(), w.s.items.some((it) => it.id === row.id), w.s.flags.filter((f) => f.sentenceRef.startsWith(`v:${row.id}:`) && !f.resolved).length], [[row.id, '1'], false, 2]);
+  // 답하면 그 문장이 처음 문장이 된다
+  d = answer(w, d, 1, 940);
+  assert.equal(cardOf(w, row.id)!.srcRef, `v:${row.id}:1`);
+});

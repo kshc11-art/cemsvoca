@@ -312,5 +312,7 @@ export type DayCheck = {
   budget: number;
   secs: number;
   /** 방금 답한 하나(0.13.0): 거둘 때 지울 것과 되돌릴 수. 다음 답이 덮어쓴다 */
-  undo?: { items: string[]; variants: string[]; card?: string; g: Grade; group: Group };
+  undo?: { items: string[]; variants: string[]; card?: string; g: Grade; group: Group; /** 문장 제외를 거둘 때: 그 문장, 그리고 그 말이 지나갔는지 */ flag?: string; skipped?: boolean };
+  /** 제외한 예문(0.13.0): 하루를 시작할 때의 제외와 이 확인에서 제외한 것. 그 말의 문장으로 내지 않는다 */
+  out?: string[];
 };

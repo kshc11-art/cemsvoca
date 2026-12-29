@@ -33,16 +33,20 @@ const hardCard = (itemId: string, dir: Card['dir'], day: number, srcRef: string)
 
 const stepOf = (d: DayState, entry: LibEntry, at: number): CheckStep => {
   const k = must(d.check);
-  const { item, variants } = promote(entry, k.src, d.day);
+  const { item, variants: all } = promote(entry, k.src, d.day);
+  const variants = usable(k, all);
   const first = firstOf(variants);
   // 다른 예문: 그 말의 다른 문장, 그리고 그 말이 다른 뜻으로 쓰인 예문(other. 문장으로는 쓰지 않는다)
   const more = [...variants.filter((v) => v !== first).map((v) => ({ text: v.text, ko: v.ko })), ...entry.ex.filter((x) => x.other).map((x) => ({ text: x.text, ko: x.ko ?? '', other: true as const, ...(x.otherKo ? { otherKo: x.otherKo } : {}) }))].slice(0, 3);
   return {
     kind: 'check', deck: k.deck, entry, item, sentence: variantSentence(first, entry.lang), index: at, total: k.feed.length, ifMissed: d.day + 1,
     next: { 1: d.day + 1, 2: d.day + FIRST.hardDays, 3: d.day + probeGap(item.id), 4: null },
-    uses: usesOf(item, entry.lang, koByLemma(Object.values(d.items))), more, canBack: at === k.at && k.undo !== undefined,
+    uses: usesOf(item, entry.lang, koByLemma(Object.values(d.items))), more, canBack: k.undo !== undefined,
   };
 };
+
+/** 그 말의 문장으로 낼 수 있는 예문: 제외한 것을 뺀다. 모두 제외했으면 전부(답하는 길은 막지 않는다) */
+const usable = (k: DayState['check'], all: Variant[]): Variant[] => { const rest = all.filter((v) => !k?.out?.includes(v.id)); return rest.length ? rest : all; };
 
 /** 지금 확인할 낱말. 낱말 확인 단계가 아니면 null */
 export function checkOf(d: DayState): CheckStep | null {
@@ -57,11 +61,12 @@ export function checkOf(d: DayState): CheckStep | null {
 function one(d: DayState, g: Grade, old = false): void {
   const k = must(d.check);
   const entry = must(k.feed[k.at]);
-  const { item, variants } = promote(entry, k.src, d.day);
+  const { item, variants: all } = promote(entry, k.src, d.day);
+  const variants = usable(k, all);
   const fresh = d.items[item.id] === undefined;
   d.items[item.id] = item;
   (d.changes.items ??= []).push(item);
-  (d.changes.variants ??= []).push(...variants);
+  (d.changes.variants ??= []).push(...all);
   // 열쇠, 읽기, 뜻이 같은 다른 행은 이 낱말로 합쳐 함께 만난 것이 된다
   const twins = (k.twins?.[entry.id] ?? []).map((twin) => ({ ...promote(twin, k.src, d.day).item, aliasOf: item.id }));
   d.changes.items.push(...twins);
@@ -79,7 +84,7 @@ function one(d: DayState, g: Grade, old = false): void {
   k.at++;
   count(d, g, groupOf(entry), 1, old);
   if (old) delete k.undo;
-  else k.undo = { items: fresh ? [item.id, ...twins.map((t) => t.id)] : [], variants: fresh ? variants.map((v) => v.id) : [], ...(card ? { card: key } : {}), g, group: groupOf(entry) };
+  else k.undo = { items: fresh ? [item.id, ...twins.map((t) => t.id)] : [], variants: fresh ? all.map((v) => v.id) : [], ...(card ? { card: key } : {}), g, group: groupOf(entry) };
   if (!d.doneLabels.includes('낱말 확인')) d.doneLabels.push('낱말 확인');
 }
 /** 어려움은 그 자리에서 카드가 된다: 그날의 새 카드로 센다(복습에서 카드가 된 후보와 같은 자리에) */
@@ -106,11 +111,37 @@ export function checkEvent(d: DayState, e: DayEvent, _c: Clock): boolean {
   if (!k) return false;
   // g가 없는 옛 사건은 옛 뜻 그대로다: 알았음은 카드 없음(지금의 쉬움), 몰랐음은 후보
   if (e.type === 'check') { one(d, e.g ?? (e.known ? 4 : 1), e.g === undefined); return true; }
-  if (e.type !== 'checkBack' || !k.undo || k.at < 1) return false;
+  if (e.type === 'flag') {
+    // 문장 제외(0.13.0): 보이던 예문을 이유와 함께 제외한다(사용자의 다른 제외와 같은 줄: 자료를 다시 받아도 남고 고친 것의 표에 나간다). 같은 말이 다음 쓸 예문으로 남는다
+    const entry = must(k.feed[k.at]);
+    const { item, variants: all } = promote(entry, k.src, d.day);
+    const shown = firstOf(usable(k, all));
+    d.changes.flags.push({ sentenceRef: shown.id, at: _c.ms, kind: e.why ?? 'odd', resolved: false, of: k.fixes?.[shown.id]?.text?.old ?? shown.text });
+    k.out = [...(k.out ?? []), shown.id];
+    k.undo = { items: [], variants: [], g: 4, group: groupOf(entry), flag: shown.id };
+    if (all.some((v) => !k.out!.includes(v.id))) return true;
+    // 쓸 예문이 남지 않았다: 그 말은 카드 없이, 세지 않고 지나간다. 만난 말로 올라와 표현장에서 찾을 수 있다(카드 없음, 쓸 문장 없음)
+    const fresh = d.items[item.id] === undefined;
+    d.items[item.id] = item;
+    (d.changes.items ??= []).push(item);
+    (d.changes.variants ??= []).push(...all);
+    k.undo = { ...k.undo, items: fresh ? [item.id] : [], variants: fresh ? all.map((v) => v.id) : [], skipped: true };
+    k.at++;
+    return true;
+  }
+  if (e.type !== 'checkBack' || !k.undo || (k.at < 1 && !k.undo.flag)) return false;
   // 방금 답한 하나를 거둔다: 생긴 항목과 문장과 카드를 지우고 수를 되돌린다. 전부터 있던 것은 건드리지 않는다
   const u = k.undo;
-  k.at--;
-  count(d, u.g, u.group, -1);
+  if (u.flag) {
+    // 제외를 거둔다: 풀린 것으로 적는다(표현장의 '제외 풀기'와 같다)
+    const f = d.changes.flags.find((x) => x.sentenceRef === u.flag);
+    d.changes.flags.push({ sentenceRef: u.flag, at: _c.ms, kind: f?.kind ?? 'odd', resolved: true });
+    k.out = (k.out ?? []).filter((r) => r !== u.flag);
+    if (u.skipped) k.at--;
+  } else {
+    k.at--;
+    count(d, u.g, u.group, -1);
+  }
   if (u.card) {
     const [itemId, dir] = u.card.split('|') as [string, Card['dir']];
     delete d.cards[u.card];

@@ -250,7 +250,7 @@ export function planDay(s0: Snapshot, c: Clock, o: PlanOpt = {}): DayState {
       const limit = 2 * Math.max(1, Math.min(quota, Math.floor(paceOf(s.days, words.id, day, reviewSecs, shareOf(s).max))));
       if (!(o.checkDone ?? existing?.checkDone)) check = {
         deck: { id: words.id, name: words.name, dir: words.dir }, lang, src: (s.uploads ?? []).find((u) => u.id === feed[0]?.upload)?.name ?? words.name,
-        feed, at: 0, quota, pending: cards.filter((x) => x.status === 'candidate' && own(x) && hasSentence(x, index)).length, limit, budget: total * (course === null ? WORDS.checkAlone : WORDS.checkWithText), secs: 0,
+        feed, at: 0, quota, pending: cards.filter((x) => x.status === 'candidate' && own(x) && hasSentence(x, index)).length, limit, budget: total * (course === null ? WORDS.checkAlone : WORDS.checkWithText), secs: 0, out: s.flags.filter((f) => !f.resolved && f.sentenceRef.startsWith('v:')).map((f) => f.sentenceRef),
         ...(Object.keys(twins).length ? { twins } : {}),
       };
       // 저장 층이 준 행에는 고침이 입혀져 있다. 그 고침을 적어 둔다: 하루 도중에 버리면 자료의 값(old)으로 돌아갈 수 있게
