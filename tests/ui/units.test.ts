@@ -27,6 +27,11 @@ import { workbook } from '../store/xlsx.ts';
 
 const day = (n: number) => dayOfYmd(n);
 
+/** 바쁜 컴퓨터에서도 통과하도록, 정한 시간이 아니라 될 때까지 기다린다 */
+async function until(isTrue: () => boolean): Promise<void> {
+  for (const end = Date.now() + 5000; !isTrue(); await new Promise((done) => { setTimeout(done, 5); })) assert.ok(Date.now() < end, '5초 안에 되지 않음');
+}
+
 test('날짜와 이름', () => {
   assert.equal(dateText(day(20261224)), '12.24.');
   assert.equal(dateText(day(20270107)), '1.7.');
@@ -327,8 +332,8 @@ test('표현장의 변경은 받지 않으면 null이고, 받은 것은 정말 �
   let busy: unknown;
   midway(() => { busy = ask('four'); });
   assert.equal(await ask('three'), false, '다른 창이 먼저 저장함');
+  await until(isDone);
   await new Promise((done) => { setTimeout(done, 60); });
-  assert.ok(isDone());
   assert.equal(busy, null, '다시 읽는 동안');
   assert.deepEqual(words(), ['one', 'two']);
   assert.equal(await app.changeDecks(WORD_DECK), true);
@@ -351,8 +356,8 @@ test('다른 창이 먼저 저장해 다시 읽는 동안과, 백업을 복원�
   const answer = () => { app.move(app.get().day!.seq, { type: 'check', known: true }); };
   midway(answer);
   answer();
+  await until(isDone);
   await new Promise((done) => { setTimeout(done, 60); });
-  assert.ok(isDone());
   assert.deepEqual([app.get().trouble, app.get().day!.check!.at], ['stale', 3], '다른 창의 답 셋');
   await same();
   app.dismiss();
@@ -743,9 +748,9 @@ test('덱의 하루 몫과 늦은 날은 한 수다: 덱 시트의 셈이 홈과
   };
   const before = await same();
   assert.ok(before.lateDays > 0);
+  const shown = app.get().snapshot.status;
   app.saveSettings({ minutes: 30 });
-  await app.members(wordsDeck(app.get().snapshot)!);
-  await new Promise((done) => { setTimeout(done, 20); });
+  await until(() => app.get().snapshot.status !== shown);
   assert.ok((await same()).lateDays < before.lateDays);
 });
 
