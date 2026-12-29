@@ -114,15 +114,16 @@ export type Stats = {
   sum: { days: number; secs: number; answers: number; newCards: number }; before: { days: number; secs: number; answers: number; newCards: number } | null;
   kept: Kept[];
   /** 자꾸 잃는 말(열 개까지): miss 틀린 수, lost 간격이 7일을 넘었다가 다시 틀린 수 */
-  hard: { itemId: string; lemma: string; ko: string; lang: Lang; miss: number; lost: number }[];
+  hard: { itemId: string; lemma: string; ko: string; lang: Lang; miss: number; lost: number; /** 마지막 일곱 답(오래된 것부터): 맞았는가 */ last: boolean[] }[];
   /** 앞으로 30일: 날마다의 복습 수와 어림한 초. overdue 오늘까지 밀린 수 */
-  ahead: { day: number; n: number; secs: number }[]; overdue: number;
+  /** ids: 그 수의 말들(누르면 그 말들을 연다) */
+  ahead: { day: number; n: number; secs: number; ids: string[] }[]; overdue: number; overdueIds: string[];
   /** 12주 달력(84일, 오래된 날부터): 쓴 초. streak 지금과 가장 긴 연속일 */
   calendar: { day: number; secs: number }[]; streak: { now: number; best: number };
   /** 연습의 종류마다: 푼 수, 맞힌 수, 쓴 초(다시 낸 답은 뺀다). recognise·recall 알아보기(고르기)와 떠올리기(쳐 넣기, 말하기)의 맞힌 비율(다섯 미만이면 null) */
   kinds: { kind: string; lang: Lang; n: number; right: number; secs: number }[]; recognise: number | null; recall: number | null;
   /** 분포: 상태마다, 간격의 구간마다(3일 미만, 7일 미만, 30일 미만, 그 위)의 말 수 */
-  spread: { lang: Lang; status: Partial<Record<Status, number>>; s: [number, number, number, number] }[];
+  spread: { lang: Lang; status: Partial<Record<Status, number>>; s: [number, number, number, number]; sIds: [string[], string[], string[], string[]] }[];
   /** 최근 판(여덟까지, 새 것부터): 기록의 줄을 판으로 묶은 것 */
   rounds: { at: number; kind: string; lang: Lang | null; n: number; right: number; secs: number }[];
   /** 제안(넷까지). 화면이 글로 바꾼다 */

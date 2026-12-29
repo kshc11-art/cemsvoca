@@ -578,7 +578,7 @@ export function createApp(store: Store) {
       const { snapshot, recent } = state;
       const c = clock();
       const practice = kind === 'flash' ? startFlash(snapshot, recent, select, { size, dir: prefsOf(snapshot.settings).order.dir }, rows, c)
-        : kind === 'recall' ? startPractice(snapshot, recent, selectFilter(select), c, { size }) : startDrill(snapshot, recent, selectFilter(select), kind, c, { size });
+        : kind === 'recall' ? startPractice(snapshot, recent, selectFilter(select), c, { size }) : kind === 'cloze' || kind === 'order' || kind === 'tone' ? startDrill(snapshot, recent, selectFilter(select), kind, c, { size }) : null;
       if (!practice) return false;
       commit({ ...practice.changes, settings: { ...practice.changes.settings, practice: choice } }, { practice });
       this.openPractice();
