@@ -1,10 +1,11 @@
 // 교재의 대화를 앱이 가져오는 파일(cems-bundle-1)로 바꾼다. 교재의 글과, 사람이 정한 것(textbook/판단.txt)과, 만든 파일은 비공개 저장소에만 있다.
 // 책의 이름과 자료의 모양도 판단.txt의 [자료]에 있고 이 코드에는 없다. 다음 과를 더하는 방법, 남은 일, 자료의 결함은 그 파일의 맨 위에 있다.
 // 정하지 않은 것이 있으면 물음만 내고 아무 파일도 쓰지 않는다. 두 번 실행해도 같은 파일이다.
-// 실행(Node 22.18 이상): node tools/textbook.ts <비공개 저장소의 폴더> [--보기] [--세기]
+// 실행(Node 22.18 이상): node tools/textbook.ts <비공개 저장소의 폴더> [--보기] [--세기] [--물음=<폴더> --과=<과,과>]
+// --물음: 아직 정하지 않은 과를 모델이 채울 물음으로 뽑는다. 채운 것을 보고 견주고 판단.txt에 넣는 것은 tools/dialogues.ts
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { builtinPacks } from '../src/content/index.ts';
@@ -431,7 +432,7 @@ function valueOf(w: string): number | null {
 // ── 단어의 경계 ────────────────────────────────────────
 type Token = { text: string; from: number; read: string };
 const phraseOf = (lemma: string, lesson: number, wide: boolean): number | null => {
-  if (givenNames.has(lemma) || (lemma.length > 1 && valueOf(lemma) !== null)) return 1;
+  if (givenNames.has(lemma) || valueOf(lemma) !== null) return 1;
   if (judged.names.has(lemma) || judgedBy.has(lemma) || builtinBy.has(lemma)) return 1;
   if (booksOf(lemma).some((v) => toldOf(v).some((t) => t.lesson <= lesson))) return 1;
   if (!wide) return null;
@@ -468,7 +469,8 @@ function segment(text: string, al: Aligned | null, lesson: number, closed = fals
         const k = t.indexOf('不');
         if ((k === 0 && t.length > 1 && text.slice(from - (t.length - 1), from) === t.slice(1)) || (k === t.length - 1 && text.slice(to, to + k) === t.slice(0, k)) || t === `${t.slice(0, k)}不${t.slice(0, k)}`) cost = 3.5;
       }
-      if (cost === null) cost = isWord && !closed ? 2.8 : j - i === 1 && !closed ? (isHan(t) ? 3 : 1) : null;
+      // 병음이 한 칸으로 적힌 九點, 五月은 수와 단위로 나눈다
+      if (cost === null) cost = isWord && !closed ? (/^[一二三四五六七八九十]+[點月日號分年半]/.test(t) ? 9 : 2.8) : j - i === 1 && !closed ? (isHan(t) ? 3 : 1) : null;
       if (cost === null) continue;
       if (!fits) {
         // 병음의 한 칸 안에서 나누는 것은 그 칸이 아는 말이 아닐 때만
@@ -622,12 +624,12 @@ const samePattern = (lemma: string, lesson: number) => judged.patterns.filter((p
 
 type Found = { p: Pattern; r: Range[] };
 /** 문형이 든 자리. 고정 부분은 단어의 경계에 맞아야 하고, 더 긴 문형 안에 든 것은 뺀다 */
-function patternsIn(text: string, seg: string[], lesson: number): Found[] {
+function patternsIn(text: string, seg: string[], lesson: number, list: Pattern[] = judged.patterns): Found[] {
   const starts: number[] = [];
   const edges = new Set([0]);
   seg.reduce((n, t) => (starts.push(n), edges.add(n + t.length), n + t.length), 0);
   const found: Found[] = [];
-  for (const p of judged.patterns) {
+  for (const p of list) {
     if (p.from > lesson) continue;
     const parts = p.lemma.split('…').map((x) => x.trim()).filter(Boolean);
     // 문장마다 한 번씩 찾는다
@@ -1153,9 +1155,98 @@ function survey(): void {
   console.log(`두 자료에 없는 소리 ${oddReads.length}: ${uniq(oddReads.map((o) => `${o.text} ${o.read}`)).slice(0, 60).join(', ')}`);
 }
 
+// ── 모델이 채울 물음 ───────────────────────────────────
+type Cand = { key: string; ids: string[]; ko: string; from: string };
+/** 단어의 뜻 후보: 앱에 이미 있는 항목, 교재 단어표, 자료실. 뜻이 겹치는 것은 하나로 묶는다 */
+function candidates(lemma: string, reading: string): Cand[] {
+  const fits = (r: string | undefined) => !reading || !r || readings(r).some((x) => toneless(x) === toneless(reading));
+  const all: { id: string; ko: string; from: string }[] = [
+    ...(builtinBy.get(lemma) ?? []).map((x) => ({ id: x.id.replace(/^zh:/, ''), ko: x.ko, from: '앱' })),
+    ...(judgedBy.get(lemma) ?? []).filter((x) => x.ko).map((x) => ({ id: x.id, ko: x.ko, from: '앞 과' })),
+    ...(autoItems.has(lemma) && !autoItems.get(lemma)!.id.includes(':o') ? [{ id: autoItems.get(lemma)!.id.replace(/^zh:/, ''), ko: autoItems.get(lemma)!.ko, from: '앞 과' }] : []),
+    ...booksOf(lemma).filter((v) => fits(v.Pinyin)).flatMap((v) => String(v.Meaning_KO ?? '').split(/\s*;\s*/).filter(Boolean).map((ko) => ({ id: '', ko, from: '교재' }))),
+    ...libsOf(lemma).filter((e) => fits(e.read)).map((e) => ({ id: e.id.replace(/^zh:/, ''), ko: e.ko, from: '자료실' })),
+  ];
+  const sets: (typeof all)[] = [];
+  for (const x of all) {
+    // 묶음의 첫 뜻과 견준다: 뜻풀이가 여럿인 줄이 다리가 되어 다른 뜻이 이어지지 않게 한다
+    const near = sets.filter((g) => sameMeaning(x.ko, g[0]!.ko));
+    // 앱에 이미 있는 두 항목은 뜻이 비슷해도 다른 뜻이다
+    const home = near.find((g) => !(/:[ot]\d/.test(x.id) && g.some((y) => /:[ot]\d/.test(y.id) && y.id !== x.id)));
+    if (home) home.push(x); else sets.push([x]);
+  }
+  return sets.map((g, i) => ({ key: 'abcdefghijklmnop'[i]!, ids: uniq(g.map((x) => x.id).filter(Boolean)), ko: g[0]!.ko, from: uniq(g.map((x) => x.from)).join('·') }));
+}
+
+/** 과 하나의 물음. 대화의 줄, 뜻을 정할 단어, 도구가 정한 새 단어, 사람을 가릴 근거, 문법 항목, 예문 */
+function questions(lesson: string): Row {
+  const no = lessonNo(lesson);
+  const ids = [...dialogues.keys()].filter((id) => lessonOf(id) === lesson).sort();
+  const builtinPatterns: Pattern[] = [...builtinItems.values()].filter((i) => (i.kind === 'pattern' || !inLines.has(i.lemma)) && !judged.patterns.some((p) => `zh:${p.id}` === i.id))
+    .map((i) => ({ id: i.id.replace(/^zh:/, ''), lemma: i.lemma, read: i.read, ko: i.ko, grammar: [], from: 0 }));
+  const metBefore = new Set([...autoItems.keys(), ...used.keys()]);
+  const made = ids.map((id) => ({ id, built: linesFor(id, judged.dialogues.get(id)).map((l) => buildLine(l, no, judged.dialogues.get(id))) }));
+  const pageOf = (v: Row): number[] => [...String(v['비고'] ?? '').matchAll(new RegExp(`${book.title}(\\d) L([\\dL, ]+?)\\s*[;|]\\s*PDF p\\.([\\d,]+)`, 'g'))].flatMap((m) => {
+    const lessons = m[2]!.replace(/[L ]/g, '').split(',').map((l) => Number(m[1]) * 100 + Number(l));
+    return m[3]!.split(',').map(Number).filter((_, i) => lessons[Math.min(i, lessons.length - 1)] === no);
+  });
+  // 단어표의 쪽마다 어느 대화의 단어인지: 그 쪽의 단어가 많이 나온 대화
+  const pages = new Map<number, string[]>();
+  for (const [w, rows] of bookBy) for (const v of rows) for (const p of pageOf(v)) pages.set(p, [...(pages.get(p) ?? []), w]);
+  const owner = (p: number) => made.map((d) => ({ id: d.id, n: (pages.get(p) ?? []).filter((w) => d.built.some((b) => b.src.text.includes(w))).length })).sort((a, b) => b.n - a.n)[0]?.id;
+  const people = [...bookBy].flatMap(([w, rows]) => rows.filter((v) => meansName(v, book.nameGloss) && toldOf(v).some((t) => t.lesson <= no)).map((v) => ({
+    name: w, read: clean(v.Pinyin), ko: v.Meaning_KO, lesson: Math.min(...toldOf(v).map((t) => t.lesson)), page: pageOf(v)[0] ?? null, dialogue: pageOf(v)[0] ? owner(pageOf(v)[0]!) : null,
+  }))).sort((a, b) => a.lesson - b.lesson);
+  const grammar = new Map<string, Row>();
+  for (const g of seed.grammar.filter((x: Row) => x.tags.includes(lesson))) {
+    const e = seed.examples.find((x: Row) => x.lessons?.[0] === lesson && x.sourceTypes.includes(`${book.code}GrammarExample`) && x.targetText === g.Example1);
+    if (e) grammar.set(grammarOf(e.sourceRefs[0].id), { id: grammarOf(e.sourceRefs[0].id), zh: g.Expression, ko: g.Meaning_KO, form: g.L2, use: g.Function });
+  }
+  return {
+    lesson, people, spoke: [...judged.dialogues.values()].filter((d) => lessonNo(d.id) < no).flatMap((d) => d.speakers.map((s) => ({ name: s.name, roleKo: s.roleKo, in: d.id }))),
+    grammar: [...grammar.values()].sort((a, b) => (a.id < b.id ? -1 : 1)),
+    patterns: judged.patterns.filter((p) => p.from <= no).map((p) => ({ id: p.id, lemma: p.lemma, ko: patternItem(p).ko })),
+    dialogues: made.map(({ id, built }) => {
+      const at = new Map<string, { read: string; lines: number[] }>();
+      for (const b of built) for (const t of b.tokens) { const x = at.get(t.text) ?? { read: t.read, lines: [] }; x.lines = uniq([...x.lines, b.src.no]); at.set(t.text, x); }
+      const asksHere: Row[] = [];
+      const fixed: Row[] = [];
+      for (const [word, { read: r, lines }] of at) {
+        if (judged.names.has(word) || (valueOf(word) !== null && word.length > 1)) continue;
+        if (nameRow(word)) { asksHere.push({ word, read: r, lines, name: true, cands: [], hint: uniq(booksOf(word).map((v) => v.Meaning_KO)).join(' / ') }); continue; }
+        const cands = candidates(word, r);
+        const told = uniq(booksOf(word).flatMap((v) => toldOf(v).filter((t) => t.lesson <= no).map((t) => `${t.lesson % 100}과 ${t.en}`)));
+        const open = used.has(word);
+        const twice = booksOf(word).some((v) => newSenseAt(v, no) !== null);
+        const many = cands.filter((c) => /앱|앞 과|교재/.test(c.from)).length > 1;
+        if (open || twice || many) asksHere.push({ word, read: r, lines, cands, ...(told.length && { told }), ...(twice && { twice }) });
+        else if (!metBefore.has(word)) { const it = autoItems.get(word); if (it) fixed.push({ word, read: it.read, ko: it.ko, pos: it.pos ?? '', lines, from: autoFrom.get(word) }); }
+      }
+      return {
+        id, lines: built.map((b) => ({
+          no: b.src.no, text: b.src.text, pinyin: b.src.pinyin, ko: b.src.ko, words: b.tokens.map((t) => [t.text, t.read]),
+          patterns: patternsIn(b.src.text, b.seg, no).map((f) => f.p.id), offered: patternsIn(b.src.text, b.seg, no, builtinPatterns).map((f) => ({ id: f.p.id, ko: f.p.ko })),
+        })), asks: asksHere, fixed,
+      };
+    }),
+    examples: examplesOf(lesson).flatMap(splitExample).map((e) => ({ id: e.sourceRefs[0].id + (e.part ? `-${e.part}` : ''), zh: glyph(e.targetText), ko: fitKo('', glyph(e.targetText), String(e.translationKo ?? '')) }))
+      .filter((e) => e.ko && /[。！？]$/.test(e.zh) && !/[／—（(：]/.test(e.zh) && !allLines.has(bone(e.zh))),
+  };
+}
+function askAll(dir: string, lessons: string[]): void {
+  mkdirSync(dir, { recursive: true });
+  // 앞의 과부터 차례로 훑어 '이미 나온 단어'를 쌓는다
+  for (const lesson of uniq([...dialogues.keys()].map(lessonOf)).sort()) {
+    const q = questions(lesson);
+    if (lessons.includes(lesson)) writeFileSync(path.join(dir, `${lesson}.json`), `${JSON.stringify(q, null, 1)}\n`);
+  }
+}
+
 // ── 실행 ──────────────────────────────────────────────
 const wanted = [...judged.dialogues.keys()].sort();
-if (flags.has('--세기')) survey();
+const option = (name: string) => process.argv.slice(2).map((a) => a.normalize('NFC')).find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+if (option('물음')) askAll(option('물음')!, (option('과') ?? '').split(',').filter(Boolean));
+else if (flags.has('--세기')) survey();
 else {
   for (const id of wanted) if (!dialogues.has(id)) broken(0, `자료에 없는 대화 ${id}`);
   const lessons = uniq(wanted.map(lessonOf));
