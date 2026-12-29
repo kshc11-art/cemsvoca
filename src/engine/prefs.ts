@@ -2,7 +2,7 @@
 import type { Changes, Clock, Deck, Filter, Lang, NamedFilter, Order, Prefs, PrefsPatch, Preset, Snapshot } from './types.ts';
 import { emptyChanges } from './plan.ts';
 
-const SOUND = { rate: 0.88, en: 'US', zh: 'TW', auto: false } as const;
+const SOUND = { rate: 1, en: 'US', zh: 'TW', auto: false } as const;
 const LOOK = { pinyin: 'always', font: 'kai', size: 2, theme: 'auto', accent: 'green' } as const;
 
 /** 순서의 기본: 무작위가 켜져 있다. 복습은 섞어서, 연습과 플래시카드는 무작위, 문장은 무작위(바로 전의 것은 빼고). 새 단어만 덱의 순서다(급수와 빈도의 순서에 쓸모가 있다) */
