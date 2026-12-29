@@ -3,7 +3,7 @@ import { foldDrill, refreshTones } from './drills.ts';
 import { foldFlash } from './flash.ts';
 import { readJoin, readSplit } from './fixes.ts';
 import { liveTargets, settle } from './lesson.ts';
-import { cardKey, courseOf, keyOf, lineRef, newProgress, notedIn, packItems } from './util.ts';
+import { cardKey, courseOf, keyOf, leftIds, lineRef, newProgress, notedIn, packItems } from './util.ts';
 import { lineSentence, variantSentence } from './sentences.ts';
 import { usablePack } from './plan.ts';
 
@@ -47,6 +47,8 @@ function fold<T extends Host>(h0: T, ch: Changes, at: number, ghosts: string[] =
     touched = true;
   }
   for (const id of ch.erased ?? []) if (h.items[id]) { delete h.items[id]; touched = true; }
+  // 합쳐지거나 기본형을 고쳐 다른 이름이 된 말, 숨긴 말(0.11.0): 카드 없이 묻던 것(연습의 복습 밖 항목)까지 남은 화면에서 뺀다
+  for (const id of leftIds(ch)) for (const key of Object.keys(h.cards)) if (key.startsWith(`${id}|`) && h.cards[key]!.status !== 'suspended') { delete h.cards[key]; ghosts = ghosts.filter((k) => k !== key); touched = true; }
   // 밖에서 고친 항목과 문장(고치기, 새 자료): 하루가 든 사본을 바꾼다. 지금 화면도 고친 값으로 보인다
   for (const it of ch.items ?? []) {
     if (!h.items[it.id] || JSON.stringify(h.items[it.id]) === JSON.stringify(it)) continue;

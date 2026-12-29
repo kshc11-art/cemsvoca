@@ -17,7 +17,7 @@ export { applyToDay, applyToPractice } from './outside.ts';
 export { practicePreview, startPractice, practiceStep, practiceDispatch } from './practice.ts';
 export { checkOf } from './deckday.ts';
 export { WORDS, promote, nextUnseen, deckStatus, deckQuery, makeDeck, setDeck, removeDeck, adopt, wordsDeck, wordDecks, deckOfDay, idsOf } from './decks.ts';
-export { libKey, libId, tagsOf, matchTags, findForm, tonelessRead, isSure } from './libkeys.ts';
+export { libKey, libId, tagsOf, matchTags, findForm, tonelessRead, isSure, FREQ, FREQ_NAMES, freqOf } from './libkeys.ts';
 export { recognize, planUpload, checkLibFile, sumOf } from './upload.ts';
 export { attrsOf } from './notebook.ts';
 export { countWords, wordsOf, lemmaKeys, phraseKeys, phraseKeysOf } from './forms.ts';
@@ -34,3 +34,7 @@ export { DRILL, drillCount, startDrill, drillOf, answerDrill, backDrill, markDri
 export { startDay, startPart, partOf, groupOf, home, othersOf, selectFilter, selectCounts } from './parts.ts';
 export { flashCount, flashWant, startFlash, flashOf, flashNext, flashEnd, answerFlash, backFlash, flashMissed, flashAdd, flashAgain } from './flash.ts';
 export { USES, usesOf, pickUses, withKo } from './uses.ts';
+export { PRESETS, ORDER, PREFS, TAGS, prefsOf, setPreset, setPrefs, seedOf, shuffled, saveFilter, dropFilter, wordsOrder } from './prefs.ts';
+export { CELLS } from './cells.ts';
+export { tagItems, tagList, hideWord, unhideWord, duplicates, mergeWords, unmergeWord, renameWord, restartWord } from './edits.ts';
+export { fileTags, tagsAt, tagsFor } from './util.ts';

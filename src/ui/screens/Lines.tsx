@@ -48,7 +48,7 @@ export function Lines({ day, pack, at, level, send, onUndo, onLeave }: Props) {
         <li className="turn-now" ref={card} aria-current="true">
           <Speaker pack={pack} line={line} isOn />
           <Words
-            sentence={sentence} size="card" marks={opened ? [opened.mark] : []} hasRead={level <= 1 || opened !== null}
+            sentence={sentence} size="card" when="before" marks={opened ? [opened.mark] : []} hasRead={level <= 1 || opened !== null}
             press={({ pieces, mark }) => {
               const found = openPiece(sentence, pieces[0]!, day.items);
               if (!found) return null;

@@ -1,5 +1,5 @@
 // 자료실, 올린 파일, 덱의 형(자료실과 덱 계획 17.1). 0.2.0에서는 자리만 두고 쓰지 않는다
-import type { Filter } from './dayTypes.ts';
+import type { Filter } from './noteTypes.ts';
 import type { Group, Item, Lang, Snapshot } from './types.ts';
 
 /**
@@ -25,7 +25,8 @@ export type LibExample = {
 };
 
 /** not: 빼는 토막(예: `tw:other`). sure: 확인된 값(AttrBy의 source, calc, user)만 조건에 맞는 것으로 본다 */
-export type DeckQuery = { lang: Lang; sheet?: string[]; kind?: Item['kind'][]; attrs?: Record<string, string[]>; upload?: string[]; not?: string[]; sure?: boolean };
+/** 0.11.0: tags 그 태그가 달린 행만(태그는 Mark에 있어 저장 층이 표시와 맞춘다). 숨긴 말(Mark.off)의 행은 어느 덱에도, 검색에도, 수에도 들지 않는다 */
+export type DeckQuery = { lang: Lang; sheet?: string[]; kind?: Item['kind'][]; attrs?: Record<string, string[]>; upload?: string[]; not?: string[]; sure?: boolean; tags?: string[] };
 
 export type Deck = {
   id: string;
@@ -40,6 +41,11 @@ export type Deck = {
   /** words. sort의 문자열은 속성 이름 */
   query?: DeckQuery;
   sort?: ('file' | string)[];
+  /**
+   * 0.11.0: sort가 ['random']이면 행마다의 씨앗 `seedOf(`${seed}:${id}`)`가 작은 차례(같으면 id 순). 행 하나가 빠지거나 들어와도 다른 행의 차례는 그대로다.
+   * picked: 무작위로 뽑아 고정한 덱(5~200). 덱을 만들 때 그 차례의 앞 pick개의 id를 넣는다. 이 덱은 이 행들만, 이 차례로 낸다(지워졌거나 없어진 행은 빠진다)
+   */
+  seed?: number; pick?: number; picked?: string[];
   targetDay?: number;
   /** 낱말 덱의 카드 방향. 없으면 영어 read, 중국어 listen */
   dir?: 'listen' | 'read';
@@ -96,6 +102,8 @@ export type Upload = {
   region?: 'TW' | 'CN';
   /** 정리본이 준 속성의 화면 이름과 값의 순서. 덱의 순서와 필터의 표시에 쓴다 */
   attrs?: AttrLabels;
+  /** 0.11.0: 태그가 적힌 행의 id → 적힌 글(extra.tags). 저장 층이 파일을 받을 때 적는다: 만나지 않은 행의 태그를 엔진이 이것으로 안다(taggedRow) */
+  tagged?: Record<string, string>;
   /** 지금 자료실에 있는 행의 수. 저장하지 않고 Snapshot을 읽을 때 저장 층이 센다. sheets의 rows는 파일의 줄 수다 */
   stored?: number;
   sheets: { name: string; kind: string; rows: number; cols: Record<string, { to: string; by: AttrBy; src?: string }> }[];
@@ -133,6 +141,8 @@ export type LibFile = {
   name: string;
   madeAt: string;
   attrs: AttrLabels;
+  /** 0.11.0: 원본에서 다른 행에 합쳐 없앤 행: 없앤 행의 id → 합친 행의 id. 저장 층이 만난 말의 카드를 합친 행의 말로 옮긴다. 0.10.0까지의 앱은 이 칸을 모르고 지나친다 */
+  merged?: Record<string, string>;
   entries: Omit<LibEntry, 'upload' | 'n' | 'clean' | 'sum'>[];
 };
 

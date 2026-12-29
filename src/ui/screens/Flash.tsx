@@ -5,9 +5,9 @@ import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Switch } from '@astryxdesign/core/Switch';
 import type { Flash as Card, FlashState, Grade, Use } from '../../engine/index.ts';
-import { flashAgain, flashEnd, flashMissed, flashNext, flashOf, groupOf } from '../../engine/index.ts';
+import { flashAgain, flashEnd, flashMissed, flashNext, flashOf, groupOf, markItem, prefsOf } from '../../engine/index.ts';
 import { keepAwake } from '../../device/index.ts';
-import { clock, FLASH_SOUND, frontOf, isFlash, useApp, useAppState } from '../app.ts';
+import { clock, dirOf, FLASH_SOUND, frontOf, isFlash, useApp, useAppState } from '../app.ts';
 import { isAiSentence } from '../attrs.ts';
 import { dayText, GROUP, langName, langTag } from '../format.ts';
 import { Icon } from '../icons.tsx';
@@ -19,6 +19,7 @@ import { Slow } from '../parts/Turns.tsx';
 import { useLines, usePartners, Uses } from '../parts/Uses.tsx';
 import { FixButton } from '../sheets/FixSheet.tsx';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
+import { Tags } from '../sheets/TagSheet.tsx';
 import { sound, soundTrouble, useSound } from '../sound.ts';
 
 export function Flash() {
@@ -48,7 +49,7 @@ function Side({ p, card }: { p: FlashState; card: Card }) {
   const [from] = useState(() => performance.now());
   const [revealMs, setRevealMs] = useState(0);
   const isZh = card.lang !== 'en';
-  const isFromKo = p.dir === 'fromKo';
+  const isFromKo = dirOf(p, card) === 'fromKo';
   const tag = langTag(card.lang);
   const [word, line] = [useSound(FLASH_SOUND), useSound(LINE_SOUND)];
   const trouble = soundTrouble(word, langName(card.lang)) ?? soundTrouble(line, langName(card.lang));
@@ -67,6 +68,8 @@ function Side({ p, card }: { p: FlashState; card: Card }) {
   // 맞혀도 날이 바뀌지 않는 장(간격의 절반이 안 됨, 오늘 이미 답함)은 바뀌는 날만 적고 까닭을 위에 둔다
   const when = (day: number | null) => (day !== null && (next.moves || day !== next[3]) ? dayText(day, p.day) : undefined);
   const note = next.moves ? undefined : next[3] === null ? '복습에 없는 단어' : next[1] === next[3] ? '오늘 이미 답함' : '맞히면 기한 그대로';
+  const isStar = snapshot.marks.some((m) => m.itemId === card.itemId && m.star);
+  const { look, show: { tags: hasTags } } = prefsOf(snapshot.settings);
   const group = groupOf(item ?? row!);
   const split = { ...item?.extra, ...row?.extra }.separable;
   return (
@@ -84,7 +87,7 @@ function Side({ p, card }: { p: FlashState; card: Card }) {
             <div className="flash-set">
               <Button label={`방향 ${turnName}`} variant="ghost" size="md" icon={<Icon name="swap" size={18} />} onClick={() => app.turnFlash(isFromKo ? 'toKo' : 'fromKo')}>{turnName}</Button>
               {p.at > 0 && p.lastLog !== undefined && <Button label="앞 장 다시" variant="ghost" size="md" onClick={() => app.backFlash()} />}
-              {isZh && front === 'word' && <Switch label="병음" labelPosition="start" value={hasPinyin} onChange={(on) => { setPinyin(on); remember(PINYIN, on); }} />}
+              {isZh && front === 'word' && look.pinyin === 'always' && <Switch label="병음" labelPosition="start" value={hasPinyin} onChange={(on) => { setPinyin(on); remember(PINYIN, on); }} />}
             </div>
             {front === 'sound' ? (
               <div className="flash-open">
@@ -101,7 +104,7 @@ function Side({ p, card }: { p: FlashState; card: Card }) {
             <div className="flash-head">
               <div className="flash-top">
                 <p className="flash-word" lang={tag} data-learn>{card.word}</p>
-                {card.read && <p className="flash-read" data-learn>{card.read}</p>}
+                {card.read && look.pinyin !== 'hidden' && <p className="flash-read" data-learn>{card.read}</p>}
                 <IconButton label={word.playing ? '멈춤' : '단어 듣기'} icon={<Icon name={word.playing ? 'stop' : 'sound'} />} variant="ghost" size="sm" onClick={() => sound.toggle(FLASH_SOUND, card.word, card.lang)} />
               </div>
               <p className="flash-ko"><span data-learn>{card.ko}</span>{group === 'phrasal' && <small>{[GROUP.phrasal, split && `분리 ${split}`].filter(Boolean).join(' · ')}</small>}</p>
@@ -116,7 +119,9 @@ function Side({ p, card }: { p: FlashState; card: Card }) {
             </div>
             <Uses lines={lines} of={card} />
             <div className="flash-end">
-              <FixButton target={{ ref: card.sentence.ref, itemIds: [card.itemId], ...(row && { entry: row }) }} />
+              <IconButton label="북마크" aria-pressed={isStar} variant="ghost" size="sm" icon={<Icon name="star" size={20} filled={isStar} />} onClick={() => app.outside((s, c) => markItem(s, card.itemId, { star: !isStar }, c))} />
+              {hasTags && <Tags itemId={card.itemId} look="button" />}
+              <FixButton target={{ itemIds: [card.itemId], near: card.sentence.ref, ...(row && { entry: row }) }} />
               <Button label="자세히" variant="ghost" size="sm" onClick={() => setMore(true)} />
             </div>
           </div>
@@ -133,7 +138,7 @@ function Side({ p, card }: { p: FlashState; card: Card }) {
           <div className="flash" data-front onClick={flip}>
             <Title isHidden>{isFromKo ? '뜻' : '단어'}</Title>
             {isFromKo ? <p className="flash-ko" data-learn>{card.ko}</p> : <p className="flash-word" lang={tag} data-learn>{card.word}</p>}
-            {isFromKo ? <p className="note">{GROUP[group]}</p> : isZh && hasPinyin && <p className="flash-read" data-learn>{card.read}</p>}
+            {isFromKo ? <p className="note">{GROUP[group]}</p> : isZh && hasPinyin && look.pinyin === 'always' && <p className="flash-read" data-learn>{card.read}</p>}
             {word.end && trouble && <p className="note" role="status">{trouble}</p>}
           </div>
         )}

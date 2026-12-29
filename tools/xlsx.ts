@@ -1,7 +1,7 @@
-// 엑셀 파일의 칸 몇 개만 바꾼다. 서식, 열 너비, 필터, 다른 시트는 바이트까지 그대로 둔다: 원본은 사람이 계속 고치는 파일이다.
+// 엑셀 파일의 칸 몇 개만 바꾸고, 줄을 지우거나 맨 아래에 더한다. 서식, 열 너비, 필터, 다른 시트는 바이트까지 그대로 둔다: 원본은 사람이 계속 고치는 파일이다.
 import { crc32, deflateRawSync, inflateRawSync } from 'node:zlib';
 
-/** row: 엑셀의 줄 번호(1부터). column: 0부터. 빈 글이면 칸을 비운다 */
+/** row: 엑셀의 줄 번호(1부터). 마지막 줄의 아래이면 새 줄이다. column: 0부터. 빈 글이면 칸을 비운다 */
 export type CellEdit = { sheet: string; row: number; column: number; value: string };
 
 type File = { head: Buffer; name: string; method: number; packed: Buffer };
@@ -58,6 +58,25 @@ const attr = (tag: string, name: string) => { const v = new RegExp(`(?:^|\\s)${n
 const letters = (column: number): string => (column < 26 ? '' : letters(Math.floor(column / 26) - 1)) + String.fromCharCode(65 + (column % 26));
 const numberOf = (ref: string) => [.../^[A-Z]+/.exec(ref)![0]].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
 
+/** 줄을 지우고 아래의 줄을 당긴다. 줄 번호를 가리키는 것(수식, 합친 칸 등)이 있으면 당기지 않고 칸만 비운다 */
+function dropRows(xml: string, rows: Set<number>, canMove: boolean): string {
+  let [up, no] = [0, 0];
+  return xml.replace(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g, (all, tag: string, inner = '') => {
+    no = Number(attr(tag, 'r') ?? no + 1);
+    if (rows.has(no)) { up += 1; return canMove ? '' : `<row${tag}>${(inner as string).replace(/<c\b([^>]*?)(?:\/>|>[\s\S]*?<\/c>)/g, (_, c: string) => `<c${c.replace(/\st="[^"]*"/, '')}/>`)}</row>`; }
+    if (!up || !canMove) return all;
+    return all.replace(/^<row\b([^>]*?)\br="\d+"/, `<row$1r="${no - up}"`).replace(/(<c\b[^>]*?\br="[A-Z]+)\d+"/g, `$1${no - up}"`);
+  });
+}
+
+/** 표의 크기를 적은 칸. 이것을 믿고 읽는 도구(openpyxl의 읽기 전용)는 적힌 크기 밖의 칸을 보지 못한다 */
+function sized(xml: string): string {
+  const refs = [...xml.matchAll(/<c\b[^>]*?\sr="([A-Z]+)(\d+)"/g)];
+  if (!refs.length) return xml;
+  const [column, row] = refs.reduce(([c, r], m) => [Math.max(c, numberOf(m[1]!)), Math.max(r, Number(m[2]))], [0, 0]) as [number, number];
+  return xml.replace(/<dimension\s[^>]*\/>/, `<dimension ref="A1:${letters(column)}${row}"/>`);
+}
+
 function editSheet(xml: string, edits: CellEdit[], sheet: string): string {
   const wanted = new Map<number, Map<number, string>>();
   for (const e of edits) wanted.set(e.row, (wanted.get(e.row) ?? new Map<number, string>()).set(e.column, e.value));
@@ -83,12 +102,16 @@ function editSheet(xml: string, edits: CellEdit[], sheet: string): string {
     for (const [at, value] of values) if (!cells.has(at)) cells.set(at, cell(no, at, value, styles.find((s) => s.min <= at && at <= s.max)?.style));
     return `<row${tag}>${[...cells].sort((a, b) => a[0] - b[0]).map(([, text]) => text).join('')}</row>`;
   });
-  if (wanted.size) throw new Error(`${sheet} ${[...wanted.keys()].join(', ')}행: 엑셀에 없는 줄`);
-  return out;
+  // 마지막 줄의 아래에 이어지는 것은 새 줄이다
+  const added = [...wanted].sort((a, b) => a[0] - b[0]).map(([row, values]) => {
+    if (row !== (no += 1)) throw new Error(`${sheet} ${row}행: 엑셀에 없는 줄`);
+    return `<row r="${row}">${[...values].sort((a, b) => a[0] - b[0]).map(([at, value]) => cell(row, at, value, styles.find((s) => s.min <= at && at <= s.max)?.style)).join('')}</row>`;
+  });
+  return added.length ? out.replace('</sheetData>', () => `${added.join('')}</sheetData>`) : out;
 }
 
-/** 칸들을 바꾼 새 파일. date: 저장한 날(앱의 자료 날짜가 된다) */
-export function editWorkbook(bytes: Buffer, edits: CellEdit[], date: string): Buffer {
+/** 칸들을 바꾼 새 파일. date: 저장한 날(앱의 자료 날짜가 된다). gone: 칸을 바꾼 뒤에 지울 줄 */
+export function editWorkbook(bytes: Buffer, edits: CellEdit[], date: string, gone: { sheet: string; row: number }[] = []): Buffer {
   const files = open(bytes);
   const read = (name: string) => { const f = files.find((x) => x.name === name); return f && (f.method === 8 ? inflateRawSync(f.packed) : f.packed).toString(); };
   const write = (name: string, text: string) => {
@@ -102,11 +125,14 @@ export function editWorkbook(bytes: Buffer, edits: CellEdit[], date: string): Bu
   };
   const links = new Map([...(read('xl/_rels/workbook.xml.rels') ?? '').matchAll(/<Relationship\s([^>]*)>/g)].map((m) => [attr(m[1]!, 'Id'), attr(m[1]!, 'Target')!]));
   const sheets = new Map([...(read('xl/workbook.xml') ?? '').matchAll(/<sheet\s([^>]*)>/g)].map((m) => [attr(m[1]!, 'name')!, new URL(links.get(attr(m[1]!, 'r:id')) ?? '', 'http://x/xl/').pathname.slice(1)]));
-  for (const sheet of new Set(edits.map((e) => e.sheet))) {
+  const canMove = !gone.length || ![...sheets.values()].some((name) => /<(?:f|mergeCell|hyperlink|conditionalFormatting)[\s>]/.test(read(name) ?? ''));
+  for (const sheet of new Set([...edits, ...gone].map((e) => e.sheet))) {
     const name = sheets.get(sheet);
     const xml = name && read(name);
     if (!xml) throw new Error(`시트 ${sheet} 없음`);
-    write(name, editSheet(xml, edits.filter((e) => e.sheet === sheet), sheet));
+    const rows = new Set(gone.filter((g) => g.sheet === sheet).map((g) => g.row));
+    const edited = editSheet(xml, edits.filter((e) => e.sheet === sheet), sheet);
+    write(name, sized(rows.size ? dropRows(edited, rows, canMove) : edited));
   }
   const core = read('docProps/core.xml');
   if (core) write('docProps/core.xml', core.replace(/(<dcterms:modified[^>]*>)[^<]*/, `$1${date}T00:00:00Z`));

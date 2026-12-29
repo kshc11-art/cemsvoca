@@ -1,15 +1,15 @@
 // 속성(급수, 우선순위, 격식 등)의 화면 이름과 값의 순서. 필터, 덱의 조건, 자세히, 답 화면이 함께 쓴다.
 import type { AttrBy, AttrValue, Snapshot, Upload } from '../engine/index.ts';
-import { isSure } from '../engine/index.ts';
+import { FREQ_NAMES, isSure } from '../engine/index.ts';
 import { TOCFL } from './format.ts';
 
 const NAMES: Record<string, string> = {
   cefr: 'CEFR', hsk: 'HSK', tocfl: 'TOCFL', tbcl: 'TBCL', priority: '우선순위', list: '목록', register: '격식', topic: '주제',
-  formality: '격식 정도', freq: '빈도', toefl: 'TOEFL 관련도', medium: '매체', currency: '쓰는 시기', pos: '품사', category: '분류', function: '기능', style: '문체',
+  formality: '격식 정도', freq: '빈도', toefl: 'TOEFL 관련도', medium: '매체', currency: '시대성', pos: '품사', category: '분류', function: '기능', style: '문체',
   sheet: '표현 종류', kind: '종류',
 };
 /** 필터와 조건에서 먼저 보이는 순서. 여기에 없는 것은 그 뒤에 이름순으로 */
-const ORDER = ['kind', 'sheet', 'priority', 'cefr', 'tocfl', 'hsk', 'list', 'tbcl'];
+const ORDER = ['kind', 'sheet', 'priority', 'freq', 'cefr', 'tocfl', 'hsk', 'list', 'tbcl'];
 /** 근거 목록이 없는 추정뿐이라 맨 뒤 */
 const LAST = ['formality', 'register', 'topic'];
 const rankOf = (name: string): number => (LAST.includes(name) ? ORDER.length + 1 + LAST.indexOf(name) : place(ORDER, name));
@@ -21,7 +21,7 @@ const PHRASES = ['expression', 'idiom', 'phrasalverb', 'collocation'];
 /** 보이는 그룹의 값은 이만큼까지. 더 많으면 켜고 끄기로 다룰 수 없다 */
 const VALUES_MAX = 12;
 /** 처음에 보이는 그룹의 수 */
-export const GROUPS_FIRST = 6;
+export const GROUPS_FIRST = 8;
 
 export type Counts = Record<string, Record<string, { all: number; sure: number }>>;
 export type AttrGroup = { name: string; label: string; values: { v: string; label: string; all: number; sure: number }[] };
@@ -31,6 +31,7 @@ export const attrName = (name: string, uploads: Upload[] = []): string => upload
 /** 그룹 이름이 옆에 있을 때의 값 */
 export function valueName(name: string, v: string): string {
   if (name === 'tocfl') return TOCFL[v] ?? v;
+  if (name === 'freq') return FREQ_NAMES[v] ?? v;
   if (name === 'sheet') return SHEETS[v] ?? v;
   if (name === 'kind') return KINDS[v] ?? v;
   return v;

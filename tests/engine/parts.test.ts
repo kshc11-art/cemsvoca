@@ -7,7 +7,7 @@ import { expired } from '../../src/engine/candidates.ts';
 import { deckDay } from '../../src/engine/util.ts';
 import { planText, removeText } from '../../src/engine/reading.ts';
 import { emptyChanges } from '../../src/engine/plan.ts';
-import { ace, at, leftDays, runDay, save, world, ZH, enRow, zhRow, STORY, bothWorld } from './helpers.ts';
+import { ace, at, leftDays, runDay, save, world, ZH, enRow, zhRow, STORY, bothWorld, steady } from './helpers.ts';
 
 const both = (minutes: 10 | 20 | 30 = 30) => bothWorld(DAY, minutes);
 
@@ -158,7 +158,7 @@ test('구분과 빠른 선택: 새 단어를 한 구분에서만 내고, 대상�
 });
 
 test('플래시카드: 뒤에는 언제나 예문이 있다. 답은 그 카드의 복습이 되고 거두면 전의 모습이며, 끝나면 카드 없는 몰랐음을 복습에 넣는다', () => {
-  const w = both();
+  const w = steady(both());
   const sel = { lang: 'en' as const };
   assert.equal(startFlash(w.s, w.log, sel, { size: 10, dir: 'toKo' }, [], at(DAY))!.flash.length, 10);
   // 덱에서 알았음이라 해 카드가 없는 단어도 나온다

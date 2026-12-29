@@ -4,75 +4,18 @@ import type { Card, Changes, Clock, DayEvent, DayState, DayTones, Drill, DrillAn
 import { APP, PARAMS, REVIEW_STEP_MAX_SECS, STEP_MAX_SECS } from './constants.ts';
 import { ymd } from './day.ts';
 import { naturalDir } from './decks.ts';
-import { act, nearly, typedBack, typedRight, unact } from './grading.ts';
+import { act, typedBack, typedRight, unact } from './grading.ts';
 import { isZh } from './libkeys.ts';
 import { selection } from './notebook.ts';
 import { blankRecord, cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { cutsOf } from './reading.ts';
 import { buildIndex, usableSentences } from './sentences.ts';
-import { keyOf, lineRef, sentenceId } from './util.ts';
-import { numberTones, syllables } from './answers.ts';
+import { keyOf, leftIds, lineRef, sentenceId } from './util.ts';
+import { syllables } from './answers.ts';
+import { markDrill, norm, plain, tonesOf } from './marks.ts';
+import { prefsOf, seedOf, shuffled } from './prefs.ts';
+export { markDrill, tonesOf };
 export const DRILL = { round: 10, minPieces: 4, maxPieces: 9, minChunks: 3, dayTones: 3 };
-const TONE: Record<string, number> = { '\u0304': 1, '\u0301': 2, '\u030c': 3, '\u0300': 4 };
-const HAN = /[\u3400-\u9fff]/;
-export function tonesOf(lemma: string, read: string): number[] | null {
-  const syl = syllables(lemma, read);
-  return syl ? syl.map((x) => [...x.normalize('NFD')].reduce((t, ch) => TONE[ch] ?? t, 5)) : null;
-}
-/** 성조 부호만 뗀 음절(ü는 그대로) */
-const plain = (x: string): string => x.normalize('NFD').replace(/[\u0300\u0301\u0304\u030c]/g, '').normalize('NFC').toLowerCase();
-const norm = (x: string): string => x.toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, ' ').replace(/\s+/g, ' ').trim();
-
-/**
- * 그 자리에서 소리 나는 성조. 바뀜은 뒤의 음절에 달려 있다: 3성 앞의 3성은 2성, 不은 4성 앞에서 2성이고 그 밖에는 4성,
- * 一은 4성 앞에서 2성, 1·2·3성 앞에서 4성, 끝과 第一, 이어 읽는 수와 날짜(一月, 一號, 十一, 一九九九)에서는 1성. 뒤가 경성이면 낱말 파일에 적힌 대로다
- */
-function spokenTones(chars: string[], tones: number[]): number[] {
-  return tones.map((t, i) => {
-    const next = tones[i + 1];
-    if (chars[i] === '不') return next === 4 ? 2 : next === undefined || next === 5 ? t : 4;
-    if (chars[i] === '一') {
-      if (next === undefined || chars[i - 1] === '第' || /[一二三四五六七八九〇零十月號]/.test(chars[i + 1] ?? '')) return 1;
-      return next === 5 ? t : next === 4 ? 2 : 4;
-    }
-    return t === 3 && next === 3 ? 2 : t;
-  });
-}
-
-/** 맞을 수 없는 순서: 문장을 끝내는 부호가 원래보다 많이 가운데에 있거나, 쉼표 같은 부호로 끝난다. 그 밖의 다른 순서가 맞는지는 모른다 */
-const ENDS = /[。！？.!?][”’"')」』]*$/;
-const GOES_ON = /[，、；：,;:]$/;
-function isBroken(got: (string | undefined)[], right: string[]): boolean {
-  const inside = (list: (string | undefined)[]) => list.slice(0, -1).filter((x) => ENDS.test(x ?? '')).length;
-  return inside(got) > inside(right) || (GOES_ON.test(got.at(-1) ?? '') && !GOES_ON.test(right.at(-1)!));
-}
-
-export function markDrill(drill: Drill, a: DrillAnswer): DrillResult {
-  if (drill.kind === 'tone') {
-    const got = a.kind === 'tone' ? a.tones : [];
-    const chars = [...drill.word].filter((ch) => HAN.test(ch));
-    const spoken = spokenTones(chars, drill.tones);
-    // 맞는 것은 셋: 낱말 파일의 읽기, 본래 성조로 적은 것(一 yī, 不 bù), 그 자리에서 소리 나는 것
-    const fits = (i: number): boolean => got[i] === drill.tones[i] || got[i] === spoken[i] || (chars[i] === '一' && got[i] === 1) || (chars[i] === '不' && got[i] === 4);
-    const wrong = drill.tones.findIndex((_, i) => !fits(i));
-    const ok = wrong < 0 && got.length === drill.tones.length;
-    const syl = syllables(drill.word, drill.read);
-    // 경성으로 적힌 음절(想不到의 不)은 이미 소리 나는 대로다
-    const shown = drill.tones.map((t, i) => (t === 5 ? 5 : spoken[i]!));
-    const said = syl && shown.some((x, i) => x !== drill.tones[i]) ? syl.map((x, i) => numberTones(`${plain(x)}${shown[i]}`)).join(' ') : undefined;
-    return { ok, ...(ok ? {} : { wrongAt: wrong < 0 ? drill.tones.length : wrong }), right: drill.read, ...(said ? { spoken: said } : {}) };
-  }
-  if (drill.kind === 'order') {
-    const got = a.kind === 'order' ? a.order.map((i) => drill.pieces[i]) : [];
-    // 같은 조각끼리는 바꿔 놓아도 된다: 조각의 글로 견준다
-    const wrong = drill.right.findIndex((x, i) => got[i] !== x);
-    const ok = wrong < 0 && got.length === drill.right.length;
-    return { ok, ...(ok ? {} : { wrongAt: wrong < 0 ? drill.right.length : wrong }), right: drill.right.join(isZh(drill.lang) ? '' : ' '), ...(!ok && isBroken(got, drill.right) ? { broken: true as const } : {}) };
-  }
-  const [said, right] = [a.kind === 'cloze' ? norm(a.text) : '', drill.right.map(norm)];
-  return right.includes(said) ? { ok: true, right: drill.right[0]! } : { ok: right.some((x) => nearly(x, said)), right: drill.right[0]!, ...(right.some((x) => nearly(x, said)) ? { near: true as const } : {}) };
-}
-
 /** 문장부호만인 조각은 앞 조각에 붙인다 */
 function piecesOf(seg: string[]): string[] {
   const out: string[] = [];
@@ -179,10 +122,19 @@ function make(s: Snapshot, recent: LogEntry[], f: Filter, kind: Drill['kind'], c
     if ((last.get(k)?.ts ?? -Infinity) <= e.ts) last.set(k, { ts: e.ts, ok: e.drill.ok });
   }
   const seen = (d: Drill) => last.get(d.kind === 'order' ? d.ref : d.itemId);
-  const wrong = out.filter((d) => seen(d)?.ok === false).sort((a, b) => seen(a)!.ts - seen(b)!.ts).slice(0, 3);
+  const missed = out.filter((d) => seen(d)?.ok === false).sort((a, b) => seen(a)!.ts - seen(b)!.ts);
+  // 순서의 설정(0.11.0). 무작위: 세 갈래의 차례는 그대로 두고 갈래 안에서 씨앗으로 고른다(판은 startDrill이 한 번 더 섞는다). 약한 것부터: 틀린 것을 셋으로 자르지 않고 모두 앞에.
+  // 급한 것부터와 넣은 차례는 여기서 뜻이 없어 전과 같다
+  const how = prefsOf(s.settings).order.practice;
+  const seed = drillSeed(recent, kind, todayOf(s, c));
+  const wrong = how === 'weak' ? missed : (how === 'random' ? shuffled(missed, seed) : missed).slice(0, 3);
   const rest = out.filter((d) => !wrong.includes(d));
-  return [...wrong, ...rest.filter((d) => !seen(d)), ...rest.filter((d) => seen(d)).sort((a, b) => seen(a)!.ts - seen(b)!.ts)];
+  const [fresh, old] = [rest.filter((d) => !seen(d)), rest.filter((d) => seen(d)).sort((a, b) => seen(a)!.ts - seen(b)!.ts)];
+  return how === 'random' ? [...wrong, ...shuffled(fresh, seed + 1), ...shuffled(old, seed + 2)] : [...wrong, ...fresh, ...old];
 }
+
+/** 판의 씨앗: 그날과 그 종류로 지금까지 답한 수. 답하기 전에는 미리 보기와 시작이 같은 판이고, 판을 마치면 다음 판은 다르다 */
+const drillSeed = (recent: LogEntry[], kind: Drill['kind'], day: number): number => seedOf(`drill:${kind}:${day}:${recent.filter((e) => e.src === 'drill' && e.drill?.kind === kind).length}`);
 
 export function drillCount(s: Snapshot, recent: LogEntry[], f: Filter, kind: Drill['kind'], c: Clock): number {
   return make(s, recent, f, kind, c).length;
@@ -191,7 +143,8 @@ export function drillCount(s: Snapshot, recent: LogEntry[], f: Filter, kind: Dri
 export function startDrill(s: Snapshot, recent: LogEntry[], f: Filter, kind: Drill['kind'], c: Clock, o: { size?: Round } = {}): DrillState | null {
   const day = todayOf(s, c);
   const rec = s.days.find((r) => r.day === day);
-  const drills = make(s, recent, f, kind, c).slice(0, o.size ?? DRILL.round);
+  const picked = make(s, recent, f, kind, c).slice(0, o.size ?? DRILL.round);
+  const drills = prefsOf(s.settings).order.practice === 'random' ? shuffled(picked, drillSeed(recent, kind, day) + 3) : picked;
   // 0.9.0부터 하루가 열려 있어도 시작한다: 연습의 변경은 열려 있는 하루에 접는다(applyToDay)
   if (!drills.length) return null;
   const ids = new Set(drills.map((d) => d.itemId));
@@ -370,9 +323,10 @@ export function foldDrill(p0: DrillState, ch: Changes): DrillState {
   for (const [id, it] of items) if (p.items[id] && JSON.stringify(p.items[id]) !== JSON.stringify(it)) { p.items[id] = it; touched = true; }
   // 열린 문제에서 뺄 것: 사용자가 뺀 단어, 제외한 문장, 지워진 문장과 글
   const erased = ch.erased ?? [];
-  const held = new Set([...ch.cards.filter((k) => k.status === 'suspended' && k.heldBy === 'user').map((k) => k.itemId), ...erased]);
-  // 사용자가 지운 단어: 틀린 답이 그 단어의 카드를 새로 만들지 않게 항목과 말해 볼 문장도 뺀다
-  for (const id of erased) if (p.items[id]) { delete p.items[id]; delete p.speak[id]; touched = true; }
+  const left = [...leftIds(ch)];
+  const held = new Set([...ch.cards.filter((k) => k.status === 'suspended' && k.heldBy === 'user').map((k) => k.itemId), ...erased, ...left]);
+  // 사용자가 지운 단어, 합쳐지거나 기본형을 고쳐 다른 이름이 된 말, 숨긴 말: 틀린 답이 그 단어의 카드를 새로 만들지 않게 항목과 말해 볼 문장도 뺀다
+  for (const id of [...erased, ...left]) if (p.items[id]) { delete p.items[id]; delete p.speak[id]; touched = true; }
   const offRefs = new Set([...ch.flags.filter((f) => !f.resolved).map((f) => f.sentenceRef), ...(ch.removedVariants ?? [])]);
   const texts = ch.removedPacks ?? [];
   const variants = new Map((ch.variants ?? []).map((v) => [v.id, v]));

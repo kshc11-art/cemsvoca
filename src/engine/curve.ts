@@ -52,8 +52,10 @@ export function memoryOf(itemId: string, s: Snapshot, log: LogEntry[], c: Clock,
   const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags, s.items);
   // 되돌린 판정(undo 줄이 가리키는 줄)은 없던 것이다
   const undone = new Set(log.flatMap((e) => (e.src === 'undo' && e.undoes ? [e.undoes] : [])));
+  // 기록을 지우고 새로 시작했으면(reset 줄, 0.11.0) 그 뒤의 줄만 지금의 카드를 말한다
+  const since = Math.max(-Infinity, ...log.filter((e) => e.src === 'reset' && ids.includes(e.itemId) && e.dir === card.dir).map((e) => e.ts));
   const done = log
-    .filter((e) => ids.includes(e.itemId) && e.dir === card.dir && e.changed && e.grade !== undefined && e.sAfter !== undefined && !undone.has(e.id))
+    .filter((e) => ids.includes(e.itemId) && e.dir === card.dir && e.changed && e.grade !== undefined && e.sAfter !== undefined && !undone.has(e.id) && e.ts > since)
     .sort((a, b) => a.day - b.day || a.ts - b.ts);
   const reviews = done.map((e) => ({ day: e.day, grade: e.grade! }));
   const curve: CurvePoint[] = [];

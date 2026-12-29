@@ -144,7 +144,7 @@ test('복습의 답에서 잘못 연 뜻: [취소]하면 카드가 전의 것으
   const page = await phone.open();
   await restore(page, await history({ days: 6 }));
   await press(page, '오늘 시작');
-  let done = 0;
+  let [done, moved] = [0, 0];
   for (let i = 0; i < 30 && done < 1; i++) {
     await settled(page);
     if (await where(page) === 'judge') { await step(page); continue; }
@@ -160,7 +160,8 @@ test('복습의 답에서 잘못 연 뜻: [취소]하면 카드가 전의 것으
       const undo = page.locator('.gloss').getByRole('button', { name: /취소$/ });
       if (!(await undo.count())) { await word.tap(); continue; }
       const changed = (await rowsIn(page, 'cards')).filter((c) => JSON.stringify(c) !== JSON.stringify(before.find((b) => b.itemId === c.itemId && b.dir === c.dir)));
-      assert.equal(changed.length, 1);
+      moved = changed.length;
+      assert.ok(moved > 0); // 연 말이 굳은 표현의 일부면 그 표현의 카드도 함께다
       await audit(page, '답에서 연 뜻');
       await undo.tap();
       await undo.waitFor({ state: 'detached' });
@@ -173,5 +174,5 @@ test('복습의 답에서 잘못 연 뜻: [취소]하면 카드가 전의 것으
     await answer(page);
   }
   assert.equal(done, 1, '되돌린 뜻이 하나 있다');
-  assert.equal((await rowsIn(page, 'log')).filter((e) => e.src === 'undo').length <= 1, true);
+  assert.equal((await rowsIn(page, 'log')).filter((e) => e.src === 'undo').length <= moved, true);
 });

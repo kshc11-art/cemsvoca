@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, DayEvent, Dir, Pack } from '../../src/engine/index.ts';
 import { dispatch, gloss, lineSentence, stepOf } from '../../src/engine/index.ts';
-import { at, blankProgress, cardOf, dayRec, fixture, open, save, world, type World } from './helpers.ts';
+import { at, blankProgress, cardOf, dayRec, fixture, open, save, world, type World, steady } from './helpers.ts';
 import { synthPacks } from './synth.ts';
 
 const T = 300;
@@ -332,7 +332,7 @@ test('사건이 지금 화면의 것이 아니면 아무 일도 일어나지 않
 });
 
 test('changes는 그 사건이 바꾼 것만 담고, 두 번 써도 같음', () => {
-  const w = after([active('zh:大:o1', 'listen', { srcRef: `${P}/L3` }), active('zh:小:o1', 'listen'), active('zh:六十:o1', 'listen', { s: 9 })]);
+  const w = steady(after([active('zh:大:o1', 'listen', { srcRef: `${P}/L3` }), active('zh:小:o1', 'listen'), active('zh:六十:o1', 'listen', { s: 9 })]));
   const day = open(w, T);
   day.send({ type: 'review', missed: ['zh:小:o1'], replayed: false });
   const ch = day.d.changes;

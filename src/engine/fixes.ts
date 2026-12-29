@@ -1,6 +1,7 @@
 // 고치기(0.6.0, DESIGN 9.7): 저장된 항목과 문장은 '자료 + 고침'이다. 자료가 말하는 것은 자료실의 행과 대화 묶음,
 // 사용자가 고친 것은 Mark.fix(항목)와 Flag.fix(문장) 한 곳에만 있고, 둘을 합치는 함수는 fixEntry와 fixPack뿐이다
-import type { Card, Changes, Clock, Fix, Fixed, FixPatch, Flag, Item, LibEntry, LineFix, LinePatch, Mark, Own, Pack, Range, Refixed, Snapshot, Variant } from './types.ts';
+import type { Card, Changes, Clock, Fix, FixPatch, Flag, Item, LibEntry, LineFix, LinePatch, Mark, Own, Pack, Range, Refixed, Snapshot, Variant } from './types.ts';
+import { directCells, put, putCells, settle, settleCells, withAttrs, withCells } from './cells.ts';
 import { findForm } from './libkeys.ts';
 import { findInflected } from './forms.ts';
 import { emptyChanges } from './plan.ts';
@@ -45,18 +46,8 @@ export function fixEntry(e: LibEntry, own: Own): LibEntry {
     return next;
   });
   const changed = ex.some((x, i) => x !== e.ex[i]) || (fix?.ko && fix.ko.v !== e.ko) || (fix?.read && fix.read.v !== (e.read ?? ''));
-  if (!changed) return e;
-  return { ...e, ...(fix?.ko ? { ko: fix.ko.v } : {}), ...(fix?.read ? { read: fix.read.v } : {}), ex };
-}
-
-/** 고침 하나와 자료의 값(없으면 undefined)을 견준다: 같아졌으면 지우고, 다르게 바뀌었으면 old를 바꾸고 changed, 없으면 gone */
-function settle(f: Fixed | undefined, src: string | undefined): Fixed | undefined {
-  if (!f) return undefined;
-  const { changed: _c, gone: _g, ...plain } = f;
-  if (src === undefined) return f.gone ? f : { ...plain, ...(f.changed ? { changed: true as const } : {}), gone: true };
-  if (src === f.v) return undefined;
-  if (src !== f.old) return { ...plain, old: src, changed: true };
-  return f.gone ? { ...plain, ...(f.changed ? { changed: true as const } : {}) } : f;
+  if (!changed) return withCells(e, fix);
+  return withCells({ ...e, ...(fix?.ko ? { ko: fix.ko.v } : {}), ...(fix?.read ? { read: fix.read.v } : {}), ex }, fix);
 }
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -83,7 +74,7 @@ export function refix(id: string, e: LibEntry | undefined, own: Own, stored: Var
   const flags = own.flags.filter((f) => isMine(f.sentenceRef));
   let mark = own.mark;
   if (mark?.fix) {
-    const fix = bare<Fix>({ ko: settle(mark.fix.ko, e?.ko), read: settle(mark.fix.read, e ? e.read ?? '' : undefined) });
+    const fix = bare<Fix>({ ko: settle(mark.fix.ko, e?.ko), read: settle(mark.fix.read, e ? e.read ?? '' : undefined), ...settleCells(mark.fix, e) });
     if (!same(fix, mark.fix)) mark = withFix(mark, fix);
   }
   // 자료가 스스로 '대만에서 쓰지 않는 말'이라고 하면 사용자의 표시는 지운다(한 곳에만 둔다)
@@ -170,7 +161,7 @@ export function fixPack(pack: Pack, marks: Mark[], flags: Flag[]): Pack {
   const items = pack.items.map((it) => {
     const f = byItem.get(it.id);
     if (!f || it.by) return it;
-    const next = { ...it, ...(f.ko ? { ko: f.ko.v } : {}), ...(f.read ? { read: f.read.v } : {}) };
+    const next = withCells({ ...it, ...(f.ko ? { ko: f.ko.v } : {}), ...(f.read ? { read: f.read.v } : {}) }, f);
     return same(next, it) ? it : next;
   });
   const lines = pack.lines.map((l) => {
@@ -192,7 +183,7 @@ export function refixPack(pack: Pack, marks: Mark[], flags: Flag[]): { marks: Ma
   for (const m of marks) {
     const it = items.get(m.itemId);
     if (!m.fix || !it) continue;
-    const fix = bare<Fix>({ ko: settle(m.fix.ko, it.ko), read: settle(m.fix.read, it.read ?? '') });
+    const fix = bare<Fix>({ ko: settle(m.fix.ko, it.ko), read: settle(m.fix.read, it.read ?? ''), ...settleCells(m.fix, it) });
     if (same(fix, m.fix)) continue;
     const { fix: _f, ...rest } = m;
     out.marks.push(fix ? { ...rest, fix } : rest);
@@ -209,18 +200,6 @@ export function refixPack(pack: Pack, marks: Mark[], flags: Flag[]): { marks: Ma
   return out;
 }
 
-/**
- * 칸 하나를 고친다: 자료의 값으로 고치면 고침이 없어진다. old는 처음의 자료 값 그대로다.
- * 같은 값을 다시 넣으면('내 것 그대로') 원본이 바뀌었다는 표시만 걷힌다. 자료에서 없어졌다는 표시는 사실이므로 남는다
- */
-function put(f: Fixed | undefined, cur: string, v: string | undefined, at: number): { fix: Fixed | undefined; value: string } {
-  if (v === undefined) return { fix: f, value: cur };
-  const old = f?.old ?? cur;
-  if (v === old) return { fix: undefined, value: old };
-  const gone = f?.gone ? { gone: true as const } : {};
-  return { fix: f && v === f.v ? { v, old, at: f.at, ...gone } : { v, old, at, ...gone }, value: v };
-}
-
 const markOf = (s: Snapshot, itemId: string, at: number): Mark => s.marks.find((m) => m.itemId === itemId) ?? { itemId, at };
 
 /** 항목의 뜻·읽기를 고치거나 '대만에서 쓰지 않는 말'로 적는다 */
@@ -229,19 +208,20 @@ export function fixItem(s: Snapshot, itemId: string, patch: FixPatch, c: Clock, 
   const own = s.items.find((it) => it.id === itemId && it.by);
   const packs = own ? [] : s.packs.filter((p) => dialogue(p) && p.items.some((it) => it.id === itemId && !it.by));
   // 두 묶음이 같은 항목을 정의하면 판이 높은 쪽이 그 항목이다(packItems). 고친 값은 정의하는 묶음 모두에 쓴다
-  const item: Pick<Item, 'ko' | 'read'> | undefined = own ?? (packs.length ? packItems(packs).get(itemId) : undefined) ?? (entry?.id === itemId ? entry : undefined);
+  const item: Pick<Item, 'ko' | 'read' | 'pos' | 'extra'> | undefined = own ?? (packs.length ? packItems(packs).get(itemId) : undefined) ?? (entry?.id === itemId ? entry : undefined);
   if (!item) return ch;
   // 손으로 넣은 단어(직접 넣은 뜻)에는 원본이 없다: 그대로 바꾸고 고침은 적지 않는다(내보내는 표에 나가지 않는다)
   if (own?.by === 'user') {
-    const next = { ...own, ...(patch.ko?.trim() ? { ko: patch.ko.trim() } : {}), ...(patch.read?.trim() ? { read: patch.read.trim() } : {}) };
+    const next = directCells({ ...own, ...(patch.ko?.trim() ? { ko: patch.ko.trim() } : {}), ...(patch.read?.trim() ? { read: patch.read.trim() } : {}) }, patch);
     if (!same(next, own)) ch.items = [next];
-    if (patch.tw === undefined) return ch;
+    if (patch.tw === undefined && !patch.attrs) return ch;
   }
   const direct = own?.by === 'user';
   const old = markOf(s, itemId, c.ms);
   const ko = put(old.fix?.ko, item.ko, direct ? undefined : patch.ko?.trim() || undefined, c.ms);
   const read = put(old.fix?.read, item.read ?? '', direct ? undefined : patch.read?.trim() || undefined, c.ms);
-  let mark = withFix(old, bare<Fix>({ ko: ko.fix, read: read.fix }));
+  const cells = direct ? undefined : putCells(old.fix, item, patch, c.ms);
+  let mark = withAttrs(withFix(old, bare<Fix>({ ko: ko.fix, read: read.fix, ...cells?.fix })), patch.attrs);
   if (patch.tw !== undefined) {
     const { tw: _t, ...attrs } = mark.attrs ?? {};
     const next = patch.tw ? { ...attrs, tw: { v: 'other', by: 'user' as const } } : attrs;
@@ -251,13 +231,13 @@ export function fixItem(s: Snapshot, itemId: string, patch: FixPatch, c: Clock, 
     if (patch.tw) ch.cards.push(...s.cards.filter((k) => k.itemId === itemId && k.status !== 'suspended').map((k): Card => ({ ...k, status: 'suspended', heldBy: 'user' })));
   }
   if (!same(mark, old) || !s.marks.includes(old)) ch.marks.push({ ...mark, at: c.ms });
-  const apply = <T extends Pick<Item, 'ko' | 'read'>>(it: T): T => {
+  const apply = <T extends Pick<Item, 'ko' | 'read' | 'pos' | 'extra'>>(it: T): T => {
     const next = { ...it, ko: ko.value };
     if (read.value !== '' || it.read !== undefined) next.read = read.value;
-    return next;
+    return (cells ? cells.set(next) : next) as T;
   };
-  if (own && !direct && (ko.value !== own.ko || read.value !== (own.read ?? ''))) ch.items = [apply(own)];
-  if (packs.length) ch.packs = packs.filter((p) => p.items.some((it) => it.id === itemId && (ko.value !== it.ko || read.value !== (it.read ?? '')))).map((p) => ({ ...p, items: p.items.map((it) => (it.id === itemId ? apply(it) : it)) }));
+  if (own && !direct && !same(apply(own), own)) ch.items = [apply(own)];
+  if (packs.length) ch.packs = packs.filter((p) => p.items.some((it) => it.id === itemId && !same(apply(it), it))).map((p) => ({ ...p, items: p.items.map((it) => (it.id === itemId ? apply(it) : it)) }));
   if (ch.packs && !ch.packs.length) delete ch.packs;
   return ch;
 }
@@ -319,9 +299,15 @@ export function fixLine(s: Snapshot, sentenceRef: string, patch: LinePatch, c: C
 }
 
 /** 고침 하나를 버린다: 자료의 값(old)으로 되돌린다 */
-export function unfix(s: Snapshot, target: { itemId: string; field: keyof Fix } | { sentenceRef: string; field: keyof LineFix }, c: Clock): Changes {
+export function unfix(s: Snapshot, target: { itemId: string; field: keyof Fix; key?: string } | { sentenceRef: string; field: keyof LineFix }, c: Clock): Changes {
   if ('itemId' in target) {
-    const f = s.marks.find((m) => m.itemId === target.itemId)?.fix?.[target.field];
+    const whole = s.marks.find((m) => m.itemId === target.itemId)?.fix;
+    // 풀이의 칸 하나(0.11.0): 자료의 값으로 되돌리면 그 칸의 고침이 없어진다
+    if (target.field === 'extra') {
+      const x = target.key ? whole?.extra?.[target.key] : undefined;
+      return x ? fixItem(s, target.itemId, { extra: { [target.key!]: x.old } }, c) : emptyChanges();
+    }
+    const f = whole?.[target.field];
     if (!f) return emptyChanges();
     const ch = fixItem(s, target.itemId, { [target.field]: f.old }, c);
     // 아직 올라오지 않은 행의 고침: 표시에서만 지운다
@@ -358,7 +344,7 @@ export function tidy(s0: Snapshot): Changes {
   const items = s.items.flatMap((it) => {
     const f = it.by ? fixes.get(it.id) : undefined;
     if (!f) return [];
-    const next = { ...it, ...(f.ko ? { ko: f.ko.v } : {}), ...(f.read ? { read: f.read.v } : {}) };
+    const next = withCells({ ...it, ...(f.ko ? { ko: f.ko.v } : {}), ...(f.read ? { read: f.read.v } : {}) }, f);
     return same(next, it) ? [] : [next];
   });
   const lines = new Map(s.flags.flatMap((f) => (f.fix ? [[f.sentenceRef, f] as const] : [])));

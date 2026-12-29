@@ -1,16 +1,17 @@
 // 표현 자세히: 뜻, 다음 기한과 기억 곡선, 쓰인 문장, 메모, 복습에 넣고 빼기.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import type { Card, Dir, Item, LibEntry, LogEntry, Sentence, Snapshot, Status, Variant } from '../../engine/index.ts';
-import { addToReview, attrsOf, fixEntry, holdItem, idsOf, libKey, lineSentence, markItem, memoryOf, promote, removeSentence, removeWord, resumeItem, returnDay, sentenceId, unflag } from '../../engine/index.ts';
+import { addToReview, aliasId, attrsOf, fixEntry, holdItem, idsOf, libKey, markItem, memoryOf, prefsOf, promote, removeSentence, removeWord, restartWord, resumeItem, returnDay, sentenceId, tagsAt, unflag, unmergeWord } from '../../engine/index.ts';
 import { clock, todayIn, useApp, useAppState } from '../app.ts';
 import { partsOf } from '../attrs.ts';
-import { isOut } from '../fix.ts';
+import { isOut, sentencesOf } from '../fix.ts';
 import { dateText, DIR, farText, itemLang, langName, langTag, posName, STATUS } from '../format.ts';
-import { Icon } from '../icons.tsx';
+import { Icon, type IconName } from '../icons.tsx';
+import { NO_CHANGES } from '../changes.ts';
 import { keepSheet, sheetDraft } from '../memory.ts';
 import { AiMark, AttrButtons, Cautions } from '../parts/Attrs.tsx';
 import { Curve, Intervals } from '../parts/Curve.tsx';
@@ -21,7 +22,9 @@ import { Words } from '../parts/Words.tsx';
 import { sound, soundTrouble, useSound } from '../sound.ts';
 import { addedWhen, takeEntry } from '../words.ts';
 import { FixButton } from './FixSheet.tsx';
+import { SameWord } from './MergeSheet.tsx';
 import { Sheet } from './Sheet.tsx';
+import { Tags } from './TagSheet.tsx';
 import { SentenceButton } from './WordSheet.tsx';
 
 const NOTE_MAX = 200;
@@ -41,6 +44,9 @@ export function ItemSheet({ itemId, entry, dir, onClose }: { itemId: string | nu
 type Found = { item: Item; lang: string; packs: { id: string; title: string }[]; variants: Variant[]; /** 만나지 않은 자료실의 행 */ entry?: LibEntry };
 
 function find(s: Snapshot, itemId: string): Found | null {
+  // 기본형을 고쳤거나 다른 말에 합친 말은 이어받은 말을 보인다
+  const to = aliasId(s.items.find((it) => it.id === itemId));
+  if (to) return find(s, to);
   const packs = s.packs.filter((p) => p.items.some((it) => it.id === itemId));
   const item = packs[0]?.items.find((it) => it.id === itemId) ?? s.items.find((it) => it.id === itemId);
   const started = packs.filter((p) => s.progress.some((x) => x.packId === p.id && x.status !== 'new'));
@@ -52,15 +58,6 @@ function unmet(s: Snapshot, row: LibEntry): Found {
   const entry = fixEntry(row, { mark: s.marks.find((m) => m.itemId === row.id), flags: s.flags.filter((f) => f.sentenceRef.startsWith(`v:${row.id}:`)) });
   const src = s.uploads?.find((u) => u.id === entry.upload)?.name ?? '';
   return { ...promote(entry, src), lang: entry.lang, packs: [], entry };
-}
-
-/** 카드가 없는 항목의 문장: 시작한 묶음의 줄과 예문. 엔진의 memoryOf는 카드가 있을 때만 준다 */
-function sentencesOf(s: Snapshot, itemId: string, lang: string, variants: Variant[]): Sentence[] {
-  const started = s.packs.filter((p) => s.progress.some((x) => x.packId === p.id && x.status !== 'new'));
-  return [
-    ...started.flatMap((p) => p.lines.filter((l) => l.spans.some((sp) => sp.item === itemId)).map((l) => lineSentence(p, l))),
-    ...variants.map((v): Sentence => ({ ref: v.id, lang: lang as Sentence['lang'], text: v.text, ko: v.ko, spans: [], variant: true })),
-  ];
 }
 
 /** 같은 글자의 다른 뜻. 첫 뜻이 없고 둘째 뜻부터 있는 단어도 있다 */
@@ -129,7 +126,7 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
   const shown = dirs.find((d) => d.dir === side) ?? dirs[0];
   const held = cards.filter((c) => dirs.some((d) => d.dir === c.dir && d.status === 'held'));
   const hasActive = dirs.some((d) => d.status !== 'held' && d.status !== 'empty');
-  const all = sentencesOf(snapshot, item.id, lang, variants);
+  const all = sentencesOf(snapshot, item, entry);
   const outs = new Set(all.flatMap((s) => (isOut(snapshot, s.ref) ? [s.ref] : [])));
   const sentences = memory?.sentences.length ? memory.sentences : all.filter((s) => !outs.has(s.ref));
   const excluded = all.filter((s) => outs.has(s.ref));
@@ -155,6 +152,7 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
       <Cautions item={item} />
       {item.note && <p className="item-note" data-learn>{item.note}</p>}
       <AttrButtons parts={parts} />
+      {!entry && (prefsOf(snapshot.settings).show.tags || tagsAt(snapshot, item.id).length > 0) && <Tags itemId={item.id} />}
 
       {!entry && <h3 className="item-when">{headline(shown?.status ?? 'none', shown?.dueDay, today)}</h3>}
       {held.length > 0 && (
@@ -227,7 +225,8 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
         {isAdded && cards.some((c) => c.status === 'candidate' && c.srcRef !== undefined) && <p className="note" role="status">내일부터 복습</p>}
         {hasActive && <Button label="복습에서 빼기" variant="ghost" size="lg" width="100%" onClick={() => app.outside((s, c) => holdItem(s, item.id, c))} />}
       </div>
-      {removeWord(snapshot, item.id, clock()).erased && <EraseWord item={item} onErased={onClose} />}
+      <Merged s={snapshot} itemId={item.id} />
+      <Acts item={item} entry={entry} sentence={sentences[0]} cards={cards} isOpen={isOpen} onErased={onClose} />
     </Sheet>
   );
 }
@@ -267,18 +266,45 @@ function Use({ sentence, from, isExample, isAi, isLast, entry }: { sentence: Sen
   );
 }
 
-/** 직접 만든 단어(적어 넣은 뜻, 받은 답)에만. 자주 누르는 단추와 떨어져 맨 아래에 있고 한 번 묻는다 */
-function EraseWord({ item, onErased }: { item: Item; onErased: () => void }) {
+/** 이 말에 합친 말들. 풀면 합치기 전으로 돌아간다 */
+function Merged({ s, itemId }: { s: Snapshot; itemId: string }) {
   const app = useApp();
-  const [isAsking, setAsking] = useState(false);
+  const list = s.marks.filter((m) => m.merged?.into === itemId).flatMap((m) => s.items.find((it) => it.id === m.itemId && aliasId(it) === itemId) ?? []);
+  if (!list.length) return null;
   return (
-    <div className="item-erase">
-      <Button label="단어 지우기" variant="ghost" size="sm" onClick={() => setAsking(true)} />
-      <AlertDialog
-        isOpen={isAsking} onOpenChange={(open) => { setAsking(open); }} title="단어 지우기" description="문장과 복습도 지움 · 되돌리기 없음" actionLabel="지우기" cancelLabel="취소"
-        onAction={() => { setAsking(false); sound.stop(); if (app.outside((s, c) => removeWord(s, item.id, c))) onErased(); }}
-      />
-    </div>
+    <section className="item-part">
+      <h3>합친 단어</h3>
+      <ul className="item-others">
+        {list.map((it) => (
+          <li key={it.id}><span data-learn>{it.read && <span className="nb-read">{it.read} </span>}{it.ko}</span><Button label={`${it.ko} 풀기`} variant="secondary" size="sm" onClick={() => app.outside((x, c) => { const ch = unmergeWord(x, it.id, c); return 'refused' in ch ? NO_CHANGES : ch; })}>풀기</Button></li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** 이 말에 할 수 있는 나머지 일 */
+function Acts({ item, entry, sentence, cards, isOpen, onErased }: { item: Item; entry?: LibEntry; sentence?: Sentence; cards: Card[]; isOpen: boolean; onErased: () => void }) {
+  const app = useApp();
+  const { snapshot } = useAppState();
+  const [asking, setAsking] = useState<'erase' | 'restart' | null>(null);
+  const [isCopied, setCopied] = useState(false);
+  const isMine = useMemo(() => Boolean(removeWord(snapshot, item.id, clock()).erased), [snapshot, item.id]);
+  const text = [[item.lemma, item.read].filter(Boolean).join(' '), item.ko, ...(sentence ? ['', sentence.text, sentence.ko] : [])].filter((x) => x !== undefined).join('\n').trim();
+  const reps = cards.reduce((n, k) => n + k.reps, 0);
+  const row = (icon: IconName, label: ReactNode, onPress: () => void, isRed = false) => <li><button type="button" className="act" data-red={isRed || undefined} onClick={onPress}><Icon name={icon} size={20} />{label}</button></li>;
+  const ask = asking === 'restart'
+    ? { title: '기록 지우고 새로', description: `복습 ${reps}번의 기억 지움 · 단어와 예문은 그대로`, actionLabel: '새로', onAction: () => { app.outside((s, c) => restartWord(s, item.id, c)); } }
+    : { title: `${item.lemma} 지우기`, description: isMine ? '문장과 복습도 지움' : '목록, 덱, 연습에서 숨김 · 필터의 숨긴 말에서 되살리기', actionLabel: '지우기', onAction: () => { sound.stop(); if (app.erase([item.id], item.lemma, entry)) onErased(); } };
+  return (
+    <ul className="acts">
+      {'share' in navigator && row('share', '공유', () => { void navigator.share({ text }).catch(() => {}); })}
+      {row('copy', isCopied ? '복사됨' : '복사', () => { void navigator.clipboard.writeText(text).then(() => setCopied(true), () => {}); })}
+      {!entry && isOpen && <SameWord itemId={item.id}>{(open, n) => row('merge', <>같은 단어 합치기 <span className="num">{n}</span></>, open)}</SameWord>}
+      {cards.some((k) => k.s !== undefined) && row('undo', '기록 지우고 새로', () => setAsking('restart'))}
+      {row('trash', '단어 지우기', () => setAsking('erase'), true)}
+      <AlertDialog isOpen={asking !== null} onOpenChange={(open) => { if (!open) setAsking(null); }} title={ask.title} description={ask.description} actionLabel={ask.actionLabel} cancelLabel="취소" onAction={() => { setAsking(null); ask.onAction(); }} />
+    </ul>
   );
 }
 

@@ -11,6 +11,11 @@ html {
   background: var(--color-background-body);
 }
 
+/* 설정의 글자 크기. 글자의 단계가 모두 rem이라 아이폰의 글자 크기와 곱해진다 */
+html[data-size='1'] { font-size: 93.75%; }
+html[data-size='3'] { font-size: 112.5%; }
+html[data-font='sans'], html[data-font='sans'] [data-astryx-theme] { --font-zh: 'PingFang TC', 'Noto Sans TC', sans-serif; }
+
 body {
   margin: 0;
   background: var(--color-background-body);

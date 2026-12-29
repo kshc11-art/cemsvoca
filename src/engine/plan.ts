@@ -1,6 +1,6 @@
 import type { Card, Clock, DayCheck, DayRecord, DayState, Deck, Item, LibEntry, Mark, Pack, PackProgress, Snapshot, Stage } from './types.ts';
 import {
-  BACK_AFTER_DAYS, HELD_REST_DAYS, EST_SAMPLE, EST_SCALE, FORECAST_DAYS, HOLD_CANDIDATES, HOLD_DAYS, HOLD_REVIEW_SHARE, NEW_CARDS_PER_DAY, SHARE,
+  BACK_AFTER_DAYS, HELD_REST_DAYS, EST_SAMPLE, EST_SCALE, FORECAST_DAYS, HOLD_CANDIDATES, HOLD_DAYS, HOLD_REVIEW_SHARE, SHARE,
 } from './constants.ts';
 import { studyDay } from './day.ts';
 import { nextDay } from './memory.ts';
@@ -9,7 +9,8 @@ import { fixPack, tidy as tidyAll } from './fixes.ts';
 import { WORDS_IN, toSpeak } from './words.ts';
 import { buildIndex, hasSentence, usableSentences } from './sentences.ts';
 import { expired, reviewQueue } from './candidates.ts';
-import { buildReview } from './review.ts';
+import { buildReview, reviewOrder } from './review.ts';
+import { prefsOf, shareOf } from './prefs.ts';
 import { WORDS, deckOfDay, deckReviewSecs, isLib, libTally, mergeAliases, paceOf, undoMerges, promote, quotaOf, twinKey, wordDecks } from './decks.ts';
 import { isZh } from './libkeys.ts';
 import { selection } from './notebook.ts';
@@ -243,9 +244,9 @@ export function planDay(s0: Snapshot, c: Clock, o: PlanOpt = {}): DayState {
       const t = libTally({ ...s, items: known, cards }, lang);
       const reviewSecs = deckReviewSecs(s, course !== null);
       // 덱 시트와 같은 수를 쓴다: 화면의 접착이 실어 준 deckStatus가 있으면 그 하루 몫
-      quota = s.status?.[words.id]?.quota ?? quotaOf({ waiting: t.waiting, unseen: s.counts?.[words.id]?.unseen ?? feed.length, rate: t.rate, targetDay: words.targetDay, today: day, reviewSecs });
+      quota = s.status?.[words.id]?.quota ?? quotaOf({ waiting: t.waiting, unseen: s.counts?.[words.id]?.unseen ?? feed.length, rate: t.rate, targetDay: words.targetDay, today: day, reviewSecs, ...shareOf(s) });
       // 모른다고 한 낱말이 쌓이지 않게, 확인은 실제로 카드가 되는 속도의 2배에서 멈춘다
-      const limit = 2 * Math.max(1, Math.min(quota, Math.floor(paceOf(s.days, words.id, day, reviewSecs))));
+      const limit = 2 * Math.max(1, Math.min(quota, Math.floor(paceOf(s.days, words.id, day, reviewSecs, shareOf(s).max))));
       if (!(o.checkDone ?? existing?.checkDone)) check = {
         deck: { id: words.id, name: words.name, dir: words.dir }, lang, src: (s.uploads ?? []).find((u) => u.id === feed[0]?.upload)?.name ?? words.name,
         feed, at: 0, quota, pending: cards.filter((x) => x.status === 'candidate' && own(x) && hasSentence(x, index)).length, limit, budget: total * (course === null ? WORDS.checkAlone : WORDS.checkWithText), secs: 0,
@@ -261,7 +262,7 @@ export function planDay(s0: Snapshot, c: Clock, o: PlanOpt = {}): DayState {
   }
   const screens = buildReview({
     cards, items: allItems, index, today: day, cap: (o.cap ?? ((x: number) => x))(Math.max(0, cap - (existing?.secs.review ?? 0))), scale,
-    newLeft: o.noNew ? 0 : NEW_CARDS_PER_DAY - (existing?.newCards ?? 0), idPrefix: `${day}-${existing?.screens ?? 0}-`, usedRefs: record0?.usedRefs,
+    newLeft: o.noNew ? 0 : prefsOf(s.settings).newPerDay - (existing?.newCards ?? 0), order: reviewOrder(s.settings, day), idPrefix: `${day}-${existing?.screens ?? 0}-`, usedRefs: record0?.usedRefs,
     queue, group: words && course !== null ? { has: lib, cap: cap * WORDS.deckPart } : undefined,
   });
 

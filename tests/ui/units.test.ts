@@ -7,7 +7,7 @@ import { createApp, isDrill, isUnderway, todayIn, type View } from '../../src/ui
 import { applyChanges, NO_CHANGES } from '../../src/ui/changes.ts';
 import { groupsOf as attrGroups, partsOf, registerParts } from '../../src/ui/attrs.ts';
 import { presetsOf, queryLabel, queryText, sortsOf } from '../../src/ui/decks.ts';
-import { chipsOf, isPlain, sameFilter, tidy, toggle, toggleAttr } from '../../src/ui/filters.ts';
+import { chipsOf, isPlain, sameFilter, stateOf, tidy, turn, type Atom } from '../../src/ui/filters.ts';
 import { courseName, dateText, dayOfIso, dayText, examName, farText, isoOf, itemLang, posName, titleTag, weekdayText } from '../../src/ui/format.ts';
 import { groupPacks, previewOf } from '../../src/ui/imports.ts';
 import { findRanges, groupsOf, piecesOf } from '../../src/ui/parts/pieces.ts';
@@ -26,6 +26,11 @@ import { entry, file, manyEntries } from '../store/lib.ts';
 import { workbook } from '../store/xlsx.ts';
 
 const day = (n: number) => dayOfYmd(n);
+
+/** 바쁜 컴퓨터에서도 통과하도록, 정한 시간이 아니라 될 때까지 기다린다 */
+async function until(isTrue: () => boolean): Promise<void> {
+  for (const end = Date.now() + 5000; !isTrue(); await new Promise((done) => { setTimeout(done, 5); })) assert.ok(Date.now() < end, '5초 안에 되지 않음');
+}
 
 test('날짜와 이름', () => {
   assert.equal(dateText(day(20261224)), '12.24.');
@@ -131,16 +136,22 @@ test('겹치는 표현은 긴 것으로 묶고, 떨어진 문형은 따로 묶�
   assert.deepEqual(findRanges('我要去火車站。', '我要去…'), [[0, 3]]);
 });
 
-test('필터의 이름표를 지우면 그것만 꺼진다', () => {
+test('필터: 값마다 포함, 뺌, 해제로 돌고, 이름표를 지우면 그것만 꺼진다', () => {
   const facets = { packs: [{ id: 'p1', title: '買飲料', n: 21 }], levels: [1], exams: ['none'], courses: ['zh-TW.dialogue'] };
-  const f = toggle(toggle({ star: true }, 'kind', 'pattern'), 'packs', 'p1');
+  const f = turn(turn({ star: true }, { key: 'kind', v: 'pattern' }), { key: 'packs', v: 'p1' });
   const chips = chipsOf(f, facets);
   assert.deepEqual(chips.map((c) => c.label), ['문형', '買飲料', '북마크']);
   assert.deepEqual(chips[0]!.without, { star: true, packs: ['p1'] });
-  assert.deepEqual(toggle(f, 'kind', 'pattern'), { star: true, packs: ['p1'] });
-  assert.deepEqual(tidy({ status: [], q: '', star: false }), {});
-  assert.ok(isPlain({ q: 'haishi' }) && !isPlain({ noted: true }));
-  assert.ok(sameFilter({ star: true, kind: ['word'] }, { kind: ['word'], star: true, status: [] }));
+  // 두 번째 누름은 뺀다, 세 번째는 끈다
+  const old: Atom = { key: 'attrs', name: 'currency', v: '옛말' };
+  const out = turn(turn({}, old), old);
+  assert.deepEqual([out, stateOf(out, old), turn(out, old)], [{ not: { attrs: { currency: ['옛말'] } } }, 'out', {}]);
+  assert.deepEqual(chipsOf(turn(out, { key: 'tags', v: 'none' }), facets).map((c) => [c.label, c.isOut, c.without]), [['태그 없음', false, out], ['옛말', true, { tags: ['none'] }]]);
+  assert.deepEqual([turn({ added: 'today' }, { key: 'added', v: '7' }), turn(turn({}, { key: 'star' }), { key: 'star' })], [{ added: '7' }, { not: { star: true } }], '하나만 켜는 것은 바뀐다');
+  assert.deepEqual(turn(turn({}, { key: 'off' }), { key: 'off' }), {}, '숨긴 말은 뺄 것이 없다');
+  assert.deepEqual(tidy({ status: [], q: '', star: false, not: { tags: [] } }), {});
+  assert.ok(isPlain({ q: 'haishi' }) && !isPlain({ noted: true }) && !isPlain(out));
+  assert.ok(sameFilter({ star: true, kind: ['word'], attrs: { cefr: ['A1', 'B1'] } }, { attrs: { cefr: ['B1', 'A1'] }, kind: ['word'], star: true, status: [] }));
 });
 
 const UPLOAD: Upload = {
@@ -175,17 +186,19 @@ test('새 덱의 제안: 영어는 표현, 중국어는 자주 쓰는 단어가 
     [{ kind: ['expr'], attrs: { cefr: ['B2'] } }, '표현'], [{ kind: ['expr'], sheet: ['idiom', 'phrasalverb'] }, '숙어·구동사'], [{ attrs: { list: ['시험'], cefr: ['B2'] } }, '시험'],
     [{ kind: ['word'], attrs: { priority: ['P2'] } }, '단어'], [{ attrs: { tocfl: ['L1'] } }, 'TOCFL 단어'], [{ kind: ['word', 'expr'] }, '단어'], [{}, '단어'],
   ] as const) assert.equal(queryLabel(query as Parameters<typeof queryLabel>[0], [UPLOAD]), label);
-  assert.deepEqual(sortsOf('en', { ...counts, cefr: { A1: n } }, ['file']).map((s) => s.label), ['우선순위순', 'CEFR순', '파일순']);
+  assert.deepEqual(sortsOf('en', { ...counts, cefr: { A1: n } }, ['file']).map((s) => s.label), ['우선순위순', 'CEFR순', '파일순', '무작위']);
   assert.equal(queryText({ query: { lang: 'en', kind: ['expr'], attrs: { cefr: ['A2', 'B1'] }, sure: true }, sort: ['file'] }, [UPLOAD]), '표현 · CEFR A2, CEFR B1 · 확인된 값만 · 파일순');
   assert.equal(queryText({ query: { lang: 'en', attrs: { cefr: ['A1', 'A2', 'B1'] } }, sort: ['cefr'] }, [UPLOAD]), 'CEFR 전체 · CEFR순');
 });
 
 test('속성 필터: 마지막 값을 끄면 확인된 값만도 꺼진다. 날짜 칸의 값은 학습일과 오간다', () => {
-  const f = toggleAttr({ sure: true }, 'cefr', 'B1');
-  assert.deepEqual(f, { sure: true, attrs: { cefr: ['B1'] } });
-  assert.deepEqual(toggleAttr(f, 'cefr', 'B1'), {});
+  const [b1, plain]: Atom[] = [{ key: 'attrs', name: 'cefr', v: 'B1' }, { key: 'attrs', name: 'register', v: 'none' }];
+  const f = turn({ attrs: {}, sure: true }, b1!);
+  assert.deepEqual(f, { attrs: { cefr: ['B1'] }, sure: true });
+  assert.deepEqual(turn(f, b1!), { not: { attrs: { cefr: ['B1'] }, sure: true }, sure: true }, '뺄 때도 확인된 값만 본다');
+  assert.deepEqual(turn(turn(f, b1!), b1!), {});
   const facets = { packs: [], levels: [], exams: [], courses: [] };
-  assert.deepEqual(chipsOf(toggleAttr(f, 'register', 'none'), facets, [UPLOAD]).map((c) => c.label), ['CEFR B1', '격식 미지정', '확인된 값만']);
+  assert.deepEqual(chipsOf(turn(f, plain!), facets, [UPLOAD]).map((c) => c.label), ['CEFR B1', '격식 미지정', '확인된 값만']);
   for (const n of [20261224, 20270101, 20280229]) assert.equal(dayOfIso(isoOf(day(n))), day(n));
   assert.equal(isoOf(day(20270107)), '2027-01-07');
 });
@@ -327,8 +340,8 @@ test('표현장의 변경은 받지 않으면 null이고, 받은 것은 정말 �
   let busy: unknown;
   midway(() => { busy = ask('four'); });
   assert.equal(await ask('three'), false, '다른 창이 먼저 저장함');
+  await until(isDone);
   await new Promise((done) => { setTimeout(done, 60); });
-  assert.ok(isDone());
   assert.equal(busy, null, '다시 읽는 동안');
   assert.deepEqual(words(), ['one', 'two']);
   assert.equal(await app.changeDecks(WORD_DECK), true);
@@ -351,8 +364,8 @@ test('다른 창이 먼저 저장해 다시 읽는 동안과, 백업을 복원�
   const answer = () => { app.move(app.get().day!.seq, { type: 'check', known: true }); };
   midway(answer);
   answer();
+  await until(isDone);
   await new Promise((done) => { setTimeout(done, 60); });
-  assert.ok(isDone());
   assert.deepEqual([app.get().trouble, app.get().day!.check!.at], ['stale', 3], '다른 창의 답 셋');
   await same();
   app.dismiss();
@@ -409,7 +422,8 @@ test('채점하는 연습은 하던 자리를 잃지 않는다: 홈에 다녀와
   try {
     const { app, store, same } = openMidway();
     await app.load();
-    app.saveSettings({ courses: ['zh-TW.dialogue'], minutes: 20, levels: {} });
+    // 문제의 차례를 값으로 보는 시험이라 순서는 급한 것부터로 둔다(0.11.0부터 기본은 무작위)
+    app.saveSettings({ courses: ['zh-TW.dialogue'], minutes: 20, levels: {}, prefs: { order: { review: 'urgent', practice: 'urgent', words: 'deck', dir: 'toKo', sentence: 'oldest' } } as never });
     // 중국어 단어 셋을 손으로 넣는다. 읽기가 있어 성조를 물을 수 있다
     const words: [string, string, string][] = [['雨傘', 'yǔsǎn', '우산'], ['蛋糕', 'dàngāo', '케이크'], ['散步', 'sànbù', '산책하다']];
     app.outside(() => ({ ...NO_CHANGES, items: words.map(([lemma, read, ko]) => ({ id: `zh:${lemma}:m1`, rev: 1, kind: 'word', lemma, read, ko, by: 'user', lang: 'zh-TW', met: 20000 }) as Item) }));
@@ -742,9 +756,9 @@ test('덱의 하루 몫과 늦은 날은 한 수다: 덱 시트의 셈이 홈과
   };
   const before = await same();
   assert.ok(before.lateDays > 0);
+  const shown = app.get().snapshot.status;
   app.saveSettings({ minutes: 30 });
-  await app.members(wordsDeck(app.get().snapshot)!);
-  await new Promise((done) => { setTimeout(done, 20); });
+  await until(() => app.get().snapshot.status !== shown);
   assert.ok((await same()).lateDays < before.lateDays);
 });
 
@@ -897,7 +911,7 @@ function fixWorld(): Snapshot {
     variants: [example(1, ['路', '上', '很', '危險', '。'], ['lù', 'shàng', 'hěn', 'wéixiǎn', '']), example(2, ['太', '危險', '了', '。'], ['tài', 'wéixiǎn', 'le', '']), { id: 'v:en:give up:up1:1', item: give.id, text: 'We will not give up now.', ko: '우리는 포기하지 않는다.', r: [[12, 19]] }],
   } as unknown as Snapshot;
 }
-const fixedTo = (s: Snapshot, d: Draft) => { const made = fixChanges(s, d, fixClock); assert.ok(made, '고칠 수 있다'); return applyChanges(s, made); };
+const fixedTo = (s: Snapshot, d: Draft) => { const made = fixChanges(s, d, fixClock); assert.ok(typeof made !== 'string', '고칠 수 있다'); return applyChanges(s, made); };
 const lineAt = (s: Snapshot, ref: string) => sentenceAt(s, ref)!;
 
 test('문장의 한 단어를 고치면 같은 읽기의 표현이 따라오고, 같은 말의 다른 문장도 함께 고칠 수 있다', () => {
@@ -942,7 +956,7 @@ test('아직 만나지 않은 단어: 예문을 고쳐도 만난 것이 되지 �
   assert.deepEqual([next.items.length, next.variants.length], [s.items.length, s.variants.length]);
   const shown = fixEntry(row, { mark: next.marks.find((m) => m.itemId === row.id), flags: next.flags });
   assert.deepEqual([shown.ko, shown.ex[0]!.text, shown.ex[0]!.ko], ['등불', 'Two lanterns hung over the door.', '문 위에 등이 둘 걸려 있었다.']);
-  assert.equal(fixChanges(s, { ref, entry: row, text: 'Nothing hung there.', items: {} }, fixClock), null);
+  assert.equal(fixChanges(s, { ref, entry: row, text: 'Nothing hung there.', items: {} }, fixClock), 'word');
 });
 
 test('표현의 읽기를 고치면 보고 있는 문장의 그 단어도 따라온다', () => {
@@ -959,7 +973,7 @@ test('뜻, 번역, 글, 대만에서 쓰지 않는 말을 한 번에. 그 말이
   const next = fixedTo(s, { ref, text: 'They gave up at last.', ko: '그들은 마침내 포기했다.', items: { 'en:give up:up1': { ko: '그만두다' }, 'zh:危險:uw1': { tw: true } } });
   assert.deepEqual([lineAt(next, ref).text, lineAt(next, ref).ko, next.variants[2]!.r, next.items[1]!.ko], ['They gave up at last.', '그들은 마침내 포기했다.', [[5, 12]], '그만두다']);
   assert.equal(next.marks.find((m) => m.itemId === 'zh:危險:uw1')?.attrs?.tw?.v, 'other');
-  assert.equal(fixChanges(s, { ref, text: 'They went home.', ko: '집에 갔다.', items: {} }, fixClock), null, '하나도 저장하지 않는다');
+  assert.equal(fixChanges(s, { ref, text: 'They went home.', ko: '집에 갔다.', items: {} }, fixClock), 'word', '하나도 저장하지 않는다');
   // 켰다가 다시 끈 것은 고친 것이 아니다. 이미 적어 둔 것을 끄는 것은 고친 것이다
   const off: Draft = { items: { 'zh:危險:uw1': { tw: false } } };
   assert.deepEqual([hasFix(s, off), fixChanges(s, off, fixClock), hasFix(next, off), hasFix(next, { items: { 'zh:危險:uw1': { tw: true } } })], [false, NO_CHANGES, true, false]);
@@ -1094,7 +1108,7 @@ test('더한 문장의 글은 두 언어 모두 고칠 수 있다. 그 말이 �
     const s: Snapshot = { ...fixWorld(), items: [{ ...it, rev: 1, kind: 'word' as const, ko: '뜻', by: 'user' as const }], variants: [{ id: ref, item: it.id, text: was, ko: '', r: [[was.indexOf(it.lemma), was.indexOf(it.lemma) + it.lemma.length]] as [number, number][] }] };
     assert.equal(sentenceAt(s, ref)!.lang, it.lang);
     assert.equal(fixedTo(s, { ref, text: next, items: {} }).variants[0]!.text, next);
-    assert.equal(fixChanges(s, { ref, text: none, items: {} }, fixClock), null);
+    assert.equal(fixChanges(s, { ref, text: none, items: {} }, fixClock), 'word');
   }
 });
 

@@ -38,7 +38,7 @@ export function Shadow({ pack, at, last = '다음 단계', leave, onNext, onLeav
     >
       <div className="hero hero-line">
         <Speaker pack={pack} line={line} isOn />
-        <Words sentence={line.seg ? { lang: pack.lang, text: line.text, seg: line.seg, read: line.read } : { lang: pack.lang, text: line.text }} />
+        <Words when="before" sentence={line.seg ? { lang: pack.lang, text: line.text, seg: line.seg, read: line.read } : { lang: pack.lang, text: line.text }} />
         <p className="ko" data-learn>{line.ko}</p>
         <FixButton target={{ ref: `${pack.id}/${line.id}`, itemIds: [] }} />
         <p className="rounds" data-playing={isOn(now) || undefined}>

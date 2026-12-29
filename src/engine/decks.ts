@@ -1,8 +1,8 @@
 // 자료실에서 올라오기, 덱의 수와 하루 몫, 덱 만들기(설계서 5.17, 자료실과 덱 계획 1.8, 1.9)
 import type { AttrValue, Card, CardKey, Changes, Clock, Deck, DeckQuery, DeckStatus, DayRecord, Item, Lang, LibEntry, Mark, Snapshot, Variant, Fixed } from './types.ts';
 import { NEW_CARDS_PER_DAY } from './constants.ts';
-import { cardsOn, emptyChanges, startedPacks, textChoice, todayOf } from './plan.ts';
-import { findForm, isZh, libKey, tonelessRead } from './libkeys.ts';
+import { cardsOn, emptyChanges, startedPacks, textChoice, todayOf } from './plan.ts'; import { shareOf } from './prefs.ts';
+import { findForm, freqOf, isZh, libKey, tonelessRead } from './libkeys.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
 import { aliasId, cardKey, ownItems, packItems, deckDay } from './util.ts';
 import { findInflected } from './forms.ts';
@@ -57,6 +57,9 @@ export function deckOfDay(s: Snapshot, course: string | null): Deck | undefined 
 export function promote(e: LibEntry, src: string, day?: number): { item: Item; variants: Variant[] } {
   const attrs: Record<string, AttrValue> = {};
   for (const [name, v] of Object.entries(e.attrs)) attrs[name] = { v, by: e.by?.[name] ?? 'guess', src };
+  // 빈도의 단계(0.11.0): 행의 z에서 계산한다
+  const freq = attrs.freq ? undefined : freqOf(e.lang, e.z);
+  if (freq) attrs.freq = { v: freq, by: 'calc', src };
   const item: Item = { id: e.id, rev: e.rev, kind: e.kind, lemma: e.lemma, ko: e.ko, by: 'library', lang: e.lang, tags: e.tags };
   if (e.read) item.read = e.read;
   if (e.pos) item.pos = e.pos;
@@ -142,18 +145,18 @@ export function deckReviewSecs(s: Snapshot, withText: boolean): number {
   return withText ? total * WORDS.reviewWithText * WORDS.deckPart : total * WORDS.reviewAlone;
 }
 
-/** 하루의 새 카드 몫: 남은 추정 ÷ 목표일까지 남은 날(최대 20). 목표일이 없으면 덱의 복습 시간에 들어가는 만큼 */
-export function quotaOf(x: { waiting: number; unseen: number; rate: number; targetDay?: number; today: number; reviewSecs: number }): number {
-  const remain = x.waiting + x.unseen * x.rate;
+/** 하루의 새 카드 몫: 남은 추정 ÷ 목표일까지 남은 날. 목표일이 없으면 덱의 복습 시간에 들어가는 만큼, 덱 하나만 켜져 있으면(follow) 설정의 수. 최대는 설정의 하루 새 카드(max, 0.11.0. 전에는 20) */
+export function quotaOf(x: { waiting: number; unseen: number; rate: number; targetDay?: number; today: number; reviewSecs: number; max?: number; follow?: boolean }): number {
+  const [remain, max] = [x.waiting + x.unseen * x.rate, x.max ?? NEW_CARDS_PER_DAY];
   if (remain <= 0) return 0;
-  const q = x.targetDay === undefined ? Math.floor(x.reviewSecs / WORDS.secsPerNew) : Math.ceil(remain / Math.max(1, x.targetDay - x.today));
-  return Math.max(1, Math.min(NEW_CARDS_PER_DAY, q));
+  const q = x.targetDay !== undefined ? Math.ceil(remain / Math.max(1, x.targetDay - x.today)) : x.follow ? max : Math.floor(x.reviewSecs / WORDS.secsPerNew);
+  return Math.max(1, Math.min(max, q));
 }
 
 /** 최근에 실제로 카드가 된 수의 하루 평균. 덱을 한 날이 7일이 되기 전에는 복습 시간으로 어림한다 */
-export function paceOf(days: DayRecord[], deckId: string, today: number, reviewSecs: number): number {
+export function paceOf(days: DayRecord[], deckId: string, today: number, reviewSecs: number, max = NEW_CARDS_PER_DAY): number {
   const own = days.filter((r) => deckDay(r, deckId) !== undefined && r.day < today).sort((a, b) => b.day - a.day);
-  const guess = Math.max(1, Math.min(NEW_CARDS_PER_DAY, Math.floor(reviewSecs / WORDS.secsPerNew)));
+  const guess = Math.max(1, Math.min(max, Math.floor(reviewSecs / WORDS.secsPerNew)));
   if (own.length < WORDS.paceDays) return guess;
   const recent = own.slice(0, WORDS.paceDays);
   return Math.max(0.1, recent.reduce((n, r) => n + deckDay(r, deckId)!.deckNew, 0) / recent.length);
@@ -161,7 +164,7 @@ export function paceOf(days: DayRecord[], deckId: string, today: number, reviewS
 
 /** 남은 낱말이 모두 카드가 될 것으로 보는 날 */
 export function finishOf(s: Snapshot, deck: Deck, remain: number, today: number, reviewSecs: number): number {
-  return remain <= 0 ? today : today + Math.ceil(remain / paceOf(s.days, deck.id, today, reviewSecs));
+  return remain <= 0 ? today : today + Math.ceil(remain / paceOf(s.days, deck.id, today, reviewSecs, shareOf(s).max));
 }
 
 /** 남은 것이 없는 덱은 늦지 않는다 */
@@ -201,7 +204,7 @@ export function deckStatus(s: Snapshot, deck: Deck, m: Members & { noExample: nu
   const finishDay = finishOf(s, deck, remain, today, reviewSecs);
   return {
     total: m.ids.length, unseen, known: t.known + met, waiting: t.waiting, cards: t.cards, held: t.held, empty: t.empty, noExample: m.noExample,
-    quota: quotaOf({ waiting: t.waiting, unseen, rate, targetDay: deck.targetDay, today, reviewSecs }),
+    quota: quotaOf({ waiting: t.waiting, unseen, rate, targetDay: deck.targetDay, today, reviewSecs, ...shareOf(s) }),
     reviewSecs, finishDay: remain <= 0 ? null : finishDay,
     lateDays: lateOf(deck, remain, finishDay),
   };
@@ -234,7 +237,7 @@ export function makeDeck(s: Snapshot, d: Omit<Deck, 'id' | 'order' | 'createdDay
   const all = s.decks ?? [];
   let id = `dk:${c.ms.toString(36)}`;
   while (all.some((x) => x.id === id)) id += 'x';
-  const deck: Deck = { ...d, ...(d.kind === 'words' && d.query ? { query: deckQuery(d.query) } : {}), name: d.name.trim(), id, order: Math.max(-1, ...all.map((x) => x.order)) + 1, createdDay: todayOf(s, c) };
+  const deck: Deck = { ...d, ...(d.kind === 'words' && d.query ? { query: deckQuery(d.query) } : {}), ...(d.sort?.[0] === 'random' && d.seed === undefined ? { seed: c.ms % 2147483647 } : {}), name: d.name.trim(), id, order: Math.max(-1, ...all.map((x) => x.order)) + 1, createdDay: todayOf(s, c) };
   return changesOf({ decks: withOthersOff(s, deck) });
 }
 
@@ -290,10 +293,10 @@ export function sameMeaning(a: string, b: string): boolean {
 /**
  * 0.3.0은 뜻을 보지 않고 합쳤다. 대화의 항목으로 합쳐진 자료실의 말 가운데 뜻이 겹치지 않는 것은 푼다(8.4).
  * 기억은 나눌 수 없으므로 대화의 항목에 그대로 두고, 덱의 뜻은 직접 넣은 후보로 다시 묻는다(만난 것으로만 세면 다시 묻지 않는다).
- * 같은 행의 쌍둥이는 풀린 행을 가리킨다. 풀 것이 없으면 아무것도 돌려주지 않는다
- */
+ * 같은 행의 쌍둥이는 풀린 행을 가리킨다. 풀 것이 없으면 아무것도 돌려주지 않는다 */
 export function undoMerges(s: Snapshot, day: number): { items: Item[]; cards: Card[] } {
-  const merged = s.items.filter((it) => isLib(it) && aliasId(it) && it.lang !== undefined);
+  // 사용자가 손으로 합친 것(Mark.merged, 0.11.0)은 뜻이 달라도 풀지 않는다: 사용자가 정한 것이다
+  const merged = s.items.filter((it) => isLib(it) && aliasId(it) && it.lang !== undefined && !s.marks.some((m) => m.itemId === it.id && m.merged));
   if (!merged.length) return { items: [], cards: [] };
   const libIds = new Set(s.items.filter((it) => isLib(it)).map((it) => it.id));
   const packItem = new Map<string, Item>();

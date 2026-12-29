@@ -158,7 +158,7 @@ test('플래시카드의 단추 넷: 기한인 단어는 단추마다 다음 날
   const phone = await kit.phone();
   const page = await phone.open();
   // meeting은 기다리는 단어, promise는 어제 답해 아직 이른 단어
-  await learning(page, (w, today) => (w === 'meeting' ? { status: 'candidate', reps: 0, dueDay: undefined, s: undefined, d: undefined, lastDay: undefined } : w === 'promise' ? { s: 90, lastDay: today - 1, dueDay: today + 89 } : {}));
+  await learning(page, (w, today) => (w === 'meeting' ? { status: 'candidate', reps: 0, dueDay: undefined, s: undefined, d: undefined, lastDay: undefined } : w === 'promise' ? { s: 90, lastDay: today - 1, dueDay: today + 89 } : {}), undefined, undefined, true);
   // 복습을 열어 두고 플래시카드로 간다: 서 있던 화면의 말을 거기서 답하면 돌아왔을 때 그다음 말이다
   await press(page, '오늘 시작');
   await settled(page);
@@ -206,7 +206,7 @@ test('플래시카드의 단추 넷: 기한인 단어는 단추마다 다음 날
 test('카드 뒷면의 쓰임: 영어는 단어를 줄 맞춘 연어, 비슷한 말의 다른 뜻, 격식의 짝, 틀린 꼴. 중국어는 눌러 듣는 연어, 양사를 넣은 말, 반대말, 대만에서 쓰는 말', { timeout: 90_000 }, async () => {
   const phone = await kit.phone();
   const page = await phone.open();
-  await learning(page);
+  await learning(page, undefined, undefined, undefined, true);
   await flash(page, '영어');
   await round(page, {
     appointment: async () => {
@@ -250,7 +250,7 @@ test('카드 뒷면의 쓰임: 영어는 단어를 줄 맞춘 연어, 비슷한 
 test('중국어 듣기 카드의 플래시카드는 소리가 앞이다. 앞 장의 단추를 누르는 순간 다음 단어가 나고, 글자를 먼저 보면 몰랐음과 어려움뿐이다', { timeout: 90_000 }, async () => {
   const phone = await kit.phone();
   const page = await phone.open();
-  await learning(page);
+  await learning(page, undefined, undefined, undefined, true);
   await flash(page, '중국어');
   const { flash: list } = await practice(page);
   assert.ok(!(await page.locator('.flash').innerText()).includes(list[0].word), '글자가 보이지 않는다');
@@ -275,7 +275,7 @@ test('중국어 듣기 카드의 플래시카드는 소리가 앞이다. 앞 장
 test('중국어 음성이 없으면 플래시카드는 글자가 앞이고, 글자를 본 것으로 세지 않는다', LIMIT, async () => {
   const phone = await kit.phone({ voice: 'none' });
   const page = await phone.open();
-  await learning(page);
+  await learning(page, undefined, undefined, undefined, true);
   await flash(page, '중국어');
   const { flash: list } = await practice(page);
   await page.locator('.flash-word', { hasText: list[0].word }).waitFor();
@@ -500,7 +500,7 @@ for (const [name, options, size] of LOOKS) test(`${name}: 단추 넷과 쓰임�
   const phone = await kit.phone(options);
   if (size) await setTextSize(phone, size);
   const page = await phone.open();
-  await learning(page);
+  await learning(page, undefined, undefined, undefined, true);
   const seen = [];
   const check = async (at) => {
     seen.push(...await audit(page, at));

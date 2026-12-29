@@ -37,16 +37,16 @@ export function queryLabel({ kind, sheet, attrs = {} }: Pick<DeckQuery, 'kind' |
 
 export const deckName = (lang: Lang, label: string): string => `${langName(lang)} ${label}`;
 
-const SORT: Record<string, string> = { priority: '우선순위순', file: '파일순' };
+const SORT: Record<string, string> = { priority: '우선순위순', file: '파일순', random: '무작위' };
 /** 고를 수 있는 순서: 우선순위, 그 언어의 급수, 파일 */
 export function sortsOf(lang: Lang, counts: Counts, sort: string[]): { value: string; label: string }[] {
   const [now] = sort;
   const level = now && !(now in SORT) ? now : (lang.startsWith('zh') ? ['tocfl', 'hsk'] : ['cefr']).find((name) => counts[name]);
-  return [...(counts.priority ? ['priority'] : []), ...(level ? [level] : []), 'file'].map((value) => ({ value, label: SORT[value] ?? `${attrName(value)}순` }));
+  return [...(counts.priority ? ['priority'] : []), ...(level ? [level] : []), 'file', 'random'].map((value) => ({ value, label: SORT[value] ?? `${attrName(value)}순` }));
 }
 
 /** 덱의 조건 한 줄: 몇 달 후에 보아도 무엇을 담은 덱인지 알 수 있게 */
-export function queryText({ query, sort }: Pick<Deck, 'query' | 'sort'>, uploads: Upload[]): string {
+export function queryText({ query, sort, picked }: Pick<Deck, 'query' | 'sort' | 'picked'>, uploads: Upload[]): string {
   if (!query) return '';
   const list = (name: string, values: string[]) => {
     const order = uploads.flatMap((u) => u.attrs?.[name]?.values ?? []);
@@ -57,7 +57,8 @@ export function queryText({ query, sort }: Pick<Deck, 'query' | 'sort'>, uploads
   const parts = [
     ...(query.kind?.length ? [list('kind', query.kind)] : []), ...(query.sheet?.length ? [list('sheet', query.sheet)] : []),
     ...Object.entries(query.attrs ?? {}).filter(([, v]) => v.length).map(([name, v]) => list(name, v)),
+    ...(query.tags?.length ? [`태그 ${query.tags.join(', ')}`] : []),
   ];
   const [first = 'file'] = sort ?? [];
-  return [parts.length ? parts.join(' · ') : '전체', ...(query.sure ? ['확인된 값만'] : []), SORT[first] ?? `${attrName(first, uploads)}순`].join(' · ');
+  return [parts.length ? parts.join(' · ') : '전체', ...(query.sure ? ['확인된 값만'] : []), picked ? `무작위 ${picked.length}개` : SORT[first] ?? `${attrName(first, uploads)}순`].join(' · ');
 }

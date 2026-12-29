@@ -6,7 +6,7 @@ import {
   practiceStep, resumeItem, startDay, startPractice, stepOf,
 } from '../../src/engine/index.ts';
 import { grade } from '../../src/engine/memory.ts';
-import { ace, at, blankProgress, cardOf, dayRec, fixture, open, save, world, type World } from './helpers.ts';
+import { ace, at, blankProgress, cardOf, dayRec, fixture, open, save, world, type World, steady } from './helpers.ts';
 
 const T = 700;
 const P = 'zh.d.orig-0001';
@@ -199,7 +199,7 @@ test('6.4 쓸 문장이 남지 않은 카드는 어디에서도 기한으로 세
 
 test('6.4 문장이 다시 생기면 카드가 스스로 돌아오고, 없어진 줄을 가리키는 srcRef와 shown은 무시', () => {
   const stale = due('zh:喝:o1', 'L9', { reps: 5, lastRef: `${P}/L9`, shown: { [`${P}/L9`]: { day: T - 3, n: 5 } } });
-  const gone = met([due('zh:六十:o1', 'L5'), stale], withoutL5());
+  const gone = steady(met([due('zh:六十:o1', 'L5'), stale], withoutL5()));
   gone.s.packs[0]!.items = fixture(P).items.filter((it) => it.id !== 'zh:塊:o1');
   const rows = notebook(gone.s, [], {}, 'due', at(T));
   // 六十은 묶음에 정의만 남고 쓰인 줄이 없다

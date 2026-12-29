@@ -1,10 +1,11 @@
-import type { AttrValue, Card, Changes, Clock, Dir, Facets, Filter, Fixed, FixRow, Item, LogEntry, Mark, Pack, Row, Snapshot, Status } from './types.ts';
+import type { AttrValue, Card, Changes, Clock, Dir, Facets, Filter, Fixed, FixRow, Item, LogEntry, Mark, Pack, Row, Snapshot, Sort, Status } from './types.ts';
 import { isLib, libCandidate, naturalDir } from './decks.ts';
+import { dupKey, notParts, sortRows } from './sorts.ts';
 import { groupOf, isSure, isZh, matchTags } from './libkeys.ts';
 import { isDue, nextDay } from './memory.ts';
 import { cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
-import { aliasId, courseOf, lineRef, metIds, ownItems, packItems, sentenceId } from './util.ts';
+import { aliasId, courseOf, lineRef, metIds, ownItems, packItems, sentenceId, fileTags, taggedRow, tagsFor } from './util.ts';
 import { studyDay, ymd } from './day.ts';
 
 export const STABLE_DAYS = 21;
@@ -95,7 +96,7 @@ function examTags(item: Item): string[] {
   return tags.length ? tags : ['none'];
 }
 
-type Ctx = { row: Row; met: Met; attrs: Record<string, AttrValue> };
+type Ctx = { row: Row; met: Met; attrs: Record<string, AttrValue>; off: boolean; dup: boolean; wrong: boolean };
 const any = <T>(want: T[] | undefined, have: T[]) => !want?.length || have.some((x) => want.includes(x));
 
 /**
@@ -121,6 +122,10 @@ const GROUPS: ((f: Filter, x: Ctx, today: number) => boolean)[] = [
   (f, { row, met }) => f.lang === undefined || isZh(row.item.lang ?? met.packs[0]?.lang ?? 'en') === isZh(f.lang),
   (f, { row }) => any(f.group, [groupOf(row.item)]),
   (f, { row }, today) => !f.metToday || row.metDay === today,
+  // 0.11.0: 태그(없는 것은 'none'), 넣은 날, 같은 단어, 오답노트
+  (f, { row }) => any(f.tags, row.tags?.length ? row.tags : ['none']),
+  (f, { row }, today) => !f.added || today - row.metDay < (f.added === 'today' ? 1 : Number(f.added)),
+  (f, x) => (!f.dup || x.dup) && (!f.wrong || x.wrong),
   (f, { row }, today) => f.recent !== 'met' || today - row.metDay < RECENT_DAYS,
   (f, { row }, today) => f.recent !== 'missed' || (row.missedDay !== undefined && today - row.missedDay < RECENT_DAYS),
   (f, { row }) => {
@@ -143,7 +148,7 @@ function rowsOf(s: Snapshot, recent: LogEntry[], today: number): Ctx[] {
   }
   const order: Dir[] = ['listen', 'read', 'produce'];
   const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags, s.items);
-  return [...metItems(s).values()].map((met) => {
+  const out = [...metItems(s).values()].map((met): Ctx => {
     const own = (cards.get(met.item.id) ?? []).sort((a, b) => order.indexOf(a.dir) - order.indexOf(b.dir));
     const list = own.map((c) => {
       const usable = hasSentence(c, index);
@@ -152,14 +157,21 @@ function rowsOf(s: Snapshot, recent: LogEntry[], today: number): Ctx[] {
     const status = RANK.find((st) => list.some((c) => c.status === st)) ?? 'none';
     const days = list.flatMap((c) => (c.dueDay === undefined ? [] : [c.dueDay]));
     const mark = marks.get(met.item.id);
+    const told = s.tally?.[met.item.id];
     const row: Row = {
       item: met.item, status, cards: list, nextDay: days.length ? Math.min(...days) : undefined,
       star: mark?.star === true, note: mark?.note || undefined, metDay: met.metDay, missedDay: missed.get(met.item.id), hideKo: status === 'due',
+      ...(tagsFor(mark, met.item).length ? { tags: tagsFor(mark, met.item) } : {}), reps: told?.n ?? own.reduce((n, k) => n + k.reps, 0), miss: told?.miss ?? own.reduce((n, k) => n + k.lapses, 0),
     };
     // 되돌릴 수 있는 것만 빠진 것으로 센다: 쓸 문장이 없으면(문장 제외) [모두 되돌리기]가 할 일이 없다
     if (mark?.lost?.length && !own.length && index.byItem[met.item.id]?.length) row.lost = true;
-    return { row, met, attrs: attrsOf(met.item, mark) };
+    return { row, met, attrs: attrsOf(met.item, mark), off: mark?.off !== undefined, dup: false, wrong: own.some((k) => k.lastGrade === 1) };
   });
+  // 같은 단어(열쇠가 같고 중국어는 성조 뺀 읽기도 같은 것)가 둘 이상인 말
+  const seen = new Map<string, number>();
+  for (const x of out) if (!x.off) seen.set(dupKey(x.row.item), (seen.get(dupKey(x.row.item)) ?? 0) + 1);
+  for (const x of out) x.dup = !x.off && (seen.get(dupKey(x.row.item)) ?? 0) > 1;
+  return out;
 }
 
 /** 덱으로 좁히기: 필터 덱은 그 필터, 낱말 덱은 조건에 맞는 올라온 항목, 글·대화 덱은 그 묶음들의 항목 */
@@ -176,19 +188,20 @@ function inDeck(s: Snapshot, f: Filter, x: Ctx, today: number): boolean {
   return x.met.packs.some((p) => (deck.packIds ? deck.packIds.includes(p.id) : courseOf(p) === deck.course));
 }
 
-const passes = (s: Snapshot, f: Filter, x: Ctx, today: number): boolean => GROUPS.every((g) => g(f, x, today)) && inDeck(s, f, x, today);
-
-const byId = (a: Row, b: Row) => (a.item.id < b.item.id ? -1 : a.item.id > b.item.id ? 1 : 0);
+/** 숨긴 말은 off 조건일 때만 나온다. 빼기 조건의 칸 하나에라도 맞으면 빠진다 */
+const passes = (s: Snapshot, f: Filter, x: Ctx, today: number): boolean =>
+  x.off === (f.off === true) && GROUPS.every((g) => g(f, x, today)) && inDeck(s, f, x, today) && !notParts(f).some((n) => GROUPS.every((g) => g(n, x, today)));
 
 /** 표현장의 목록. recent는 최근 7일의 기록 */
-export function notebook(s: Snapshot, recent: LogEntry[], f: Filter, sort: 'due' | 'recent', c: Clock): {
+export function notebook(s: Snapshot, recent: LogEntry[], f: Filter, sort: Sort, c: Clock, seed = 0): {
   rows: Row[];
   counts: { all: number; due: number; weak: number; held: number; star: number; lost: number };
   facets: Facets;
 } {
   const today = todayOf(s, c);
-  const all = rowsOf(s, recent, today);
-  const rows = all.filter((x) => passes(s, f, x, today)).map((x) => x.row);
+  const everything = rowsOf(s, recent, today);
+  const all = everything.filter((x) => !x.off);
+  const rows = sortRows(everything.filter((x) => passes(s, f, x, today)).map((x) => x.row), sort, seed);
   const attrs: NonNullable<Facets['attrs']> = {};
   for (const x of all) {
     for (const [name, a] of Object.entries(x.attrs)) {
@@ -199,7 +212,6 @@ export function notebook(s: Snapshot, recent: LogEntry[], f: Filter, sort: 'due'
       }
     }
   }
-  rows.sort(sort === 'due' ? (a, b) => (a.nextDay ?? Infinity) - (b.nextDay ?? Infinity) || byId(a, b) : (a, b) => b.metDay - a.metDay || byId(a, b));
   const has = (st: Status) => all.filter((x) => x.row.cards.some((k) => k.status === st)).length;
   const packs = new Map<string, { id: string; title: string; n: number }>();
   for (const { met } of all) for (const p of met.packs) packs.set(p.id, { id: p.id, title: p.title, n: (packs.get(p.id)?.n ?? 0) + 1 });
@@ -340,6 +352,14 @@ export function fixRows(s: Snapshot): FixRow[] {
       if (f) rows.push({ ...head, field, old: f.old, now: f.v, at: f.at, ...flagsOf(f) });
     }
     if (m.attrs?.tw?.by === 'user') rows.push({ ...head, field: 'tw', old: '', now: m.attrs.tw.v, at: m.at });
+    // 0.11.0: 품사, 풀이의 칸, 분류의 칸(사용자의 값), 태그, 지운(숨긴) 말. 도구가 엑셀 원본에 넣는다(지움은 넣기 전에 목록을 보인다)
+    if (m.fix?.pos) rows.push({ ...head, field: 'pos', old: m.fix.pos.old, now: m.fix.pos.v, at: m.fix.pos.at, ...flagsOf(m.fix.pos) });
+    for (const [k, f] of Object.entries(m.fix?.extra ?? {})) rows.push({ ...head, field: `x.${k}`, old: f.old, now: f.v, at: f.at, ...flagsOf(f) });
+    for (const [k, v] of Object.entries(m.attrs ?? {})) if (v.by === 'user' && k !== 'tw') rows.push({ ...head, field: `a.${k}`, old: items.get(m.itemId)?.attrs?.[k]?.v ?? '', now: v.v, at: m.at });
+    // 태그: 표시의 것이 파일의 것과 다를 때만(차례는 보지 않는다. 비운 것도 나간다)
+    const was = fileTags(items.get(m.itemId) ?? taggedRow(s, m.itemId));
+    if (m.tags && [...m.tags].sort().join() !== [...was].sort().join()) rows.push({ ...head, field: 'tags', old: was.join(', '), now: m.tags.join(', '), at: m.at });
+    if (m.off) rows.push({ ...head, field: 'removed', old: head.lemma, now: '지움', at: m.off.at });
   }
   const variants = new Map(s.variants.map((v) => [v.id, v]));
   const lines = new Map(s.packs.flatMap((p) => p.lines.map((l) => [lineRef(p.id, l.id), { text: l.text, lang: p.lang }] as const)));

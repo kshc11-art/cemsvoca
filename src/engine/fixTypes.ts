@@ -11,7 +11,11 @@ import type { LibEntry } from './libraryTypes.ts';
 export type Fixed = { v: string; old: string; at: number; changed?: true; gone?: true };
 
 /** Mark.fix: 항목의 뜻과 읽기. '대만에서 쓰지 않는 말'은 고침이 아니라 속성이다(Mark.attrs.tw = other, 사용자의 값) */
-export type Fix = { ko?: Fixed; read?: Fixed };
+/**
+ * 0.11.0: pos 품사, extra 풀이의 칸(낱말 파일의 칸 이름 그대로: en, syn, similar, ant, colloc, formal, error, usage, literal, function, measure, tw, simp). 더한 연어는 colloc의 값에 이어 적는다.
+ * 분류의 칸(급수, 빈도, 우선순위, 격식 등)은 고침이 아니라 속성이다(Mark.attrs, 출처 'user'). 태그는 Mark.tags
+ */
+export type Fix = { ko?: Fixed; read?: Fixed; pos?: Fixed; extra?: Record<string, Fixed> };
 
 /** Flag.fix: 문장 하나의 글, 번역, 읽기. 읽기는 조각마다의 읽기를 엑셀의 모양으로 이은 것(readJoin, readSplit: 조각은 빈칸으로 나누고 조각 안의 빈칸은 `_`. 조각의 수는 그대로다). 대화의 줄은 글을 고치지 않는다 */
 export type LineFix = { text?: Fixed; ko?: Fixed; read?: Fixed };
@@ -22,7 +26,8 @@ export type Own = { mark?: Mark; flags: Flag[] };
 /** refix가 정한 것(바뀐 것만): 쓸 표시와 Flag, 지울 Flag의 열쇠, 넣을 문장(새 예문 전부와 남긴 문장), 지울 문장, srcRef가 따라간 카드, 고침을 입힌 행 */
 export type Refixed = { marks: Mark[]; flags: Flag[]; dropFlags: string[]; put: Variant[]; remove: string[]; cards: Card[]; entry?: LibEntry };
 
-export type FixPatch = { ko?: string; read?: string; /** 대만에서 쓰지 않는 말. 참이면 속성을 적고 그 말의 카드를 쉬게 한다 */ tw?: boolean };
+/** 0.11.0: pos, extra(칸 이름 → 값. 빈 글은 그 칸을 비운다), attrs(속성 이름 → 값. 빈 글은 사용자의 값을 거둔다) */
+export type FixPatch = { ko?: string; read?: string; /** 대만에서 쓰지 않는 말. 참이면 속성을 적고 그 말의 카드를 쉬게 한다 */ tw?: boolean; pos?: string; extra?: Record<string, string>; attrs?: Record<string, string> };
 export type LinePatch = { text?: string; ko?: string; read?: string[] };
 
 /** 고친 것 목록의 한 줄(화면)이자 내보내는 표의 한 줄. ref는 문장의 id(예문 `v:<항목>:<번호>`, 대화의 줄 `<묶음>/<줄>`) */
@@ -30,7 +35,8 @@ export type FixRow = {
   id: string;
   lang: Lang;
   lemma: string;
-  field: 'ko' | 'read' | 'tw' | 'ex.text' | 'ex.ko' | 'ex.read' | 'ex.removed';
+  /** 0.11.0: pos, `x.<칸>`(풀이의 칸), `a.<속성>`(분류의 칸), tags(쉼표로 이은 것), removed(지운 낱말 파일의 말. now는 '지움') */
+  field: 'ko' | 'read' | 'tw' | 'ex.text' | 'ex.ko' | 'ex.read' | 'ex.removed' | 'pos' | `x.${string}` | `a.${string}` | 'tags' | 'removed';
   ref?: string;
   /** 문장의 줄: 자료가 말하는 그 문장(엑셀에서 예문을 찾는 열쇠) */
   of?: string;
@@ -64,7 +70,8 @@ export type FixEngine = {
   /** entry: 아직 올라오지 않은 행의 예문(`v:<entry.id>:<n>`)을 고칠 때 화면이 든 그 행. 고침(Flag의 fix와 of)만 적고 항목과 예문은 만들지 않는다 */
   fixLine(s: Snapshot, sentenceRef: string, patch: LinePatch, c: Clock, entry?: LibEntry): Changes;
   /** 고침 하나를 버린다: 자료의 값(old)으로 되돌리고 그 칸의 고침을 지운다 */
-  unfix(s: Snapshot, target: { itemId: string; field: keyof Fix } | { sentenceRef: string; field: keyof LineFix }, c: Clock): Changes;
+  /** 0.11.0: 풀이의 칸은 field 'extra'와 key(칸 이름) */
+  unfix(s: Snapshot, target: { itemId: string; field: keyof Fix; key?: string } | { sentenceRef: string; field: keyof LineFix }, c: Clock): Changes;
   /** 고친 것과 제외한 문장을 모은 줄(목록과 내보내기) */
   fixRows(s: Snapshot): FixRow[];
   /** 내보내는 표(CSV, 첫 줄은 칸의 이름: id, lang, lemma, field, ref, old, now, date, of). 도구가 이 표를 엑셀 원본에 넣는다 */

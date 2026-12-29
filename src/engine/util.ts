@@ -1,4 +1,4 @@
-import type { Card, CardKey, Changes, DayRecord, Group, Item, Mark, Pack, PackProgress, Stage } from './types.ts';
+import type { Card, CardKey, Changes, DayRecord, Group, Item, Mark, Pack, PackProgress, Stage, Snapshot } from './types.ts';
 
 /** 엔진이 스스로 만든 상태에서 꺼내는 값. 없으면 상태가 깨진 것이다 */
 export function must<T>(v: T | undefined | null): T {
@@ -63,9 +63,10 @@ export const fromText = (card: Pick<Card, 'pinned' | 'srcRef'>): boolean => card
 /** 사용자가 직접 만든 항목의 id(뜻을 적어 넣은 단어, 받은 답으로 만든 단어): `<언어>:<열쇠>:m<시각>` */
 export const OWN_ID = /:m[0-9a-z]+$/;
 
-export function guardRemovals(stored: (key: string) => Card | undefined, ch: Pick<Changes, 'cards' | 'removedCards' | 'carried' | 'erased' | 'removedItems'>): string[] {
+export function guardRemovals(stored: (key: string) => Card | undefined, ch: Pick<Changes, 'cards' | 'removedCards' | 'carried' | 'erased' | 'removedItems' | 'restarted'>): string[] {
   const struck: string[] = [];
   const gone = new Set(ch.removedCards.map(cardKey));
+  // 사용자가 기록을 지우고 새로 시작한 말(restartWord, 0.11.0)의 카드는 기억 없는 카드가 되어도 된다. 저장 층의 '빈 카드로 덮지 않는다'도 같은 이름을 본다
   const coming = new Map(ch.cards.map((c) => [cardKey(c), c]));
   const ok = (k: CardKey): boolean => {
     if (stored(cardKey(k))?.s === undefined && coming.get(cardKey(k))?.s === undefined) return true;
@@ -82,7 +83,7 @@ export function guardRemovals(stored: (key: string) => Card | undefined, ch: Pic
   const kept = ch.removedCards.filter((k) => ok(k) || (struck.push(cardKey(k)), false));
   if (struck.length) ch.removedCards = kept;
   // 기억이 있는 카드를 기억 없는 카드로 덮는 것도 같은 잃음이다(하루가 싣지 않은 카드 위에 새 후보를 쓰는 일)
-  const blank = ch.cards.filter((c) => c.s === undefined && stored(cardKey(c))?.s !== undefined);
+  const blank = ch.cards.filter((c) => c.s === undefined && stored(cardKey(c))?.s !== undefined && !ch.restarted?.includes(c.itemId));
   if (blank.length) {
     ch.cards = ch.cards.filter((c) => !blank.includes(c));
     struck.push(...blank.map(cardKey));
@@ -121,3 +122,26 @@ export function lastByKey<T>(list: T[], key: (x: T) => string): T[] {
 /** 그날 그 덱이 한 것(0.9.0). 덱마다 적지 않은 기록(0.8.0까지)은 그날의 덱 하나로 읽는다. 그 덱을 하지 않은 날이면 undefined */
 export const deckDay = (r: DayRecord, deckId: string): { checked: number; deckNew: number; by?: Partial<Record<Group, number>> } | undefined =>
   r.byDeck ? r.byDeck[deckId] : r.words === deckId ? { checked: r.checked ?? 0, deckNew: r.deckNew ?? 0 } : undefined;
+
+/**
+ * 그 변경으로 스스로는 더 묻지 않게 된 말(0.11.0): 다른 말로 합쳐졌거나 기본형을 고쳐 새 말이 된 것(다른 이름이 됨, 카드가 옮겨 감), 숨긴 것.
+ * 열려 있는 하루, 연습, 플래시카드가 접을 때 이 말의 남은 화면과 장을 뺀다: 뒤의 답이 옛 ID의 카드나 기록을 만들지 않는다
+ */
+export function leftIds(ch: Pick<Changes, 'items' | 'carried' | 'marks'>): Set<string> {
+  return new Set([...(ch.items ?? []).filter((it) => aliasId(it)).map((it) => it.id), ...(ch.carried ?? []).map((x) => x.from.itemId), ...ch.marks.filter((m) => m.off).map((m) => m.itemId)]);
+}
+
+/** 파일이 적어 온 태그(엑셀의 태그 열, `extra.tags`: 쉼표로 이은 글) */
+export const fileTags = (item: Pick<Item, 'extra'> | undefined): string[] => [...new Set((item?.extra?.tags ?? '').split(/[,，]/).map((t) => t.trim()).filter(Boolean))];
+/**
+ * 그 말의 태그(0.11.0): 표시에 자기 태그가 있으면(빈 목록도) 그것이고, 없으면 파일의 태그다. 사용자가 처음 고칠 때 파일의 것이 표시로 옮겨 오고(tagItems)
+ * 그 뒤로는 표시가 선다: 뗀 태그가 자료를 다시 받아도 돌아오지 않는다. 보이기, 조건, 태그의 수, 덱의 조건, 고친 것의 표가 모두 이것을 쓴다
+ */
+export const tagsFor = (mark: Pick<Mark, 'tags'> | undefined, item: Pick<Item, 'extra'> | undefined): string[] => mark?.tags ?? fileTags(item);
+/** 아직 만나지 않은 행이 파일에서 적어 온 태그. 행은 Snapshot에 없으므로 저장 층이 파일을 받을 때 그 파일의 줄에 적어 둔다(Upload.tagged) */
+export const taggedRow = (s: Pick<Snapshot, 'uploads'>, id: string): Pick<Item, 'extra'> | undefined => {
+  const tags = s.uploads?.find((u) => u.tagged && Object.hasOwn(u.tagged, id))?.tagged![id];
+  return tags === undefined ? undefined : { extra: { tags } };
+};
+/** 말이든 만나지 않은 행이든 id로 보는 그 태그 */
+export const tagsAt = (s: Snapshot, id: string): string[] => tagsFor(s.marks.find((m) => m.itemId === id), s.items.find((it) => it.id === id) ?? packItems(s.packs).get(id) ?? taggedRow(s, id));

@@ -95,25 +95,25 @@ export async function bring(page, lib) {
 /** 뒷면에 보일 칸이 든 단어(0.10.0): 함께 쓰는 말, 비슷한 말, 격식의 짝, 쓰임, 흔한 오류, 글자 그대로, 양사, 반대말 */
 export const RICH = {
   en: [
-    entry('appointment', { ko: '약속, 예약', ex: [{ text: 'She made an appointment with the dentist for Friday.', ko: '그녀는 금요일에 치과를 예약했다.' }], extra: { colloc: 'make an appointment, cancel an appointment, appointment book', syn: 'promise, meeting' } }),
+    entry('appointment', { ko: '약속, 예약', pos: '명사', attrs: { cefr: 'B1', priority: 'P2', register: '중립', topic: '일상', list: 'TOEFL 목록' }, by: { cefr: 'source', priority: 'calc', register: 'guess', topic: 'guess', list: 'source' }, z: 4.1, ex: [{ text: 'She made an appointment with the dentist for Friday.', ko: '그녀는 금요일에 치과를 예약했다.' }], extra: { colloc: 'make an appointment, cancel an appointment, appointment book', syn: 'promise, meeting', topic2: 'Work' } }),
     entry('promise', { ko: '약속, 다짐', ex: [{ text: 'He kept the promise he made to the twins.' }] }), entry('meeting', { ko: '회의, 모임', ex: [{ text: 'The meeting starts after the second bell.' }] }),
-    entry('put up with', { ko: '참다', kind: 'expr', sheet: 'phrasalverb', ex: [{ text: 'We put up with the noise all summer.', ko: '우리는 여름 내내 소음을 참았다.' }], extra: { formal: 'tolerate', usage: 'put up with + 명사', error: '*put up the noise (X)', separable: '불가', en: 'to accept something annoying' } }),
+    entry('put up with', { ko: '참다', kind: 'expr', sheet: 'phrasalverb', ex: [{ text: 'We put up with the noise all summer.', ko: '우리는 여름 내내 소음을 참았다.' }], extra: { formal: 'tolerate', usage: 'put up with + 명사', error: '*put up the noise (X)', separable: '불가', transparency: '불투명', en: 'to accept something annoying' } }),
     entry('tolerate', { ko: '용인하다', ex: [{ text: 'They tolerate loud music on weekends.' }] }),
     entry('spill the beans', { ko: '비밀을 털어놓다', kind: 'expr', sheet: 'idiom', ex: [{ text: 'Please do not spill the beans before the party.', ko: '파티 전에 비밀을 말하지 마.' }], extra: { literal: 'drop a jar of beans', en: 'to tell a secret' } }),
   ],
   zh: [
-    entry('雨傘', { lang: 'zh-TW', sheet: 'hsk', read: 'yǔsǎn', ko: '우산', ex: [{ text: '外面下雨，你帶雨傘了嗎？', ko: '밖에 비 오는데 우산 가져왔어?' }], extra: { measure: '把, 支', colloc: '帶雨傘、撐雨傘' } }),
+    entry('雨傘', { lang: 'zh-TW', sheet: 'hsk', read: 'yǔsǎn', ko: '우산', pos: '명사', attrs: { tocfl: 'N2', hsk: '2', priority: 'P1' }, by: { tocfl: 'source', hsk: 'source', priority: 'calc' }, z: 30, ex: [{ text: '外面下雨，你帶雨傘了嗎？', ko: '밖에 비 오는데 우산 가져왔어?' }], extra: { measure: '把, 支', colloc: '帶雨傘、撐雨傘', simp: '雨伞' } }),
     entry('便宜', { lang: 'zh-TW', sheet: 'hsk', read: 'piányí', ko: '싸다', ex: [{ text: '這家的水果比較便宜。', ko: '이 집 과일이 더 싸다.' }], extra: { colloc: '價格便宜、便宜貨', ant: '貴' } }),
     entry('貴', { lang: 'zh-TW', sheet: 'hsk', read: 'guì', ko: '비싸다', ex: [{ text: '這把椅子太貴了。', ko: '이 의자는 너무 비싸다.' }] }),
     entry('地鐵', { lang: 'zh-TW', sheet: 'hsk', read: 'dìtiě', ko: '지하철', extra: { tw: '捷運', colloc: '坐地鐵、地鐵站' }, ex: [{ text: '我每天坐地鐵上班。', ko: '나는 매일 지하철로 출근한다.' }] }),
   ],
 };
-/** 이미 복습 중인 단어(RICH)와 낱말 파일이 있는 첫 화면. card(단어): 그 카드에 덮어쓸 것 */
-export async function learning(page, card = () => ({}), day = '2026-12-24') {
+/** 이미 복습 중인 단어(RICH와 more)와 낱말 파일이 있는 첫 화면. card(단어): 그 카드에 덮어쓸 것. inOrder: 섞지 않고 급한 것부터 */
+export async function learning(page, card = () => ({}), day = '2026-12-24', more = [], inOrder = false) {
   const today = dayOf(day);
-  await restore(page, await history({ days: 1, until: day, edit: (s) => {
+  await restore(page, await history({ days: 1, until: day, inOrder, edit: (s) => {
     s.cards = [];
-    for (const e of [...RICH.en, ...RICH.zh]) {
+    for (const e of [...RICH.en, ...RICH.zh, ...more]) {
       const { item, variants } = promote(e, '낱말 파일', today - 20);
       s.items.push(item);
       s.variants.push(...variants);
@@ -122,8 +122,8 @@ export async function learning(page, card = () => ({}), day = '2026-12-24') {
   } }));
   await press(page, '설정');
   await settled(page);
-  await bring(page, english((l) => [...l, ...RICH.en]));
-  await bring(page, chinese((l) => [...l.filter((e) => !['雨傘', '地鐵'].includes(e.lemma)), ...RICH.zh]));
+  await bring(page, english((l) => [...l, ...RICH.en, ...more.filter((e) => e.lang === 'en')]));
+  await bring(page, chinese((l) => [...l.filter((e) => !['雨傘', '地鐵'].includes(e.lemma)), ...RICH.zh, ...more.filter((e) => e.lang !== 'en')]));
   await press(page, '홈으로');
   await settled(page);
 }

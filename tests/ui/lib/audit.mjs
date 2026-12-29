@@ -9,7 +9,9 @@ export const COPY_RULES = [
   [/고르[다는세기]|고른|골라|골랐|끝나|끝난|끝내|끝낸|바로|꼭|따로|보통/, '쓰지 않는 말'],
   [/[가-힣]\.($|\s)/, '마침표'],
 ];
-export const copyFaults = (text) => COPY_RULES.filter(([rule]) => rule.test(text)).map(([, name]) => `${name}: ${text}`);
+/** 이름으로 쓴 '보통'(설정의 간단·보통·모두, 빈도의 단계)은 문장 속의 말이 아니다 */
+const NAMES = /^보통( [\d,]+)?( 뺌)?$/;
+export const copyFaults = (text) => COPY_RULES.filter(([rule]) => rule.test(text) && !NAMES.test(text)).map(([, name]) => `${name}: ${text}`);
 
 const look = () => {
   const faults = [];
@@ -51,6 +53,8 @@ const look = () => {
     if (!at || !(el.contains(at) || at.contains(el))) continue;
     for (const [dx, dy] of [[21, 0], [-21, 0], [0, 21], [0, -21]]) {
       const hit = document.elementFromPoint(x + dx, y + dy);
+      // 붙어 있는 아래 단추에 반쯤 가려진 것은 밀면 드러난다
+      if (hit?.closest('.sheet-foot') && !el.closest('.sheet-foot')) continue;
       const outside = Math.abs(dx) > box.width / 2 + 0.5 || Math.abs(dy) > box.height / 2 + 0.5;
       if (outside && !(hit && (el.contains(hit) || hit.contains(el)) && hit !== root && !hit.matches('.frame-body,.frame-main,.words,.word-box,ul,li,div'))) { say(`44px보다 작음 ${Math.round(box.width)}x${Math.round(box.height)}`, el); break; }
     }
@@ -106,7 +110,7 @@ const look = () => {
     const css = getComputedStyle(el);
     if (css.overflowX !== 'visible' && css.textOverflow !== 'ellipsis' && el.scrollWidth > el.clientWidth + 1) say('글자 잘림', el);
     const box = el.getBoundingClientRect();
-    if (box.width && box.right > W + 1 && !el.closest('.scene,.shelf')) say(`화면 밖 ${Math.round(box.right - W)}`, el);
+    if (box.width && box.right > W + 1 && !el.closest('.scene,.shelf,.merge-cards')) say(`화면 밖 ${Math.round(box.right - W)}`, el);
   }
   // 화면의 너비에 드는 단어와 단추의 이름이 좁은 칸 때문에 가운데에서 끊긴 것
   const learned = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);

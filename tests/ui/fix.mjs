@@ -6,8 +6,8 @@ import { audit } from './lib/audit.mjs';
 import { LIMIT, reopen, use } from './lib/day.mjs';
 import { rowsIn, setTextSize, soon } from './lib/harness.mjs';
 import { answer, firstRun, press, settled, step, where } from './lib/learner.mjs';
-import { begin, bring, chinese, english, newDeck } from './lib/library.mjs';
-import { closeSheet, fixGone, notebook, openFix, saveFix, sheet, topSheet } from './lib/notebook.mjs';
+import { begin, bring, chinese, english, learning, newDeck } from './lib/library.mjs';
+import { closeSheet, fixGone, notebook, openFix, saveFix, sheet, sheetGone, topSheet } from './lib/notebook.mjs';
 import { history, restore } from './lib/seed.mjs';
 
 const kit = use();
@@ -20,7 +20,7 @@ const toAnswer = async (page) => { for (let i = 0; i < 12 && (await where(page))
 test('복습 도중에 성조 하나를 네 번 눌러 고친다: 그 문장이 바뀌고 하던 자리에서 이어 한다', LIMIT, async () => {
   const phone = await kit.phone();
   let page = await phone.open();
-  await restore(page, await history({ days: 3 }));
+  await restore(page, await history({ days: 3, inOrder: true }));
   await press(page, '오늘 시작');
   await toAnswer(page);
   const before = { read: await readings(page), count: await page.locator('.count').textContent(), log: (await rowsIn(page, 'log')).length };
@@ -55,7 +55,7 @@ test('복습 도중에 성조 하나를 네 번 눌러 고친다: 그 문장이 
 test('고치다 만 것은 바깥을 누르거나 앱을 닫아도 남고, 버리거나 저장하면 없어진다', LIMIT, async () => {
   const phone = await kit.phone();
   let page = await phone.open();
-  await restore(page, await history({ days: 3 }));
+  await restore(page, await history({ days: 3, inOrder: true }));
   await press(page, '오늘 시작');
   await toAnswer(page);
   const beside = async () => { await page.touchscreen.tap(180, 24); await page.waitForFunction(() => !document.querySelector('dialog[open]')); await fixGone(page); await page.waitForTimeout(300); };
@@ -109,8 +109,8 @@ for (const size of [null, 53]) test(`손으로 넣은 중국어 단어에 읽기
   };
   await add('量販店', '대형 마트', '那家量販店十點半關門。');
   let form = await openFix(page, sheet(page));
-  await form.getByRole('switch', { name: '대만에서 쓰지 않는 말' }).waitFor();
-  await form.getByRole('button', { name: '읽기 넣기' }).tap();
+  await form.locator('.ed-tile', { hasText: '대만' }).waitFor();
+  await form.getByRole('button', { name: '읽기 더하기' }).tap();
   const box = form.getByLabel('로마자');
   await box.fill('liang');
   await form.getByText('음절 1 / 3').waitFor();
@@ -132,7 +132,7 @@ for (const size of [null, 53]) test(`손으로 넣은 중국어 단어에 읽기
   await closeSheet(page);
   await add('qvostik', '작은 꼬리', 'The kite has a long blue qvostik.');
   form = await openFix(page, sheet(page));
-  assert.equal(await form.getByRole('button', { name: '읽기 넣기' }).count(), 0);
+  assert.equal(await form.getByRole('button', { name: /^읽기/ }).count(), 0);
 });
 
 test('로마자를 고치면 성조는 남고, 병음이 아니면 저장하지 않는다. 대화의 줄은 번역과 읽기만 고친다', LIMIT, async () => {
@@ -224,7 +224,8 @@ test('자세히에서 고치고, 대만에서 쓰지 않는 말은 복습에서 
   await row.tap();
   await openFix(page, sheet(page));
   await topSheet(page).getByLabel('뜻').fill('버블 밀크티');
-  await topSheet(page).getByRole('switch', { name: '대만에서 쓰지 않는 말' }).tap();
+  await topSheet(page).locator('.ed-tile', { hasText: '대만' }).tap();
+  await topSheet(page).locator('.ed-choices button', { hasText: '안 씀' }).tap();
   await saveFix(page);
   assert.equal(await page.locator('dialog[open]').count(), 1, '자세히는 열려 있다');
   await sheet(page).locator('.item-ko', { hasText: '버블 밀크티' }).waitFor();
@@ -341,7 +342,7 @@ for (const [name, look] of LOOKS) test(`고치기의 화면: ${name}`, { timeout
   const phone = await kit.phone(options);
   if (text) await setTextSize(phone, text);
   const page = await phone.open();
-  await restore(page, await history({ days: 3 }));
+  await restore(page, await history({ days: 3, inOrder: true }));
   await press(page, '오늘 시작');
   await toAnswer(page);
   await audit(page, '고치기가 있는 답');
@@ -392,4 +393,139 @@ for (const [name, look] of LOOKS) test(`대화에서 고치기가 있는 자리:
     await step(page, { wrong: true });
   }
   assert.deepEqual([...seen].sort(), ['lines', 'shadow', '역할'].sort());
+});
+
+/** 표현장에서 그 말의 고치기를 연다 */
+async function openWord(page, word) {
+  await page.getByRole('searchbox', { name: '검색' }).fill(word);
+  await page.locator('.nb-row > button', { hasText: word }).first().tap();
+  await openFix(page, sheet(page));
+  return topSheet(page);
+}
+const line = (form, name) => form.locator('.ed-line').filter({ has: form.page().locator('.ed-name', { hasText: new RegExp(`^${name}$`) }) });
+const tile = (form, name) => form.locator('.ed-tile').filter({ has: form.page().locator('small', { hasText: new RegExp(`^${name}$`) }) });
+const markOf = async (page, lemma) => { const { id } = (await rowsIn(page, 'items')).find((it) => it.lemma === lemma); return (await rowsIn(page, 'marks')).find((m) => m.itemId === id); };
+
+test('말의 고치기(영어): 채워진 칸은 줄, 빈 칸은 이름이다. 급수, 비슷한 말, 연어를 고치면 자료의 값과 다르다는 표시가 남고, 하나씩 또는 모두 되돌린다', { timeout: 90_000 }, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await learning(page);
+  await notebook(page);
+  let form = await openWord(page, 'appointment');
+  assert.equal(await line(form, '반대말').count(), 0, '빈 칸은 줄로 서지 않는다');
+  await form.getByRole('button', { name: '반대말 더하기' }).waitFor();
+  assert.equal((await tile(form, '빈도').innerText()).replace(/\s+/g, ' '), '빈도 흔함');
+  assert.equal(await form.getByRole('button', { name: '저장' }).isEnabled(), false);
+  // 한 번에 하나만 열린다. 급수를 누르면 값이 그 자리에 나온다
+  await tile(form, 'CEFR').tap();
+  await form.locator('.ed-choices button', { hasText: 'C1' }).tap();
+  await tile(form, '품사').tap();
+  assert.equal(await form.locator('.ed-choices').count(), 1);
+  await form.locator('.ed-choices button', { hasText: '동사' }).tap();
+  // 비슷한 말은 단어 자료에서 찾아 뜻과 함께 보인다. 적다 만 것도 저장할 때 들어간다
+  await form.getByRole('button', { name: '비슷한 말 더하기' }).tap();
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), '비슷한 말 더하기', '누른 순간에 적을 수 있다');
+  await page.keyboard.type('toler');
+  await form.locator('.ed-adder li', { hasText: '용인하다' }).getByRole('button').tap();
+  await page.keyboard.type('booking');
+  await form.getByRole('button', { name: 'cancel an appointment 빼기' }).tap();
+  await form.getByRole('button', { name: '저장 4칸' }).tap();
+  await fixGone(page);
+  await soon(async () => {
+    const mark = await markOf(page, 'appointment');
+    assert.deepEqual([mark.attrs.cefr, mark.fix.pos.v, mark.fix.extra.syn.v, mark.fix.extra.colloc.v], [{ v: 'C1', by: 'user' }, '명사, 동사', 'promise, meeting, tolerate, booking', 'make an appointment, appointment book']);
+  });
+  await sheet(page).getByText('promise, meeting, tolerate, booking').waitFor();
+  // 다시 열어도 자료의 값과 다른 칸이 보이고, 하나씩 돌아간다
+  form = await openFix(page, sheet(page)).then(() => topSheet(page));
+  assert.deepEqual([await form.locator('.ed-line[data-changed] .ed-name').allTextContents(), await form.locator('.ed-tile[data-changed] small').allTextContents()], [['함께 쓰는 말', '비슷한 말'], ['CEFR', '품사']]);
+  assert.equal(await tile(form, 'CEFR').locator('del').innerText(), 'B1');
+  await line(form, '비슷한 말').getByRole('button', { name: '비슷한 말 되돌리기' }).tap();
+  assert.equal(await line(form, '비슷한 말').locator('.ed-piece').count(), 2);
+  await form.getByRole('button', { name: '저장 1칸' }).tap();
+  await fixGone(page);
+  await soon(async () => assert.equal((await markOf(page, 'appointment')).fix.extra.syn, undefined));
+  form = await openFix(page, sheet(page)).then(() => topSheet(page));
+  await form.getByRole('button', { name: '모두 되돌리기' }).tap();
+  assert.equal(await form.locator('[data-changed]').count(), 0);
+  await form.getByRole('button', { name: '저장 3칸' }).tap();
+  await fixGone(page);
+  await soon(async () => { const mark = await markOf(page, 'appointment'); assert.deepEqual([mark.fix ?? null, mark.attrs?.cefr ?? null], [null, null]); });
+});
+
+test('말의 고치기: 구동사의 틀린 꼴과 맞는 꼴, 중국어의 양사와 읽기. 빈 칸은 이름을 누르면 그 자리에서 적는다', { timeout: 90_000 }, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await learning(page);
+  await notebook(page);
+  let form = await openWord(page, 'put up with');
+  assert.equal(await form.getByLabel('틀린 꼴').inputValue(), 'put up the noise');
+  await form.getByLabel('맞는 꼴').fill('put up with the noise');
+  await form.getByRole('button', { name: '글자 그대로 더하기' }).or(form.getByRole('button', { name: /^그 밖/ })).first().tap();
+  if (!(await line(form, '글자 그대로').count())) await form.getByRole('button', { name: '글자 그대로 더하기' }).tap();
+  await page.keyboard.type('set upward with');
+  await form.getByRole('button', { name: '저장 2칸' }).tap();
+  await fixGone(page);
+  await soon(async () => { const { fix } = await markOf(page, 'put up with'); assert.deepEqual([fix.extra.error.v, fix.extra.literal.v], ['*put up the noise (X) = put up with the noise', 'set upward with']); });
+  await closeSheet(page);
+  form = await openWord(page, '雨傘');
+  await form.getByRole('button', { name: '支 빼기' }).tap();
+  await line(form, '읽기').getByRole('button').first().tap();
+  await tone(page, '雨', '2성').tap();
+  await tile(form, '대만').tap();
+  await form.locator('.ed-choices button', { hasText: '안 씀' }).tap();
+  await form.getByRole('button', { name: '저장 3칸' }).tap();
+  await fixGone(page);
+  await sheet(page).locator('.item-read', { hasText: 'yúsǎn' }).waitFor();
+  await soon(async () => { const { fix, attrs } = await markOf(page, '雨傘'); assert.deepEqual([fix.extra.measure.v, fix.read.v, attrs.tw.v], ['把', 'yúsǎn', 'other']); });
+});
+
+test('말의 고치기: 저장하지 않고 닫으면 적다 만 조각까지 남아 있고, 버리면 없어진다', LIMIT, async () => {
+  const phone = await kit.phone();
+  let page = await phone.open();
+  await learning(page);
+  await notebook(page);
+  let form = await openWord(page, 'appointment');
+  await form.getByRole('button', { name: '반대말 더하기' }).tap();
+  await page.keyboard.type('walk-in');
+  await page.keyboard.press('Escape');
+  await fixGone(page);
+  page = await reopen(phone, page);
+  await settled(page);
+  await notebook(page);
+  form = await openWord(page, 'appointment');
+  await form.getByText('저장하지 않은 고침').waitFor();
+  await line(form, '반대말').getByText('walk-in').waitFor();
+  await form.getByRole('button', { name: '버리기' }).tap();
+  assert.equal(await line(form, '반대말').count(), 0);
+  assert.equal(await form.getByRole('button', { name: '저장' }).isEnabled(), false);
+});
+
+for (const [name, options, size] of [['밝은 화면', {}], ['어두운 화면', { colorScheme: 'dark' }], ['가장 큰 글자', {}, 53]]) test(`말의 고치기의 화면: ${name}`, { timeout: 90_000 }, async () => {
+  const phone = await kit.phone(options);
+  if (size) await setTextSize(phone, size);
+  const page = await phone.open();
+  await learning(page);
+  await notebook(page);
+  for (const word of ['appointment', 'put up with', '雨傘']) {
+    const form = await openWord(page, word);
+    const check = async (at) => {
+      await audit(page, `${word} ${at}`);
+      assert.deepEqual(await form.locator('.ed-line, .ed-table, .ed-empty, .ed-foot').evaluateAll((list) => list.filter((el) => el.scrollWidth > el.clientWidth + 10).map((el) => el.textContent.slice(0, 20))), [], `${word} ${at}`); // 되돌리기의 그림은 줄 끝에 맞추려고 단추가 10px 나간다
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}-${word}-${at}.png` });
+    };
+    await check('처음');
+    await form.locator('.ed-tile').first().tap();
+    await form.locator('.ed-choices button:not([aria-pressed="true"])').first().tap();
+    await form.getByLabel('뜻', { exact: true }).fill('고친 뜻');
+    await check('고친 것');
+    const more = form.getByRole('button', { name: /^그 밖/ });
+    if (await more.count()) await more.tap();
+    await form.locator('.ed-plus').first().tap();
+    await check('더하기');
+    await page.keyboard.press('Escape');
+    await fixGone(page);
+    await closeSheet(page);
+    await sheetGone(page);
+  }
 });

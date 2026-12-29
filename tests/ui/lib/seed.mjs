@@ -16,9 +16,11 @@ export const dayOf = (date) => studyDay({ ms: Date.parse(`${date}T12:00:00+09:00
  * @param o.miss 복습에서 '몰랐음'이 되는 비율
  * @param o.edit (snapshot) => void 저장하기 전에 고침
  */
-export async function history({ days = 5, until = '2026-12-24', minutes = 20, miss = 0.25, packs = builtinPacks, edit } = {}) {
+export async function history({ days = 5, until = '2026-12-24', minutes = 20, miss = 0.25, packs = builtinPacks, edit, inOrder = false } = {}) {
   const w = world(structuredClone(packs), minutes);
   w.s.settings.levels = { 'zh-TW.dialogue': 1 };
+  // 복습은 섞여 나오는 것이 기본이다(0.11.0). 첫 화면이 정해져 있어야 하는 시험만 급한 것부터
+  if (inOrder) w.s.settings.prefs = { order: { review: 'urgent', practice: 'urgent', sentence: 'oldest' } };
   const seen = new Set();
   const random = rng(7);
   const base = beginner(seen);

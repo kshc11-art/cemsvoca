@@ -1,6 +1,6 @@
 // 설계서 6.2, 6.3의 형. 날짜는 모두 학습일 번호(day.ts)이며 YYYYMMDD는 ymd()로 얻는다.
 
-import type { Filter } from './dayTypes.ts';
+import type { Filter } from './noteTypes.ts';
 import type { AttrValue } from './libraryTypes.ts';
 
 export type Lang = 'zh-TW' | 'en';
@@ -147,7 +147,11 @@ export type Card = CardKey & {
 };
 
 /** 북마크, 메모(200자), 묶음의 항목에 붙인 속성(묶음을 다시 가져와도 남는다) */
-export type Mark = { itemId: string; star?: boolean; note?: string; attrs?: Record<string, AttrValue>; at: number; /** 고친 뜻과 읽기(0.6.0). 문장의 고침은 Flag.fix */ fix?: Fix; /** 뜻을 찾아봤지만 14학습일 동안 카드가 되지 못해 빠진 후보(5.9) */ lost?: { day: number; dir: Dir; ref?: string }[] };
+export type Mark = { itemId: string; star?: boolean; note?: string; attrs?: Record<string, AttrValue>; at: number; /** 고친 뜻과 읽기(0.6.0). 문장의 고침은 Flag.fix */ fix?: Fix; /** 뜻을 찾아봤지만 14학습일 동안 카드가 되지 못해 빠진 후보(5.9) */ lost?: { day: number; dir: Dir; ref?: string }[];
+  /** 0.11.0: 태그, 숨김(지운 낱말 파일·대화의 말. 카드는 쉬는 카드로 남는다), 합치기의 기록(합쳐진 쪽에) */
+  /** off.live: 숨길 때 쉬고 있지 않던 카드의 방향(되살릴 때 이 카드들만 다시 복습에 온다) */
+  tags?: string[]; off?: { at: number; live?: Dir[] }; merged?: Merged;
+};
 
 /** D1~D5는 5.7의 단계, R2·R1은 역할 말하기(둘째·첫째 화자), NOW는 새 상황 */
 export type PackStep = 'D1' | 'D2' | 'D3' | 'R2' | 'D4' | 'D5' | 'R1' | 'NOW' | 'END' | 'READ' | 'CHUNK';
@@ -249,7 +253,8 @@ export type Settings = {
   levels: Record<string, number>;
   lastCourse?: string;
   lastBackupAt?: number;
-  notebook?: { filter: Filter; sort: 'due' | 'recent' };
+  /** sort: 표현장이 마지막에 쓴 정렬(여덟 가운데 하나, 0.11.0). 모르는 값이면 화면이 'due'로 읽는다 */
+  notebook?: { filter: Filter; sort: Sort };
   ai?: { provider?: string; model?: string; key?: string };
   /** 자료 바로 받기(0.5.0)에서 받은 것과 마지막 목록. 형은 feedTypes.ts */
   feed?: FeedState;
@@ -260,6 +265,8 @@ export type Settings = {
   /** 새 단어에서 낼 구분(언어마다. 없으면 모두)과, 연습이 마지막에 쓴 대상·종류·양 */
   groups?: Partial<Record<Lang, Group[]>>;
   practice?: { kind: 'recall' | 'flash' | Drill['kind']; select: Select; size: Round; dir?: FlashDir };
+  /** 0.11.0: 설정의 묶음(없으면 보통, prefsOf)과 이름 붙인 조건 */
+  prefs?: Prefs; filters?: NamedFilter[];
   /** 쓰지 않는다: 열쇠는 설정이 아니라 제 줄에 있다. 이 칸이 든 옛 모양이 와도 읽는 쪽이 뗀다 */
   secrets?: Secrets;
 };
@@ -275,7 +282,8 @@ export type LogEntry = {
   dir: Dir;
   kind: Item['kind'];
   /** undo: 잘못 선택한 뜻의 판정을 그날 되돌림(0.5.0). 그 줄은 undoes가 가리키는 줄을 없던 것으로 한다. 0.4.0까지의 앱은 이 줄을 건너뛰고 되돌린 판정을 곡선과 '최근에 틀린 것'에 그대로 보인다(카드는 맞다) */
-  src: 'review' | 'lookup' | 'tryout' | 'other' | 'practice' | 'undo' | 'drill';
+  /** reset: 사용자가 그 말의 기록을 지우고 새로 시작함(0.11.0). 그 뒤의 줄만 지금의 카드를 말한다. 0.10.0까지의 앱은 이 줄을 모른다(등급이 없어 건너뛴다) */
+  src: 'review' | 'lookup' | 'tryout' | 'other' | 'practice' | 'undo' | 'drill' | 'reset';
   /** 채점하는 연습의 기록(0.8.0). 이 줄에는 grade가 없다 */
   drill?: DrillLog;
   /** 이 줄이 되돌린 기록의 id */
@@ -314,11 +322,14 @@ export type LogEntry = {
 };
 
 export type * from './dayTypes.ts';
+export type * from './noteTypes.ts';
 export type * from './libraryTypes.ts';
 export type * from './readingTypes.ts';
 export type * from './feedTypes.ts';
 export type * from './fixTypes.ts';
 export type * from './studyTypes.ts';
+export type * from './prefTypes.ts';
 import type { FeedState, Secrets } from './feedTypes.ts';
 import type { Fix, LineFix } from './fixTypes.ts';
+import type { Merged, NamedFilter, Prefs, Sort } from './prefTypes.ts';
 import type { Drill, DrillLog, FlashDir, Group, How, PartId, Round, Select } from './studyTypes.ts';

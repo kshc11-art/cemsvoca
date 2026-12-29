@@ -7,7 +7,7 @@ import {
   stepOf, syllables, tagsOf, takeAnswers, takeWord, takeWords, toSpeak, unknownWords, wordKeys,
 } from '../../src/engine/index.ts';
 import { emptyChanges } from '../../src/engine/plan.ts';
-import { ace, at, builtin, runDay, save, world } from './helpers.ts';
+import { ace, at, builtin, runDay, save, world, steady } from './helpers.ts';
 
 const DAY = 24_000;
 const en = (lemma: string, ko: string, o: Partial<LibEntry> = {}): LibEntry => { const e: LibEntry = { id: `en:${lemma}:u${/\s/.test(lemma) ? 'p' : 'w'}1`, rev: 1, lang: 'en', kind: /\s/.test(lemma) ? 'expr' : 'word', lemma, key: lemma, ko, attrs: {}, ex: [{ text: `Nobody saw the ${lemma} near the old bridge.` }], tags: [], upload: 'u', n: 0, ...o }; return { ...e, tags: tagsOf(e) }; };
@@ -173,7 +173,7 @@ test('바깥 AI에 묻기: 단어만 보낸다. 뜻을 아는 단어는 그 뜻�
 });
 
 test('말하기로 넘어가기(중국어): 익은 듣기 카드의 단어에 말하기 후보가 생긴다. 하루 2개까지, 예문의 번역이 상황 문구가 된다', () => {
-  const w = world(builtin().slice(0, 1));
+  const w = steady(world(builtin().slice(0, 1)));
   w.s.settings.courses = [];
   // 순서는 가장 오래전에 물은 것부터, 같으면 ID의 순서다
   const rows = ['丙寅', '乙丑', '甲子', '丁卯'].map((x, i) => zh(x, ['bǐngyín', 'yǐchǒu', 'jiǎzǐ', 'dīngmǎo'][i]!, `뜻${i}`));

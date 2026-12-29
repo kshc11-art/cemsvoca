@@ -53,6 +53,8 @@ export function pickVoice(voices: SpeechSynthesisVoice[], lang: string): SpeechS
 }
 
 const voiceNow = (lang: string) => pickVoice(synth()?.getVoices() ?? [], lang);
+/** 그 언어와 지역의 음성이 지금 이 기기에 있는지(설정에서 지역을 켤 수 있는지) */
+export const hasVoice = (lang: string): boolean => voiceNow(lang) !== null;
 
 /** 그 언어의 음성. 목록이 늦게 채워질 수 있어 2초까지 다시 본다. */
 export async function findVoice(lang: string, signal?: AbortSignal): Promise<SpeechSynthesisVoice | null> {

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, Changes, DayRecord, Deck, DeckStatus, LibEntry, LogEntry } from '../../src/engine/index.ts';
 import { addToReview, adopt, applyToDay, checkOf, deckStatus, dispatch, homeSummary, idsOf, makeDeck, markItem, memoryOf, notebook, planUpload, promote, recognize, setDeck, startDay, tagsOf } from '../../src/engine/index.ts';
-import { ace, at, builtin, cardOf, runDay, save, world, type World } from './helpers.ts';
+import { ace, at, builtin, cardOf, runDay, save, world, type World, steady } from './helpers.ts';
 
 const DAY = 23_000;
 const NOTHING: Changes = { cards: [], removedCards: [], progress: [], day: null, log: [], flags: [], marks: [], settings: null };
@@ -88,7 +88,7 @@ test('1. 덱을 다른 언어로 바꾸거나 꺼도 앞 덱에서 모른다고 
 });
 
 test('1. 다른 언어에서 복습에 넣은 낱말은 켜진 덱의 몫보다 먼저 카드가 된다', () => {
-  const w = world([]);
+  const w = steady(world([]));
   w.s.settings.courses = [];
   const d0 = deck(w, '영어', 'en', DAY, { targetDay: DAY + 200 });
   w.s.feed = { [d0.id]: Array.from({ length: 10 }, (_, i) => en(i)) };

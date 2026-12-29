@@ -37,10 +37,10 @@ export async function ownsIn(tx: IDBTransaction, ids?: string[], stored: Variant
 export const fixesIn = async (tx: IDBTransaction): Promise<Map<string, Fix>> =>
   new Map((await ask<Mark[]>(tx.objectStore('marks').getAll())).flatMap((m) => (m.fix ? [[m.itemId, m.fix] as const] : [])));
 
-/** 읽은 행에 고침을 입힌다. library에는 언제나 자료 그대로 둔다 */
-export async function withFixes(tx: IDBTransaction, rows: LibEntry[]): Promise<LibEntry[]> {
+/** 읽은 행에 고침을 입힌다. library에는 언제나 자료 그대로 둔다. own은 그 행에 대해 사용자가 한 말 */
+export async function withFixes(tx: IDBTransaction, rows: LibEntry[]): Promise<{ entry: LibEntry; own?: Own }[]> {
   const owns = await ownsIn(tx, rows.map((e) => e.id));
-  return rows.map((e) => { const own = owns.get(e.id); return own ? fixEntry(e, own) : e; });
+  return rows.map((e) => { const own = owns.get(e.id); return own ? { entry: fixEntry(e, own), own } : { entry: e }; });
 }
 
 /** 남은 말이 없는 줄은 두지 않는다 */
