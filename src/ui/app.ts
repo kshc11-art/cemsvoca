@@ -232,7 +232,7 @@ export function createApp(store: Store) {
     const loaded = await store.loadSnapshot();
     const recent = await store.recentLog(RECENT_DAYS, now);
     const words = await feeder.load(loaded.snapshot, now).catch(() => ({}));
-    return { ...loaded, now, recent, snapshot: { ...loaded.snapshot, ...words } };
+    return { ...loaded, practice: loaded.practice as Running | null, now, recent, snapshot: { ...loaded.snapshot, ...words } };
   }
 
   /** 다시 읽은 것 모두를 화면에 넣는다. renew의 put에서만 부른다. 보던 하루와 연습은 그대로 둔다: 04시를 넘겼어도 쉬지 않고 하던 것이다 */

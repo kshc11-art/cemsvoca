@@ -5,6 +5,8 @@ export { findVoice, hasVoice, speak } from './speech.ts';
 export type { Said, SpeakEnd, SpeakOptions, SpeakResult } from './speech.ts';
 export { record } from './recorder.ts';
 export type { Clip, RecordError, RecordOptions, RecordResult, Recording } from './recorder.ts';
+export { askBadge, badgeState, showBadge } from './badge.ts';
+export type { BadgeState } from './badge.ts';
 export { keepAwake, requestPersistence } from './keep.ts';
 export { githubFeed } from './feed.ts';
 export type { FeedFailure, GithubFeed } from './feed.ts';
