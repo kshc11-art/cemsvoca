@@ -1,5 +1,5 @@
 // 0.9.0 플래시카드: 앞은 단어나 뜻, 누르면 뒤(뜻, 예문, 소리). 연습과 같은 자리에 저장하는 셋째 종류다
-import type { Card, Changes, Clock, DeckQuery, Filter, Flash, FlashDir, FlashState, Grade, Item, NextDays, LibEntry, LogEntry, PlannedScreen, Round, Select, Snapshot } from './types.ts';
+import type { Card, Changes, Clock, DeckQuery, Filter, Flash, FlashDir, FlashState, Grade, Item, NextDays, LibEntry, LogEntry, PlannedScreen, Round, Row, Select, Snapshot } from './types.ts';
 import { APP, PARAMS, REVIEW_STEP_MAX_SECS } from './constants.ts';
 import { ymd } from './day.ts';
 import { dueAfter, grade, isDue, nextDay } from './memory.ts';
@@ -9,20 +9,26 @@ import { buildIndex, variantSentence } from './sentences.ts';
 import { libCandidate, naturalDir, promote } from './decks.ts';
 import { holdsOnMiss, log, putCard, reviewGrade } from './grading.ts';
 import { koByLemma, usesOf } from './uses.ts';
+import { prefsOf, seedOf, shuffled } from './prefs.ts';
+import { ordered } from './sorts.ts';
 import { keyOf } from './util.ts';
 import { selectFilter } from './parts.ts';
 
 /** 만난 단어 가운데 플래시카드가 되는 것: 뒤에 보일 예문이 있고, 사용자가 복습에서 빼지 않았고, 대만에서 쓰지 않는 말로 적지 않은 것. 기한인 것, 약한 것이 먼저 */
-function met(s: Snapshot, recent: LogEntry[], sel: Select, day: number): { flash: Flash; item: Item }[] {
+function met(s: Snapshot, recent: LogEntry[], sel: Select, day: number, seed = 0): { flash: Flash; item: Item }[] {
   const f: Filter = selectFilter(sel);
   const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags, s.items);
   const out = new Set([...s.cards.filter((k) => k.status === 'suspended').map((k) => k.itemId), ...s.marks.filter((m) => m.attrs?.tw?.by === 'user').map((m) => m.itemId)]);
   const rank = { due: 0, weak: 1, waiting: 2, learning: 3, none: 4, stable: 5, held: 6, empty: 7 };
   const active = new Set(s.cards.filter((k) => k.status === 'active').map((k) => keyOf(k.itemId, k.dir)));
   const koOf = koByLemma(s.items);
-  return selection(s, recent, f, day).rows
+  const urgent = selection(s, recent, f, day).rows
     .filter((r) => !r.item.name && !out.has(r.item.id))
-    .sort((a, b) => rank[a.status] - rank[b.status] || a.metDay - b.metDay || (a.item.id < b.item.id ? -1 : 1))
+    .sort((a, b) => rank[a.status] - rank[b.status] || a.metDay - b.metDay || (a.item.id < b.item.id ? -1 : 1));
+  // 한 판의 차례(0.11.0): 설정의 순서. 무작위는 최근 7일에 낸 것을 뒤로 보낸다
+  const pr = prefsOf(s.settings);
+  const lately = new Set(recent.filter((e) => e.src !== 'lookup' && e.src !== 'undo').map((e) => e.itemId));
+  return ordered(urgent, pr.order.practice, seed, { weak: (r) => Number(r.status === 'weak') + (r.reps ? (r.miss ?? 0) / r.reps : 0), added: (r) => r.metDay, recent: (r) => lately.has(r.item.id), ...(pr.recentFirst ? { first: (r: Row) => day - r.metDay < 30 } : {}) })
     .flatMap((r) => {
       const sen = (index.byItem[r.item.id] ?? [])[0];
       const lang = r.item.lang ?? sen?.lang;
@@ -66,15 +72,22 @@ function open(s: Snapshot, flash: Flash[], items: Record<string, Item>, rows: Re
 }
 
 /** 한 판. 만난 단어는 sel의 조건으로, sel.fresh면 rows(저장 층이 flashWant로 읽은 행)에서. 만들 것이 없으면 null */
-export function startFlash(s: Snapshot, recent: LogEntry[], sel: Select, o: { size: Round; dir: FlashDir }, rows: LibEntry[], c: Clock): FlashState | null {
+export function startFlash(s: Snapshot, recent: LogEntry[], sel: Select, o: { size: Round; dir: FlashDir | 'mixed' }, rows: LibEntry[], c: Clock): FlashState | null {
   const day = todayOf(s, c);
   if (sel.fresh) {
     const have = new Set(s.items.map((it) => it.id));
     const list = rows.filter((e) => !have.has(e.id)).flatMap((e) => { const x = fresh(e, day); return x ? [{ e, x }] : []; }).slice(0, o.size);
-    return list.length ? open(s, list.map((y) => y.x), {}, Object.fromEntries(list.map((y) => [y.e.id, y.e])), o.dir, c) : null;
+    return list.length ? open(s, sided(list.map((y) => y.x), o.dir, c.ms), {}, Object.fromEntries(list.map((y) => [y.e.id, y.e])), o.dir === 'mixed' ? 'toKo' : o.dir, c) : null;
   }
-  const list = met(s, recent, sel, day).slice(0, o.size);
-  return list.length ? open(s, list.map((y) => y.flash), Object.fromEntries(list.map((y) => [y.item.id, y.item])), {}, o.dir, c) : null;
+  const list = met(s, recent, sel, day, seedOf(`flash:${c.ms}`)).slice(0, o.size);
+  return list.length ? open(s, sided(list.map((y) => y.flash), o.dir, c.ms), Object.fromEntries(list.map((y) => [y.item.id, y.item])), {}, o.dir === 'mixed' ? 'toKo' : o.dir, c) : null;
+}
+
+/** 방향 섞기(0.11.0): 장마다 방향을 씨앗으로 정해 적는다(절반씩). 장에 방향이 적혀 있으면 판의 방향보다 먼저다 */
+function sided(flash: Flash[], dir: FlashDir | 'mixed', seed: number): Flash[] {
+  if (dir !== 'mixed') return flash;
+  const order = shuffled(flash.map((_, i) => i), seedOf(`dir:${seed}`));
+  return flash.map((x, i) => ({ ...x, dir: order.indexOf(i) % 2 ? 'fromKo' as const : 'toKo' as const }));
 }
 
 export const flashOf = (p: FlashState): Flash | null => p.flash[p.at] ?? null;
@@ -87,7 +100,7 @@ const activeCard = (p: FlashState, itemId: string, dir: Card['dir']): Card | und
  */
 function targetsOf(p: FlashState, x: Flash, g: Grade): { card: Card; g: Grade }[] {
   const nat = activeCard(p, x.itemId, naturalDir(x.lang));
-  if (p.dir === 'toKo') return nat ? [{ card: nat, g }] : [];
+  if ((x.dir ?? p.dir) === 'toKo') return nat ? [{ card: nat, g }] : [];
   const say = activeCard(p, x.itemId, 'produce');
   return [...(say ? [{ card: say, g }] : []), ...(nat && g > 1 ? [{ card: nat, g: 3 as Grade }] : [])];
 }
@@ -98,7 +111,7 @@ export function flashNext(p: FlashState): NextDays {
   const k = x && !x.fresh ? targetsOf(p, x, 3)[0]?.card : undefined;
   if (!k) return { 1: null, 2: null, 3: null, 4: null, held: false, moves: false };
   const held = holdsOnMiss(k, isDue(k, p.day));
-  const say = p.dir === 'toKo' || k.dir === 'produce';
+  const say = (x!.dir ?? p.dir) === 'toKo' || k.dir === 'produce';
   const day = (g: Grade) => dueAfter(k, say ? g : 3, p.day, 'half');
   return { 1: !say || held ? null : dueAfter(k, 1, p.day, 'half'), 2: day(2), 3: day(3), 4: day(4), held: say && held, moves: grade(k, 3, p.day, 'half').changed };
 }

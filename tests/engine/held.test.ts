@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, Dir } from '../../src/engine/index.ts';
 import { dueOn, homeSummary, memoryOf, notebook, peekItem, practiceDispatch, practiceStep, returnDay, startDay, startPractice } from '../../src/engine/index.ts';
-import { ace, at, blankProgress, cardOf, dayRec, fixture, open, runDay, save, world, type World } from './helpers.ts';
+import { ace, at, blankProgress, cardOf, dayRec, fixture, open, runDay, save, world, type World, steady } from './helpers.ts';
 
 const T = 900;
 const P = 'zh.d.orig-0001';
@@ -14,7 +14,7 @@ function met(cards: Card[]): World {
   w.s.progress = [blankProgress(P, { status: 'done', step: 'END', startedDay: T - 9, endedDay: T - 8, days: 2, tryouts: { T1: { day: 1, result: 'ok' }, T2: { day: 1, result: 'ok' }, T3: { day: 1, result: 'ok' } } })];
   w.s.days = [dayRec(T - 9, { started: true }), dayRec(T - 8, { started: true })];
   w.s.cards = cards;
-  return w;
+  return steady(w);
 }
 const miss = (id: string) => ({ type: 'review' as const, missed: [id], replayed: false });
 const ID = 'zh:六十:o1';

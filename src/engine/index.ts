@@ -34,6 +34,6 @@ export { DRILL, drillCount, startDrill, drillOf, answerDrill, backDrill, markDri
 export { startDay, startPart, partOf, groupOf, home, othersOf, selectFilter, selectCounts } from './parts.ts';
 export { flashCount, flashWant, startFlash, flashOf, flashNext, flashEnd, answerFlash, backFlash, flashMissed, flashAdd, flashAgain } from './flash.ts';
 export { USES, usesOf, pickUses, withKo } from './uses.ts';
-export { PRESETS, ORDER, PREFS, TAGS, prefsOf, setPreset, setPrefs, seedOf, shuffled, saveFilter, dropFilter } from './prefs.ts';
+export { PRESETS, ORDER, PREFS, TAGS, prefsOf, setPreset, setPrefs, seedOf, shuffled, saveFilter, dropFilter, wordsOrder } from './prefs.ts';
 export { CELLS } from './cells.ts';
 export { tagItems, tagList, hideWord, unhideWord, duplicates, mergeWords, unmergeWord, renameWord, restartWord } from './edits.ts';

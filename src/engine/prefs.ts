@@ -1,5 +1,5 @@
 // 0.11.0 설정의 묶음과 프리셋, 씨앗으로 섞기, 이름 붙인 조건. 형은 prefTypes.ts
-import type { Changes, Clock, Filter, Lang, NamedFilter, Order, Prefs, PrefsPatch, Preset, Snapshot } from './types.ts';
+import type { Changes, Clock, Deck, Filter, Lang, NamedFilter, Order, Prefs, PrefsPatch, Preset, Snapshot } from './types.ts';
 import { emptyChanges } from './plan.ts';
 
 const SOUND = { rate: 0.88, en: 'US', zh: 'TW', auto: false } as const;
@@ -76,4 +76,17 @@ export function saveFilter(s: Snapshot, name: string, filter: Filter, c: Clock, 
 export function dropFilter(s: Snapshot, id: string, _c: Clock): Changes {
   if (!(s.settings.filters ?? []).some((f) => f.id === id)) return emptyChanges();
   return withSettings({ ...s.settings, filters: (s.settings.filters ?? []).filter((f) => f.id !== id) });
+}
+
+/**
+ * 새 단어의 차례(저장 층이 덱의 다음 행을 읽을 때 쓴다). 설정이 덱의 순서면 덱이 정한 대로(무작위 덱은 그 씨앗), 무작위면 덱마다의 씨앗으로,
+ * 새로 넣은 말 먼저면 나중에 올린 파일의 행부터(sort의 'newest') 그다음은 덱의 순서. 무작위의 차례는 행마다 seedOf(`${seed}:${id}`)가 작은 순서, 같으면 id 순서다:
+ * 행이 빠지거나 들어와도 다른 행의 차례가 그대로다. picked가 있는 덱은 설정과 관계없이 그 행들만 그 차례로 낸다
+ */
+export function wordsOrder(deck: Pick<Deck, 'id' | 'sort' | 'seed' | 'picked'>, settings: Snapshot['settings']): { sort: string[]; seed?: number; picked?: string[] } {
+  if (deck.picked) return { sort: deck.sort ?? ['file'], picked: deck.picked, ...(deck.seed !== undefined ? { seed: deck.seed } : {}) };
+  const how = prefsOf(settings).order.words;
+  const own = deck.sort ?? ['file'];
+  if (own[0] === 'random' || how === 'random') return { sort: ['random'], seed: deck.seed ?? seedOf(deck.id) };
+  return how === 'newest' ? { sort: ['newest', ...own] } : { sort: own };
 }

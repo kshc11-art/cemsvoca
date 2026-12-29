@@ -1,9 +1,11 @@
-import type { Card, Item, PlannedScreen, Sentence } from './types.ts';
+import type { Card, Item, PlannedScreen, Sentence, Snapshot } from './types.ts';
 import { EST, TARGETS_PER_SCREEN } from './constants.ts';
 import { cardKey } from './util.ts';
 import { nextDay } from './memory.ts';
 import { cueOf, rankSentences, type SentenceIndex } from './sentences.ts';
 import { reviewQueue } from './candidates.ts';
+import { prefsOf, seedOf } from './prefs.ts';
+import { dupKey, mixed } from './sorts.ts';
 
 export type ReviewInput = {
   cards: Card[];
@@ -24,6 +26,8 @@ export type ReviewInput = {
   maxScreens?: number;
   /** 한 무리의 카드가 이 시간(초)을 넘게 쓰고 있으면 그 무리의 새 카드를 더 넣지 않는다: 낱말 덱은 복습 상한의 절반(5.17) */
   group?: { has: (c: Card) => boolean; cap: number };
+  /** 0.11.0 순서(reviewOrder가 설정에서 만든다): mixed 섞어서, sentence 문장을 무작위로, seed 그날의 씨앗 */
+  order?: { mixed: boolean; sentence: boolean; seed: number };
 };
 
 export function screenEst(dir: Card['dir'], targets: Card[]): number {
@@ -79,10 +83,10 @@ function build(inp: ReviewInput): { screens: PlannedScreen[]; capped: boolean } 
     if (card.dir === 'produce') {
       // 같은 항목의 알아보기 카드가 오늘 대상이면 꺼내 쓰기는 다음 날로 넘긴다
       if (recognised.has(card.itemId) || (dueRecognise.has(card.itemId) && !produceFirst.has(card.itemId))) continue;
-      sentence = rankSentences(card, index).find(free);
+      sentence = rankSentences(card, index, inp.order?.sentence ? inp.order.seed : undefined).find(free);
     } else {
       if (produced.has(card.itemId) || produceFirst.has(card.itemId)) continue;
-      sentence = rankSentences(card, index).find(free);
+      sentence = rankSentences(card, index, inp.order?.sentence ? inp.order.seed : undefined).find(free);
       if (sentence) {
         const inSentence = new Set(sentence.spans.map((sp) => sp.item));
         let fresh = isNew ? 1 : 0;
@@ -124,7 +128,11 @@ function build(inp: ReviewInput): { screens: PlannedScreen[]; capped: boolean } 
       hinted: card.dir === 'produce' && card.hinted === true,
     });
   }
-  return { screens: mix(screens).map((s, i) => ({ ...s, id: `${inp.idPrefix}${i + 1}` })), capped };
+  // 섞어서(0.11.0): 낼 화면은 위에서 급한 순서로 이미 정해졌다. 알아보기와 꺼내 쓰기를 따로 섞은 뒤 전처럼 고르게 놓는다
+  const near = nearOf(inp.items);
+  const each = (list: typeof screens) => (inp.order?.mixed ? mixed(list, inp.order.seed, (a, b) => a.targets.some((x) => b.targets.some((y) => near(x, y)))) : list);
+  const placed2 = inp.order?.mixed ? [...each(screens.filter((s) => s.dir !== 'produce')), ...each(screens.filter((s) => s.dir === 'produce'))] : screens;
+  return { screens: mix(placed2).map((s, i) => ({ ...s, id: `${inp.idPrefix}${i + 1}` })), capped };
 }
 
 /** 방향이 섞이도록 꺼내 쓰기 화면을 알아보기 화면 사이에 고르게 놓는다. 각 방향 안의 순서는 그대로다 */
@@ -141,4 +149,21 @@ function mix<T extends { dir: Card['dir'] }>(screens: T[]): T[] {
     }
   });
   return [...out, ...pro.slice(p)];
+}
+
+/** 설정에서 복습의 순서를(planDay와 연습이 buildReview에 준다). 씨앗은 그날이다: 닫았다 열어도 같은 차례 */
+export function reviewOrder(settings: Snapshot['settings'], day: number): NonNullable<ReviewInput['order']> {
+  const o = prefsOf(settings).order;
+  return { mixed: o.review === 'mixed', sentence: o.sentence === 'random', seed: seedOf(`day:${day}`) };
+}
+
+/** 헷갈리는 짝인가(카드의 열쇠 둘): 같은 단어의 다른 뜻이거나, 한쪽의 비슷한 말·반대말 칸에 다른 쪽의 기본형이 적혀 있다 */
+function nearOf(items: Record<string, Item>): (a: string, b: string) => boolean {
+  const id = (key: string) => key.slice(0, key.lastIndexOf('|'));
+  const names = (it: Item) => [it.extra?.syn, it.extra?.similar, it.extra?.ant].flatMap((v) => (v ?? '').split(/[,，、;；]/).map((t) => t.trim().toLowerCase()).filter(Boolean));
+  return (a, b) => {
+    const [x, y] = [items[id(a)], items[id(b)]];
+    if (!x || !y || x === y) return false;
+    return dupKey(x) === dupKey(y) || names(x).includes(y.lemma.toLowerCase()) || names(y).includes(x.lemma.toLowerCase());
+  };
 }

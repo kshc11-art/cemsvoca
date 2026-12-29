@@ -237,7 +237,7 @@ export function makeDeck(s: Snapshot, d: Omit<Deck, 'id' | 'order' | 'createdDay
   const all = s.decks ?? [];
   let id = `dk:${c.ms.toString(36)}`;
   while (all.some((x) => x.id === id)) id += 'x';
-  const deck: Deck = { ...d, ...(d.kind === 'words' && d.query ? { query: deckQuery(d.query) } : {}), name: d.name.trim(), id, order: Math.max(-1, ...all.map((x) => x.order)) + 1, createdDay: todayOf(s, c) };
+  const deck: Deck = { ...d, ...(d.kind === 'words' && d.query ? { query: deckQuery(d.query) } : {}), ...(d.sort?.[0] === 'random' && d.seed === undefined ? { seed: c.ms % 2147483647 } : {}), name: d.name.trim(), id, order: Math.max(-1, ...all.map((x) => x.order)) + 1, createdDay: todayOf(s, c) };
   return changesOf({ decks: withOthersOff(s, deck) });
 }
 

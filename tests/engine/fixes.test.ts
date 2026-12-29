@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { Card, DayState, Deck, DictEntry, FixEngine, Flag, LibEntry, Mark, Own, Pack, Variant } from '../../src/engine/index.ts';
 import { applyToDay, checkOf, deckStatus, dispatch, lookup, makeDeck, unflag, nextUnseen, notebook, readOf, startDay, stepOf, tidy, tidyTexts, fixCsv, fixEntry, fixItem, fixLine, fixPack, fixRows, packItems, promote, readJoin, readSplit, refix, refixPack, sentenceId, tagsOf, unfix } from '../../src/engine/index.ts';
-import { ace, at, builtin, runDay, save, world, type World } from './helpers.ts';
+import { ace, at, builtin, runDay, save, world, type World, steady } from './helpers.ts';
 import { emptyChanges } from '../../src/engine/plan.ts';
 import { planText } from '../../src/engine/reading.ts';
 
@@ -316,7 +316,7 @@ const cardsHaveItems = (w: World, day: number) => { const ids = new Set(notebook
 for (const v of ['0.4.0', '0.5.0']) {
   test(`${v}의 글을 옮긴다: 카드, 자리마다 보이는 뜻, 글에 걸린 자리, 표현장, 다음 날 묻는 문장이 전과 같다. 두 번 해도 같다`, () => {
     const fx = textsOf(v);
-    const w = worldOf(fx);
+    const w = steady(worldOf(fx));
     assert.ok(!noCopies(w), '기록의 글은 사본을 들고 있다');
     const ch = tidyTexts(w.s);
     save(w, ch);
