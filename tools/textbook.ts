@@ -304,6 +304,8 @@ const again = new Map<string, { text: string; where: string[] }>();
 const glossWords = (ko: string) => new Set(ko.replace(/\([^)]*\)/g, '').split(/[,;]/).map((x) => x.replace(/…/g, '~').replace(/^[~…\s]+|[~…?\s]+$/g, '')).filter(Boolean));
 const sameGloss = (a: string, b: string) => [...glossWords(a)].some((x) => glossWords(b).has(x));
 
+/** 앱이 이름을 아는 품사로: V-sep, Vi는 동사, Vs-attr는 상태 동사 */
+const posOf = (v: Row): string | undefined => String(v.POS ?? '').split(/\s*\/\s*/)[0]!.replace(/^V(?:i|pt|p|-sep|p-sep|pt-sep)$/, 'V').replace(/^Vs-.*/, 'Vs') || undefined;
 /** 교재 단어표에서 이 과의 뜻. 하나로 정해지지 않으면 까닭을 돌려준다 */
 function bookGloss(lemma: string, lesson: number): { ko: string; pos?: string; read: string } | { why: string; shown: string } | null {
   const rows = booksOf(lemma).filter((v) => v.Meaning_KO && toldOf(v).some((t) => t.lesson <= lesson));
@@ -318,8 +320,7 @@ function bookGloss(lemma: string, lesson: number): { ko: string; pos?: string; r
   const lost = told.filter((t) => t.lesson <= lesson && !t.en.toLowerCase().split(/[;,]\s*/).some((w) => ens.includes(w.trim())));
   if (lost.length) return { why: '뒤 과의 뜻으로 덮어쓰임', shown };
   const entries = uniq(told.map((t) => t.en));
-  // 앱이 이름을 아는 품사로: V-sep, Vi는 동사, Vs-attr는 상태 동사
-  const pos = String(v.POS ?? '').split(/\s*\/\s*/)[0]!.replace(/^V(?:i|pt|p|-sep|p-sep|pt-sep)$/, 'V').replace(/^Vs-.*/, 'Vs') || undefined;
+  const pos = posOf(v);
   const reading = tidy(lemma, readings(v.Pinyin)[0] ?? '');
   if (entries.length === 1) return { ko: kos.join(', '), pos, read: reading };
   if (entries.length === kos.length) {
@@ -386,7 +387,8 @@ function resolve(lemma: string, reading: string, lesson: number, where: string, 
   if (auto) return auto;
   const value = lemma.length > 1 || /\d/.test(lemma) ? valueOf(lemma) : null;
   if (value !== null) {
-    const said = clean(reading) || [...lemma].map((c) => clean(readings(libsOf(c)[0]?.read)[0] ?? '')).join('');
+    // 백, 천, 만의 뒤에서 띄운다: yìbǎi èrshí
+    const said = (clean(reading) || [...lemma].map((c) => clean(readings(libsOf(c)[0]?.read)[0] ?? '')).join('')).replace(/(bǎi|qiān|wàn)(?=\S)/g, '$1 ');
     return keep({ id: `zh:${lemma}:t1`, rev: 1, kind: 'word', lemma, read: said || lemma, ko: value.toLocaleString('en-US'), pos: 'Num' }, '수');
   }
   const taught = bookGloss(lemma, lesson);
@@ -459,6 +461,8 @@ function segment(text: string, al: Aligned | null, lesson: number, closed = fals
       if (/[^\p{Script=Han}A-Za-z0-9]/u.test(t)) continue;
       const from = units[i]!.from;
       const to = from + t.length;
+      // 看看書: 겹친 말의 뒷글자를 다음 단어(看書)에 붙이지 않는다
+      if (closed && t.length > 1 && from > 0 && text[from - 1] === text[from]) continue;
       const isWord = spaced && ends.get(to) === from;
       const fits = !spaced || (starts.has(from) && ends.has(to));
       let cost = phraseOf(t, lesson, !closed && (!spaced || isWord));
@@ -510,7 +514,7 @@ function sandhi(words: Token[], syllables: (w: Token) => string[]): Token[] {
     const next = words[i + 1];
     const tone = next && next.from === w.from + w.text.length ? toneOf(syllables(next)[0] ?? '') : 0;
     if (w.text === '不') return { ...w, read: tone === 4 ? 'bú' : 'bù' };
-    if (w.text === '一' && tone && !/^[月號]/.test(next!.text)) return { ...w, read: tone === 4 || /^[個个]/.test(next!.text) ? 'yí' : 'yì' };
+    if (w.text === '一' && tone && !/^[月號樓]/.test(next!.text)) return { ...w, read: tone === 4 || /^[個个]/.test(next!.text) ? 'yí' : 'yì' };
     return w;
   });
 }
@@ -575,26 +579,32 @@ function buildLine(src: Source, lesson: number, d: Dialogue | undefined): Built 
   // 병음: 교재의 것을 글자마다 나누어 단어의 자리에서 다시 잇는다
   const sylAt = new Map<number, { syl: string; gap: boolean }>();
   for (const a of al ?? []) unitsOf(text).filter((u) => u.from >= a.from && u.from < a.to).forEach((u, i) => sylAt.set(u.from, { syl: a.syl[i]!, gap: i === 0 }));
-  const forced = new Map((d?.senses ?? []).filter((s) => s.line === src.no).map((s) => [lemmaOf(s.id), s.id]));
+  // '뜻 | 2.2 | …'는 2번 줄에 두 번째로 나온 그 단어만
+  const forced = new Map((d?.senses ?? []).filter((s) => Math.floor(s.line) === src.no).map((s) => [`${lemmaOf(s.id)} ${Math.round((s.line % 1) * 10)}`, s.id]));
+  const nth = new Map<string, number>();
   const tokens: Token[] = [];
   const items: Item[] = [];
+  /** 조각마다의 항목. 같은 단어가 한 줄에 두 번이면 뜻이 다를 수 있다 */
+  const itemAt: (Item | null)[] = [];
   for (const { from, to } of bounds) {
     const word = text.slice(from, to);
     const units = unitsOf(word);
     const parts = units.map((u) => sylAt.get(from + u.from));
     let reading = parts.every(Boolean) ? parts.map((p) => p!.syl).join('') : '';
-    const it = resolve(word, reading, lesson, src.id, forced.get(word));
+    nth.set(word, (nth.get(word) ?? 0) + 1);
+    const it = resolve(word, reading, lesson, src.id, forced.get(`${word} ${nth.get(word)}`) ?? forced.get(`${word} 0`));
     // 띄어쓰기는 단어표의 것을 따르고 소리는 줄의 것을 쓴다
     if (reading && it) reading = spaceLike(parts.map((p) => p!.syl), it.read);
     if (!own && it) reading = it.read;
     if (own && reading && !/[不一]/.test(word) && !said.has(word)) said.set(word, reading);
     tokens.push({ text: word, from, read: reading || it?.read || '' });
+    itemAt.push(it);
     if (it) items.push(it);
     count.tokens++;
   }
   const words = al && own ? tokens : sandhi(tokens, (w) => splitWord(w.read, [...w.text])?.parts ?? [w.read]);
   const { seg, read: reads } = withPunct(text, words);
-  const spans: Span[] = words.flatMap((w) => { const it = items.find((x) => x.lemma === w.text); return it ? [{ item: it.id, r: [[w.from, w.from + w.text.length] as Range] }] : []; });
+  const spans: Span[] = words.flatMap((w, i) => { const it = itemAt[i]; return it ? [{ item: it.id, r: [[w.from, w.from + w.text.length] as Range] }] : []; });
   for (const w of words) [...w.text].forEach((c, i) => {
     const syl = splitWord(w.read, [...w.text])?.parts[i];
     if (syl && isHan(c) && !charReads.get(c)?.has(toneless(syl))) oddReads.push({ where: src.id, text: c, read: syl });
@@ -632,13 +642,16 @@ function patternsIn(text: string, seg: string[], lesson: number, list: Pattern[]
   for (const p of list) {
     if (p.from > lesson) continue;
     const parts = p.lemma.split('…').map((x) => x.trim()).filter(Boolean);
+    // …的, …多, …嗎처럼 한 글자로 마치는 문형은 말이 끊기는 곳에서만: 뒤에 말이 이어지면 다른 문형이다(新的手機)
+    const closing = /^….$/u.test(p.lemma);
+    const fit = (k: number, end: number) => edges.has(k) && edges.has(end) && !(closing && /\p{Script=Han}/u.test(text.charAt(end)));
     // 문장마다 한 번씩 찾는다
     for (const [a, b] of sentencesOf(text)) {
       let at = a;
       const r: Range[] = [];
       for (const part of parts) {
         let k = text.indexOf(part, at);
-        while (k >= 0 && k < b && (!edges.has(k) || !edges.has(k + part.length))) k = text.indexOf(part, k + 1);
+        while (k >= 0 && k < b && !fit(k, k + part.length)) k = text.indexOf(part, k + 1);
         if (k < 0 || k + part.length > b) break;
         r.push([k, k + part.length]);
         at = k + part.length;
@@ -649,7 +662,7 @@ function patternsIn(text: string, seg: string[], lesson: number, list: Pattern[]
       if (k > 0 && seg[k - 1] === seg[k + 1]) continue;
       // …로 시작하면 앞에, …로 마치면 뒤에 말이 있어야 한다
       if (p.lemma.startsWith('…') && !/[\p{Script=Han}]/u.test(text.slice(a, r[0]![0]))) continue;
-      if (p.lemma.endsWith('…') && !/[\p{Script=Han}]/u.test(text.slice(r.at(-1)![1], b))) continue;
+      if (p.lemma.endsWith('…') && !/(?![吧嗎呢啊了])\p{Script=Han}/u.test(text.slice(r.at(-1)![1], b))) continue;
       found.push({ p, r });
     }
   }
@@ -1042,6 +1055,11 @@ function libLinks(): Map<string, string> {
   return out;
 }
 
+/** 자료실에 그 단어의 뜻이 하나이고 병음도 같은데 뜻풀이의 말이 달라 카드가 둘이 되는 행 */
+function apartFrom(it: Item): (typeof lib.entries)[number] | null {
+  const rows = lib.entries.filter((e) => e.key === it.lemma);
+  return rows.length === 1 && toneless(rows[0]!.read) === toneless(it.read) && !sameMeaning(rows[0]!.ko, it.ko) ? rows[0]! : null;
+}
 /** 자료실과 교재에 뜻이 하나씩인데 앱이 카드 하나로 합치지 않을 단어 */
 function notMerged(packs: Pack[]): string[] {
   const words = group(new Map(packs.flatMap((p) => p.items).filter((i) => i.kind !== 'pattern' && !i.name).map((i) => [i.id, i])).values(), (i) => i.lemma);
@@ -1156,16 +1174,17 @@ function survey(): void {
 }
 
 // ── 모델이 채울 물음 ───────────────────────────────────
-type Cand = { key: string; ids: string[]; ko: string; from: string };
+type Cand = { key: string; ids: string[]; ko: string; from: string; /** 앱에 아직 없는 뜻이면 새 항목의 정의가 된다 */ read: string; pos?: string; kind: Item['kind'] };
 /** 단어의 뜻 후보: 앱에 이미 있는 항목, 교재 단어표, 자료실. 뜻이 겹치는 것은 하나로 묶는다 */
 function candidates(lemma: string, reading: string): Cand[] {
   const fits = (r: string | undefined) => !reading || !r || readings(r).some((x) => toneless(x) === toneless(reading));
-  const all: { id: string; ko: string; from: string }[] = [
-    ...(builtinBy.get(lemma) ?? []).map((x) => ({ id: x.id.replace(/^zh:/, ''), ko: x.ko, from: '앱' })),
-    ...(judgedBy.get(lemma) ?? []).filter((x) => x.ko).map((x) => ({ id: x.id, ko: x.ko, from: '앞 과' })),
-    ...(autoItems.has(lemma) && !autoItems.get(lemma)!.id.includes(':o') ? [{ id: autoItems.get(lemma)!.id.replace(/^zh:/, ''), ko: autoItems.get(lemma)!.ko, from: '앞 과' }] : []),
-    ...booksOf(lemma).filter((v) => fits(v.Pinyin)).flatMap((v) => String(v.Meaning_KO ?? '').split(/\s*;\s*/).filter(Boolean).map((ko) => ({ id: '', ko, from: '교재' }))),
-    ...libsOf(lemma).filter((e) => fits(e.read)).map((e) => ({ id: e.id.replace(/^zh:/, ''), ko: e.ko, from: '자료실' })),
+  const word = (it: Item) => ({ id: it.id.replace(/^zh:/, ''), ko: it.ko, read: it.read, pos: it.pos, kind: it.kind });
+  const all: { id: string; ko: string; from: string; read: string; pos?: string | undefined; kind: Item['kind'] }[] = [
+    ...(builtinBy.get(lemma) ?? []).map((x) => ({ ...word(x), from: '앱' })),
+    ...(judgedBy.get(lemma) ?? []).filter((x) => x.ko).map((x) => ({ id: x.id, ko: x.ko, read: x.read, pos: x.pos, kind: x.kind, from: '앞 과' })),
+    ...(autoItems.has(lemma) && !autoItems.get(lemma)!.id.includes(':o') ? [{ ...word(autoItems.get(lemma)!), from: '앞 과' }] : []),
+    ...booksOf(lemma).filter((v) => fits(v.Pinyin)).flatMap((v) => String(v.Meaning_KO ?? '').split(/\s*;\s*/).filter(Boolean).map((ko) => ({ id: '', ko, read: tidy(lemma, readings(v.Pinyin)[0] ?? ''), pos: posOf(v), kind: (['Phrase', 'Ph', 'Id'].includes(v.POS) ? 'expr' : 'word') as Item['kind'], from: '교재' }))),
+    ...libsOf(lemma).filter((e) => fits(e.read)).map((e) => ({ id: e.id.replace(/^zh:/, ''), ko: e.ko, read: clean(e.read), pos: e.pos, kind: 'word' as Item['kind'], from: '자료실' })),
   ];
   const sets: (typeof all)[] = [];
   for (const x of all) {
@@ -1175,7 +1194,10 @@ function candidates(lemma: string, reading: string): Cand[] {
     const home = near.find((g) => !(/:[ot]\d/.test(x.id) && g.some((y) => /:[ot]\d/.test(y.id) && y.id !== x.id)));
     if (home) home.push(x); else sets.push([x]);
   }
-  return sets.map((g, i) => ({ key: 'abcdefghijklmnop'[i]!, ids: uniq(g.map((x) => x.id).filter(Boolean)), ko: g[0]!.ko, from: uniq(g.map((x) => x.from)).join('·') }));
+  return sets.map((g, i) => ({ key: 'abcdefghijklmnop'[i]!, ids: uniq(g.map((x) => x.id).filter(Boolean)), ko: g[0]!.ko, from: uniq(g.map((x) => x.from)).join('·'),
+    // 자료실에 있으면 그 병음과 품사: 앱이 카드 하나로 합치는 조건이다
+    read: (g.find((x) => x.from === '자료실') ?? g[0]!).read, kind: g[0]!.kind, ...((g.find((x) => x.from === '자료실') ?? g[0]!).pos && { pos: (g.find((x) => x.from === '자료실') ?? g[0]!).pos }),
+  }));
 }
 
 /** 과 하나의 물음. 대화의 줄, 뜻을 정할 단어, 도구가 정한 새 단어, 사람을 가릴 근거, 문법 항목, 예문 */
@@ -1208,19 +1230,22 @@ function questions(lesson: string): Row {
     patterns: judged.patterns.filter((p) => p.from <= no).map((p) => ({ id: p.id, lemma: p.lemma, ko: patternItem(p).ko })),
     dialogues: made.map(({ id, built }) => {
       const at = new Map<string, { read: string; lines: number[] }>();
-      for (const b of built) for (const t of b.tokens) { const x = at.get(t.text) ?? { read: t.read, lines: [] }; x.lines = uniq([...x.lines, b.src.no]); at.set(t.text, x); }
+      for (const b of built) for (const t of b.tokens) { const x = at.get(t.text) ?? { read: t.read, lines: [] }; // 2.2: 2번 줄에 두 번째로 나온 그 단어. 뜻이 다를 수 있다(妳的手機, 新的)
+        const n = x.lines.filter((l) => Math.floor(l) === b.src.no).length; x.lines.push(n ? b.src.no + (n + 1) / 10 : b.src.no); at.set(t.text, x); }
       const asksHere: Row[] = [];
       const fixed: Row[] = [];
       for (const [word, { read: r, lines }] of at) {
+        const once = uniq(lines.map(Math.floor));
         if (judged.names.has(word) || (valueOf(word) !== null && word.length > 1)) continue;
-        if (nameRow(word)) { asksHere.push({ word, read: r, lines, name: true, cands: [], hint: uniq(booksOf(word).map((v) => v.Meaning_KO)).join(' / ') }); continue; }
+        if (nameRow(word)) { asksHere.push({ word, read: r, lines: once, name: true, cands: [], hint: uniq(booksOf(word).map((v) => v.Meaning_KO)).join(' / ') }); continue; }
         const cands = candidates(word, r);
         const told = uniq(booksOf(word).flatMap((v) => toldOf(v).filter((t) => t.lesson <= no).map((t) => `${t.lesson % 100}과 ${t.en}`)));
         const open = used.has(word);
         const twice = booksOf(word).some((v) => newSenseAt(v, no) !== null);
         const many = cands.filter((c) => /앱|앞 과|교재/.test(c.from)).length > 1;
-        if (open || twice || many) asksHere.push({ word, read: r, lines, cands, ...(told.length && { told }), ...(twice && { twice }) });
-        else if (!metBefore.has(word)) { const it = autoItems.get(word); if (it) fixed.push({ word, read: it.read, ko: it.ko, pos: it.pos ?? '', lines, from: autoFrom.get(word) }); }
+        const now = built.flatMap((b) => b.items).find((i) => i.lemma === word)?.id.replace(/^zh:/, '') ?? null;
+        if (open || twice || many) asksHere.push({ word, read: r, lines: cands.length > 1 ? lines : once, cands, now, ...(told.length && { told }), ...(twice && { twice }) });
+        else if (!metBefore.has(word)) { const it = autoItems.get(word); if (it) fixed.push({ id: it.id.replace(/^zh:/, ''), kind: it.kind, word, read: it.read, ko: it.ko, pos: it.pos ?? '', lines: once, from: autoFrom.get(word), ...(apartFrom(it) && { lib: apartFrom(it)!.ko }) }); }
       }
       return {
         id, lines: built.map((b) => ({
@@ -1229,7 +1254,7 @@ function questions(lesson: string): Row {
         })), asks: asksHere, fixed,
       };
     }),
-    examples: examplesOf(lesson).flatMap(splitExample).map((e) => ({ id: e.sourceRefs[0].id + (e.part ? `-${e.part}` : ''), zh: glyph(e.targetText), ko: fitKo('', glyph(e.targetText), String(e.translationKo ?? '')) }))
+    examples: examplesOf(lesson).flatMap(splitExample).map((e) => ({ id: e.sourceRefs[0].id + (e.part ? `-${e.part}` : ''), zh: glyph(e.targetText), ko: fitKo('', glyph(e.targetText), String(e.translationKo ?? '')), raw: String(e.translationKo ?? '') }))
       .filter((e) => e.ko && /[。！？]$/.test(e.zh) && !/[／—（(：]/.test(e.zh) && !allLines.has(bone(e.zh))),
   };
 }
