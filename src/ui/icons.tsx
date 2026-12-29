@@ -19,6 +19,8 @@ const PATHS = {
   filter: <><path d="M2 5h20" /><path d="M6 12h12" /><path d="M9 19h6" /></>,
   right: <><circle cx="12" cy="12" r="10" /><path d="m16 9-5.5 5.5L8 12" /></>,
   wrong: <><circle cx="12" cy="12" r="10" /><path d="m15 9-6 6" /><path d="m9 9 6 6" /></>,
+  undo: <><path d="M3 7v6h6" /><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" /></>,
+  plus: <><path d="M5 12h14" /><path d="M12 5v14" /></>,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;

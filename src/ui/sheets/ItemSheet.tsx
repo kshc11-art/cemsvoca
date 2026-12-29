@@ -5,10 +5,10 @@ import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import type { Card, Dir, Item, LibEntry, LogEntry, Sentence, Snapshot, Status, Variant } from '../../engine/index.ts';
-import { addToReview, attrsOf, fixEntry, holdItem, idsOf, libKey, lineSentence, markItem, memoryOf, promote, removeSentence, removeWord, resumeItem, returnDay, sentenceId, unflag } from '../../engine/index.ts';
+import { addToReview, attrsOf, fixEntry, holdItem, idsOf, libKey, markItem, memoryOf, promote, removeSentence, removeWord, resumeItem, returnDay, sentenceId, unflag } from '../../engine/index.ts';
 import { clock, todayIn, useApp, useAppState } from '../app.ts';
 import { partsOf } from '../attrs.ts';
-import { isOut } from '../fix.ts';
+import { isOut, sentencesOf } from '../fix.ts';
 import { dateText, DIR, farText, itemLang, langName, langTag, posName, STATUS } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { keepSheet, sheetDraft } from '../memory.ts';
@@ -52,15 +52,6 @@ function unmet(s: Snapshot, row: LibEntry): Found {
   const entry = fixEntry(row, { mark: s.marks.find((m) => m.itemId === row.id), flags: s.flags.filter((f) => f.sentenceRef.startsWith(`v:${row.id}:`)) });
   const src = s.uploads?.find((u) => u.id === entry.upload)?.name ?? '';
   return { ...promote(entry, src), lang: entry.lang, packs: [], entry };
-}
-
-/** 카드가 없는 항목의 문장: 시작한 묶음의 줄과 예문. 엔진의 memoryOf는 카드가 있을 때만 준다 */
-function sentencesOf(s: Snapshot, itemId: string, lang: string, variants: Variant[]): Sentence[] {
-  const started = s.packs.filter((p) => s.progress.some((x) => x.packId === p.id && x.status !== 'new'));
-  return [
-    ...started.flatMap((p) => p.lines.filter((l) => l.spans.some((sp) => sp.item === itemId)).map((l) => lineSentence(p, l))),
-    ...variants.map((v): Sentence => ({ ref: v.id, lang: lang as Sentence['lang'], text: v.text, ko: v.ko, spans: [], variant: true })),
-  ];
 }
 
 /** 같은 글자의 다른 뜻. 첫 뜻이 없고 둘째 뜻부터 있는 단어도 있다 */
@@ -129,7 +120,7 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
   const shown = dirs.find((d) => d.dir === side) ?? dirs[0];
   const held = cards.filter((c) => dirs.some((d) => d.dir === c.dir && d.status === 'held'));
   const hasActive = dirs.some((d) => d.status !== 'held' && d.status !== 'empty');
-  const all = sentencesOf(snapshot, item.id, lang, variants);
+  const all = sentencesOf(snapshot, item, entry);
   const outs = new Set(all.flatMap((s) => (isOut(snapshot, s.ref) ? [s.ref] : [])));
   const sentences = memory?.sentences.length ? memory.sentences : all.filter((s) => !outs.has(s.ref));
   const excluded = all.filter((s) => outs.has(s.ref));

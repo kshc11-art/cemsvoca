@@ -8,6 +8,7 @@ import { addSentence, askLater, findWords, takeWord } from '../../engine/index.t
 import { applyChanges } from '../changes.ts';
 import { clock, useApp, useAppState } from '../app.ts';
 import { langTag } from '../format.ts';
+import { Icon } from '../icons.tsx';
 import { keepSheet, sheetDraft } from '../memory.ts';
 import { Sheet } from './Sheet.tsx';
 
@@ -72,16 +73,17 @@ function Body({ line, isOpen, onClose, onAdded }: { line: WordLine; isOpen: bool
 const CLOSED_MS = 500;
 
 /** [문장 더하기]와 그 시트. 닫히는 동안에는 내용이 남아 있다가 닫힌 뒤에 치운다 */
-export function SentenceButton({ item, lang }: { item: Item; lang: string }) {
+export function SentenceButton({ item, lang, look }: { item: Item; lang: string; /** 고치기의 빈 칸 이름 */ look?: 'cell' }) {
   const [form, setForm] = useState<{ n: number; isOpen: boolean } | null>(null);
   useEffect(() => {
     if (!form || form.isOpen) return;
     const timer = setTimeout(() => setForm(null), CLOSED_MS);
     return () => clearTimeout(timer);
   }, [form]);
+  const press = () => setForm({ n: (form?.n ?? 0) + 1, isOpen: true });
   return (
     <>
-      <Button label="문장 더하기" variant="secondary" size="sm" onClick={() => setForm({ n: (form?.n ?? 0) + 1, isOpen: true })} />
+      {look ? <button type="button" className="ed-add" aria-label="예문 더하기" onClick={press}><Icon name="plus" size={15} />예문</button> : <Button label="문장 더하기" variant="secondary" size="sm" onClick={press} />}
       {form && <SentenceForm key={form.n} item={item} lang={lang} isOpen={form.isOpen} onClose={() => setForm({ ...form, isOpen: false })} />}
     </>
   );

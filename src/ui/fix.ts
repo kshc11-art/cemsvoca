@@ -1,13 +1,14 @@
 // 고치기의 화면이 쓰는 셈: 한 화면에서 고친 것을 모아 한 번의 변경으로 만든다. 고치는 규칙과 적는 자리는 엔진(fixes.ts)이 정한다.
-import { fixItem, fixLine, packItems, promote, unflag } from '../engine/index.ts';
-import type { Changes, Clock, Item, Lang, LibEntry, Pack, Snapshot, Span, Variant } from '../engine/index.ts';
+import { fixItem, fixLine, idsOf, lineSentence, packItems, promote, unflag } from '../engine/index.ts';
+import type { Changes, Clock, FixPatch, Item, Lang, LibEntry, Pack, Sentence, Snapshot, Span, Variant } from '../engine/index.ts';
+import { type CellId, markOf, sourceOf, valueOf } from './cells.ts';
 import { applyChanges, mergeChanges, NO_CHANGES } from './changes.ts';
 import { itemLang } from './format.ts';
 
 /** 고치는 중인 값. 고친 칸만 들어 있다. entry: 아직 만나지 않은 자료실의 단어를 고칠 때 그 행. also: 고친 단어마다 다른 문장도 함께 고칠지(정하지 않았으면 placesOf의 처음 값) */
 export type Draft = {
   ref?: string; entry?: LibEntry; text?: string; ko?: string; read?: string[];
-  items: Record<string, { ko?: string; read?: string; tw?: boolean }>;
+  items: Record<string, FixPatch>;
   also?: Record<string, boolean>;
 };
 
@@ -31,6 +32,16 @@ export function sentenceAt(s: Snapshot, ref: string, entry?: LibEntry): FixSente
   const pack = s.packs.find((p) => isDialogue(p) && ref.startsWith(`${p.id}/`));
   const line = pack?.lines.find((l) => `${pack.id}/${l.id}` === ref);
   return pack && line ? { ref, isLine: true, lang: pack.lang, text: line.text, ko: line.ko, seg: line.seg, read: line.read, spans: line.spans } : null;
+}
+
+/** 그 말이 쓰인 문장 모두: 시작한 묶음의 줄과 예문. 제외한 것도 든다. 엔진의 memoryOf는 카드가 있을 때만 준다 */
+export function sentencesOf(s: Snapshot, item: Item, entry?: LibEntry): Sentence[] {
+  const started = s.packs.filter((p) => s.progress.some((x) => x.packId === p.id && x.status !== 'new'));
+  const own = s.variants.filter((v) => idsOf(s, item.id).includes(v.item));
+  return [
+    ...started.flatMap((p) => p.lines.filter((l) => l.spans.some((sp) => sp.item === item.id)).map((l) => lineSentence(p, l))),
+    ...(own.length || !entry ? own : promoted(entry)).map((v): Sentence => ({ ref: v.id, lang: entry?.lang ?? itemLang(item), text: v.text, ko: v.ko, spans: [], variant: true })),
+  ];
 }
 
 /** 제외한 문장인지: 되돌릴 것이 있으면 그렇다. 지운 글에서 남긴 문장이 그 줄의 제외를 따르는 것까지 엔진이 정한다 */
@@ -117,15 +128,62 @@ export function placesOf(s: Snapshot, d: Draft): Place[] {
 /** 사용자가 '대만에서 쓰지 않는 말'로 적어 두었는지 */
 export const isTw = (s: Snapshot, id: string): boolean => s.marks.find((m) => m.itemId === id)?.attrs?.tw?.by === 'user';
 
-/** 실제로 달라진 칸만. 처음 값과 같게 되돌린 것과 빈 뜻은 고친 것이 아니다 */
+// ── 말의 칸(0.11.0) ──
+
+/** 아직 만나지 않은 행도 항목의 모양으로 본다 */
+export function wordIn(s: Snapshot, d: Pick<Draft, 'entry'>, id: string): Item | undefined {
+  const it = itemsOf(s).get(id);
+  return it ?? (d.entry?.id === id ? promote(d.entry, '').item : undefined);
+}
+const spotOf = (id: CellId): ['extra' | 'attrs', string] | null => (id.startsWith('x.') ? ['extra', id.slice(2)] : id.startsWith('a.') ? ['attrs', id.slice(2)] : null);
+/** 고치는 중인 값. 손대지 않은 칸은 undefined */
+export function draftOf(d: Draft, itemId: string, id: CellId): string | undefined {
+  const patch = d.items[itemId];
+  const spot = spotOf(id);
+  if (spot) return patch?.[spot[0]]?.[spot[1]];
+  return id === 'tw' ? (patch?.tw === undefined ? undefined : patch.tw ? 'other' : '') : patch?.[id as 'ko' | 'read' | 'pos'];
+}
+/** 칸 하나를 적는다. 저장된 값과 같아지면 고친 것이 아니다 */
+export function withCell(s: Snapshot, d: Draft, itemId: string, id: CellId, value: string): Draft {
+  if (id === 'read') return withItemRead(s, d, itemId, value);
+  const item = wordIn(s, d, itemId);
+  const isSame = item !== undefined && value === valueOf(item, markOf(s, itemId), id);
+  const { ...patch } = d.items[itemId] ?? {};
+  const spot = spotOf(id);
+  if (spot) {
+    const { [spot[1]]: _v, ...cells } = patch[spot[0]] ?? {};
+    const next = isSame ? cells : { ...cells, [spot[1]]: value };
+    if (Object.keys(next).length) patch[spot[0]] = next; else delete patch[spot[0]];
+  } else if (id === 'tw') { if (isSame) delete patch.tw; else patch.tw = value !== ''; }
+  else if (isSame) delete patch[id as 'ko' | 'pos'];
+  else patch[id as 'ko' | 'pos'] = value;
+  const { [itemId]: _p, ...others } = d.items;
+  return { ...d, items: Object.keys(patch).length ? { ...others, [itemId]: patch } : others };
+}
+/** 칸 하나의 지금: 고치는 중이면 그 값. isChanged: 자료의 값과 다름(직접 만든 말은 저장된 값과 다름) */
+export function cellAt(s: Snapshot, d: Draft, item: Item, id: CellId): { now: string; source: string; isChanged: boolean } {
+  const mark = markOf(s, item.id);
+  const [now, source] = [draftOf(d, item.id, id) ?? valueOf(item, mark, id), sourceOf(item, mark, id)];
+  return { now, source, isChanged: now.trim() !== source.trim() };
+}
+
+/** 실제로 달라진 칸만. 처음 값과 같게 되돌린 것과 빈 뜻은 고친 것이 아니다. 자료의 값으로 되돌린 속성은 빈 글로 보낸다: 사용자의 값을 거둔다 */
 function realOf(s: Snapshot, d: Draft): { base: FixSentence | null; line: { text?: string; ko?: string; read?: string[] }; items: [id: string, patch: Draft['items'][string]][] } {
   const base = d.ref === undefined ? null : sentenceAt(s, d.ref, d.entry);
   const [text, ko] = [d.text?.trim(), d.ko?.trim()];
   const line = base ? { ...(text !== undefined && text !== base.text && { text }), ...(ko !== undefined && ko !== base.ko && { ko }), ...(d.read && { read: d.read }) } : {};
   const items = Object.entries(d.items).flatMap(([id, patch]): [string, typeof patch][] => {
     const it = itemIn(s, d, id);
+    const word = wordIn(s, d, id);
+    const mark = markOf(s, id);
+    const cells = (kind: 'extra' | 'attrs') => Object.fromEntries(Object.entries(patch[kind] ?? {}).flatMap(([name, value]): [string, string][] => {
+      const cell: CellId = `${kind === 'extra' ? 'x' : 'a'}.${name}`;
+      if (!word || value.trim() === valueOf(word, mark, cell)) return [];
+      return [[name, kind === 'attrs' && value === sourceOf(word, mark, cell) ? '' : value.trim()]];
+    }));
+    const [extra, attrs, pos] = [cells('extra'), cells('attrs'), patch.pos?.trim()];
     const mean = patch.ko?.trim();
-    const real = { ...(mean && mean !== it?.ko && { ko: mean }), ...(patch.read !== undefined && patch.read !== (it?.read ?? '') && { read: patch.read }), ...(patch.tw !== undefined && patch.tw !== isTw(s, id) && { tw: patch.tw }) };
+    const real = { ...(mean && mean !== it?.ko && { ko: mean }), ...(patch.read !== undefined && patch.read !== (it?.read ?? '') && { read: patch.read }), ...(patch.tw !== undefined && patch.tw !== isTw(s, id) && { tw: patch.tw }), ...(pos !== undefined && pos !== (word?.pos ?? '') && { pos }), ...(Object.keys(extra).length && { extra }), ...(Object.keys(attrs).length && { attrs }) };
     return Object.keys(real).length ? [[id, real]] : [];
   });
   return { base, line, items };
@@ -140,6 +198,12 @@ export function revived(s: Snapshot, blank: Draft, kept: Partial<Draft> | null):
     items: Object.fromEntries(Object.entries(kept.items ?? {}).filter(([id]) => itemIn(s, blank, id))),
   };
   return hasFix(s, next) ? next : blank;
+}
+
+/** 저장할 칸의 수 */
+export function countFix(s: Snapshot, d: Draft): number {
+  const { line, items } = realOf(s, d);
+  return Object.keys(line).length + items.reduce((n, [, { extra, attrs, ...rest }]) => n + Object.keys(rest).length + Object.keys(extra ?? {}).length + Object.keys(attrs ?? {}).length, 0);
 }
 
 /** 저장할 것이 있는지. 누를 때마다 보므로 변경을 만들지 않고 안다 */
