@@ -26,19 +26,19 @@ Fields are separated by \` | \`. One section per dialogue, headed by its ID in b
 조각 | 1-7 | title | Korean title
   The whole dialogue in one piece if it has 12 lines or fewer. More than 12: cut where the scene or topic turns, each piece 4 to 12 lines, one line per piece. The title is a phrase of 2 to 7 characters copied from the lines of that piece. The Korean title says the situation in 4 to 12 characters (음료 사기, 공항 가는 버스표 사기).
 사람 | name | Korean description | 1 3 5 | 확실 or 짐작 | evidence
-  Every line belongs to exactly one person. Decide from the talk: who is addressed by name, who answers whom, 妳 = a woman is addressed, 형/오빠/언니/누나 in the Korean. The name only if the lines or the people list prove it (then the short name used in talk, 志明 and not 王志明); otherwise the role as a Chinese word (店員, 客人, 朋友, 同學, 老師). Never guess a name. Lines usually alternate, but not always: two sentences by one person can follow each other. 짐작 if a line could also belong to another person. Description like: 수진, 대만에 놀러 온 한국 사람 / 점원 / 친구. Evidence short, in Korean, with line numbers. Order: the two main speakers first.
+  Every line belongs to exactly one person. Decide from the talk: who is addressed by name, who answers whom, 妳 = a woman is addressed. Kin words in the Korean show the sex of the person whose relative it is: 제 형 is said by a man; "언니예요?" is asked of a woman, whoever asks (so it is right from a man too). Name: the short name used in talk (志明, not 王志明; a Japanese by the name the others call him). A name is proved if the person says it or is called by it, or if it stands in the people list with THIS dialogue's word list (D1의 단어표) and there are as many such names as persons without a name; sex and origin then show who is who. If that leaves a choice, take the likelier one with 짐작. Without such evidence the role as a Chinese word (店員, 客人, 朋友, 同學, 老師): never guess a name from earlier lessons. Lines usually alternate, but not always: two sentences by one person can follow each other. 짐작 if a line could also belong to another person. Description like: 수진, 대만에 놀러 온 한국 사람 / 점원 / 친구. Evidence short, in Korean, with line numbers. Order: the two main speakers first.
 뜻 | word | 1 3 | b
-  One or more lines for every word under '뜻 물음', so that each of its line numbers is answered exactly once. Take the letter whose meaning the word has in that line. If two letters say the same, take the EARLIER letter. '배운 뜻' is what the textbook teaches there: a strong hint, but the line decides. Only if no letter fits: \`+ new meaning\` instead of the letter, a short dictionary-like Korean gloss (~한 지, …여, 조금 넘게), and after another \` | \` the part of speech (N, V, Vs, Vaux, Adv, Conj, Prep, M, Num, Ptc, Det).
+  One or more lines for every word under '뜻 물음', so that each of its line numbers is answered exactly once. Take the letter whose meaning the word has in that line. If two letters say the same, take the EARLIER letter. '배운 뜻' is what the textbook teaches there: a strong hint, but the line decides. Only if no letter fits, or the fitting letter only names the grammar (수식 관계 표지, 문장 끝 조사, …을 나타내는 보어): \`+ new meaning\` instead of the letter: what it does in Korean, a short dictionary-like Korean gloss (~한 지, …여, 조금 넘게), and after another \` | \` the part of speech (N, V, Vs, Vaux, Adv, Conj, Prep, M, Num, Ptc, Det).
 이름 | word | pinyin | Korean
   For every word marked 이름: Korean spelling of the Taiwanese reading by the usual rules (志明 zhìmíng 즈밍, 西安 xī'ān 시안), of a Japanese name the Japanese reading.
 단어 고침 | word | new meaning | reason
   Only if a meaning in the list '도구가 정한 새 단어' is wrong or misleading in its line, or only names the grammar (일반 양사, 문장 끝 조사): then write what it does for a Korean (개, 명(세는 말)).
 고침 | 4 | 번역 | old words | new words | reason
-  Correct the Korean of a line where it is wrong, unnatural in speech, or would lead a learner to another Chinese sentence (아침에 같이 아침 먹어요 → 아침에 같이 밥 먹어요; 60대만달러 → 60원; 그쪽은 어때요? for 你呢 → 그쪽은요?). Old words are copied exactly from the line and as few as possible. Do not polish what is fine: usually 0 to 3 per dialogue. Same with 병음 (pinyin contradicts the characters) and 글 (a clear misprint): rare.
+  Correct the Korean of a line where it is wrong, unnatural in speech, or would lead a learner to another Chinese sentence (아침에 같이 아침 먹어요 → 아침에 같이 밥 먹어요; 60대만달러 → 60원; 그쪽은 어때요? for 你呢 → 그쪽은요?). Old words are copied exactly from the line and as few as possible. Keep who speaks how politely (해요 stays 해요), keep a question a question, and add nothing (no …대요, no …겠대). Do not polish what is fine: usually 0 to 3 per dialogue. Same with 병음 (pinyin contradicts the characters) and 글 (a clear misprint): rare.
 나눔 | 3 | 我 要 一 杯 茶 | reason
   Only if the word borders shown for a line are wrong. All words of the line, without punctuation.
 문형 | 太…了 | tài … le | 너무 …하다 | G04 | 3 5
-  For each grammar point that really occurs in the lines of this dialogue and has fixed characters: the frame, with … for what changes; no punctuation; fixed characters as in the lines; pinyin; what it means as a frame, short; the grammar point; the lines. A point without fixed characters (word order) or that does not occur: no line. Do not repeat a frame from '이미 쓰는 문형'.
+  For each grammar point that really occurs in the lines of this dialogue and has fixed characters: the frame, with … for what changes (a leading … only if something always stands before it); no punctuation; fixed characters as in the lines; pinyin with the same … (tài … le); what it means as a frame, short; the grammar point; the lines. A point without fixed characters (word order) or that does not occur: no line. Do not repeat a frame from '이미 쓰는 문형'.
 문형 아님 | 2 | 去…:t1 | reason
   Only if a frame shown under a line does not have its listed meaning there (去…:t1 is '…하러 가다', so not in 去哪裡, 去台北). If one frame is shown twice (…的…:t1 · …的…:t2) keep the one whose listed meaning fits and write 문형 아님 for the other.
 앱 문형 | 2 | 我要…:o1 | 맞음 or 아님
@@ -47,7 +47,7 @@ Fields are separated by \` | \`. One section per dialogue, headed by its ID in b
 [예문]
 G01-E03 | 번역 | full corrected Korean | reason
 G02-E05 | 안 씀 | reason
-  The examples become exercises: the learner sees the Korean alone and says the Chinese. Read all of them, write a line only for the bad ones: wrong or unnatural Korean, Korean that leads to other Chinese (translate again), or a sentence nobody would say alone (안 씀). Usually 2 to 6 per lesson.
+  The examples become exercises: the learner sees the Korean alone and says the Chinese. Read all of them, write a line only for the bad ones: wrong or unnatural Korean, Korean that leads to other Chinese (translate again), or a sentence nobody would say alone (안 씀). 해요 style, the same kind of sentence, nothing added. Two words with a slash (형/오빠, 누나/언니) cannot be said: take 형 and 누나. Usually 2 to 8 per lesson.
 끝
 
 When all files pass, answer with one line per LESSON: number of lines you guessed (짐작), corrections, new meanings (+), and the one or two decisions you were least sure of. No other report.
@@ -144,6 +144,8 @@ function readAnswer(q: Row, file: string): { dialogues: Map<string, Answer>; exa
         if (!q.grammar.some((g: Row) => short(g.id, q.lesson) === c[4])) err('문법 항목의 번호');
         if (q.patterns.some((p: Row) => p.lemma === c[1])) err('이미 쓰는 문형');
         if (!hangul(c[3] ?? '')) err('한국어');
+        // 병음에도 …이 같은 자리에: 앱이 문형의 병음을 그대로 보인다
+        if (!TONED.test(c[2] ?? '') || (c[2] ?? '').split('…').map((x) => (x.trim() ? 'x' : '')).join('…') !== c[1]!.split('…').map((x) => (x.trim() ? 'x' : '')).join('…')) err('문형의 병음은 문형과 같은 자리에 …');
         const ns = nums(c[5] ?? ''); known(ns);
         for (const n of ns) { let at = 0; for (const p of parts) { const k = (L(n)?.text ?? '').indexOf(p, at); if (k < 0) { err(`${n}번 줄에 고정 글자가 없음`); break; } at = k + p.length; } }
         a.frames.set(c[1]!, { read: c[2], ko: c[3], grammar: c[4], lines: ns }); break;
