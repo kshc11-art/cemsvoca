@@ -46,7 +46,7 @@ type Seen = { off: Set<string>; rows: Map<string, LibEntry>; names: string[]; ha
 /** 성조, 띄어쓰기, 대소문자 없이 찾는다. ü는 u로도 v로도 찾는다(표현장의 검색과 같은 규칙) */
 const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, '').toLowerCase().replace(/v/g, 'u');
 
-export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
+export function createLibrary({ run, inOrder }: LibraryOptions): { library: LibraryStore; resettle: (tx: IDBTransaction) => Promise<void> } {
   let cache: Cache | null = null;
 
   const uploadsIn = async (tx: IDBTransaction) => (await ask<LibUpload[]>(tx.objectStore('uploads').getAll())).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
@@ -213,7 +213,7 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
    * 자료를 지웠다 받거나, 빠졌던 행이 돌아오거나, 도중에 어긋난 것도 다시 받으면 맞는다.
    * before: 바뀌기 전의 행. gone: 자료실에서 없어진 행
    */
-  async function follow(tx: IDBTransaction, { rows, before, gone, src }: { rows: LibEntry[]; before: Map<string, LibEntry>; gone: string[]; src: string }): Promise<void> {
+  async function follow(tx: IDBTransaction, { rows, before, gone, src, rekept }: { rows: LibEntry[]; before: Map<string, LibEntry>; gone: string[]; src: string; rekept?: boolean }): Promise<void> {
     const [items, variants, cards] = [tx.objectStore('items'), tx.objectStore('variants'), tx.objectStore('cards')];
     // 한 번에 읽는다. 만난 말마다 물으면 1,500개에 0.6초가 걸리고 그동안 답을 저장하지 못한다
     const met = new Map((await ask<Item[]>(items.getAll())).filter((it) => it.by === 'library').map((it) => [it.id, it]));
@@ -229,7 +229,7 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
       // of가 없는 옛 제외 표시: 자리로만 적혀 있다. 그 자리의 글은 바뀌기 전의 행에 있다
       const text = (ref: string) => before.get(id)?.ex[Number(ref.slice(ref.lastIndexOf(':') + 1)) - 1]?.text ?? stored.find((v) => v.id === ref)?.text;
       const flags = own.flags.map((f) => { const of = f.of ?? (exampleOf(f.sentenceRef) && text(f.sentenceRef)); return of === undefined || of === f.of ? f : { ...f, of }; });
-      const next = refix(id, now, { ...own, flags }, stored, learning.get(id) ?? []);
+      const next = refix(id, now, { ...own, flags }, stored, learning.get(id) ?? [], { rekept });
       putOwn(tx, next);
       if (!old || !next.entry) return;
       const item = { ...promote(next.entry, src, old.met).item, ...learnedIn(old) };
@@ -280,6 +280,21 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
       for (const k of ch.cards) cards.put(k);
       for (const k of ch.removedCards) cards.delete([k.itemId, k.dir]);
       for (const m of ch.marks) putMark(tx, m);
+    }
+  }
+
+  /**
+   * 0.13.0을 처음 열 때 한 번(store.ts의 refirst): 만난 말 가운데 예문에 판정이 있거나 카드가 옛 문장(`kept-<n>`)에 남은 것을 지금의 자료와 다시 맞춘다. 0.12.0까지의 규칙은 새 파일이
+   * 갈아 넣은 문장 대신 옛 문장을 남겼고, 밋밋하다는 판정을 문장에 옮기지 않았다. 그 말들만 같은 파일을 다시 받은 것과 같다. 옛 규칙이 남긴 문장에 선 카드도 쓸 문장으로 옮긴다는 것만 다르다
+   */
+  async function resettle(tx: IDBTransaction): Promise<void> {
+    const store = tx.objectStore('library');
+    const met = (await ask<Item[]>(tx.objectStore('items').getAll())).filter((it) => it.by === 'library');
+    const kept = new Set((await ask<Card[]>(tx.objectStore('cards').getAll())).flatMap((k) => (/:kept-\d+$/.test(k.srcRef ?? '') ? [exampleOf(k.srcRef)] : [])));
+    const rows = (await Promise.all(met.map((it) => ask<LibEntry | undefined>(store.get(it.id))))).filter((e) => e !== undefined && (kept.has(e.id) || e.ex.some((x) => x.bad || x.dull))) as LibEntry[];
+    for (const u of await uploadsIn(tx)) {
+      const own = rows.filter((e) => e.upload === u.id);
+      if (own.length) await follow(tx, { rows: own, before: new Map(own.map((e) => [e.id, e])), gone: [], src: u.name, rekept: true });
     }
   }
 
@@ -348,7 +363,7 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     }
   }
 
-  return {
+  const library: LibraryStore = {
     readTable,
     readLibFile,
 
@@ -562,6 +577,7 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
       await follow(tx, { rows: [], before: new Map(rows.map((e) => [e.id, e])), gone: rows.map((e) => e.id), src: '' });
     }),
   };
+  return { library, resettle };
 }
 
 /** 빈도의 단계의 토막인가. 행의 토막에는 파일이 스스로 적은 것만 있다 */

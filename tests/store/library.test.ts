@@ -315,8 +315,8 @@ test('번역과 판정이 붙은 새 파일: 이미 배우는 말의 문장에�
   assert.deepEqual((await app.library.quizRows(s, { lang: 'en', pos: [''], levels: [], n: 9 }, 1)).find((e) => e.lemma === 'candle')!.ex, row!.ex);
 });
 
-// 엔진(refix)의 규칙이 오면 todo를 뗀다
-test('깨진 문장의 자리에 새 문장이 온 파일: 그 문장으로 배우던 카드는 기억 그대로 새 문장과 번역을 보인다. 사용자가 고친 문장은 고친 대로다', { todo: true }, async () => {
+
+test('깨진 문장의 자리에 새 문장이 온 파일: 그 문장으로 배우던 카드는 기억 그대로 새 문장과 번역을 보인다. 사용자가 고친 문장은 고친 대로다', async () => {
   const [bad, fine] = [(w: string) => `The ${w} it was broken of.`, (w: string) => `Nobody saw the ${w} fall.`];
   const lemmas = ['ladder', 'kettle', 'basket'];
   const old = file(lemmas.map((w) => entry(w, { ex: [{ text: bad(w) }, { text: fine(w) }] })));
@@ -338,7 +338,7 @@ test('깨진 문장의 자리에 새 문장이 온 파일: 그 문장으로 배�
   assert.ok(!s.variants.some((v) => v.text === bad('ladder') || v.text === bad('basket')), '깨진 문장은 남지 않는다');
 });
 
-test('깨졌거나 다른 뜻이라고 판정된 문장으로 배우던 카드: 쓸 다른 예문이 있으면 그 문장으로 묻고, 없으면 있던 문장으로 묻는다', { todo: true }, async () => {
+test('깨졌거나 다른 뜻이라고 판정된 문장으로 배우던 카드: 쓸 다른 예문이 있으면 그 문장으로 묻고, 없으면 있던 문장으로 묻는다', async () => {
   const texts = (w: string) => [`The ${w} it was broken of.`, `A dull ${w} here.`, `Nobody saw the ${w} fall.`];
   const made = (judged: boolean) => file(['ladder', 'kettle', 'basket'].map((w, i) => entry(w, { ex: texts(w).slice(0, w === 'basket' ? 1 : 3).map((text, k) => ({ text, ...(judged && k === 0 && { bad: true, ...(i === 1 && { other: true as const, otherKo: '다른 뜻' }) }), ...(judged && k === 1 && { dull: true as const }) })) })));
   const app = openApp(newDevice(), { builtins: [] });

@@ -554,7 +554,7 @@ test('옮기다 실패해도 앱은 열리고 앞의 것이 그대로이며, 다
   const spare = await texts('0.5.0');
   const count = failAt(0, 'full');
   await openApp(spare.idb, { builtins: [] }).loadSnapshot();
-  const total = count();
+  const total = count() - 1; // 마지막 쓰기는 옮긴 뒤에 처음 문장을 맞추었다고 적는 줄이다(0.13.0)
   assert.ok(total > 5);
   for (const how of ['full', 'killed'] as const) for (let n = 1; n <= total; n += 1) {
     const stop = failAt(n, how);

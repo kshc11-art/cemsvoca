@@ -181,8 +181,59 @@ const STOPS: Record<string, (d: Any, sent: Sent) => boolean> = {
   '더 하기': (d, sent) => d.more && d.phase === 'review' && d.acts?.length > 0 && sent.at(-1)![0].type === 'review',
 };
 const out: Record<string, Any> = {};
-if (APP === '0.8.0') await fourDays();
+if (process.argv[3] === 'received') await received();
+else if (APP === '0.8.0') await fourDays();
 else await oneRecord();
+
+/**
+ * 배우던 말의 첫 문장이 갈리거나 틀림으로 판정된 낱말 파일을 받은 기기의 백업(0.12.0의 규칙은 옛 문장을 `kept-<n>`으로 남긴다). 복습을 하나 하다 만 채다.
+ * 쓰는 법: node <이 파일> <나갈 파일.json.br> received
+ */
+async function received(): Promise<void> {
+  const line = (text: string, o: object = {}) => ({ text, ...o });
+  const word = (w: string, ko: string, ex: object[]) => entry(w, { ko, ex });
+  const umbrella = (seg: [string, string][], ko?: string) => ({ ...zh('雨傘', 'yǔsǎn', '우산', seg), ex: [{ text: seg.map(([x]) => x).join(''), ...(ko && { ko, ai: true }), seg: seg.map(([x]) => x), read: seg.map(([, r]) => r) }] });
+  const before = [
+    file([
+      word('ladder', '사다리', [line('The ladder it was broken of.'), line('Nobody saw the ladder fall.')]), word('kettle', '주전자', [line('Kettle is kettle a thing.'), line('A kettle here.'), line('She filled the kettle twice.')]),
+      word('basket', '바구니', [line('The basket it was full of.'), line('Her basket was empty.')]), word('candle', '양초', [line('The candle it was lit of.'), line('This is a candle.')]),
+      word('pillow', '베개', [line('An old pillow lay there.'), line('He threw a pillow at me.')]), word('ribbon', '리본', [line('A ribbon held the letters.')]),
+    ]),
+    file([umbrella([['雨傘', 'yǔsǎn'], ['是', 'shì'], ['雨傘', 'yǔsǎn'], ['。', '']])], { lang: 'zh-TW', name: '시험 단어' }),
+  ];
+  const ko = (text: string) => ({ ko: text, ai: true });
+  const after = [
+    file([
+      word('ladder', '사다리', [line('A new ladder stood in the hall.', ko('새 사다리가 복도에 서 있었다.')), line('Nobody saw the ladder fall.', ko('아무도 못 보았다.'))]),
+      word('kettle', '주전자', [line('Kettle is kettle a thing.', { bad: true }), line('A kettle here.', { ...ko('주전자.'), dull: true }), line('She filled the kettle twice.', ko('두 번 채웠다.'))]),
+      word('basket', '바구니', [line('A new basket hung on the wall.', ko('새 바구니가 걸려 있었다.')), line('Her basket was empty.', ko('비어 있었다.'))]),
+      word('candle', '양초', [line('A new candle burned all night.', ko('밤새 탔다.')), line('This is a candle.', { ...ko('이것은 양초다.'), dull: true })]),
+      word('pillow', '베개', [line('He threw a pillow at me.', ko('나에게 던졌다.'))]), word('ribbon', '리본', [line('A ribbon held the letters.', ko('편지를 묶고 있었다.'))]),
+    ], { madeAt: '2027-02-02' }),
+    file([umbrella([['她', 'tā'], ['買了', 'mǎi le'], ['雨傘', 'yǔsǎn'], ['。', '']], '그녀는 우산을 샀다.')], { lang: 'zh-TW', name: '시험 단어', madeAt: '2027-02-02' }),
+  ];
+  const app = openApp(newDevice(), { builtins: [] });
+  await load(app);
+  for (const [i, lib] of before.entries()) await app.library.saveLibFile(lib, 1, `a${i}`, i + 1);
+  const now = async () => (await load(app)).snapshot;
+  for (const lib of before) for (const e of lib.entries) await app.saveChanges(E.adopt(await now(), (await app.library.entries([e.id]))[0], at(DAY)));
+  // 베개는 둘째 문장으로 배운다: 새 파일에서는 그 문장이 첫째로 온다(자리만 밀림)
+  await app.saveChanges({ ...NOTHING, cards: (await now()).cards.map((k: Any) => ({ ...k, status: 'active', s: 6, d: 5, reps: 1, lapses: 0, lastDay: DAY, dueDay: DAY + 3, lastGrade: 3, ...(k.itemId === 'en:pillow:uw1' && { srcRef: 'v:en:pillow:uw1:2' }) })), settings: { minutes: 20, courses: [], levels: {} } });
+  await app.saveChanges(E.fixLine(await now(), 'v:en:basket:uw1:1', { text: 'My basket is full of plums.', ko: '내 바구니에는 자두가 가득하다.' }, at(DAY)));
+  let d = E.startDay(await now(), at(DAY + 3));
+  await app.saveChanges(d.changes, { day: d });
+  d = E.dispatch(d, { type: 'review', missed: [], replayed: false, at: d.seq }, at(DAY + 3, 1));
+  await app.saveChanges(d.changes, { day: d });
+  const past = await now();
+  for (const [i, lib] of after.entries()) await app.library.saveLibFile(lib, 1, `b${i}`, i + 10);
+  // 화면이 하는 대로 하던 하루에 접는다
+  const { changedSince } = await here('src/store/store.ts');
+  d = E.applyToDay(d, changedSince(past, await now()));
+  await app.saveChanges(NOTHING, { day: d });
+  const s = await now();
+  console.log(s.cards.map((k: Any) => `${k.itemId} ${k.srcRef} ${s.variants.find((v: Any) => v.id === k.srcRef)?.text}`).join('\n'), '\n하던 하루', d.phase, d.screenAt, d.screens.map((x: Any) => x.sentence.text));
+  write({ note: '내보낸 0.12.0이, 배우던 말의 첫 문장이 갈린 낱말 파일을 받은 뒤의 백업. backup을 그대로 되살린다. 만드는 법은 makedays.ts의 received', version: APP, day: DAY + 3, backup: JSON.parse((await app.exportBackup()).text) });
+}
 
 /** 0.8.0: 하다 만 하루 넷 */
 async function fourDays(): Promise<void> {
