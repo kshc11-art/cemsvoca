@@ -7,7 +7,7 @@ import { answerDrill, applyToDay, askLater, dispatch, drillOf, findInText, looku
 import { builtinPacks } from '../../src/content/index.ts';
 import type { Store } from '../../src/store/store.ts';
 import { DB_VERSION } from '../../src/store/db.ts';
-import { at, ZH } from '../engine/helpers.ts';
+import { at, keptRecord, ZH } from '../engine/helpers.ts';
 import { entry as entry1, file } from './lib.ts';
 import { everything, failAt, newDevice, openApp, plain } from './device.ts';
 
@@ -342,6 +342,35 @@ test('부분의 하루, 내 조합, 하던 플래시카드: 앱을 닫거나 다
   await a.saveChanges(NOTHING, running(further as unknown as DrillState));
   await assert.rejects(b.saveChanges(NOTHING, { day: { ...day, seq: day.seq + 1 } }), { code: 'stale' });
   assert.deepEqual(plain((await b.loadSnapshot()).practice), plain(further));
+});
+
+test('등급 4와 채점의 기록(rule, how, want), 등급이 든 플래시카드: 저장, 다시 열기, 백업과 복원을 지나도 같다. 0.9.0의 기록에는 새 칸이 생기지 않는다', async () => {
+  const kept = keptRecord();
+  const idb = newDevice();
+  const app = openApp(idb, { builtins: [] });
+  await app.loadSnapshot();
+  const easy = kept.s.cards.map((k): Card => (k.lastGrade === 3 ? { ...k, lastGrade: 4 } : k));
+  const last = kept.log.at(-1)!;
+  const line = (n: number, o: Partial<LogEntry>): LogEntry => ({ ...last, id: `${last.day}:9:${n}`, rule: 'four', want: 0.9, ...o });
+  const added = [
+    line(1, { src: 'review', grade: 4, how: 'button', changed: true }), line(2, { src: 'review', grade: 2, how: 'twice' }), line(3, { src: 'review', grade: 3, how: 'untouched' }), line(4, { src: 'review', grade: 1, how: 'tap' }),
+    line(5, { src: 'drill', how: 'typed', drill: { kind: 'cloze', ok: true, said: 'kettel' } }), line(6, { src: 'drill', how: 'button', drill: { kind: 'flash', ok: true, g: 4 } }),
+  ];
+  const flash: FlashState = { ...kept.flash, grades: [4, 1, 2], flash: kept.flash.flash.map((x) => ({ ...x, front: 'word', card: 'read', uses: [{ kind: 'near', parts: [{ text: 'pot', ko: '냄비' }], say: true }] })) };
+  await app.saveChanges({ ...NOTHING, packs: kept.s.packs, items: kept.s.items, variants: kept.s.variants, cards: easy, log: [...kept.log, ...added], settings: kept.s.settings }, { day: kept.day, ...running(flash as unknown as DrillState) });
+  const same = async (device: IDBFactory) => {
+    const here = openApp(device, { builtins: [] });
+    const now = await here.loadSnapshot();
+    const by = (list: Card[]) => plain([...list].sort((a, b) => (`${a.itemId}|${a.dir}` < `${b.itemId}|${b.dir}` ? -1 : 1)));
+    assert.deepEqual([by(now.snapshot.cards), plain(now.practice), plain(now.day)], [by(easy), plain(flash), plain(kept.day)]);
+    assert.deepEqual(plain(await here.logSince(0)), plain([...kept.log, ...added]));
+    assert.ok((await here.logSince(0)).slice(0, kept.log.length).every((e) => !('rule' in e) && !('how' in e) && !('want' in e)));
+  };
+  assert.ok(easy.filter((k) => k.lastGrade === 4).length > 20);
+  await same(idb);
+  const next = newDevice();
+  assert.ok((await openApp(next, { builtins: [] }).restoreBackup((await app.exportBackupFile()).bytes)).ok);
+  await same(next);
 });
 
 test('여러 묶음 파일: 순서대로 검사해 통과한 것만 넣고 실패한 것은 사유를 돌려준다', async () => {
