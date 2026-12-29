@@ -90,7 +90,7 @@ export type CheckStep = { kind: 'check'; deck: Pick<Deck, 'id' | 'name' | 'dir'>
 
 /** at: 이 사건을 보낸 화면의 DayState.seq. 다르면 아무 일도 일어나지 않는다 */
 export type DayEvent = { at: number } & (
-  | { type: 'review'; missed: string[]; /** 0.10.0: 두 번 누른 말(어려움). easy: 말 하나만 묻는 화면의 '쉬움' */ hard?: string[]; easy?: boolean; replayed: boolean; revealMs?: number; plays?: number }
+  | { type: 'review'; missed: string[]; /** 0.10.0: 두 번 누른 말(어려움). easy: 말 하나만 묻는 화면의 '쉬움'. button: 말 하나만 묻는 화면이 단추 넷으로 답함(그 화면만 보낸다. 알았음도 스스로 답한 것이 된다) */ hard?: string[]; easy?: boolean; button?: true; replayed: boolean; revealMs?: number; plays?: number }
   | { type: 'produce'; result: 'missed' | 'partly' | 'known' | 'easy' | 'other'; revealMs?: number; plays?: number }
   | { type: 'lookup'; itemId: string; line: number; pos?: number }
   | { type: 'suspend'; itemId: string }
@@ -391,7 +391,7 @@ export type PracticeStep =
   | { kind: 'done'; summary: { known: number; missed: number; counted: number; tomorrow: number; held: Item[]; missedNoCard: Item[]; canMore: boolean } };
 
 export type PracticeEvent = { at: number } & (
-  | { type: 'review'; missed: string[]; /** 0.10.0: 두 번 누른 말(어려움). easy: 말 하나만 묻는 화면의 '쉬움' */ hard?: string[]; easy?: boolean; replayed: boolean; revealMs?: number; plays?: number }
+  | { type: 'review'; missed: string[]; /** 0.10.0: 두 번 누른 말(어려움). easy: 말 하나만 묻는 화면의 '쉬움'. button: 말 하나만 묻는 화면이 단추 넷으로 답함(그 화면만 보낸다. 알았음도 스스로 답한 것이 된다) */ hard?: string[]; easy?: boolean; button?: true; replayed: boolean; revealMs?: number; plays?: number }
   | { type: 'produce'; result: 'missed' | 'partly' | 'known' | 'easy' | 'other'; revealMs?: number; plays?: number }
   | { type: 'flag' }
   | { type: 'stop' }

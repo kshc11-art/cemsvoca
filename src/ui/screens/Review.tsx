@@ -24,8 +24,8 @@ import { FixButton } from '../sheets/FixSheet.tsx';
 export type Timing = { revealMs: number; plays: number };
 export type Produced = 'missed' | 'partly' | 'known' | 'easy' | 'other';
 const PRODUCED: Record<Grade, Exclude<Produced, 'other'>> = { 1: 'missed', 2: 'partly', 3: 'known', 4: 'easy' };
-/** 문장 화면의 답: 한 번 누른 말, 두 번 누른 말, 하나만 묻는 화면의 쉬움 */
-export type Recognised = { missed: string[]; hard: string[]; easy?: boolean };
+/** 문장 화면의 답: 한 번 누른 말, 두 번 누른 말. button: 말 하나만 묻는 화면의 단추로 답했다(easy: 쉬움) */
+export type Recognised = { missed: string[]; hard: string[]; easy?: true; button?: true };
 
 type Props = {
   screen: ReviewScreen;
@@ -116,7 +116,7 @@ function Recognise({ screen, today, mode, items, cards, isAi, onRecognise, onLoo
   };
   const idsOf = (mark: WordMark) => targets.filter((t) => markOf(t) === mark).map((t) => t.item.id);
   const next = () => onRecognise({ missed: idsOf('missed'), hard: idsOf('hard') }, replayed, { revealMs, plays });
-  const answer = (t: ReviewTarget, grade: Grade) => onRecognise({ missed: grade === 1 ? [t.item.id] : [], hard: grade === 2 ? [t.item.id] : [], ...(grade === 4 && { easy: true }) }, replayed, { revealMs, plays });
+  const answer = (t: ReviewTarget, grade: Grade) => onRecognise({ missed: grade === 1 ? [t.item.id] : [], hard: grade === 2 ? [t.item.id] : [], button: true, ...(grade === 4 && { easy: true }) }, replayed, { revealMs, plays });
   const marks = useMemo<Mark[]>(() => {
     const own = targets.flatMap((t) => sentence.spans.filter((sp) => sp.item === t.item.id).map((sp): Mark => ({
       key: `${t.item.id}:${sp.r[0]![0]}`, ranges: sp.r, state: ({ missed: 'missed', hard: 'hard', known: 'due' } as const)[touched[t.item.id] ?? 'known'],
