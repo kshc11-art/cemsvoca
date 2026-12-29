@@ -1,8 +1,8 @@
 // 0.11.0 고치기, 조건, 설정: ROADMAP 0.11.0의 '기록의 위험과 먼저 쓸 시험'. 내보낸 0.10.0이 만든 기록(지어낸 낱말)으로 한다
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Card, Changes, LibEntry, Refused } from '../../src/engine/index.ts';
-import { ORDER, cardKey, memoryOf, duplicates, dropFilter, fixItem, fixRows, hideWord, mergeWords, notebook, prefsOf, refix, renameWord, restartWord, saveFilter, setPrefs, setPreset, tagItems, tagList, tidy, unfix, unhideWord, unmergeWord } from '../../src/engine/index.ts';
+import type { Card, Changes, DayState, FlashState, LibEntry, Refused } from '../../src/engine/index.ts';
+import { ORDER, answerFlash, applyToDay, applyToPractice, cardKey, dispatch, flashOf, memoryOf, stepOf, duplicates, dropFilter, fixItem, fixRows, hideWord, mergeWords, notebook, prefsOf, refix, renameWord, restartWord, saveFilter, setPrefs, setPreset, tagItems, tagList, tidy, unfix, unhideWord, unmergeWord } from '../../src/engine/index.ts';
 import { undoMerges } from '../../src/engine/decks.ts';
 import { keptRecord, save, type World } from './helpers.ts';
 
@@ -155,4 +155,65 @@ test('설정: 없으면 보통이고 무작위가 기본이다. 프리셋은 보
   assert.deepEqual([p.preset, p.order.review, p.order.practice, p.sound.en, p.show, p.newPerDay], ['simple', 'urgent', 'random', 'GB', { tags: false, stats: 'off', streak: false, badge: false }, 20]);
   save(w, setPrefs(w.s, { newPerDay: 99 }, c));
   assert.equal(prefsOf(w.s.settings).newPerDay, 40);
+});
+
+/** 하던 플래시카드와 복습을 끝까지: 플래시카드는 모두 알았음, 복습은 누르지 않고 넘긴다. 서로의 변경을 접는다 */
+function finish(x: { w: World; day: DayState; flash: FlashState; ms: number }) {
+  let { day, flash } = x;
+  let ms = x.ms;
+  while (flashOf(flash)) {
+    flash = answerFlash(flash, 3, { ms: (ms += 4000), tz: 540 });
+    save(x.w, flash.changes);
+    day = applyToDay(day, flash.changes);
+  }
+  for (let step = stepOf(day); step.kind === 'review'; step = stepOf(day)) {
+    const e = step.screen.dir === 'produce' ? { type: 'produce' as const, result: 'known' as const } : { type: 'review' as const, missed: [], replayed: false };
+    day = dispatch(day, { ...e, at: day.seq }, { ms: (ms += 9000), tz: 540 });
+    save(x.w, day.changes);
+  }
+  return { day, flash };
+}
+const open = () => { const { k, w, c } = kept(); return { k, w, c, day: structuredClone(k.day), flash: structuredClone(k.flash) }; };
+const pending = (flash: FlashState) => flash.flash.slice(flash.at).map((f) => f.itemId);
+const asked = (day: DayState) => day.screens.slice(day.screenAt).flatMap((sc) => sc.targets.filter((key) => day.cards[key] && day.cards[key]!.status !== 'suspended'));
+
+test('판과 복습이 열린 채 지우기: 그 말은 남은 장과 화면에서 빠지고, 그 뒤의 답이 그 말의 카드와 기록을 쓰지 않는다. 열린 채 되살려도 해가 없다', () => {
+  const x = open();
+  const id = 'en:bucket:uw1';
+  const before = cardsOf(x.w, id);
+  assert.ok(pending(x.flash).includes(id) && asked(x.day).includes(`${id}|read`), '하던 판과 복습에 그 말이 있다');
+  const hide = hideWord(x.w.s, id, x.c);
+  save(x.w, hide);
+  let [flash, day] = [applyToPractice(x.flash, hide), applyToDay(x.day, hide)];
+  assert.deepEqual([pending(flash).includes(id), asked(day).includes(`${id}|read`)], [false, false]);
+  const back = unhideWord(x.w.s, id, x.c);
+  save(x.w, back);
+  [flash, day] = [applyToPractice(flash, back), applyToDay(day, back)];
+  const lines = x.w.log.length;
+  finish({ w: x.w, day, flash, ms: x.c.ms });
+  assert.deepEqual([cardsOf(x.w, id), x.w.log.slice(lines).some((e) => e.itemId === id)], [before, false]);
+});
+
+test('판과 복습이 열린 채 합치기와 기본형 고치기: 옛 ID의 장과 화면은 빠지고, 그 뒤의 답이 옛 ID의 카드도 기록도 만들지 않는다', () => {
+  const x = open();
+  // 플래시카드에 남은 두 말을 합치고, 복습에 남은 낱말 파일의 말을 직접 만든 말로 합친다
+  const a = ok(mergeWords(x.w.s, 'en:basket:uw1', 'en:candle:uw1', x.c));
+  save(x.w, a);
+  let [flash, day] = [applyToPractice(x.flash, a), applyToDay(x.day, a)];
+  const b = ok(mergeWords(x.w.s, 'zh:雨傘:uw1', 'zh-TW:雨傘:mqglpdtpk', x.c));
+  save(x.w, b);
+  [flash, day] = [applyToPractice(flash, b), applyToDay(day, b)];
+  // 복습에 남은 직접 만든 말의 기본형을 고친다
+  const r = ok(renameWord(x.w.s, 'zh-TW:雨傘:mqglpdtpk', '陽傘', x.c, 'yángsǎn'));
+  save(x.w, r);
+  [flash, day] = [applyToPractice(flash, r), applyToDay(day, r)];
+  const old = ['en:basket:uw1', 'zh:雨傘:uw1', 'zh-TW:雨傘:mqglpdtpk'];
+  assert.deepEqual([pending(flash).filter((id) => old.includes(id)), asked(day).filter((key) => old.some((id) => key.startsWith(`${id}|`)))], [[], []]);
+  const fresh = x.w.s.items.find((it) => it.lemma === '陽傘')!;
+  const carried = cardsOf(x.w, fresh.id);
+  assert.deepEqual([carried.length, carried[0]!.reps], [1, 8]);
+  const lines = x.w.log.length;
+  finish({ w: x.w, day, flash, ms: x.c.ms });
+  assert.deepEqual([old.flatMap((id) => cardsOf(x.w, id)), x.w.log.slice(lines).filter((e) => old.includes(e.itemId)).map((e) => e.itemId)], [[], []]);
+  assert.ok(cardsOf(x.w, fresh.id)[0]!.reps >= 8 && cardsOf(x.w, 'en:candle:uw1').length > 0);
 });

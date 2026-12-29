@@ -16,7 +16,7 @@ export const PRESETS: Record<Preset, Pick<Prefs, 'newPerDay' | 'recentFirst' | '
 };
 export const PREFS = { newMin: 5, newMax: 40, block: 8, tagLen: 30, tagsPerItem: 12, pickMin: 5, pickMax: 200 };
 /** 미리 정한 태그(옛 앱의 것) */
-export const TAGS = ['중요', '암기필수', '어려움', '복습필요', '시험전', '회화', '업무'];
+export const TAGS = ['중요', '암기필수', '헷갈림', '복습필요', '시험전', '회화', '업무'];
 
 /** 설정을 다 채운 것. prefs가 없으면 보통(0.10.0에서 온 사람도). 칸이 빠진 옛 모양은 그 프리셋의 값으로 채운다 */
 export function prefsOf(settings: Snapshot['settings']): Prefs {
@@ -89,4 +89,14 @@ export function wordsOrder(deck: Pick<Deck, 'id' | 'sort' | 'seed' | 'picked'>, 
   const own = deck.sort ?? ['file'];
   if (own[0] === 'random' || how === 'random') return { sort: ['random'], seed: deck.seed ?? seedOf(deck.id) };
   return how === 'newest' ? { sort: ['newest', ...own] } : { sort: own };
+}
+
+/**
+ * 덱의 하루 몫이 따를 것(0.11.0): 최대는 설정의 하루 새 카드(전의 고정값 20을 대신한다). 낱말 덱 하나만 켜져 있고 대화나 글의 과정이 꺼져 있으면
+ * 그 덱의 몫은 설정의 수를 따른다(follow). 목표일을 정한 덱은 목표일의 셈이 먼저다(사용자가 손으로 정한 몫).
+ * 과정이 함께 켜져 있거나 덱이 둘이면 전처럼 복습 시간으로 어림한다: 덱의 몫이 그날의 새 카드 줄에서 대화와 글에서 찾아본 말보다 앞서므로,
+ * 몫을 설정의 수로 올리면 찾아본 말이 덱의 말 뒤에서 기다리다 빠진다(8.3, 로드맵 6장의 하루의 균형)
+ */
+export function shareOf(s: Pick<Snapshot, 'settings' | 'decks'>): { max: number; follow: boolean } {
+  return { max: prefsOf(s.settings).newPerDay, follow: s.settings.courses.length === 0 && (s.decks ?? []).filter((d) => d.on && d.kind === 'words' && d.query).length === 1 };
 }

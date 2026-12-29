@@ -2,8 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, DrillState } from '../../src/engine/index.ts';
-import { answerDrill, drillOf, flashOf, seedOf, setPrefs, shuffled, startDrill, startFlash, startPart, wordsOrder } from '../../src/engine/index.ts';
+import { answerDrill, deckStatus, drillOf, flashOf, seedOf, setDeck, setPrefs, shuffled, startDrill, startFlash, startPart, wordsOrder } from '../../src/engine/index.ts';
 import { mixed, ordered } from '../../src/engine/sorts.ts';
+import { paceOf, quotaOf } from '../../src/engine/decks.ts';
 import { buildIndex, rankSentences } from '../../src/engine/sentences.ts';
 import { startedPacks } from '../../src/engine/plan.ts';
 import { at, bothWorld, save, steady } from './helpers.ts';
@@ -110,4 +111,27 @@ test('채점하는 연습도 순서의 설정을 따른다: 무작위는 지난 
   // 급한 것부터를 고르면 전과 같은 차례다
   save(w, setPrefs(w.s, { order: { practice: 'urgent' } }, at(DAY, 200)));
   assert.deepEqual(ids(startDrill(w.s, [], { lang: 'zh-TW' }, 'tone', at(DAY, 201), { size: 30 })), steadyAll);
+});
+
+test('하루 새 카드는 설정의 수다: 덱의 하루 몫도 그 수까지 가고, 덱 하나만 켜져 있고 과정이 꺼져 있고 목표일이 없으면 그 수를 따른다. 목표일을 정했으면 목표일의 셈이 먼저다', () => {
+  const base = { waiting: 0, unseen: 1000, rate: 1, today: DAY, reviewSecs: 840 };
+  assert.deepEqual([quotaOf(base), quotaOf({ ...base, max: 40 }), quotaOf({ ...base, max: 40, follow: true }), quotaOf({ ...base, max: 8, follow: true }), quotaOf({ ...base, max: 8 })], [12, 12, 40, 8, 8]);
+  assert.deepEqual([quotaOf({ ...base, max: 40, follow: true, targetDay: DAY + 100 }), quotaOf({ ...base, max: 40, targetDay: DAY + 10 }), quotaOf({ ...base, targetDay: DAY + 10 })], [10, 40, 20]);
+  assert.deepEqual([paceOf([], 'dk', DAY, 7000), paceOf([], 'dk', DAY, 7000, 40), paceOf([], 'dk', DAY, 7000, 8)], [20, 40, 8]);
+  // 덱 둘이 켜진 세계: 덱의 몫은 시간으로 어림한다. 하나만 켜면 설정의 수를 따른다
+  const w = bothWorld(DAY);
+  const [en, zh] = w.s.decks!;
+  const m = { ids: [], keys: [], noExample: 0 };
+  save(w, setPrefs(w.s, { newPerDay: 40 }, at(DAY)));
+  const two = deckStatus(w.s, en!, m, at(DAY)).quota;
+  save(w, setDeck(w.s, zh!.id, { on: false }, at(DAY)));
+  const withText = deckStatus(w.s, en!, m, at(DAY)).quota;
+  w.s.settings = { ...w.s.settings, courses: [] };
+  w.s.counts = { [en!.id]: { total: 500, unseen: 400 } };
+  const one = deckStatus(w.s, en!, { ...m, ids: Array.from({ length: 400 }, (_, i) => `en:new${i}:uw1`), keys: Array.from({ length: 400 }, (_, i) => `new${i}`) }, at(DAY)).quota;
+  assert.deepEqual([two <= 20, withText <= 20, one], [true, true, 40]);
+  const d = startPart(w.s, null, `words:en`, at(DAY))!;
+  assert.equal(d.check?.quota, 40);
+  save(w, setPrefs(w.s, { newPerDay: 7 }, at(DAY)));
+  assert.equal(startPart(w.s, null, 'review', at(DAY))!.record.newCards <= 7, true);
 });

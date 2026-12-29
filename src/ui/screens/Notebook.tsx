@@ -35,7 +35,7 @@ export function Notebook() {
   const today = todayIn(snapshot, now);
   const kept = snapshot.settings.notebook;
   const filter = kept?.filter ?? {};
-  const sort = (kept?.sort ?? 'due') as Sort;
+  const sort: Sort = kept?.sort ?? 'due';
   const [q, setQ] = useState('');
   const typed = useDeferredValue(q.trim());
   const [sheet, setSheet] = useState<'filter' | 'merge' | null>(null);
@@ -84,7 +84,7 @@ export function Notebook() {
     keepWordDraft({ ...draft, step: 'write', text: [draft.text.trim(), text.trim()].filter(Boolean).join('\n') });
     app.show('words');
   };
-  const save = (next: Filter, nextSort: Sort = sort) => app.saveSettings({ notebook: { filter: tidy({ ...next, q: undefined }), sort: nextSort as 'due' } }); // 엔진의 형이 넓어지면 as를 뺀다
+  const save = (next: Filter, nextSort: Sort = sort) => app.saveSettings({ notebook: { filter: tidy({ ...next, q: undefined }), sort: nextSort } });
   const chipRow = useRef<HTMLDivElement>(null);
   useEffect(() => { void chipRow.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, []);
   useEffect(() => { if (typed) announce(`표현 ${rows.length}개${found.list?.length ? `, 자료실 ${found.text}개` : ''}`); }, [typed, rows.length, found.list, found.text, announce]);
@@ -122,8 +122,8 @@ export function Notebook() {
   const revive = (ids: string[]) => { if (app.outside((s, c) => chain(s, ids.map((id) => (x: Snapshot) => unhideWord(x, id, c))))) announce(`${ids.length}개 되살림`); };
   /** 줄 끝의 단추: 보류한 줄(보류 필터에서는 한 방향이라도 보류한 줄)과 놓친 표현 */
   const actOf = (row: Row): RowAct | null => {
-    if (row.status === 'held' || (filter.status?.includes('held') && row.cards.some((c) => c.status === 'held'))) return { label: '다시 복습', onPress: () => resume(row) };
     if (filter.off) return { label: '되살리기', onPress: () => revive([row.item.id]) };
+    if (row.status === 'held' || (filter.status?.includes('held') && row.cards.some((c) => c.status === 'held'))) return { label: '다시 복습', onPress: () => resume(row) };
     return row.lost ? { label: '되돌리기', onPress: () => restore([row.item.id]) } : null;
   };
   /** 조건에 두 언어가 섞여 있으면 많은 쪽부터 */
@@ -292,7 +292,7 @@ type RowProps = Look & { row: Row; lang: string; today: number; onOpen: (row: Ro
 const endOf = (row: Row, sort: Sort, today: number): string => {
   const [n, miss] = [row.reps ?? 0, row.miss ?? 0];
   if (sort === 'reps') return `${n}번`;
-  if (sort === 'missRate' || sort === 'hitRate') return n ? `${Math.round((100 * (sort === 'missRate' ? miss : n - miss)) / n)}%` : '–';
+  if (sort === 'missRate' || sort === 'hitRate') return n ? `${Math.round((100 * (sort === 'missRate' ? miss : n - miss)) / n)}%` : '없음';
   return whenOf(row, today);
 };
 

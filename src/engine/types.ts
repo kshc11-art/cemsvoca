@@ -253,7 +253,8 @@ export type Settings = {
   levels: Record<string, number>;
   lastCourse?: string;
   lastBackupAt?: number;
-  notebook?: { filter: Filter; sort: 'due' | 'recent' };
+  /** sort: 표현장이 마지막에 쓴 정렬(여덟 가운데 하나, 0.11.0). 모르는 값이면 화면이 'due'로 읽는다 */
+  notebook?: { filter: Filter; sort: Sort };
   ai?: { provider?: string; model?: string; key?: string };
   /** 자료 바로 받기(0.5.0)에서 받은 것과 마지막 목록. 형은 feedTypes.ts */
   feed?: FeedState;
@@ -330,5 +331,5 @@ export type * from './studyTypes.ts';
 export type * from './prefTypes.ts';
 import type { FeedState, Secrets } from './feedTypes.ts';
 import type { Fix, LineFix } from './fixTypes.ts';
-import type { Merged, NamedFilter, Prefs } from './prefTypes.ts';
+import type { Merged, NamedFilter, Prefs, Sort } from './prefTypes.ts';
 import type { Drill, DrillLog, FlashDir, Group, How, PartId, Round, Select } from './studyTypes.ts';

@@ -11,7 +11,7 @@ import { holdsOnMiss, log, putCard, reviewGrade } from './grading.ts';
 import { koByLemma, usesOf } from './uses.ts';
 import { prefsOf, seedOf, shuffled } from './prefs.ts';
 import { ordered } from './sorts.ts';
-import { keyOf } from './util.ts';
+import { keyOf, leftIds } from './util.ts';
 import { selectFilter } from './parts.ts';
 
 /** 만난 단어 가운데 플래시카드가 되는 것: 뒤에 보일 예문이 있고, 사용자가 복습에서 빼지 않았고, 대만에서 쓰지 않는 말로 적지 않은 것. 기한인 것, 약한 것이 먼저 */
@@ -258,7 +258,7 @@ export function foldFlash(p0: FlashState, ch: Changes): FlashState {
     p.flash = p.flash.map((x) => (x.itemId === it.id && (x.ko !== it.ko || (it.read !== undefined && x.read !== it.read)) ? (touched = true, { ...x, ko: it.ko, ...(it.read !== undefined ? { read: it.read } : {}) }) : x));
   }
   // 아직 넘기지 않은 장에서 뺄 것: 사용자가 뺀 단어, 지운 단어, 제외하거나 지운 문장
-  const out = new Set([...ch.cards.filter((k) => k.status === 'suspended' && k.heldBy === 'user').map((k) => k.itemId), ...(ch.erased ?? []), ...(ch.removedItems ?? []).filter((id) => !p.fresh[id])]);
+  const out = new Set([...ch.cards.filter((k) => k.status === 'suspended' && k.heldBy === 'user').map((k) => k.itemId), ...(ch.erased ?? []), ...(ch.removedItems ?? []).filter((id) => !p.fresh[id]), ...leftIds(ch)]);
   const offRefs = new Set([...ch.flags.filter((f) => !f.resolved).map((f) => f.sentenceRef), ...(ch.removedVariants ?? [])]);
   const keep = p.flash.map((x, i) => i < p.at || (!out.has(x.itemId) && (!offRefs.has(x.sentence.ref) || x.fresh === true)));
   if (keep.includes(false)) {
