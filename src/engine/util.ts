@@ -63,9 +63,10 @@ export const fromText = (card: Pick<Card, 'pinned' | 'srcRef'>): boolean => card
 /** 사용자가 직접 만든 항목의 id(뜻을 적어 넣은 단어, 받은 답으로 만든 단어): `<언어>:<열쇠>:m<시각>` */
 export const OWN_ID = /:m[0-9a-z]+$/;
 
-export function guardRemovals(stored: (key: string) => Card | undefined, ch: Pick<Changes, 'cards' | 'removedCards' | 'carried' | 'erased' | 'removedItems'>): string[] {
+export function guardRemovals(stored: (key: string) => Card | undefined, ch: Pick<Changes, 'cards' | 'removedCards' | 'carried' | 'erased' | 'removedItems' | 'restarted'>): string[] {
   const struck: string[] = [];
   const gone = new Set(ch.removedCards.map(cardKey));
+  // 사용자가 기록을 지우고 새로 시작한 말(restartWord, 0.11.0)의 카드는 기억 없는 카드가 되어도 된다. 저장 층의 '빈 카드로 덮지 않는다'도 같은 이름을 본다
   const coming = new Map(ch.cards.map((c) => [cardKey(c), c]));
   const ok = (k: CardKey): boolean => {
     if (stored(cardKey(k))?.s === undefined && coming.get(cardKey(k))?.s === undefined) return true;
@@ -82,7 +83,7 @@ export function guardRemovals(stored: (key: string) => Card | undefined, ch: Pic
   const kept = ch.removedCards.filter((k) => ok(k) || (struck.push(cardKey(k)), false));
   if (struck.length) ch.removedCards = kept;
   // 기억이 있는 카드를 기억 없는 카드로 덮는 것도 같은 잃음이다(하루가 싣지 않은 카드 위에 새 후보를 쓰는 일)
-  const blank = ch.cards.filter((c) => c.s === undefined && stored(cardKey(c))?.s !== undefined);
+  const blank = ch.cards.filter((c) => c.s === undefined && stored(cardKey(c))?.s !== undefined && !ch.restarted?.includes(c.itemId));
   if (blank.length) {
     ch.cards = ch.cards.filter((c) => !blank.includes(c));
     struck.push(...blank.map(cardKey));

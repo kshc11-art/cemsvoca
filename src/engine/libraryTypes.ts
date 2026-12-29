@@ -41,8 +41,11 @@ export type Deck = {
   /** words. sort의 문자열은 속성 이름 */
   query?: DeckQuery;
   sort?: ('file' | string)[];
-  /** 0.11.0: sort가 ['random']이면 seed로 섞은 차례(shuffled, 행의 id 순서에서 시작한다. 날마다 같다). pick: 그 차례의 앞 n개만이 이 덱이다(무작위로 뽑아 고정한 덱, 5~200) */
-  seed?: number; pick?: number;
+  /**
+   * 0.11.0: sort가 ['random']이면 행마다의 씨앗 `seedOf(`${seed}:${id}`)`가 작은 차례(같으면 id 순). 행 하나가 빠지거나 들어와도 다른 행의 차례는 그대로다.
+   * picked: 무작위로 뽑아 고정한 덱(5~200). 덱을 만들 때 그 차례의 앞 pick개의 id를 넣는다. 이 덱은 이 행들만, 이 차례로 낸다(지워졌거나 없어진 행은 빠진다)
+   */
+  seed?: number; pick?: number; picked?: string[];
   targetDay?: number;
   /** 낱말 덱의 카드 방향. 없으면 영어 read, 중국어 listen */
   dir?: 'listen' | 'read';
