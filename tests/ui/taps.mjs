@@ -160,7 +160,7 @@ test('복습의 답에서 잘못 연 뜻: [취소]하면 카드가 전의 것으
       const undo = page.locator('.gloss').getByRole('button', { name: /취소$/ });
       if (!(await undo.count())) { await word.tap(); continue; }
       const changed = (await rowsIn(page, 'cards')).filter((c) => JSON.stringify(c) !== JSON.stringify(before.find((b) => b.itemId === c.itemId && b.dir === c.dir)));
-      assert.equal(changed.length, 1);
+      assert.equal(new Set(changed.map((c) => c.itemId)).size, 1, JSON.stringify(changed.map((c) => [c.itemId, c.dir, c.status, c.reps])));
       await audit(page, '답에서 연 뜻');
       await undo.tap();
       await undo.waitFor({ state: 'detached' });

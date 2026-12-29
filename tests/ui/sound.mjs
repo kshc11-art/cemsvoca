@@ -333,8 +333,10 @@ test('소리 확인: 들리면 한 번으로 마치고, 녹음 후 듣기까지 
   await firstRun(page);
   await press(page, '설정');
   await settled(page);
+  await page.getByRole('button', { name: /^소리와 글자/ }).tap();
   await page.getByText('확인 전').waitFor();
   await audit(page, '소리 줄이 있는 설정');
+  await press(page, '설정으로');
   await press(page, '홈으로');
   await openCheck(page);
   await audit(page, '소리 확인');
@@ -380,6 +382,7 @@ test('소리 확인: 안 들리면 신호음으로 가리고, 다른 방식에�
   assert.deepEqual(await answer(page, '방법 3', true), ['audio', 'speak', 'speak'], '짧은 무음은 누를 때 한 번');
   await page.getByText('쓰는 방식 짧은 무음').waitFor();
   await press(page, '닫기');
+  await press(page, '설정으로');
   await press(page, '홈으로');
   await settled(page);
   // 닫았다 연 후에도, 다른 전화기의 백업을 되돌린 후에도 이 기기의 방식이다

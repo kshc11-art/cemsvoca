@@ -20,7 +20,7 @@ const toAnswer = async (page) => { for (let i = 0; i < 12 && (await where(page))
 test('복습 도중에 성조 하나를 네 번 눌러 고친다: 그 문장이 바뀌고 하던 자리에서 이어 한다', LIMIT, async () => {
   const phone = await kit.phone();
   let page = await phone.open();
-  await restore(page, await history({ days: 3 }));
+  await restore(page, await history({ days: 3, inOrder: true }));
   await press(page, '오늘 시작');
   await toAnswer(page);
   const before = { read: await readings(page), count: await page.locator('.count').textContent(), log: (await rowsIn(page, 'log')).length };
@@ -55,7 +55,7 @@ test('복습 도중에 성조 하나를 네 번 눌러 고친다: 그 문장이 
 test('고치다 만 것은 바깥을 누르거나 앱을 닫아도 남고, 버리거나 저장하면 없어진다', LIMIT, async () => {
   const phone = await kit.phone();
   let page = await phone.open();
-  await restore(page, await history({ days: 3 }));
+  await restore(page, await history({ days: 3, inOrder: true }));
   await press(page, '오늘 시작');
   await toAnswer(page);
   const beside = async () => { await page.touchscreen.tap(180, 24); await page.waitForFunction(() => !document.querySelector('dialog[open]')); await fixGone(page); await page.waitForTimeout(300); };
@@ -342,7 +342,7 @@ for (const [name, look] of LOOKS) test(`고치기의 화면: ${name}`, { timeout
   const phone = await kit.phone(options);
   if (text) await setTextSize(phone, text);
   const page = await phone.open();
-  await restore(page, await history({ days: 3 }));
+  await restore(page, await history({ days: 3, inOrder: true }));
   await press(page, '오늘 시작');
   await toAnswer(page);
   await audit(page, '고치기가 있는 답');

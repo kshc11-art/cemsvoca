@@ -31,7 +31,7 @@ async function laterScreens(page) {
   const [star, count] = await Promise.all(['.icon', '.num'].map((name) => page.locator('.nb-quick button').last().locator(name).first().boundingBox()));
   assert.ok(Math.abs(star.y + star.height / 2 - count.y - count.height / 2) < 3);
   await press(page, '필터');
-  await sheet(page).getByRole('button', { name: '단어' }).tap();
+  await sheet(page).getByRole('button', { name: '단어', exact: true }).tap();
   await audit(page, '필터 시트');
   await sheet(page).getByRole('button', { name: /개 보기/ }).tap();
   await page.waitForFunction(() => !document.querySelector('dialog[open]'));

@@ -121,6 +121,7 @@ test('열어 둔 앱이 다시 보이면 새 판으로 바뀌고, 다른 앱의 
   assert.equal(await page.evaluate(() => localStorage.getItem('cems.sound')), sound);
   await page.getByRole('button', { name: '시작', exact: true }).tap();
   await page.getByRole('button', { name: '설정' }).tap();
+  await page.getByRole('button', { name: /^소리와 글자/ }).tap();
   await page.getByText('들림 · 짧은 무음 · 12.25.').waitFor();
 
   const dict = (list) => list.filter((url) => url.includes('/app/dict/') && url.endsWith('.json')).length;

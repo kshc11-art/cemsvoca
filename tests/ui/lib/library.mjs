@@ -108,10 +108,10 @@ export const RICH = {
     entry('地鐵', { lang: 'zh-TW', sheet: 'hsk', read: 'dìtiě', ko: '지하철', extra: { tw: '捷運', colloc: '坐地鐵、地鐵站' }, ex: [{ text: '我每天坐地鐵上班。', ko: '나는 매일 지하철로 출근한다.' }] }),
   ],
 };
-/** 이미 복습 중인 단어(RICH와 more)와 낱말 파일이 있는 첫 화면. card(단어): 그 카드에 덮어쓸 것 */
-export async function learning(page, card = () => ({}), day = '2026-12-24', more = []) {
+/** 이미 복습 중인 단어(RICH와 more)와 낱말 파일이 있는 첫 화면. card(단어): 그 카드에 덮어쓸 것. inOrder: 섞지 않고 급한 것부터 */
+export async function learning(page, card = () => ({}), day = '2026-12-24', more = [], inOrder = false) {
   const today = dayOf(day);
-  await restore(page, await history({ days: 1, until: day, edit: (s) => {
+  await restore(page, await history({ days: 1, until: day, inOrder, edit: (s) => {
     s.cards = [];
     for (const e of [...RICH.en, ...RICH.zh, ...more]) {
       const { item, variants } = promote(e, '낱말 파일', today - 20);

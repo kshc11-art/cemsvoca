@@ -110,7 +110,7 @@ test('문장 화면의 말의 세 모습: 한 번 누르면 몰랐음, 두 번 �
 for (const [name, height] of [['375x812', 812], ['낮은 화면', 600]]) test(`쓰임이 긴 말과 짧은 말을 번갈아 눌러도 줄도 [다음]도 움직이지 않는다: ${name}`, LIMIT, async () => {
   const phone = await kit.phone({ viewport: { width: 375, height }, screen: { width: 375, height } });
   let page = await phone.open();
-  await restore(page, await history({ days: 6, edit: (s) => { const today = Math.max(...s.days.map((d) => d.day)) + 1; for (const c of s.cards) if (c.status === 'active') c.dueDay = today; } }));
+  await restore(page, await history({ days: 6, inOrder: true, edit: (s) => { const today = Math.max(...s.days.map((d) => d.day)) + 1; for (const c of s.cards) if (c.status === 'active') c.dueDay = today; } }));
   await press(page, '오늘 시작');
   await press(page, '홈으로');
   // 대화의 말에는 칸이 없으므로, 첫 화면의 두 말에 지어 넣는다

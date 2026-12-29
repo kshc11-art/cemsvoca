@@ -186,7 +186,7 @@ test('새 덱의 제안: 영어는 표현, 중국어는 자주 쓰는 단어가 
     [{ kind: ['expr'], attrs: { cefr: ['B2'] } }, '표현'], [{ kind: ['expr'], sheet: ['idiom', 'phrasalverb'] }, '숙어·구동사'], [{ attrs: { list: ['시험'], cefr: ['B2'] } }, '시험'],
     [{ kind: ['word'], attrs: { priority: ['P2'] } }, '단어'], [{ attrs: { tocfl: ['L1'] } }, 'TOCFL 단어'], [{ kind: ['word', 'expr'] }, '단어'], [{}, '단어'],
   ] as const) assert.equal(queryLabel(query as Parameters<typeof queryLabel>[0], [UPLOAD]), label);
-  assert.deepEqual(sortsOf('en', { ...counts, cefr: { A1: n } }, ['file']).map((s) => s.label), ['우선순위순', 'CEFR순', '파일순']);
+  assert.deepEqual(sortsOf('en', { ...counts, cefr: { A1: n } }, ['file']).map((s) => s.label), ['우선순위순', 'CEFR순', '파일순', '무작위']);
   assert.equal(queryText({ query: { lang: 'en', kind: ['expr'], attrs: { cefr: ['A2', 'B1'] }, sure: true }, sort: ['file'] }, [UPLOAD]), '표현 · CEFR A2, CEFR B1 · 확인된 값만 · 파일순');
   assert.equal(queryText({ query: { lang: 'en', attrs: { cefr: ['A1', 'A2', 'B1'] } }, sort: ['cefr'] }, [UPLOAD]), 'CEFR 전체 · CEFR순');
 });
@@ -956,7 +956,7 @@ test('아직 만나지 않은 단어: 예문을 고쳐도 만난 것이 되지 �
   assert.deepEqual([next.items.length, next.variants.length], [s.items.length, s.variants.length]);
   const shown = fixEntry(row, { mark: next.marks.find((m) => m.itemId === row.id), flags: next.flags });
   assert.deepEqual([shown.ko, shown.ex[0]!.text, shown.ex[0]!.ko], ['등불', 'Two lanterns hung over the door.', '문 위에 등이 둘 걸려 있었다.']);
-  assert.equal(fixChanges(s, { ref, entry: row, text: 'Nothing hung there.', items: {} }, fixClock), null);
+  assert.equal(fixChanges(s, { ref, entry: row, text: 'Nothing hung there.', items: {} }, fixClock), 'word');
 });
 
 test('표현의 읽기를 고치면 보고 있는 문장의 그 단어도 따라온다', () => {
@@ -973,7 +973,7 @@ test('뜻, 번역, 글, 대만에서 쓰지 않는 말을 한 번에. 그 말이
   const next = fixedTo(s, { ref, text: 'They gave up at last.', ko: '그들은 마침내 포기했다.', items: { 'en:give up:up1': { ko: '그만두다' }, 'zh:危險:uw1': { tw: true } } });
   assert.deepEqual([lineAt(next, ref).text, lineAt(next, ref).ko, next.variants[2]!.r, next.items[1]!.ko], ['They gave up at last.', '그들은 마침내 포기했다.', [[5, 12]], '그만두다']);
   assert.equal(next.marks.find((m) => m.itemId === 'zh:危險:uw1')?.attrs?.tw?.v, 'other');
-  assert.equal(fixChanges(s, { ref, text: 'They went home.', ko: '집에 갔다.', items: {} }, fixClock), null, '하나도 저장하지 않는다');
+  assert.equal(fixChanges(s, { ref, text: 'They went home.', ko: '집에 갔다.', items: {} }, fixClock), 'word', '하나도 저장하지 않는다');
   // 켰다가 다시 끈 것은 고친 것이 아니다. 이미 적어 둔 것을 끄는 것은 고친 것이다
   const off: Draft = { items: { 'zh:危險:uw1': { tw: false } } };
   assert.deepEqual([hasFix(s, off), fixChanges(s, off, fixClock), hasFix(next, off), hasFix(next, { items: { 'zh:危險:uw1': { tw: true } } })], [false, NO_CHANGES, true, false]);
@@ -1108,7 +1108,7 @@ test('더한 문장의 글은 두 언어 모두 고칠 수 있다. 그 말이 �
     const s: Snapshot = { ...fixWorld(), items: [{ ...it, rev: 1, kind: 'word' as const, ko: '뜻', by: 'user' as const }], variants: [{ id: ref, item: it.id, text: was, ko: '', r: [[was.indexOf(it.lemma), was.indexOf(it.lemma) + it.lemma.length]] as [number, number][] }] };
     assert.equal(sentenceAt(s, ref)!.lang, it.lang);
     assert.equal(fixedTo(s, { ref, text: next, items: {} }).variants[0]!.text, next);
-    assert.equal(fixChanges(s, { ref, text: none, items: {} }, fixClock), null);
+    assert.equal(fixChanges(s, { ref, text: none, items: {} }, fixClock), 'word');
   }
 });
 

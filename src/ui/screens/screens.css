@@ -783,7 +783,7 @@ li[data-off] { box-shadow: none; outline: 1.5px dashed var(--color-border-emphas
 .merge-end > .note { flex: none; }
 [data-text='large'] .merge-cards { grid: auto-flow / minmax(0, 1fr); margin: 0; padding: 0; }
 [data-text='large'] :is(.nb-bar, .pref, .pick-order) { flex-wrap: wrap; }
-[data-text='large'] :is(.pref-wide, .set) .astryx-segmented-control { display: grid; grid-template-columns: minmax(0, 1fr); block-size: auto; }
+[data-text='large'] :is(.pref-wide, .set, .group) .astryx-segmented-control { display: grid; grid-template-columns: minmax(0, 1fr); block-size: auto; }
 [data-text='large'] .kinds .kind { grid-template-columns: 22px minmax(0, 1fr); }
 [data-text='large'] .kinds .kind > .num { grid-column: 2; justify-self: start; }
 [data-text='large'] .accents { grid-template-columns: repeat(2, minmax(0, 1fr)); }
