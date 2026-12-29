@@ -5,7 +5,7 @@ import { ymd } from './day.ts';
 import { dueAfter, grade, isDue, nextDay } from './memory.ts';
 import { blankRecord, cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { selection } from './notebook.ts';
-import { buildIndex, variantSentence } from './sentences.ts';
+import { buildIndex, variantSentence, best } from './sentences.ts';
 import { libCandidate, naturalDir, promote } from './decks.ts';
 import { holdsOnMiss, log, putCard, reviewGrade } from './grading.ts';
 import { koByLemma, usesOf } from './uses.ts';
@@ -30,7 +30,7 @@ function met(s: Snapshot, recent: LogEntry[], sel: Select, day: number, seed = 0
   const lately = new Set(recent.filter((e) => e.src !== 'lookup' && e.src !== 'undo').map((e) => e.itemId));
   return ordered(urgent, pr.order.practice, seed, { weak: (r) => Number(r.status === 'weak') + (r.reps ? (r.miss ?? 0) / r.reps : 0), added: (r) => r.metDay, recent: (r) => lately.has(r.item.id), ...(pr.recentFirst ? { first: (r: Row) => day - r.metDay < 30 } : {}) })
     .flatMap((r) => {
-      const sen = (index.byItem[r.item.id] ?? [])[0];
+      const sen = best(index.byItem[r.item.id] ?? []);
       const lang = r.item.lang ?? sen?.lang;
       if (!sen || !lang) return [];
       const span = sen.spans.find((sp) => sp.item === r.item.id);
@@ -41,8 +41,8 @@ function met(s: Snapshot, recent: LogEntry[], sel: Select, day: number, seed = 0
 }
 
 /** 낱말 파일의 행을 한 장으로. 쓸 예문이 없으면 null */
-function fresh(e: LibEntry, day: number): Flash | null {
-  const v = promote(e, '', day).variants[0];
+function fresh(e: LibEntry, day: number, out: Set<string>): Flash | null {
+  const v = best(promote(e, '', day).variants.filter((x) => !out.has(x.id)));
   if (!v) return null;
   const sen = variantSentence(v, e.lang);
   return { itemId: e.id, lang: e.lang, word: e.lemma, ...(e.read ? { read: e.read } : {}), ko: e.ko, sentence: { ref: sen.ref, text: sen.text, ko: sen.ko, ...(sen.read ? { read: sen.read } : {}), r: v.r }, fresh: true, front: 'word', uses: usesOf(e, e.lang) };
@@ -76,7 +76,8 @@ export function startFlash(s: Snapshot, recent: LogEntry[], sel: Select, o: { si
   const day = todayOf(s, c);
   if (sel.fresh) {
     const have = new Set(s.items.map((it) => it.id));
-    const list = rows.filter((e) => !have.has(e.id)).flatMap((e) => { const x = fresh(e, day); return x ? [{ e, x }] : []; }).slice(0, o.size);
+    const out = new Set(s.flags.filter((f) => !f.resolved).map((f) => f.sentenceRef));
+    const list = rows.filter((e) => !have.has(e.id)).flatMap((e) => { const x = fresh(e, day, out); return x ? [{ e, x }] : []; }).slice(0, o.size);
     return list.length ? open(s, sided(list.map((y) => y.x), o.dir, c.ms), {}, Object.fromEntries(list.map((y) => [y.e.id, y.e])), o.dir === 'mixed' ? 'toKo' : o.dir, c) : null;
   }
   const list = met(s, recent, sel, day, seedOf(`flash:${c.ms}`)).slice(0, o.size);

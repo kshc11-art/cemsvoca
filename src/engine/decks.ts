@@ -3,7 +3,7 @@ import type { AttrValue, Card, CardKey, Changes, Clock, Deck, DeckQuery, DeckSta
 import { NEW_CARDS_PER_DAY } from './constants.ts';
 import { cardsOn, emptyChanges, startedPacks, textChoice, todayOf } from './plan.ts'; import { shareOf } from './prefs.ts';
 import { findForm, freqOf, isZh, libKey, tonelessRead } from './libkeys.ts';
-import { buildIndex, hasSentence } from './sentences.ts';
+import { buildIndex, hasSentence, best } from './sentences.ts';
 import { aliasId, cardKey, ownItems, packItems, deckDay } from './util.ts';
 import { findInflected } from './forms.ts';
 
@@ -269,7 +269,7 @@ export function adopt(s: Snapshot, e: LibEntry, c: Clock): Changes {
   const { item, variants } = promote(e, src, have?.met ?? today);
   const dir = naturalDir(e.lang);
   const carded = cardsOn(s, today).some((k) => k.itemId === (have?.aliasOf ?? e.id));
-  const cards = carded || !variants.length ? [] : [libCandidate(e.id, dir, today, variants[0]!.id)];
+  const cards = carded ? [] : [best(variants.filter((v) => !s.flags.some((f) => f.sentenceRef === v.id && !f.resolved))) ?? variants[0]].flatMap((v) => (v ? [libCandidate(e.id, dir, today, v.id)] : []));
   return changesOf(have ? { cards } : { items: [item], variants, cards });
 }
 
@@ -315,7 +315,7 @@ export function undoMerges(s: Snapshot, day: number): { items: Item[]; cards: Ca
     rootOf.set(twinKey(it), it.id);
     const { aliasOf: _, ...free } = it;
     out.items.push(free);
-    const first = s.variants.filter((v) => v.item === it.id).sort((a, b) => (a.id < b.id ? -1 : 1))[0];
+    const first = best(s.variants.filter((v) => v.item === it.id).sort((a, b) => (a.id < b.id ? -1 : 1)));
     if (first && !s.cards.some((c) => c.itemId === it.id)) out.cards.push(libCandidate(it.id, naturalDir(it.lang!), day, first.id));
   }
   return out;

@@ -4,7 +4,7 @@ import { dupKey, notParts, sortRows } from './sorts.ts';
 import { groupOf, isSure, isZh, matchTags } from './libkeys.ts';
 import { isDue, nextDay } from './memory.ts';
 import { cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
-import { buildIndex, hasSentence } from './sentences.ts';
+import { buildIndex, hasSentence, best } from './sentences.ts';
 import { aliasId, courseOf, lineRef, metIds, ownItems, packItems, sentenceId, fileTags, taggedRow, tagsFor } from './util.ts';
 import { studyDay, ymd } from './day.ts';
 
@@ -266,7 +266,7 @@ export function addToReview(s: Snapshot, itemIds: string[], c: Clock): Changes {
     if (m && !pack && m.item.lang) {
       // 자료실에서 올라온 항목: 방향은 언어로, 처음 묻는 문장은 첫 예문
       const dir = naturalDir(m.item.lang);
-      const first = s.variants.filter((v) => v.item === itemId).sort((a, b) => (a.id < b.id ? -1 : 1))[0];
+      const first = best(s.variants.filter((v) => v.item === itemId && !s.flags.some((f) => f.sentenceRef === v.id && !f.resolved)).sort((a, b) => (a.id < b.id ? -1 : 1)));
       if (first && !s.cards.some((k) => k.itemId === itemId)) cards.push(libCandidate(itemId, dir, today, first.id));
       continue;
     }
@@ -292,7 +292,7 @@ export function restoreLost(s: Snapshot, c: Clock, ids?: string[]): Changes {
   for (const m of s.marks) {
     if (!m.lost?.length || !met.has(m.itemId) || (ids && !ids.includes(m.itemId)) || s.cards.some((k) => k.itemId === m.itemId)) continue;
     for (const l of m.lost) {
-      const srcRef = l.ref !== undefined && index.byRef[l.ref] ? l.ref : index.byItem[m.itemId]?.[0]?.ref;
+      const srcRef = l.ref !== undefined && index.byRef[l.ref] ? l.ref : best(index.byItem[m.itemId] ?? [])?.ref;
       if (srcRef === undefined) continue;
       cards.push({ itemId: m.itemId, dir: l.dir, status: 'candidate', priority: 2, pinned: true, evidenceAt: [today], srcRef, reps: 0, lapses: 0, shown: {} });
     }

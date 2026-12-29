@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { brotliDecompressSync } from 'node:zlib';
 import { builtinPacks } from '../../src/content/index.ts';
 import type { Card, Changes, CheckStep, Clock, DayEvent, DayState, DrillAnswer, DrillState, QuizAnswer, QuizState, FlashState, Grade, HomeRow, LibEntry, Lang, LibFile, LogEntry, Pack, ReadStep, Snapshot, Step } from '../../src/engine/index.ts';
-import { applyToDay, cardKey, checkOf, dispatch, makeDeck, readOf, startDay, stepOf } from '../../src/engine/index.ts';
+import { applyToDay, cardKey, checkEnd, checkOf, dispatch, makeDeck, readOf, startDay, stepOf } from '../../src/engine/index.ts';
 import { planText } from '../../src/engine/reading.ts';
 import { DAY_MS } from '../../src/engine/day.ts';
 
@@ -126,6 +126,8 @@ export function runDay(w: World, day: number, learner: Learner, o: { start?: (s:
   let lastStart = 0;
   for (let guard = 0; guard < 2000; guard++) {
     // 낱말 확인은 Step에 없다: 먼저 보고, 있으면 알았음·몰랐음을 보낸다
+    // 낱말 확인의 끝(0.13.0): [다음]을 보낸다
+    if (checkEnd(d)) { d = dispatch(d, { type: 'next', at: d.seq }, at(day, t)); save(w, d.changes); continue; }
     const k = checkOf(d);
     if (k) {
       t += o.checkSecs ?? 6;
