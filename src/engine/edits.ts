@@ -7,7 +7,7 @@ import { dupKey, langOfItem } from './sorts.ts';
 import { selection } from './notebook.ts';
 import { emptyChanges, todayOf } from './plan.ts';
 import { PREFS, TAGS } from './prefs.ts';
-import { OWN_ID, aliasId, fileTags, packItems, tagsFor } from './util.ts';
+import { OWN_ID, aliasId, fileTags, packItems, taggedRow, tagsFor } from './util.ts';
 import { removeWord } from './words.ts';
 
 const markOf = (s: Snapshot, itemId: string, at: number): Mark => s.marks.find((m) => m.itemId === itemId) ?? { itemId, at };
@@ -21,7 +21,7 @@ export function tagItems(s: Snapshot, itemIds: string[], add: string[], remove: 
   for (const id of new Set(itemIds)) {
     const old = markOf(s, id, c.ms);
     // 처음 고칠 때 파일의 태그가 표시로 옮겨 온다. 파일에 태그가 있는 말은 비운 목록도 남긴다(뗀 태그가 돌아오지 않게)
-    const item = s.items.find((it) => it.id === id) ?? packs.get(id);
+    const item = s.items.find((it) => it.id === id) ?? packs.get(id) ?? taggedRow(s, id);
     const base = tagsFor(old, item);
     const tags = [...new Set([...base.filter((t) => !minus.has(t)), ...plus])].slice(0, PREFS.tagsPerItem);
     if (JSON.stringify(tags) === JSON.stringify(base) && (old.tags !== undefined || !plus.length && !minus.size)) continue;
@@ -35,8 +35,10 @@ export function tagList(s: Snapshot): { tag: string; n: number }[] {
   const n = new Map<string, number>(TAGS.map((t) => [t, 0]));
   const marks = new Map(s.marks.map((m) => [m.itemId, m]));
   const items = new Map<string, Item>([...packItems(s.packs), ...s.items.filter((it) => !aliasId(it)).map((it) => [it.id, it] as const)]);
-  // 만난 말은 그 말의 태그(표시, 없으면 파일의 것), 아직 만나지 않은 말은 표시에 적힌 것
-  for (const id of new Set([...items.keys(), ...marks.keys()])) if (!marks.get(id)?.off) for (const t of tagsFor(marks.get(id), items.get(id))) n.set(t, (n.get(t) ?? 0) + 1);
+  // 만난 말도 만나지 않은 행도 같은 규칙이다(표시, 없으면 파일의 것). 다른 말로 합쳐진 말의 행은 세지 않는다
+  const joined = new Set(s.items.filter((it) => aliasId(it)).map((it) => it.id));
+  const unmet = (s.uploads ?? []).flatMap((u) => Object.keys(u.tagged ?? {})).filter((id) => !joined.has(id));
+  for (const id of new Set([...items.keys(), ...marks.keys(), ...unmet])) if (!marks.get(id)?.off) for (const t of tagsFor(marks.get(id), items.get(id) ?? taggedRow(s, id))) n.set(t, (n.get(t) ?? 0) + 1);
   const rows = [...n].map(([tag, count]) => ({ tag, n: count }));
   return [...rows.filter((r) => TAGS.includes(r.tag)), ...rows.filter((r) => !TAGS.includes(r.tag)).sort((a, b) => b.n - a.n || (a.tag < b.tag ? -1 : 1))];
 }

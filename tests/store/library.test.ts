@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  adopt, applyToDay, checkOf, deckStatus, dispatch, fixItem, flashWant, freqOf, groupOf, hideWord, homeSummary, mainlandReads, makeDeck, matchTags, nextUnseen, parseWords, phraseKeysOf, planText, planUpload, promote, readAnswer, recognize, removeDeck, usesOf, removeText, seedOf, setPrefs, startDay, startPractice, tagsOf, unmergeWord, WORDS,
+  adopt, applyToDay, checkOf, deckStatus, dispatch, fixItem, flashWant, freqOf, groupOf, hideWord, homeSummary, mainlandReads, makeDeck, matchTags, nextUnseen, parseWords, phraseKeysOf, planText, planUpload, promote, readAnswer, recognize, removeDeck, usesOf, removeText, seedOf, setPrefs, startDay, startPractice, tagItems, tagList, tagsAt, tagsFor, tagsOf, unmergeWord, WORDS,
 } from '../../src/engine/index.ts';
 import type { AttrValue, Changes, DayEvent, Deck, DeckQuery, Item, LibEntry, LibFile, Order, Snapshot, Table, Variant } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
@@ -749,6 +749,54 @@ test('태그를 조건으로 한 덱: 그 태그가 달린 행만. 태그는 표
   assert.ok(!('tag' in await app.library.facets({ lang: 'en' })));
   await app.saveChanges({ ...NOTHING, marks: [tag('kettle', '시험 전')] });
   assert.deepEqual(await of('회화'), ['ladder']);
+});
+
+test('엑셀에 적은 태그: 만난 말도 만나지 않은 행도 같은 규칙이다(표시가 있으면 표시, 없으면 파일). 덱의 조건, 필터의 수, 태그의 수. 만나지 않은 행에 태그를 달아도 파일의 태그를 잃지 않는다', async () => {
+  const app = openApp(newDevice(), { builtins: [] });
+  await app.loadSnapshot();
+  const made = (tags: Record<string, string>) => file(['ladder', 'kettle', 'basket', 'candle', 'pillow', 'ribbon'].map((lemma, i) => entry(lemma, { attrs: { priority: i % 2 ? 'P1' : 'P2' }, by: { priority: 'calc' }, ...(tags[lemma] && { extra: { tags: tags[lemma] } }) })));
+  const id = (lemma: string) => `en:${lemma}:uw1`;
+  await put(app, made({ ladder: '부엌, 회화', kettle: '부엌', basket: '회화', candle: '부엌, 회화', pillow: '부엌' }));
+  const load = async () => (await app.loadSnapshot()).snapshot;
+  await app.saveChanges(adopt(await load(), (await app.library.entries([id('ladder')]))[0]!, at(DAY)));
+  /** 규칙대로 행을 하나씩 본 것과 저장 층, 엔진의 수가 같다 */
+  const check = async (want: Record<string, string[]>) => {
+    const s = await load();
+    const { rows } = await shelf(app);
+    const own = Object.fromEntries(rows.flatMap((r) => { const tags = tagsFor(s.marks.find((m) => m.itemId === r.id), r); return tags.length ? [[r.lemma, tags] as const] : []; }));
+    assert.deepEqual(Object.fromEntries(Object.entries(own).map(([k, v]) => [k, [...v].sort()])), want);
+    for (const r of rows) assert.deepEqual(tagsAt(s, r.id), own[r.lemma] ?? [], r.lemma);
+    for (const tag of ['부엌', '회화', '시험 전', '없는 태그']) {
+      const has = rows.filter((r) => own[r.lemma]?.includes(tag));
+      const q: DeckQuery = { lang: 'en', tags: [tag] };
+      assert.deepEqual((await app.library.members({ ...words(), query: q })).ids.sort(), has.map((r) => r.id), tag);
+      assert.equal(tagList(s).find((t) => t.tag === tag)?.n ?? 0, has.length, `${tag}의 수`);
+      for (const v of ['P1', 'P2']) assert.equal((await app.library.facets(q)).priority?.[v]?.all ?? 0, has.filter((r) => r.attrs.priority === v).length);
+    }
+    return s;
+  };
+  const table = async () => (await app.fixes()).filter((r) => r.field === 'tags').map((r) => [r.lemma, r.old, r.now]).sort();
+  await check({ ladder: ['부엌', '회화'], kettle: ['부엌'], basket: ['회화'], candle: ['부엌', '회화'], pillow: ['부엌'] });
+  assert.deepEqual(await table(), []);
+  // 만난 말과 만나지 않은 행 여럿에 한 번에 달고, 만나지 않은 행에서 하나를 떼고, 모두 뗀다
+  await app.saveChanges(tagItems(await load(), ['ladder', 'kettle', 'ribbon'].map(id), ['시험 전'], [], at(DAY)));
+  await app.saveChanges(tagItems(await load(), [id('candle')], [], ['회화'], at(DAY)));
+  await app.saveChanges(tagItems(await load(), [id('pillow')], [], ['부엌'], at(DAY)));
+  const now = { ladder: ['부엌', '시험 전', '회화'], kettle: ['부엌', '시험 전'], basket: ['회화'], candle: ['부엌'], ribbon: ['시험 전'] };
+  await check(now);
+  const listed = [['candle', '부엌, 회화', '부엌'], ['kettle', '부엌', '부엌, 시험 전'], ['ladder', '부엌, 회화', '부엌, 회화, 시험 전'], ['pillow', '부엌', ''], ['ribbon', '', '시험 전']];
+  assert.deepEqual(await table(), listed);
+  // 백업을 지나도 같다. 새 자료의 태그는 표시가 없는 말에만 온다
+  const next = openApp(newDevice(), { builtins: [] });
+  await next.loadSnapshot();
+  assert.ok((await next.restoreBackup((await app.exportBackup()).text)).ok);
+  assert.deepEqual((await next.library.members(words({ tags: ['부엌'] }))).ids, (await app.library.members(words({ tags: ['부엌'] }))).ids);
+  await put(app, made({ ladder: '거실', kettle: '부엌, 시험 전', basket: '거실', pillow: '부엌' }), 2);
+  await check({ ...now, basket: ['거실'] });
+  assert.deepEqual((await table()).map(([lemma]) => lemma), ['candle', 'ladder', 'pillow', 'ribbon'], '원본이 같아진 것은 표에서 빠진다');
+  // 다른 파일이 그 행을 가져가면 그 파일의 태그다
+  await put(app, { ...made({}), name: '둘째 자료' }, 3);
+  await check({ ladder: now.ladder, kettle: now.kettle, candle: now.candle, ribbon: now.ribbon });
 });
 
 test('무작위 덱: 씨앗이 정한 차례이고 날마다 같다. 행이 빠지거나 늘어도 나머지의 차례는 그대로다. 뽑은 수만큼만 그 덱이다', async () => {
