@@ -1,6 +1,6 @@
 // 플래시카드: 단어를 보거나 듣고 뜻을, 뜻을 보고 단어를. 뒤에는 예문과 쓰임 줄이 있다. 앞은 누르면 넘어가고, 답은 복습과 같은 자리의 단추 넷이다.
 // 끝에는 몰랐던 단어를 모아 보이고, 아직 복습에 없는 것을 한 번에 넣는다.
-import { useEffect, useMemo, useState } from 'react';
+import { type PointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Switch } from '@astryxdesign/core/Switch';
@@ -69,7 +69,7 @@ function Side({ p, card }: { p: FlashState; card: Card }) {
   const when = (day: number | null) => (day !== null && (next.moves || day !== next[3]) ? dayText(day, p.day) : undefined);
   const note = next.moves ? undefined : next[3] === null ? '복습에 없는 단어' : next[1] === next[3] ? '오늘 이미 답함' : '맞히면 기한 그대로';
   const isStar = snapshot.marks.some((m) => m.itemId === card.itemId && m.star);
-  const { look, show: { tags: hasTags } } = prefsOf(snapshot.settings);
+  const { look, show: { tags: hasTags }, practice: { swipe } } = prefsOf(snapshot.settings);
   const group = groupOf(item ?? row!);
   const split = { ...item?.extra, ...row?.extra }.separable;
   return (
@@ -99,7 +99,7 @@ function Side({ p, card }: { p: FlashState; card: Card }) {
         )}
       >
         {isOpen ? (
-          <div className="flash" data-back>
+          <Swipe isOn={swipe} yes={[saw ? '어려움' : '알았음', when(next[saw ? 2 : 3])]} no={['몰랐음', next.held ? '보류' : when(next[1])]} onAnswer={answer}>
             <Title isHidden>답</Title>
             <div className="flash-head">
               <div className="flash-top">
@@ -124,7 +124,7 @@ function Side({ p, card }: { p: FlashState; card: Card }) {
               <FixButton target={{ itemIds: [card.itemId], near: card.sentence.ref, ...(row && { entry: row }) }} />
               <Button label="자세히" variant="ghost" size="sm" onClick={() => setMore(true)} />
             </div>
-          </div>
+          </Swipe>
         ) : front === 'sound' ? (
           <div className="flash" data-front>
             <Title isHidden>소리</Title>
@@ -148,6 +148,45 @@ function Side({ p, card }: { p: FlashState; card: Card }) {
   );
 }
 const NONE: Use[] = [];
+
+/** 이만큼 밀면 답이다. 덜 밀고 놓으면 제자리로 */
+const SWIPE = 96;
+/** 가로인지 세로인지 정하기까지. 세로로 읽어 내리는 것은 끝까지 답이 되지 않는다 */
+const LEAN = 12;
+const SWIPED = 'cems.swiped';
+
+/** 카드의 뒷면을 밀어서 답하기(설정): 오른쪽은 언제나 알았음, 왼쪽은 몰랐음. 어느 쪽이 무엇인지는 양옆의 끝이 처음부터 말하고, 처음 한 번만 카드가 살짝 움직인다 */
+function Swipe({ isOn, yes, no, onAnswer, children }: { isOn: boolean; yes: [name: string, when?: string]; no: [name: string, when?: string]; onAnswer: (grade: Grade) => void; children: ReactNode }) {
+  const from = useRef<{ id: number; x: number; y: number; side: boolean } | null>(null);
+  const [dx, setDx] = useState(0);
+  const [isFirst] = useState(() => isOn && recall<boolean>(SWIPED) !== true);
+  useEffect(() => { if (isFirst) remember(SWIPED, true); }, [isFirst]);
+  if (!isOn) return <div className="flash" data-back>{children}</div>;
+  const down = (e: PointerEvent<HTMLDivElement>) => { if (e.isPrimary && e.button === 0) from.current = { id: e.pointerId, x: e.clientX, y: e.clientY, side: false }; };
+  const move = (e: PointerEvent<HTMLDivElement>) => {
+    const f = from.current;
+    if (!f || f.id !== e.pointerId) return;
+    const [x, y] = [e.clientX - f.x, e.clientY - f.y];
+    if (!f.side) {
+      if (Math.max(Math.abs(x), Math.abs(y)) < LEAN) return;
+      if (Math.abs(x) < Math.abs(y) * 1.5) { from.current = null; return; }
+      f.side = true;
+      // 단추에서 밀기 시작했어도 그 단추가 눌리지 않는다
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
+    setDx(x);
+  };
+  const up = () => { const f = from.current; from.current = null; if (!f?.side) return; if (Math.abs(dx) >= SWIPE) onAnswer(dx > 0 ? 3 : 1); else setDx(0); };
+  const off = () => { from.current = null; setDx(0); };
+  const said = dx > 0 ? yes : no;
+  return (
+    <div className="swipe" data-move={dx !== 0 || undefined}>
+      <i className="swipe-edge" data-side="no" aria-hidden="true"><Icon name="close" size={16} /></i><i className="swipe-edge" data-side="yes" aria-hidden="true"><Icon name="check" size={16} /></i>
+      {dx !== 0 && <p className="swipe-say" data-side={dx > 0 ? 'yes' : 'no'} data-ready={Math.abs(dx) >= SWIPE || undefined} aria-hidden="true">{said[0]}<small className="num">{said[1]}</small></p>}
+      <div className="flash" data-back data-first={isFirst || undefined} style={dx ? { transform: `translateX(${dx}px) rotate(${dx / 28}deg)` } : undefined} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={off}>{children}</div>
+    </div>
+  );
+}
 
 /** 문장 속의 그 단어를 짙게 */
 function Marked({ text, at }: { text: string; at: [number, number][] }) {

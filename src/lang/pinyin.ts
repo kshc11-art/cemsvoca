@@ -129,3 +129,34 @@ function splitAt(read: string, stops: number[], text: string): Syllable[] | null
   }
   return out.length ? out : null;
 }
+
+/** 치는 중인 음절. tone은 아직 정하지 않았으면 null */
+export type Typing = { letters: string; tone: Tone | null };
+const isStart = (x: string): boolean => { for (const s of SYLLABLES) if (s.startsWith(x)) return true; return false; };
+
+/**
+ * 치는 중인 병음을 음절로 가른다. 숫자와 빈칸과 나눔표가 음절을 닫고, 성조 부호도 받는다. 닫지 않은 글자는 되는 음절까지 길게 묶되,
+ * 모음이 이어지면 앞의 자음은 뒤 음절의 것이다(nine → ni·ne). 마지막 음절은 치다 만 것일 수 있다
+ */
+export function typing(raw: string): Typing[] {
+  const out: Typing[] = [];
+  let now: Typing = { letters: '', tone: null };
+  const close = () => { if (now.letters) out.push(now); now = { letters: '', tone: null }; };
+  for (const ch of raw.normalize('NFC').toLowerCase()) {
+    if (/[0-5]/.test(ch)) { if (now.letters) { now.tone = (Number(ch) || 5) as Tone; close(); } else if (out.length) out[out.length - 1]!.tone = (Number(ch) || 5) as Tone; continue; }
+    if (ch === ':' && now.letters.endsWith('u')) { now.letters = `${now.letters.slice(0, -1)}ü`; continue; }
+    const letter = ch === 'v' ? 'ü' : plainOf(ch);
+    if (!/[a-zü]/.test(letter)) { close(); continue; }
+    if (now.letters && !isStart(now.letters + letter)) {
+      const [head, tail] = [now.letters.slice(0, -1), now.letters.slice(-1) + letter];
+      if (/[aeiouü]/.test(letter) && SYLLABLES.has(head) && isStart(tail)) { out.push({ letters: head, tone: now.tone }); now = { letters: tail, tone: null }; } else { close(); now.letters = letter; }
+    } else now.letters += letter;
+    now.tone = toneIn(ch) ?? now.tone;
+  }
+  close();
+  return out;
+}
+/** 가른 음절을 다시 한 줄로: 성조는 숫자로, 성조 없이 닫힌 음절은 나눔표로 */
+export const typedRaw = (list: Typing[]): string => list.map((x, i) => x.letters + (x.tone ?? (i < list.length - 1 ? "'" : ''))).join('');
+/** 보일 꼴: 음절이 되면 성조 부호로, 아니면 친 그대로 */
+export const shownOf = ({ letters, tone }: Typing): string => (tone && SYLLABLES.has(letters) ? withTone(letters, syllables(letters)!, 0, tone) : `${letters}${tone && tone < 5 ? tone : ''}`);

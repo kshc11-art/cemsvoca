@@ -374,3 +374,18 @@ test('글이나 대화를 지워서 끝난 부분은 마친 것이 아니다: �
   assert.equal(home(v.s, run.d, v.log, at(DAY, 9000)).rows.some((r) => r.part === 'words' && r.state === 'done'), false);
   if (lang === 'zh-TW') assert.ok(startPart(v.s, run.d, 'words:zh-TW', at(DAY, 9001)), '새 단어가 생기면 열린다');
 });
+
+test('하루 45분과 60분: 하루가 끝나고, 쓴 시간이 정한 시간을 넘지 않으며, 60분의 날은 30분의 날보다 많이 한다(복습의 몫, 새 카드, 낱말 확인)', () => {
+  const base = both(30);
+  const run = (minutes: 30 | 45 | 60) => {
+    const w = structuredClone(base);
+    w.s.settings = { ...w.s.settings, minutes };
+    const r = runDay(w, DAY, ace, { check: (k) => k.index % 3 === 0 });
+    const rec = w.s.days.find((x) => x.day === DAY)!;
+    return { phase: r.d.phase, secs: rec.secs.review + rec.secs.text + rec.secs.tryout, done: rec.reviewed + (rec.checked ?? 0) + rec.newCards, limit: home(w.s, null, [], at(DAY, 3600)).limit };
+  };
+  const [a, b, c] = [run(30), run(45), run(60)];
+  assert.deepEqual([a.phase, b.phase, c.phase, a.limit, b.limit, c.limit], ['done', 'done', 'done', 30, 45, 60]);
+  assert.ok(a.secs <= 30 * 60 && b.secs <= 45 * 60 && c.secs <= 60 * 60, JSON.stringify([a, b, c]));
+  assert.ok(c.done > a.done && b.done >= a.done && c.done >= b.done, JSON.stringify([a, b, c]));
+});

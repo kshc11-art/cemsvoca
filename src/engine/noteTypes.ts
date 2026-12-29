@@ -1,5 +1,6 @@
 // 엔진 창구의 형: 표현장과 연습(dayTypes.ts에서 갈라 냄)
 import type { Card, Changes, DayRecord, Item, Lang, PlannedScreen, ReviewScreen, Group, Dir } from './types.ts';
+import type { FlagWhy } from './quizTypes.ts';
 
 // ── 표현장과 연습(5.16) ──────────────────────────────────
 
@@ -34,6 +35,8 @@ export type Filter = {
    * off: 지운(숨긴) 말만 보인다(없으면 숨긴 말은 어디에도 나오지 않는다). not: 빼기. 같은 꼴의 조건이고, 그 조건에 맞는 말을 결과에서 뺀다(그 안의 칸끼리는 '또는')
    */
   tags?: string[]; added?: 'today' | '7' | '30'; dup?: boolean; wrong?: boolean; off?: boolean; not?: Omit<Filter, 'not' | 'q' | 'off'>;
+  /** 0.12.0. 이 말들만(통계의 숫자를 눌러 연 말들의 연습). 다른 그룹과 달리 빈 목록이면 아무것도 맞지 않는다 */
+  ids?: string[];
 };
 
 export type Row = {
@@ -99,7 +102,7 @@ export type PracticeStep =
 export type PracticeEvent = { at: number } & (
   | { type: 'review'; missed: string[]; /** 0.10.0: 두 번 누른 말(어려움). easy: 말 하나만 묻는 화면의 '쉬움'. button: 말 하나만 묻는 화면이 단추 넷으로 답함(그 화면만 보낸다. 알았음도 스스로 답한 것이 된다) */ hard?: string[]; easy?: boolean; button?: true; replayed: boolean; revealMs?: number; plays?: number }
   | { type: 'produce'; result: 'missed' | 'partly' | 'known' | 'easy' | 'other'; revealMs?: number; plays?: number }
-  | { type: 'flag' }
+  | { type: 'flag'; why?: FlagWhy }
   | { type: 'stop' }
   | { type: 'more' }
 );

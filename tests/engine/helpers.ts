@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { brotliDecompressSync } from 'node:zlib';
 import { builtinPacks } from '../../src/content/index.ts';
-import type { Card, Changes, CheckStep, Clock, DayEvent, DayState, FlashState, Grade, HomeRow, LibEntry, LibFile, LogEntry, Pack, ReadStep, Snapshot, Step } from '../../src/engine/index.ts';
+import type { Card, Changes, CheckStep, Clock, DayEvent, DayState, DrillAnswer, DrillState, FlashState, Grade, HomeRow, LibEntry, LibFile, LogEntry, Pack, ReadStep, Snapshot, Step } from '../../src/engine/index.ts';
 import { applyToDay, cardKey, checkOf, dispatch, makeDeck, readOf, startDay, stepOf } from '../../src/engine/index.ts';
 import { planText } from '../../src/engine/reading.ts';
 import { DAY_MS } from '../../src/engine/day.ts';
@@ -41,7 +41,7 @@ export type World = { s: Snapshot; log: LogEntry[] };
  * 저장소에서 읽은 것과 같은 모양의 처음 상태(loadSnapshot). 대화의 항목은 묶음에만 있고, items는 자료실과 사전에서 올라온 것과 직접 넣은 뜻의 자리다.
  * tests/store/store.test.ts가 실제 저장소의 것과 칸마다 같은지 본다
  */
-export function world(packs: Pack[], minutes: 10 | 20 | 30 = 20): World {
+export function world(packs: Pack[], minutes: 10 | 20 | 30 | 45 | 60 = 20): World {
   return {
     s: { packs, variants: [], items: [], cards: [], progress: [], days: [], flags: [], marks: [], decks: [], uploads: [], settings: { courses: [ZH], minutes, levels: {} } },
     log: [],
@@ -251,18 +251,21 @@ export const leftDays = (): { version: string; libs: LibFile[]; days: Record<'�
   JSON.parse(brotliDecompressSync(readFileSync(new URL('./fixtures/days-0.8.0.json.br', import.meta.url))).toString());
 
 /**
- * 내보낸 버전(0.9.0, 0.10.0)이 저장한 기기 하나(만드는 법은 fixtures/makedays.ts): 모든 방향의 복습한 카드(기한인 것, 기한 전인 것, 쉬는 것), 복습·연습·플래시카드의 기록,
+ * 내보낸 버전(0.9.0, 0.10.0, 0.11.0)이 저장한 기기 하나(만드는 법은 fixtures/makedays.ts): 모든 방향의 복습한 카드(기한인 것, 기한 전인 것, 쉬는 것), 복습·연습·플래시카드의 기록,
  * 복습하다 만 하루(day)와 넘기다 만 플래시카드(flash). events를 차례로 보내면(연습의 변경은 하루에, 하루의 변경은 연습에 접으며) end가 된다.
  * 0.10.0의 것에는 등급 넷, 고친 뜻·읽기·예문·대화의 줄, 대만에서 안 쓰는 말(Mark.attrs), 북마크와 메모, 직접 만든 단어, 두 행이 모두 복습 중인 같은 단어, 대화의 말로 합쳐진 단어(aliasOf), 내 조합도 있다.
+ * 0.11.0의 것은 여섯 주다(37일, 쉰 날 있음): 간격이 7일을 넘었다가 틀린 말, 방향마다 등급 넷, 태그(엑셀에 적힌 것도), 숨긴 말, 손으로 합친 말, 새로 시작한 말, 고친 품사·풀이·분류, 이름 붙인 조건, 바꾼 설정, 뽑아 둔 덱이 더 있다.
+ * tone(0.11.0만): 같은 자리에서 플래시카드 대신 성조 연습을 넷 하다 만 갈래. events를 같은 법으로 보내면 end가 된다.
  * views는 그때(ms) 그 버전이 보이던 것: 카드마다의 기억 곡선, 최근 틀림, 단어마다의 상태, 덱의 수, 홈의 줄
  */
 export type KeptRecord = {
   version: string; libs: LibFile[]; s: Snapshot; log: LogEntry[]; day: DayState; flash: FlashState;
   events: (['flash', { known: boolean; g?: Grade } | { back: true }, number] | ['day', Bare, number])[];
   end: { s: Snapshot; log: LogEntry[]; day: DayState; flash: FlashState };
+  tone?: { s: Snapshot; log: LogEntry[]; day: DayState; practice: DrillState; events: (['drill', DrillAnswer, number] | ['day', Bare, number])[]; end: { s: Snapshot; log: LogEntry[]; day: DayState; practice: DrillState } };
   views: { ms: number; curves: Record<string, { status: string; dueDay: number | null; s: number | null; intervals: number[]; reviews: { day: number; grade: number }[]; points: number } | null>; missed: string[]; status: Record<string, string>; decks: Snapshot['status']; home: HomeRow[] };
 };
-export const keptRecord = (version: '0.9.0' | '0.10.0' = '0.9.0'): KeptRecord => JSON.parse(brotliDecompressSync(readFileSync(new URL(`./fixtures/record-${version}.json.br`, import.meta.url))).toString());
+export const keptRecord = (version: '0.9.0' | '0.10.0' | '0.11.0' = '0.9.0'): KeptRecord => JSON.parse(brotliDecompressSync(readFileSync(new URL(`./fixtures/record-${version}.json.br`, import.meta.url))).toString());
 
 const CH = '乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥天地玄黃宇宙洪荒日月盈昃辰宿列張寒來暑往秋收冬藏';
 export const enRow = (i: number): LibEntry => ({ id: `en:word${i}:uw1`, rev: 1, lang: 'en', kind: 'word', lemma: `lantern${i}`, key: `lantern${i}`, ko: `등불 ${i}`, attrs: {}, tags: ['sheet:word'], upload: 'u1', n: i, ex: [{ text: `The lantern${i} stood by the gate.`, ko: '번역' }] });
@@ -270,7 +273,7 @@ export const zhRow = (i: number): LibEntry => ({ id: `zh:甲${i}:uw1`, rev: 1, l
 export const STORY = (n: number) => `The old harbour number ${n} was quiet that morning, and nobody on the long grey quay had anything to say about the weather. By noon the harbour was full of boats again.`;
 
 /** 두 과정(중국어 대화, 영어 글)과 두 덱이 켜진 세계. 낱말은 지어낸 것이다. 며칠 배운 뒤다: 기한인 카드, 하다 만 대화, 읽을 글, 새 단어가 모두 있다 */
-export function bothWorld(DAY: number, minutes: 10 | 20 | 30 = 30): World {
+export function bothWorld(DAY: number, minutes: 10 | 20 | 30 | 45 | 60 = 30): World {
   const w = world(builtin(), minutes);
   w.s.settings.courses = [ZH, 'en.reading'];
   save(w, makeDeck(w.s, { name: '영어', kind: 'words', on: true, query: { lang: 'en' } }, at(DAY - 9)));

@@ -249,7 +249,8 @@ export type Settings = {
   name?: string;
   /** 과정 ID는 courseOf(pack): `<lang>.<kind>` */
   courses: string[];
-  minutes: 10 | 20 | 30;
+  /** 45와 60은 0.12.0부터 */
+  minutes: 10 | 20 | 30 | 45 | 60;
   levels: Record<string, number>;
   lastCourse?: string;
   lastBackupAt?: number;
@@ -264,7 +265,8 @@ export type Settings = {
   mix?: { weekday: PartId[]; weekend: PartId[] };
   /** 새 단어에서 낼 구분(언어마다. 없으면 모두)과, 연습이 마지막에 쓴 대상·종류·양 */
   groups?: Partial<Record<Lang, Group[]>>;
-  practice?: { kind: 'recall' | 'flash' | Drill['kind']; select: Select; size: Round; dir?: FlashDir };
+  /** kind에는 0.12.0부터 새 종류와 '섞어서'도 온다. 지금 없는 값이면 화면이 섞어서나 켜 둔 첫 종류로 바꾼다 */
+  practice?: { kind: 'recall' | 'flash' | Drill['kind'] | QuizMode; select: Select; size: Round; dir?: FlashDir };
   /** 0.11.0: 설정의 묶음(없으면 보통, prefsOf)과 이름 붙인 조건 */
   prefs?: Prefs; filters?: NamedFilter[];
   /** 쓰지 않는다: 열쇠는 설정이 아니라 제 줄에 있다. 이 칸이 든 옛 모양이 와도 읽는 쪽이 뗀다 */
@@ -312,6 +314,8 @@ export type LogEntry = {
   revealMs?: number;
   totalMs?: number;
   plays?: number;
+  /** 0.12.0: 판 끝에 다시 낸 문제의 답(일정에 넣지 않는다. 통계의 종류마다의 수에서도 뺀다) */
+  retry?: true;
   /** 0.10.0: 채점 규칙의 이름(RULE). 없는 줄은 0.9.0까지의 규칙이다: 읽기와 듣기는 1과 3(다시 들으면 2), 말하기는 1, 2, 3, 쉬움은 없다 */
   rule?: string;
   /** 0.10.0: 답한 방법과 그때의 목표 기억률 */
@@ -329,7 +333,9 @@ export type * from './feedTypes.ts';
 export type * from './fixTypes.ts';
 export type * from './studyTypes.ts';
 export type * from './prefTypes.ts';
+export type * from './quizTypes.ts';
 import type { FeedState, Secrets } from './feedTypes.ts';
 import type { Fix, LineFix } from './fixTypes.ts';
 import type { Merged, NamedFilter, Prefs, Sort } from './prefTypes.ts';
 import type { Drill, DrillLog, FlashDir, Group, How, PartId, Round, Select } from './studyTypes.ts';
+import type { QuizMode } from './quizTypes.ts';

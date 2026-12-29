@@ -3,6 +3,7 @@ import { Component, type ReactNode, useEffect, useRef } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import type { StoreErrorCode } from '../store/index.ts';
 import { AppContext, type App, useApp, useAppState } from './app.ts';
+import { noteError } from './memory.ts';
 import { Frame, Title } from './parts/Frame.tsx';
 import { Day } from './screens/Day.tsx';
 import { FirstRun } from './screens/FirstRun.tsx';
@@ -13,6 +14,7 @@ import { Practice } from './screens/Practice.tsx';
 import { AddWords } from './screens/AddWords.tsx';
 import { KeyScreen } from './screens/Receive.tsx';
 import { Settings } from './screens/Settings.tsx';
+import { Stats } from './screens/Stats.tsx';
 import { Texts } from './screens/Texts.tsx';
 
 export function Root({ app }: { app: App }) {
@@ -28,6 +30,7 @@ export function Root({ app }: { app: App }) {
 class Net extends Component<{ children: ReactNode; onHome: () => void }, { trouble: string | null }> {
   override state = { trouble: null as string | null };
   static getDerivedStateFromError(error: unknown) { return { trouble: String(error) }; }
+  override componentDidCatch(error: unknown) { noteError(error); }
   override render() {
     if (this.state.trouble === null) return this.props.children;
     return (
@@ -78,6 +81,7 @@ function Screens() {
     case 'home': return <Home />;
     case 'day': return <Day />;
     case 'notebook': return <Notebook />;
+    case 'stats': return <Stats />;
     case 'words': return <AddWords key="words" at="write" />;
     case 'ask': return <AddWords key="ask" at="ask" />;
     case 'practice': return <Practice />;

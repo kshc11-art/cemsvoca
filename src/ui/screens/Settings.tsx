@@ -1,10 +1,11 @@
 // 설정: 덱과 하루 시간, 단어 자료, 백업. 파일은 [가져오기] 하나로 받아 내용으로 가린다.
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
+import { Button } from '@astryxdesign/core/Button';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import type { Lang, Preset, Upload } from '../../engine/index.ts';
-import type { BackupError, ImportResult } from '../../store/index.ts';
+import type { BackupError, Erase, ImportResult } from '../../store/index.ts';
 import { fileKind, StoreError } from '../../store/index.ts';
 import { pickFile, saveFile, soundCheck } from '../../device/index.ts';
 import { APP_VERSION } from '../../version.ts';
@@ -13,7 +14,7 @@ import { useBackup, usePrepared } from '../backup.ts';
 import { dateText, langName, num } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import type { Opened } from '../imports.ts';
-import { fixRows, prefsOf, studyDay, wordDecks } from '../../engine/index.ts';
+import { fixRows, flagReport, prefsOf, studyDay, wordDecks } from '../../engine/index.ts';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
 import { DeckSheet } from '../sheets/DeckSheet.tsx';
 import { Fixes } from './Fixes.tsx';
@@ -21,6 +22,7 @@ import { Import, PackReports } from './Import.tsx';
 import { FeedList, KeyRow } from './Receive.tsx';
 import { SoundCheck } from './SoundCheck.tsx';
 import { changedIn, PART_NAME, type Part, PRESET_NAME, PrefsPart, useSummary } from './Prefs.tsx';
+import { recentErrors } from '../memory.ts';
 import { rowsOf } from '../receive.ts';
 import { sound, wayName } from '../sound.ts';
 
@@ -28,7 +30,7 @@ const BACKUP_TROUBLE: Record<BackupError, string> = {
   'not-json': '백업 파일 아님', format: '백업 파일 아님', newer: '더 새 앱의 백업 · 앱을 다시 연 후 복원', checksum: '손상된 파일 · 기록 그대로', broken: '빠진 내용 있음 · 기록 그대로',
 };
 
-type Row = 'backup' | 'restore' | 'import' | 'upload' | 'fixes';
+type Row = 'backup' | 'restore' | 'import' | 'upload' | 'fixes' | 'records' | 'flags' | 'errors' | 'erase';
 type Report = { of: Row; text: string; packs?: Extract<ImportResult, { ok: true }> };
 
 export function Settings() {
@@ -48,15 +50,20 @@ export function Settings() {
   const [deckSheet, setDeckSheet] = useState<{ newIn?: Lang } | null>(null);
   const [isSound, setSound] = useState(false);
   const [isFixes, setFixes] = useState(false);
+  const [isErase, setErase] = useState(false);
   const fixes = useMemo(() => fixRows(snapshot), [snapshot]);
   const changed = fixes.filter((r) => r.changed).length;
   const table = usePrepared(app.exportFixes);
-  const exportFixes = () => {
-    void table.take().then(async (file) => {
-      if (!file) return setReport({ of: 'fixes', text: '표 준비 안 됨' });
-      if (await saveFile(file.name, file.text, 'text/csv') !== 'cancelled') setReport({ of: 'fixes', text: `내보냄 · ${file.name}` });
+  const records = usePrepared(app.exportRecords);
+  const flagged = snapshot.flags.filter((f) => !f.resolved).length;
+  const exportTable = (of: 'fixes' | 'records') => {
+    void (of === 'fixes' ? table : records).take().then(async (file) => {
+      if (!file) return setReport({ of, text: '표 준비 안 됨' });
+      if (await saveFile(file.name, file.text, 'text/csv') !== 'cancelled') setReport({ of, text: `내보냄 · ${file.name}` });
     });
   };
+  const copy = (of: 'flags' | 'errors', text: string) => { void navigator.clipboard.writeText(text).then(() => setReport({ of, text: '복사됨' }), () => setReport({ of, text: '복사 안 됨' })); };
+  const [errors] = useState(recentErrors);
   /** 읽거나 저장하는 중인 줄 */
   const [busy, setBusy] = useState<Row | null>(null);
 
@@ -102,7 +109,7 @@ export function Settings() {
     setBusy('upload');
     void app.removeUpload(upload.id).then(() => { setBusy(null); setReport({ of: 'upload', text: `${upload.name} 삭제` }); }).catch(failed('upload'));
   };
-  const said = (of: Row) => (busy === of || (of === 'backup' && backup.isWaiting) || (of === 'fixes' && table.isWaiting) ? '준비 중' : report?.of === of ? report.text : null);
+  const said = (of: Row) => (busy === of || (of === 'backup' && backup.isWaiting) || (of === 'fixes' && table.isWaiting) || (of === 'records' && records.isWaiting) ? '준비 중' : report?.of === of ? report.text : null);
 
   const closeDecks = () => {
     setDeckSheet(null);
@@ -111,6 +118,7 @@ export function Settings() {
   };
   const sheet = <DeckSheet isOpen={deckSheet !== null} newIn={deckSheet?.newIn} onClose={closeDecks} onImport={() => { setDeckSheet(null); onImport(); }} />;
   if (opened) return <><Import key={opened.n} file={opened.file} onClose={() => setOpened(null)} onPick={onImport} onNewDeck={(newIn) => setDeckSheet({ newIn })} />{sheet}</>;
+  if (isErase) return <EraseData onClose={() => setErase(false)} />;
   if (isFixes) return <Fixes onClose={() => setFixes(false)} />;
   if (isSound) return <SoundCheck onClose={() => setSound(false)} />;
   if (part) return <PrefsPart part={part} onClose={() => setPart(null)} soundCheck={<button type="button" className="pref pref-go" onClick={() => { sound.reset(); setSound(true); }}><span>소리 확인</span><span className="note">{soundText()}</span><Icon name="next" size={18} /></button>} />;
@@ -148,12 +156,13 @@ export function Settings() {
             <p className="note set-report" role="status">{said('upload')}</p>
           </section>
         )}
-        {fixes.length > 0 && (
+        {(fixes.length > 0 || flagged > 0) && (
           <section className="set">
             <h2 className="set-head">고친 것{changed > 0 && <b>원본이 바뀜 {changed}</b>}</h2>
             <List hasDividers className="set-list">
-              <ListItem label="고친 것 보기" description={num(fixes.length)} onClick={() => setFixes(true)} />
-              <ListItem label="고친 것 내보내기" description={said('fixes') ?? '엑셀 원본에 넣을 표'} onClick={exportFixes} />
+              {fixes.length > 0 && <ListItem label="고친 것 보기" description={num(fixes.length)} onClick={() => setFixes(true)} />}
+              {flagged > 0 && <ListItem label="제외한 문장 복사" description={said('flags') ?? `${num(flagged)}개와 이유`} onClick={() => copy('flags', flagReport(snapshot))} />}
+              {fixes.length > 0 && <ListItem label="고친 것 내보내기" description={said('fixes') ?? '엑셀 원본에 넣을 표'} onClick={() => exportTable('fixes')} />}
             </List>
           </section>
         )}
@@ -162,8 +171,11 @@ export function Settings() {
           <List hasDividers className="set-list">
             <ListItem label="백업 저장" description={said('backup') ?? (lastBackupAt ? `마지막 ${dateText(studyDay({ ...clock(), ms: lastBackupAt }))}` : '백업 없음')} onClick={save} />
             <ListItem label="백업 복원" description={said('restore') ?? '지금 기록과 교체'} onClick={() => setAsking({})} />
+            <ListItem label="표로 내보내기" description={said('records') ?? '단어와 기록 · CSV'} onClick={() => exportTable('records')} />
+            <ListItem label={<span className="set-danger">지우기</span>} description="백업 먼저" endContent={<Icon name="next" size={18} />} onClick={() => setErase(true)} />
           </List>
         </section>
+        {errors.length > 0 && <Button label={said('errors') ?? `최근 오류 복사 ${errors.length}`} size="sm" variant="ghost" onClick={() => copy('errors', [`${APP_VERSION} ${navigator.userAgent}`, ...errors].join('\n'))} />}
         <p className="set-version">
           버전 {APP_VERSION}<br />
           영어 사전 <a href="./dict/LICENSE.txt" target="_blank" rel="noreferrer">한국어기초사전(국립국어원)</a> · CC BY-SA 2.0 KR · 영한으로 고침
@@ -172,6 +184,65 @@ export function Settings() {
       <AlertDialog isOpen={asking !== null} onOpenChange={(open) => { if (!open) setAsking(null); }} title="백업 복원" description="이 기기의 기록 삭제 후 백업 내용으로 교체" actionLabel={asking?.bytes ? '교체' : '파일 선택'} cancelLabel="취소" onAction={onRestore} />
       <AlertDialog isOpen={removing?.isOpen === true} onOpenChange={(open) => { if (!open && removing) setRemoving({ ...removing, isOpen: false }); }} title={`${removing?.upload.name ?? ''} 삭제`} description="자료실에서 삭제 · 만난 표현과 복습은 그대로" actionLabel="삭제" cancelLabel="취소" onAction={() => { if (removing) remove(removing.upload); }} />
       {sheet}
+    </>
+  );
+}
+
+const ERASE: { what: Erase; name: string; out: string; left: string }[] = [
+  { what: 'records', name: '학습 기록', out: '카드, 복습 날짜, 답한 기록, 진행', left: '단어 자료, 덱, 글, 고친 것, 태그, 메모' },
+  { what: 'words', name: '단어 자료', out: '받거나 올린 파일 모두', left: '만난 말과 복습' },
+  { what: 'texts', name: '글', out: '붙여 넣은 글 모두', left: '글에서 배운 말과 복습' },
+  { what: 'all', name: '모두', out: '기록, 단어 자료, 덱, 글, 고친 것', left: '화면과 소리, 하루 시간, 저장소의 열쇠' },
+];
+/** 종류마다 지우기. 백업을 저장해야 지울 수 있고, 저장한 그 백업에 든 것만 지운다 */
+function EraseData({ onClose }: { onClose: () => void }) {
+  const app = useApp();
+  const [what, setWhat] = useState<Erase>('records');
+  /** 저장을 마친 백업과 함께 온 지우기 */
+  const [saved, setSaved] = useState<{ what: Erase; erase: () => Promise<void> } | null>(null);
+  const [isAsking, setAsking] = useState(false);
+  const [isBusy, setBusy] = useState(false);
+  const [said, setSaid] = useState('');
+  const { isWaiting, take } = usePrepared(useCallback(() => app.prepareErase(what), [app, what]));
+  const one = ERASE.find((e) => e.what === what)!;
+  const isReady = saved?.what === what;
+  const save = async () => {
+    const file = await take();
+    if (!file) return setSaid('백업 준비 안 됨');
+    if (await saveFile(file.name, file.bytes, 'application/gzip') === 'cancelled') return;
+    setSaved({ what, erase: file.erase });
+    setSaid('백업 저장됨');
+    app.saveSettings({ lastBackupAt: Date.now() });
+  };
+  const erase = async () => {
+    setAsking(false);
+    if (!saved) return;
+    setBusy(true);
+    const isDone = await app.eraseData(saved.erase).then(() => true, () => false);
+    setBusy(false);
+    setSaved(null);
+    setSaid(isDone ? `${one.name} 지움` : '지우지 않음 · 백업 다시');
+  };
+  return (
+    <>
+      <Frame
+        step="erase" className="frame-settings" top={<TopBar leave={{ label: '설정으로', icon: 'back', onPress: onClose }}><Title className="step-title">지우기</Title></TopBar>}
+        foot={
+          <div className="foot-stack">
+            <p className="note set-said" role="status">{said}</p>
+            {isReady ? <Button label={`${one.name} 지우기`} size="lg" variant="destructive" width="100%" isLoading={isBusy} onClick={() => setAsking(true)} />
+              : <Button label="백업 저장" size="lg" variant="primary" width="100%" isLoading={isWaiting} onClick={() => { void save(); }} />}
+          </div>
+        }
+      >
+        <div className="kinds" role="radiogroup" aria-label="지울 것">
+          {ERASE.map((e) => (
+            <button key={e.what} type="button" role="radio" className="kind" aria-checked={e.what === what} onClick={() => { setWhat(e.what); setSaid(''); }}><i aria-hidden="true" /><span><b>{e.name}</b><small>{e.out}</small></span></button>
+          ))}
+        </div>
+        <dl className="facts erase-left"><div><dt>남는 것</dt><dd>{one.left}</dd></div></dl>
+      </Frame>
+      <AlertDialog isOpen={isAsking} onOpenChange={setAsking} title={`${one.name} 지우기`} description={`지움: ${one.out} · 남음: ${one.left}`} actionLabel="지우기" cancelLabel="취소" onAction={() => { void erase(); }} />
     </>
   );
 }

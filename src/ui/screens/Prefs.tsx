@@ -1,15 +1,15 @@
-// 설정의 갈래: 하루, 순서, 소리와 글자, 보이는 것. 값은 엔진의 prefsOf, 바꾸기는 setPrefs(prefs.ts)다.
+// 설정의 갈래: 하루, 순서, 연습, 소리와 글자, 보이는 것. 값은 엔진의 prefsOf, 바꾸기는 setPrefs(prefs.ts)다.
 // 기본과 다른 값에는 옆에 줄이 서고(말의 고치기와 같은 표시), 위의 [처음으로]가 그 갈래만 되돌린다.
 import { type ReactNode, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Switch } from '@astryxdesign/core/Switch';
-import type { Order, Prefs, PrefsPatch, Preset } from '../../engine/index.ts';
-import { PREFS, PRESETS, prefsOf, wordDecks } from '../../engine/index.ts';
-import { hasVoice } from '../../device/index.ts';
+import type { Group, Order, Prefs, PrefsPatch, Preset, QuizKind } from '../../engine/index.ts';
+import { PREFS, PRESETS, prefsOf, QUIZ_KINDS, wordDecks } from '../../engine/index.ts';
+import { askBadge, badgeState, hasVoice } from '../../device/index.ts';
 import { accents, colors } from '../../theme/tokens.ts';
 import { useApp, useAppState } from '../app.ts';
-import { num } from '../format.ts';
+import { FAMILIES, GROUP, num } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { Choose } from '../parts/Choose.tsx';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
@@ -17,8 +17,8 @@ import { DeckSheet } from '../sheets/DeckSheet.tsx';
 import { MinutesControl } from './FirstRun.tsx';
 
 export const PRESET_NAME: Record<Preset, string> = { simple: '간단', normal: '보통', all: '모두' };
-export type Part = 'day' | 'order' | 'look' | 'show';
-export const PART_NAME: Record<Part, string> = { day: '하루', order: '순서', look: '소리와 글자', show: '보이는 것' };
+export type Part = 'day' | 'order' | 'practice' | 'look' | 'show';
+export const PART_NAME: Record<Part, string> = { day: '하루', order: '순서', practice: '연습', look: '소리와 글자', show: '보이는 것' };
 
 type Options<T extends string> = [value: T, name: string, isOff?: boolean][];
 export const PRACTICE_ORDER: Options<Order['practice']> = [['random', '무작위'], ['urgent', '급한 것부터'], ['weak', '약한 것부터'], ['added', '넣은 차례']];
@@ -31,7 +31,13 @@ const ACCENTS: Options<Prefs['look']['accent']> = [['green', '초록'], ['blue',
 const swatch = (v: Prefs['look']['accent']) => { const [light, dark] = v === 'green' ? colors.green : accents[v].green; return `light-dark(${light}, ${dark})`; };
 /** 새 단어의 수를 한 번에 바꾸는 만큼 */
 const STEP = 5;
+const AUTO: Options<string> = [['0', '끔'], ['1', '1초 뒤'], ['2', '2초 뒤'], ['3', '3초 뒤'], ['5', '5초 뒤'], ['10', '10초 뒤']];
+const AGAIN: Options<string> = [['0', '없음'], ['1', '1번'], ['2', '2번'], ['3', '3번']];
+/** 하루 목표의 끝 */
+const GOAL_MAX = 60;
 
+const GROUPS: Group[] = ['word', 'phrasal', 'expr'];
+const QUIZZES = Object.keys(QUIZ_KINDS) as QuizKind[];
 /** 저장된 것이 하나도 없을 때의 값 */
 const PLAIN = prefsOf({ courses: [], minutes: 20, levels: {} });
 const nameIn = <T extends string>(options: Options<T>, v: T) => options.find(([x]) => x === v)?.[1] ?? v;
@@ -41,8 +47,11 @@ export function changedIn(p: Prefs, part: Part): string[] {
   const from = <T extends object>(now: T, was: T) => (Object.keys(was) as (keyof T & string)[]).filter((k) => now[k] !== was[k]);
   if (part === 'order') return [...from(p.order, PLAIN.order), ...(p.recentFirst ? ['recentFirst'] : [])];
   if (part === 'look') return [...from(p.sound, PLAIN.sound), ...from(p.look, PLAIN.look)];
-  if (part === 'show') return p.show.tags === PRESETS[p.preset].show.tags ? [] : ['tags'];
-  return p.newPerDay === PLAIN.newPerDay ? [] : ['newPerDay'];
+  // 프리셋이 놓는 값은 그 프리셋의 것과 견준다
+  const base = PRESETS[p.preset];
+  if (part === 'show') return from(p.show, base.show);
+  if (part === 'practice') return [...from({ ...p.practice, kinds: '' }, { ...base.practice, kinds: '' }), ...([...p.practice.kinds].sort().join() === [...base.practice.kinds].sort().join() ? [] : ['kinds'])];
+  return [...(p.newPerDay === PLAIN.newPerDay ? [] : ['newPerDay']), ...(p.goal.on !== base.goal.on || (p.goal.on && GROUPS.some((g) => (p.goal.n[g] ?? 0) !== (base.goal.n[g] ?? 0))) ? ['goal'] : [])];
 }
 
 /** 갈래의 한 줄 */
@@ -51,14 +60,15 @@ export function useSummary(): Record<Part, string> {
   const p = prefsOf(snapshot.settings);
   const decks = wordDecks(snapshot);
   return {
-    day: [`${snapshot.settings.minutes}분`, `새 단어 ${p.newPerDay}`, decks.length ? `덱 ${decks.length}` : '덱 없음'].join(' · '),
+    day: [`${snapshot.settings.minutes}분`, `새 단어 ${p.newPerDay}`, p.goal.on && `목표 ${GROUPS.map((g) => p.goal.n[g] ?? 0).filter(Boolean).join('/')}`, decks.length ? `덱 ${decks.length}` : '덱 없음'].filter(Boolean).join(' · '),
     order: `복습 ${nameIn(REVIEW_ORDER, p.order.review)} · 연습 ${nameIn(PRACTICE_ORDER, p.order.practice)}`,
     look: `빠르기 ${RATES.find(([r]) => r === p.sound.rate)?.[1] ?? '그대로'} · ${{ always: '병음 언제나', after: '병음 답 뒤', hidden: '병음 숨김' }[p.look.pinyin]}`,
-    show: p.show.tags ? '태그' : '태그 숨김',
+    practice: [p.practice.kinds.length ? `종류 ${p.practice.kinds.length}` : '새 종류 없음', p.practice.again ? `틀린 것 ${p.practice.again}번 더` : false, p.practice.swipe && '밀어서 답하기'].filter(Boolean).join(' · '),
+    show: [p.show.tags && '태그', p.show.stats !== 'off' && (p.show.stats === 'all' ? '통계 모두' : '통계'), p.show.streak && '연속일', p.show.badge && badgeState() === 'on' && '아이콘 숫자'].filter(Boolean).join(' · ') || '없음',
   };
 }
 
-const RESET: Record<Part, PrefsPatch> = { day: { newPerDay: PLAIN.newPerDay }, order: { order: PLAIN.order, recentFirst: false }, look: { sound: PLAIN.sound, look: PLAIN.look }, show: {} };
+const resetOf = (part: Part, { show, practice, goal }: (typeof PRESETS)[Preset]): PrefsPatch => ({ day: { newPerDay: PLAIN.newPerDay, goal }, order: { order: PLAIN.order, recentFirst: false }, practice: { practice }, look: { sound: PLAIN.sound, look: PLAIN.look }, show: { show } })[part];
 
 export function PrefsPart({ part, onClose, soundCheck }: { part: Part; onClose: () => void; /** 소리 확인으로 가는 줄 */ soundCheck: ReactNode }) {
   const app = useApp();
@@ -66,11 +76,11 @@ export function PrefsPart({ part, onClose, soundCheck }: { part: Part; onClose: 
   const p = prefsOf(snapshot.settings);
   const changed = new Set(changedIn(p, part));
   const isChanged = (k: string) => changed.has(k);
-  const body = { day: <DayPart p={p} />, order: <OrderPart p={p} isChanged={isChanged} />, look: <LookPart p={p} isChanged={isChanged} soundCheck={soundCheck} />, show: <ShowPart p={p} /> }[part];
+  const body = { day: <DayPart p={p} />, order: <OrderPart p={p} isChanged={isChanged} />, practice: <PracticePart p={p} isChanged={isChanged} />, look: <LookPart p={p} isChanged={isChanged} soundCheck={soundCheck} />, show: <ShowPart p={p} isChanged={isChanged} /> }[part];
   return (
     <Frame
       step={`settings-${part}`} className="frame-settings"
-      top={<TopBar leave={{ label: '설정으로', icon: 'back', onPress: onClose }} end={changed.size > 0 && part !== 'show' && <Button label="처음으로" variant="ghost" size="sm" onClick={() => app.prefer(RESET[part])} />}><Title className="step-title">{PART_NAME[part]}</Title></TopBar>}
+      top={<TopBar leave={{ label: '설정으로', icon: 'back', onPress: onClose }} end={changed.size > 0 && <Button label="처음으로" variant="ghost" size="sm" onClick={() => app.prefer(resetOf(part, PRESETS[p.preset]))} />}><Title className="step-title">{PART_NAME[part]}</Title></TopBar>}
     >
       {body}
     </Frame>
@@ -105,19 +115,64 @@ function DayPart({ p }: { p: Prefs }) {
     <>
       <section className="set"><h2>시간</h2><MinutesControl value={snapshot.settings.minutes} onChange={(m) => app.saveSettings({ minutes: m })} /></section>
       <Card name="새 단어">
-        <div className="pref" data-changed={p.newPerDay !== PLAIN.newPerDay || undefined}>
-          <span>하루에 많아야</span>
-          <span className="stepper" role="group" aria-label="하루 새 단어">
-            <button type="button" aria-label={`${STEP}개 적게`} disabled={p.newPerDay <= PREFS.newMin} onClick={() => put(p.newPerDay - STEP)}><Icon name="minus" size={20} /></button>
-            <b className="num" role="status">{p.newPerDay}</b>
-            <button type="button" aria-label={`${STEP}개 많게`} disabled={p.newPerDay >= PREFS.newMax} onClick={() => put(p.newPerDay + STEP)}><Icon name="plus" size={20} /></button>
-          </span>
-        </div>
+        <Stepper name="하루에 많아야" label="하루 새 단어" value={p.newPerDay} min={PREFS.newMin} max={PREFS.newMax} isChanged={p.newPerDay !== PLAIN.newPerDay} onChange={put} />
         {/* 하루 시간과 대화, 복습이 먼저라 덱이 실제로 받는 수는 이보다 적을 수 있다: 받는 수를 그대로 적는다 */}
         {decks.map((d) => { const st = snapshot.status?.[d.id]; return <div key={d.id} className="pref"><span data-learn>{d.name}</span><span className="note">{st ? `하루 ${num(st.quota)}개` : '세는 중'}</span></div>; })}
         <button type="button" className="pref pref-go" onClick={() => setDecks(true)}><span>덱</span><span className="note">{decks.length ? `켠 덱 ${decks.length}` : '켠 덱 없음'}</span><Icon name="next" size={18} /></button>
       </Card>
+      {/* 새로 확인한 단어의 수를 홈에서 센다. 하루 시간이 여전히 먼저다 */}
+      <Card name="목표">
+        <Toggle name="하루 목표" value={p.goal.on} isChanged={p.goal.on !== PRESETS[p.preset].goal.on} onChange={(on) => app.prefer({ goal: { on, ...(on && !GROUPS.some((g) => p.goal.n[g]) && { n: PRESETS.all.goal.n }) } })} />
+        {p.goal.on && GROUPS.map((g) => <Stepper key={g} name={GROUP[g]} label={`${GROUP[g]} 목표`} value={p.goal.n[g] ?? 0} min={0} max={GOAL_MAX} isChanged={false} onChange={(v) => app.prefer({ goal: { n: { ...p.goal.n, [g]: v } } })} />)}
+      </Card>
       <DeckSheet isOpen={isDecks} onClose={() => setDecks(false)} onImport={() => app.show('settings')} />
+    </>
+  );
+}
+
+function Stepper({ name, label, value, min, max, isChanged, onChange }: { name: string; label: string; value: number; min: number; max: number; isChanged: boolean; onChange: (v: number) => void }) {
+  const put = (v: number) => onChange(Math.max(min, Math.min(max, v)));
+  return (
+    <div className="pref" data-changed={isChanged || undefined}>
+      <span>{name}</span>
+      <span className="stepper" role="group" aria-label={label}>
+        <button type="button" aria-label={`${STEP}개 적게`} disabled={value <= min} onClick={() => put(value - STEP)}><Icon name="minus" size={20} /></button>
+        <b className="num" role="status">{value}</b>
+        <button type="button" aria-label={`${STEP}개 많게`} disabled={value >= max} onClick={() => put(value + STEP)}><Icon name="plus" size={20} /></button>
+      </span>
+    </div>
+  );
+}
+
+function PracticePart({ p: { practice: v }, isChanged }: { p: Prefs; isChanged: (k: string) => boolean }) {
+  const app = useApp();
+  const put = (practice: Partial<Prefs['practice']>) => app.prefer({ practice });
+  const flip = (kind: QuizKind) => put({ kinds: QUIZZES.filter((k) => (k === kind ? !v.kinds.includes(k) : v.kinds.includes(k))) });
+  return (
+    <>
+      <Card name="종류">
+        <div className="pref pref-wide" data-changed={isChanged('kinds') || undefined}>
+          <div className="menu">
+            {FAMILIES.map((f) => ({ ...f, kinds: f.kinds.filter((k) => QUIZZES.includes(k.kind as QuizKind)) })).filter((f) => f.kinds.length).map((f) => (
+              <section key={f.name} className="menu-row"><h3>{f.name}</h3><div role="group" aria-label={f.name}>{f.kinds.map((k) => <button key={k.kind} type="button" className="chip" aria-pressed={v.kinds.includes(k.kind as QuizKind)} onClick={() => flip(k.kind as QuizKind)}>{k.name}</button>)}</div></section>
+            ))}
+          </div>
+        </div>
+      </Card>
+      <Card name="고르기">
+        <Row name="보기" value={String(v.options)} options={[['4', '넷'], ['5', '다섯']]} isChanged={isChanged('options')} onChange={(n) => put({ options: Number(n) as 4 | 5 })} />
+        <Pick name="맞히면 저절로 다음" value={String(v.auto)} options={AUTO.some(([a]) => a === String(v.auto)) ? AUTO : [...AUTO, [String(v.auto), `${v.auto}초 뒤`]]} isChanged={isChanged('auto')} onChange={(n) => put({ auto: Number(n) })} />
+      </Card>
+      <Card name="쳐 넣기">
+        <Toggle name="힌트" value={v.hint} isChanged={isChanged('hint')} onChange={(hint) => put({ hint })} />
+        <Toggle name="병음은 성조까지" value={v.tones} isChanged={isChanged('tones')} onChange={(tones) => put({ tones })} />
+        <Toggle name="드문 말 빼기" value={v.skipLow} isChanged={isChanged('skipLow')} onChange={(skipLow) => put({ skipLow })} />
+      </Card>
+      <Card name="한 판">
+        <Row name="틀린 것 다시" value={String(v.again)} options={AGAIN} isChanged={isChanged('again')} onChange={(n) => put({ again: Number(n) as Prefs['practice']['again'] })} />
+        <Toggle name="최근 틀린 것 섞기" value={v.mixWrong} isChanged={isChanged('mixWrong')} onChange={(mixWrong) => put({ mixWrong })} />
+        <Toggle name="플래시카드 밀어서 답하기" value={v.swipe} isChanged={isChanged('swipe')} onChange={(swipe) => put({ swipe })} />
+      </Card>
     </>
   );
 }
@@ -171,7 +226,23 @@ function LookPart({ p, isChanged, soundCheck }: { p: Prefs; isChanged: (k: strin
   );
 }
 
-function ShowPart({ p }: { p: Prefs }) {
+function ShowPart({ p: { show: v }, isChanged }: { p: Prefs; isChanged: (k: string) => boolean }) {
   const app = useApp();
-  return <Card><Toggle name="태그" value={p.show.tags} isChanged={false} onChange={(tags) => app.prefer({ show: { tags } })} /></Card>;
+  const put = (show: Partial<Prefs['show']>) => app.prefer({ show });
+  const [badge, setBadge] = useState(badgeState);
+  /** 알림의 허락은 이 단추를 켠 그 순간에만 묻는다 */
+  const turn = (on: boolean) => {
+    if (!on || badge !== 'ask') return put({ badge: on });
+    void askBadge().then((now) => { setBadge(now); put({ badge: now === 'on' }); });
+  };
+  return (
+    <Card>
+      <Toggle name="태그" value={v.tags} isChanged={isChanged('tags')} onChange={(tags) => put({ tags })} />
+      <Row name="통계" value={v.stats} options={[['off', '끔'], ['summary', '요약'], ['all', '모두']]} isChanged={isChanged('stats')} onChange={(stats) => put({ stats })} />
+      <Toggle name="홈에 연속일" value={v.streak} isChanged={isChanged('streak')} onChange={(streak) => put({ streak })} />
+      {badge === 'none' || badge === 'denied'
+        ? <div className="pref"><span>앱 아이콘에 기한인 수</span><span className="note">{badge === 'none' ? '홈 화면 앱에서만' : '알림 허용 안 됨'}</span></div>
+        : <Toggle name="앱 아이콘에 기한인 수" value={v.badge && badge === 'on'} isChanged={isChanged('badge')} onChange={turn} />}
+    </Card>
+  );
 }

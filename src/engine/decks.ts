@@ -284,9 +284,9 @@ export function adopt(s: Snapshot, e: LibEntry, c: Clock): Changes {
 /** 자료가 말하는 뜻: 사용자가 고쳤으면 고치기 전의 값 */
 const sourceKo = (s: Snapshot, it: Item): string => s.marks.find((m) => m.itemId === it.id)?.fix?.ko?.old ?? it.ko;
 
-export function sameMeaning(a: string, b: string): boolean {
-  const pieces = (x: string) => x.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').split(/[;,/·|]/).map((p) => p.replace(/[~…\s.]/g, '')).filter(Boolean);
-  const [pa, pb] = [pieces(a), pieces(b)];
+/** 뜻의 조각들(괄호 안과 빈칸을 떼고 쉼표에서 가른다) */
+export const koPieces = (x: string): string[] => x.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').split(/[;,/·|]/).map((p) => p.replace(/[~…\s.]/g, '')).filter(Boolean);
+export function sameMeaning(a: string, b: string, pa = koPieces(a), pb = koPieces(b)): boolean {
   return pa.some((x) => pb.some((y) => x === y || (Math.min(x.length, y.length) >= 2 && (x.includes(y) || y.includes(x)))));
 }
 

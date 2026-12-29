@@ -1,6 +1,6 @@
 // 자료실, 올린 파일, 덱의 형(자료실과 덱 계획 17.1). 0.2.0에서는 자리만 두고 쓰지 않는다
 import type { Filter } from './noteTypes.ts';
-import type { Group, Item, Lang, Snapshot } from './types.ts';
+import type { Group, Item, Lang, QuizWant, Snapshot } from './types.ts';
 
 /**
  * 값의 출처. source: 공개 목록과 같은 값, calc: 공개 값에서 규칙으로 계산, user: 앱에서 직접 고친 값,
@@ -190,6 +190,12 @@ export type LibraryStore = {
   flashRows(s: Snapshot, want: { query: DeckQuery; deck: string | null; n: number; group?: Group[] } | null): Promise<LibEntry[]>;
   /** 위와 같은 조건과 규칙으로 센 수(n과 상관없이 모두). 화면이 열릴 때 구분마다 부른다: 행을 읽지 않는다 */
   flashCount(s: Snapshot, want: { query: DeckQuery; deck: string | null; n: number; group?: Group[] } | null): Promise<number>;
+  /**
+   * 오답 보기의 재료(0.12.0, quizWant가 준 것. null이면 빈 목록): 품사마다(group이 있으면 구분과 품사의 짝마다) n개까지, 고침을 입혀.
+   * levels는 토막의 모양('cefr:B1')이고 앞의 급수부터 채우며, 모자라면 그 언어의 나머지 행에서. pos의 ''는 품사가 없는 행이다. 숨긴 말과 다른 말로 합쳐진 말의 행은 내지 않는다.
+   * 씨앗이 같으면 같은 행, 같은 차례다. 뜻이 정답과 겹치는지는 보지 않는다
+   */
+  quizRows(s: Snapshot, want: QuizWant | null, seed: number): Promise<LibEntry[]>;
   /**
    * 답 화면의 비슷한 말·반대말·격식의 짝의 뜻을, 하루나 한 판의 단어들에 대해 한 번에 찾는다: 항목의 ID → 짝의 글자 → 뜻(고친 것).
    * usesOf(item, lang, (t) => got[item.id]?.[t])로 넘긴다. 같은 글자의 뜻이 여럿이면 어느 것인지 아는 때만 준다(서로 짝으로 적었거나, 비슷한 말인데 뜻이 겹치는 것이 하나). 모르면 뺀다

@@ -1,10 +1,10 @@
 // 복습 화면 하나. 하루의 복습과 표현장의 연습이 함께 쓴다.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button } from '@astryxdesign/core/Button';
+import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { useAnnounce } from '@astryxdesign/core/hooks';
-import type { Card, Grade, Item, ReviewScreen, ReviewTarget, Sentence, WordMark } from '../../engine/index.ts';
+import type { Card, FlagWhy, Grade, Item, ReviewScreen, ReviewTarget, Sentence, WordMark } from '../../engine/index.ts';
 import { statusOf } from '../../engine/index.ts';
 import { dayText, farText, langName, langTag } from '../format.ts';
 import { Icon } from '../icons.tsx';
@@ -43,7 +43,7 @@ type Props = {
   onLookup?: (itemId: string, pos: number) => void;
   /** 방금 연 뜻을 되돌림 */
   onUndo?: (itemIds: string[]) => void;
-  onFlag: () => void;
+  onFlag: (why: FlagWhy) => void;
   onMore: (itemId: string) => void;
   onLeave: () => void;
 };
@@ -297,17 +297,15 @@ function Produce({ screen, today, mode, isAi, onProduce, onFlag, onMore, top, is
   );
 }
 
-/** 제외한 문장은 다시 나오지 않는다. 문장이 하나뿐인 표현은 복습에서 빠지므로 한 번 확인한다. 되돌리는 곳은 자세히다 */
-function FlagButton({ onFlag }: { onFlag: () => void }) {
-  const [isAsking, setAsking] = useState(false);
+/** 제외하는 이유 셋. 설정에서 이유와 함께 모아 복사한다 */
+export const FLAG_WHY: [why: FlagWhy, name: string][] = [['answer', '답이 틀림'], ['odd', '어색한 문장'], ['vague', '모호한 물음']];
+/** 제외한 문장은 다시 나오지 않고 이번 판정은 기록하지 않는다. 이유를 누르는 것이 확인이다. 되돌리는 곳은 자세히다 */
+function FlagButton({ onFlag }: { onFlag: (why: FlagWhy) => void }) {
   return (
-    <>
-      <Button label="문장 제외" variant="ghost" size="sm" onClick={() => setAsking(true)} />
-      <AlertDialog
-        isOpen={isAsking} onOpenChange={(open) => { setAsking(open); }} title="문장 제외" description="이번 판정은 기록 안 함 · 자세히에서 되돌리기"
-        actionLabel="제외" cancelLabel="취소" onAction={() => { setAsking(false); onFlag(); }}
-      />
-    </>
+    <DropdownMenu
+      button={{ label: '문장 제외', variant: 'ghost', size: 'sm', children: '문장 제외' }} hasChevron={false} presentation="popover" alignment="end"
+      items={FLAG_WHY.map(([why, label]) => ({ label, onClick: () => onFlag(why) }))}
+    />
   );
 }
 

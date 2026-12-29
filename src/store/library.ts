@@ -27,13 +27,16 @@ const GROUPS = 'groups';
 const MANY_KEYS = 1000;
 /** 한 언어의 행을 모두 훑을 때 한 번에 읽는 수. 한 열쇠의 행(뜻마다 하나)보다 훨씬 많아야 한다 */
 const BATCH = 1000;
+/** 오답 보기의 재료: 한 번에 읽는 행과, 한 판에 읽는 행의 한도. 드문 품사(전치사)를 찾아 파일을 다 읽지 않는다 */
+const QUIZ_STEP = 150;
+const QUIZ_READS = 800;
 
 /** 순서를 정하는 데 필요한 것만 */
 type Light = Pick<LibEntry, 'key' | 'attrs' | 'z' | 'n' | 'upload'>;
 /** 덱에 무엇이 드는지를 정하는 칸 */
 type Playing = Partial<Pick<Deck, 'query' | 'sort' | 'seed' | 'pick' | 'picked'>>;
 type Folded = { id: string; lang: Lang; lemma: string; read: string; ko: string; rest: string; rank: number };
-type Cache = { stamp: string; pool: Map<string, string>; tags: Map<string, Set<string>>; light: Map<string, Light>; names: string[] | null; search: Folded[] | null; groups: Map<string, Group> | null; marked: Map<string, LibEntry | undefined>; bands: Map<Lang, Map<string, Set<string>>>; /** 파일이 적어 온 태그 → 행(Upload.tagged) */ tagged: Map<string, Set<string>> | null };
+type Cache = { stamp: string; pool: Map<string, string>; tags: Map<string, Set<string>>; light: Map<string, Light>; names: string[] | null; search: Folded[] | null; groups: Map<string, Group> | null; marked: Map<string, LibEntry | undefined>; bands: Map<Lang, Map<string, Set<string>>>; /** 파일이 적어 온 태그 → 행(Upload.tagged) */ tagged: Map<string, Set<string>> | null; /** 읽어 본 행의 품사 */ pos: Map<string, string> };
 /**
  * 지금의 표시(Mark)를 입혀 본 자료실. 지운(숨긴) 말은 어느 토막에도 없고, 태그는 `tag:<이름>`(표시에 있으면 표시, 없으면 파일의 것: 엔진의 tagsFor), 사용자가 고친 분류의 값은 그 값의 토막이다(엔진의 attrsOf처럼 표시가 이긴다).
  * rows: 분류의 값을 고친 행. names: 자료에는 없고 표시에서만 온 토막
@@ -52,7 +55,7 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
   async function fresh(tx: IDBTransaction): Promise<{ held: Cache; uploads: LibUpload[] }> {
     const uploads = await uploadsIn(tx);
     const stamp = JSON.stringify(uploads.map((u) => [u.id, u.at, u.sha256]));
-    if (cache?.stamp !== stamp) cache = { stamp, pool: new Map(), tags: new Map(), light: new Map(), names: null, search: null, groups: null, marked: new Map(), bands: new Map(), tagged: null };
+    if (cache?.stamp !== stamp) cache = { stamp, pool: new Map(), tags: new Map(), light: new Map(), names: null, search: null, groups: null, marked: new Map(), bands: new Map(), tagged: null, pos: new Map() };
     return { held: cache, uploads };
   }
   const reading = <T>(work: (tx: IDBTransaction, held: Cache, seen: Seen, uploads: LibUpload[]) => Promise<T>) =>
@@ -429,6 +432,42 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
       const group = want.group && await reading((tx, held) => groupsIn(tx, held));
       const at = m.ids.map((_, i) => i).filter((i) => !group || want.group!.includes(group.get(m.ids[i]!)!));
       return entries(nextUnseen(s, asked, { ids: at.map((i) => m.ids[i]!), keys: at.map((i) => m.keys[i]!) }, want.n));
+    },
+
+    /** 급수의 색인으로 후보를 알고, 씨앗의 차례로 조금씩 읽으며 모자란 품사를 채운다. 한 언어의 행을 모두 읽지 않는다 */
+    quizRows: async (s, want, seed) => {
+      if (!want) return [];
+      const ids = await reading(async (tx, held, seen) => {
+        const all = await seen.having(`lang:${want.lang}`, want.lang);
+        const groups = want.group && await groupsIn(tx, held);
+        const joined = new Set(s.items.filter((it) => it.aliasOf).map((it) => it.id));
+        const open = new Map<string, number>((want.group ?? [undefined]).flatMap((g) => want.pos.map((pos) => [`${g ?? ''} ${pos}`, want.n] as const)));
+        const out: string[] = [];
+        const looked = new Set<string>();
+        const store = tx.objectStore('library');
+        let budget = QUIZ_READS;
+        for (const tag of [...want.levels, null]) {
+          const near = tag === null ? all : await seen.having(tag, want.lang);
+          const list = scattered([...near].filter((id) => all.has(id) && !looked.has(id) && !joined.has(id) && (!groups || want.group!.includes(groups.get(id)!))), seed);
+          for (let i = 0; i < list.length && open.size && budget > 0; i += QUIZ_STEP) {
+            const step = list.slice(i, i + QUIZ_STEP);
+            const missing = step.filter((id) => !held.pos.has(id));
+            budget -= missing.length;
+            await Promise.all(missing.map(async (id) => { held.pos.set(id, (await ask<LibEntry | undefined>(store.get(id)))?.pos ?? ''); }));
+            for (const id of step) {
+              looked.add(id);
+              const pos = held.pos.get(id)!;
+              const fits = (pos ? pos.split(/\s*[,，]\s*/) : ['']).map((p) => `${groups ? groups.get(id) : ''} ${p}`).filter((key) => open.has(key));
+              if (!fits.length) continue;
+              out.push(id);
+              for (const key of fits) { const left = open.get(key)! - 1; if (left) open.set(key, left); else open.delete(key); }
+            }
+          }
+          if (!open.size || budget <= 0) break;
+        }
+        return out;
+      });
+      return entries(ids);
     },
 
     flashCount: (s, want) => (!want ? Promise.resolve(0) : reading(async (tx, held, seen) => {

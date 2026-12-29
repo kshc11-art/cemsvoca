@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, Changes, DayState, FlashState, LibEntry, Refused } from '../../src/engine/index.ts';
-import { ORDER, tagsFor, answerFlash, applyToDay, applyToPractice, cardKey, dispatch, flashOf, memoryOf, stepOf, duplicates, dropFilter, fixItem, fixRows, hideWord, mergeWords, notebook, prefsOf, refix, renameWord, restartWord, saveFilter, setPrefs, setPreset, tagItems, tagList, tidy, unfix, unhideWord, unmergeWord } from '../../src/engine/index.ts';
+import { practiceDispatch, startPractice, ORDER, tagsFor, answerFlash, applyToDay, applyToPractice, cardKey, dispatch, flashOf, memoryOf, stepOf, duplicates, dropFilter, fixItem, fixRows, hideWord, mergeWords, notebook, prefsOf, refix, renameWord, restartWord, saveFilter, setPrefs, setPreset, tagItems, tagList, tidy, unfix, unhideWord, unmergeWord } from '../../src/engine/index.ts';
 import { undoMerges } from '../../src/engine/decks.ts';
 import { keptRecord, save, type World } from './helpers.ts';
 
@@ -118,6 +118,26 @@ test('기본형: 직접 만든 말은 고친 새 말이 기억을 이어받는�
   const fresh = w.s.items.find((it) => it.lemma === 'lanthorn')!;
   assert.deepEqual([cardsOf(w, fresh.id), cardsOf(w, 'en:lantern:mqglpdsxs'), w.s.items.find((it) => it.id === 'en:lantern:mqglpdsxs')!.aliasOf, fresh.by], [[{ ...old, itemId: fresh.id }], [], fresh.id, 'user']);
   assert.deepEqual([renameWord(w.s, 'en:kettle:uw1', 'kettel', c), renameWord(w.s, 'zh:名片:o1', '名牌', c), renameWord(w.s, fresh.id, 'lanthorn', c), renameWord(w.s, 'en:none:m1', 'x', c)], [{ refused: 'file' }, { refused: 'pack' }, { refused: 'same' }, { refused: 'none' }]);
+});
+
+test('문장 제외의 이유가 복습과 뜻 떠올리기의 기록에 남고, 이유가 없으면 어색한 문장이다', () => {
+  for (const why of ['answer', 'vague', undefined] as const) {
+    const { w, c, k } = kept();
+    assert.equal(stepOf(k.day).kind, 'review');
+    const recall = startPractice(w.s, w.log, {}, c)!;
+    const day = dispatch(structuredClone(k.day), { type: 'flag', at: k.day.seq, ...(why && { why }) }, c);
+    const after = practiceDispatch(recall, { type: 'flag', at: recall.seq, ...(why && { why }) }, c);
+    assert.deepEqual([day.changes.flags.at(-1)!.kind, after.changes.flags.at(-1)!.kind], [why ?? 'odd', why ?? 'odd']);
+  }
+});
+
+test('조건 ids: 고른 말만 보인다. 다른 조건과 함께 걸리고, 빈 목록이면 아무것도 없고, 모르는 ID는 무시한다', () => {
+  const { w, c } = kept();
+  const ids = (f: Parameters<typeof notebook>[2]) => notebook(w.s, w.log, f, 'recent', c).rows.map((r) => r.item.id).sort();
+  const all = ids({}); const some = all.slice(0, 3);
+  assert.ok(all.length > 3);
+  assert.deepEqual([ids({ ids: some }), ids({ ids: [...some, 'en:없음:uw1'] }), ids({ ids: [] })], [some, some, []]);
+  assert.deepEqual(ids({ ids: some, lang: 'en' }), some.filter((id) => id.startsWith('en')));
 });
 
 test('조건과 정렬: 태그, 빼기, 같은 단어, 오답노트, 이름 붙인 조건. 정렬 여덟은 같은 말들을 차례만 바꾸고 무작위는 씨앗이 같으면 같다', () => {
