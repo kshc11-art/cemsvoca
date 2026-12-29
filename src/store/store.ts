@@ -1,11 +1,12 @@
 // 저장의 창구(설계서 6.4, 6.6, 6.7). 규칙은 엔진이 정하고 여기서는 받은 값을 그대로 넣고 꺼낸다.
 // 저장소의 문제는 StoreError로 던지고, 파일의 문제(틀린 묶음, 틀린 백업)는 값으로 돌려준다.
-import { applyToDay, applyToPractice, cardKey, fixCsv, fixRows, FREQ, guardRemovals, promote, studyDay, tidy, ymd } from '../engine/index.ts';
+import { applyToDay, applyToPractice, cardKey, fixCsv, fixRows, FREQ, guardRemovals, promote, removeText, studyDay, tidy, ymd } from '../engine/index.ts';
 import type { Card, Changes, Clock, DayState, DrillState, FixRow, FlashState, Item, LibEntry, LogEntry, Pack, PracticeState, Settings, Snapshot, Tally, Upload } from '../engine/index.ts';
 import type { FeedState, Secrets } from '../engine/feedTypes.ts';
 import { ALL, ask, LONG_WORK_MS, StoreError, transact, type StoreName } from './db.ts';
 import { itemsIn, PACK_STORES, packsIn, putChecked, putNewer, type ImportResult, type ItemRow } from './packs.ts';
 import { pack, unpack, type BackupError, type Rows } from './backup.ts';
+import { ERASED, eraseRecords, settingsLeft, type Erase } from './erase.ts';
 import { createLibrary } from './library.ts';
 import { textOf } from './libfile.ts';
 
@@ -159,6 +160,8 @@ export type Store = ReturnType<typeof createStore>;
 export function createStore({ builtins = [], app = '', idb, version }: StoreOptions = {}) {
   /** 이 창이 마지막으로 읽거나 쓴 저장 번호. 저장소의 번호와 다르면 다른 창이 먼저 저장한 것이다 */
   let seen: number | null = null;
+  /** 이 창이 설정 말고 저장한 횟수. 백업을 만든 뒤에 배운 것이 있으면 지우지 않는다(prepareErase) */
+  let edits = 0;
   /** 저장하지 못한 변경. 다음 저장에 함께 넣는다 */
   let unsaved: { changes: Changes[]; running: Partial<Running> } | null = null;
 
@@ -193,6 +196,7 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
   const save = (changes: Changes, running: Partial<Running>) => inOrder(async () => {
     const given = Object.fromEntries(Object.entries(running).filter(([, state]) => state !== undefined));
     const batch = { changes: [...(unsaved?.changes ?? []), changes], running: { ...unsaved?.running, ...given } };
+    if (Object.keys(given).length || Object.entries(changes).some(([name, x]) => name !== 'settings' && (Array.isArray(x) ? x.length : x))) edits += 1;
     try {
       seen = await run('readwrite', SAVED, async (tx) => {
         const rev = await readRev(tx);
@@ -296,6 +300,53 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
   }
 
   const library = createLibrary({ run, inOrder });
+
+  /** 같은 백업을 gzip으로 누른 파일. 정리본 둘이 들어 있으면 글 그대로는 10MB가 넘고 이것은 2MB 남짓이다. */
+  async function exportBackupFile(now?: Date): Promise<{ name: string; bytes: Uint8Array }> {
+    const { name, text } = await exportBackup(now);
+    const packed = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
+    return { name: `${name}.gz`, bytes: new Uint8Array(await new Response(packed).arrayBuffer()) };
+  }
+
+  /**
+   * 지우기의 앞: 백업 파일을 만들어 준다. 화면은 이것을 먼저 저장하게 한 뒤에 erase를 부른다. 그 사이에 배운 것이 있으면 백업에 없으므로 지우지 않고 'stale'을 던진다(다시 준비한다).
+   * 지운 뒤에는 loadSnapshot을 다시 불러야 한다. words와 texts는 하던 하루를 두므로, 자료를 지운 때처럼 다시 읽은 것과의 차이를 접는다
+   */
+  async function prepareErase(what: Erase, now = new Date()): Promise<{ name: string; bytes: Uint8Array; erase: () => Promise<void> }> {
+    await flush();
+    const before = edits;
+    const file = await exportBackupFile(now);
+    const c = { ms: now.getTime(), tz: -now.getTimezoneOffset() };
+    /** 다른 창이 앞서 갔으면 rev가 다르다 */
+    const isSame = async (tx: IDBTransaction) => { if (edits !== before || (await readRev(tx)) !== seen) throw new StoreError('stale'); };
+    const erase = async () => {
+      await flush();
+      if (what === 'words' || what === 'texts') {
+        await run('readonly', ['running'], isSame);
+        if (what === 'words') for (const u of await library.uploads()) await library.removeUpload(u.id);
+        else for (;;) {
+          const { snapshot } = await readAll();
+          const text = snapshot.packs.find((p) => p.source.type === 'pasted');
+          if (!text) return;
+          await save(removeText(snapshot, text.id, c), {});
+        }
+        return;
+      }
+      await inOrder(() => run('readwrite', ERASED[what], async (tx) => {
+        await isSame(tx);
+        const rev = await readRev(tx);
+        if (what === 'records') await eraseRecords(tx, studyDay(c));
+        else {
+          const [settings, secrets] = [await readSettings(tx), await readSecrets(tx)];
+          for (const name of ALL) tx.objectStore(name).clear();
+          tx.objectStore('settings').put({ ...settingsLeft(settings), name: MAIN });
+          if (Object.keys(secrets).length) tx.objectStore('settings').put({ ...secrets, name: SECRETS });
+        }
+        tx.objectStore('running').put({ name: REV, n: rev + 1 });
+      }, LONG_WORK_MS));
+    };
+    return { ...file, erase };
+  }
 
   /**
    * 고친 것과 제외한 문장의 목록. 만난 적 없는 말의 기본형과 분류의 전의 값은 Snapshot에 없어 자료실에서 채운다. 화면의 목록과 내보내는 표가 함께 쓴다.
@@ -401,6 +452,28 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     /** 그 학습일부터의 기록 */
     logSince,
 
+    /**
+     * 통계 화면이 열려 있는 동안 드는 기록. since(그 학습일부터)는 아직 읽지 않은 앞부분만 더 읽는다: 보이는 기간을 먼저 그리고 나머지(since(0))를 뒤에 읽는다.
+     * 한 해의 기록(4만 줄)을 다 읽는 데 1초다. 화면을 닫을 때 close로 놓는다
+     */
+    openLog(): { since(day: number): Promise<LogEntry[]>; close(): void } {
+      let [held, from, last]: [LogEntry[], number, Promise<unknown>] = [[], Infinity, flush().catch(() => {})];
+      return {
+        since(day) {
+          const next = last.then(async () => {
+            if (day < from) {
+              const more = await logBy('day', () => (from === Infinity ? IDBKeyRange.lowerBound(day) : IDBKeyRange.bound(day, from, false, true)));
+              [held, from] = [[...more, ...held], day];
+            }
+            return day === from ? held : held.filter((e) => e.day >= day);
+          });
+          last = next.catch(() => {});
+          return next;
+        },
+        close: () => { held = []; from = Infinity; },
+      };
+    },
+
     /** 오늘을 포함해 최근 며칠의 기록 */
     recentLog: (days: number, c: Clock): Promise<LogEntry[]> => logSince(studyDay(c) - days + 1),
 
@@ -417,12 +490,10 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     /** 백업 파일의 이름과 내용. 저장한 뒤 saveSettings({ lastBackupAt })를 부른다. */
     exportBackup,
 
-    /** 같은 백업을 gzip으로 누른 파일. 정리본 둘이 들어 있으면 글 그대로는 10MB가 넘고 이것은 2MB 남짓이다. */
-    async exportBackupFile(now?: Date): Promise<{ name: string; bytes: Uint8Array }> {
-      const { name, text } = await exportBackup(now);
-      const packed = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
-      return { name: `${name}.gz`, bytes: new Uint8Array(await new Response(packed).arrayBuffer()) };
-    },
+    exportBackupFile,
+
+    /** 종류마다 지우기와 모두 지우기. 백업 없이 지우는 길은 없다 */
+    prepareErase,
 
     /**
      * 지금 있는 것을 모두 지우고 백업의 것으로 바꾼다. 도중에 실패하면 아무것도 바뀌지 않는다.
