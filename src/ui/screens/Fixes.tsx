@@ -8,7 +8,7 @@ import { sentenceAt } from '../fix.ts';
 import { dateText, langTag } from '../format.ts';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
 
-const FIELD: Record<FixRow['field'], string> = { ko: '뜻', read: '읽기', tw: '대만에서 쓰지 않는 말', 'ex.text': '문장', 'ex.ko': '번역', 'ex.read': '문장의 읽기', 'ex.removed': '제외한 문장' };
+const FIELD: Partial<Record<FixRow['field'], string>> = { ko: '뜻', read: '읽기', tw: '대만에서 쓰지 않는 말', 'ex.text': '문장', 'ex.ko': '번역', 'ex.read': '문장의 읽기', 'ex.removed': '제외한 문장' };
 const keyOf = (r: FixRow) => `${r.ref ?? r.id} ${r.field}`;
 /** 자료에서 없어진 말은 이름을 찾을 곳이 없어 ID에서 읽는다(en:ladder:uw1). 대화의 줄은 이름이 없다 */
 const nameOf = (r: FixRow) => r.lemma || (/^(en|zh|zh-TW):/.test(r.id) ? r.id.split(':')[1]! : '');
@@ -46,7 +46,7 @@ export function Fixes({ onClose }: { onClose: () => void }) {
           return (
             <li key={keyOf(row)} data-past={past !== undefined || undefined}>
               <p className="fixes-head">
-                <span>{nameOf(row) && <><b lang={langTag(row.lang)} data-learn>{nameOf(row)}</b> </>}{FIELD[row.field]}</span>
+                <span>{nameOf(row) && <><b lang={langTag(row.lang)} data-learn>{nameOf(row)}</b> </>}{FIELD[row.field] ?? row.field}</span>
                 <span className="fixes-tag" data-changed={(!past && row.changed) || undefined} role="status">{tag ?? dateText(studyDay({ ...clock(), ms: row.at }))}</span>
               </p>
               <Change row={row} snapshot={snapshot} />

@@ -1,5 +1,5 @@
 // 자료실, 올린 파일, 덱의 형(자료실과 덱 계획 17.1). 0.2.0에서는 자리만 두고 쓰지 않는다
-import type { Filter } from './dayTypes.ts';
+import type { Filter } from './noteTypes.ts';
 import type { Group, Item, Lang, Snapshot } from './types.ts';
 
 /**
@@ -25,7 +25,8 @@ export type LibExample = {
 };
 
 /** not: 빼는 토막(예: `tw:other`). sure: 확인된 값(AttrBy의 source, calc, user)만 조건에 맞는 것으로 본다 */
-export type DeckQuery = { lang: Lang; sheet?: string[]; kind?: Item['kind'][]; attrs?: Record<string, string[]>; upload?: string[]; not?: string[]; sure?: boolean };
+/** 0.11.0: tags 그 태그가 달린 행만(태그는 Mark에 있어 저장 층이 표시와 맞춘다). 숨긴 말(Mark.off)의 행은 어느 덱에도, 검색에도, 수에도 들지 않는다 */
+export type DeckQuery = { lang: Lang; sheet?: string[]; kind?: Item['kind'][]; attrs?: Record<string, string[]>; upload?: string[]; not?: string[]; sure?: boolean; tags?: string[] };
 
 export type Deck = {
   id: string;
@@ -40,6 +41,8 @@ export type Deck = {
   /** words. sort의 문자열은 속성 이름 */
   query?: DeckQuery;
   sort?: ('file' | string)[];
+  /** 0.11.0: sort가 ['random']이면 seed로 섞은 차례(shuffled, 행의 id 순서에서 시작한다. 날마다 같다). pick: 그 차례의 앞 n개만이 이 덱이다(무작위로 뽑아 고정한 덱, 5~200) */
+  seed?: number; pick?: number;
   targetDay?: number;
   /** 낱말 덱의 카드 방향. 없으면 영어 read, 중국어 listen */
   dir?: 'listen' | 'read';
