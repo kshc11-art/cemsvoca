@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { brotliDecompressSync } from 'node:zlib';
 import { builtinPacks } from '../../src/content/index.ts';
-import type { Card, Changes, CheckStep, Clock, DayEvent, DayState, FlashState, HomeRow, LibEntry, LibFile, LogEntry, Pack, ReadStep, Snapshot, Step } from '../../src/engine/index.ts';
+import type { Card, Changes, CheckStep, Clock, DayEvent, DayState, FlashState, Grade, HomeRow, LibEntry, LibFile, LogEntry, Pack, ReadStep, Snapshot, Step } from '../../src/engine/index.ts';
 import { applyToDay, cardKey, checkOf, dispatch, makeDeck, readOf, startDay, stepOf } from '../../src/engine/index.ts';
 import { planText } from '../../src/engine/reading.ts';
 import { DAY_MS } from '../../src/engine/day.ts';
@@ -250,17 +250,18 @@ export const leftDays = (): { version: string; libs: LibFile[]; days: Record<'�
   JSON.parse(brotliDecompressSync(readFileSync(new URL('./fixtures/days-0.8.0.json.br', import.meta.url))).toString());
 
 /**
- * 내보낸 0.9.0이 저장한 기기 하나(만드는 법은 fixtures/makedays.ts): 모든 방향의 복습한 카드(기한인 것, 기한 전인 것, 쉬는 것), 복습·연습·플래시카드의 기록,
+ * 내보낸 버전(0.9.0, 0.10.0)이 저장한 기기 하나(만드는 법은 fixtures/makedays.ts): 모든 방향의 복습한 카드(기한인 것, 기한 전인 것, 쉬는 것), 복습·연습·플래시카드의 기록,
  * 복습하다 만 하루(day)와 넘기다 만 플래시카드(flash). events를 차례로 보내면(연습의 변경은 하루에, 하루의 변경은 연습에 접으며) end가 된다.
- * views는 그때(ms) 0.9.0이 보이던 것: 카드마다의 기억 곡선, 최근 틀림, 단어마다의 상태, 덱의 수, 홈의 줄
+ * 0.10.0의 것에는 등급 넷, 고친 뜻·읽기·예문·대화의 줄, 대만에서 안 쓰는 말(Mark.attrs), 북마크와 메모, 직접 만든 단어, 두 행이 모두 복습 중인 같은 단어, 대화의 말로 합쳐진 단어(aliasOf), 내 조합도 있다.
+ * views는 그때(ms) 그 버전이 보이던 것: 카드마다의 기억 곡선, 최근 틀림, 단어마다의 상태, 덱의 수, 홈의 줄
  */
 export type KeptRecord = {
   version: string; libs: LibFile[]; s: Snapshot; log: LogEntry[]; day: DayState; flash: FlashState;
-  events: (['flash', { known: boolean } | { back: true }, number] | ['day', Bare, number])[];
+  events: (['flash', { known: boolean; g?: Grade } | { back: true }, number] | ['day', Bare, number])[];
   end: { s: Snapshot; log: LogEntry[]; day: DayState; flash: FlashState };
   views: { ms: number; curves: Record<string, { status: string; dueDay: number | null; s: number | null; intervals: number[]; reviews: { day: number; grade: number }[]; points: number } | null>; missed: string[]; status: Record<string, string>; decks: Snapshot['status']; home: HomeRow[] };
 };
-export const keptRecord = (): KeptRecord => JSON.parse(brotliDecompressSync(readFileSync(new URL('./fixtures/record-0.9.0.json.br', import.meta.url))).toString());
+export const keptRecord = (version: '0.9.0' | '0.10.0' = '0.9.0'): KeptRecord => JSON.parse(brotliDecompressSync(readFileSync(new URL(`./fixtures/record-${version}.json.br`, import.meta.url))).toString());
 
 const CH = '乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥天地玄黃宇宙洪荒日月盈昃辰宿列張寒來暑往秋收冬藏';
 export const enRow = (i: number): LibEntry => ({ id: `en:word${i}:uw1`, rev: 1, lang: 'en', kind: 'word', lemma: `lantern${i}`, key: `lantern${i}`, ko: `등불 ${i}`, attrs: {}, tags: ['sheet:word'], upload: 'u1', n: i, ex: [{ text: `The lantern${i} stood by the gate.`, ko: '번역' }] });

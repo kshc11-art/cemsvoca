@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import test, { mock } from 'node:test';
-import { addToReview, cardKey, checkLibFile, dispatch, holdItem, markItem, memoryOf, notebook, practiceDispatch, practiceStep, promote, readOf, startDay, startPractice, stepOf } from '../../src/engine/index.ts';
-import type { Card, Changes, DayEvent, DayState, Filter, Item, LibEntry, LibFile, LogEntry, Pack, PracticeEvent, PracticeState } from '../../src/engine/index.ts';
+import { answerFlash, applyToDay, applyToPractice, backFlash, addToReview, cardKey, checkLibFile, dispatch, holdItem, markItem, memoryOf, notebook, practiceDispatch, practiceStep, promote, readOf, startDay, startPractice, stepOf } from '../../src/engine/index.ts';
+import type { Card, Changes, DayEvent, DayState, Filter, FlashState, Item, LibEntry, LibFile, LogEntry, Pack, PracticeEvent, PracticeState } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import { DB_VERSION, type StoreErrorCode } from '../../src/store/db.ts';
 import { applyChanges } from '../../src/ui/changes.ts';
@@ -450,8 +450,8 @@ test('0.8.0에서 하다 만 하루 넷(복습, 대화, 글, 더 하기)을 저�
   }
 });
 
-test('0.9.0의 기록: 열어도 카드와 기록은 한 칸도 바뀌지 않고 보이는 것이 같으며, 하다 만 플래시카드와 복습을 이어 마치면 0.9.0과 같다', async () => {
-  const kept = keptRecord();
+for (const version of ['0.9.0', '0.10.0'] as const) test(`${version}의 기록: 열어도 카드, 고침, 기록은 한 칸도 바뀌지 않고 보이는 것이 같으며, 하다 만 것을 이어 마치면 ${version}이 마친 것과 같다`, async () => {
+  const kept = keptRecord(version);
   const { s, views } = kept;
   const idb = newDevice();
   const before = openApp(idb, { builtins: [] });
@@ -462,6 +462,7 @@ test('0.9.0의 기록: 열어도 카드와 기록은 한 칸도 바뀌지 않고
   const app = openApp(idb, { builtins: [] });
   const opened = await app.loadSnapshot();
   assert.deepEqual([sorted(opened.snapshot).cards, plain(opened.day), plain(opened.practice), plain(await app.logSince(0))], [sorted(s).cards, plain(kept.day), plain(kept.flash), plain(kept.log)]);
+  for (const name of ['marks', 'flags', 'items', 'variants', 'progress', 'days'] as const) assert.deepEqual(sorted(opened.snapshot)[name], sorted(s)[name], name);
 
   const c = { ms: views.ms, tz: 540 };
   const recent = await app.recentLog(7, c);
@@ -473,8 +474,29 @@ test('0.9.0의 기록: 열어도 카드와 기록은 한 칸도 바뀌지 않고
   assert.deepEqual(notebook(opened.snapshot, recent, { recent: 'missed' }, 'due', c).rows.map((r) => r.item.id).sort(), views.missed);
   assert.deepEqual(plain(Object.fromEntries(notebook(opened.snapshot, recent, {}, 'due', c).rows.map((r) => [r.item.id, r.status]))), plain(views.status));
 
-  // 이어 마치기(0.10.0): 플래시카드의 답은 이제 복습으로 계산되므로 그 단어들은 0.9.0과 달라진다(일부러). 복습의 사건만 보내면 그 밖의 카드는 0.9.0이 마친 것과 같다
   let day = opened.day!;
+  if (version !== '0.9.0') {
+    let flash = opened.practice as FlashState;
+    for (const [to, event, ms] of kept.events) {
+      const at1 = { ms, tz: 540 };
+      if (to === 'flash') {
+        flash = 'back' in event ? backFlash(flash, at1) : answerFlash(flash, event.g!, at1);
+        day = applyToDay(day, flash.changes);
+        await app.saveChanges(flash.changes, { practice: flash, day });
+      } else {
+        const next = dispatch(day, { ...event, at: day.seq } as DayEvent, at1);
+        assert.notEqual(next, day, `${event.type}을 받지 않음`);
+        day = next;
+        flash = applyToPractice(flash, day.changes);
+        await app.saveChanges(day.changes, { day, practice: flash });
+      }
+    }
+    const [now, was] = [sorted((await openApp(idb, { builtins: [] }).loadSnapshot()).snapshot), sorted(kept.end.s)];
+    for (const name of ['cards', 'progress', 'days', 'marks', 'flags', 'items'] as const) assert.deepEqual(now[name], was[name], name);
+    const logs = (list: LogEntry[]) => plain(list).map(({ app: _app, ...entry }) => entry);
+    return assert.deepEqual(logs(await app.logSince(0)), logs(kept.end.log));
+  }
+  // 이어 마치기(0.10.0): 플래시카드의 답은 이제 복습으로 계산되므로 그 단어들은 0.9.0과 달라진다(일부러). 복습의 사건만 보내면 그 밖의 카드는 0.9.0이 마친 것과 같다
   const flashed = new Set(kept.flash.flash.map((x) => x.itemId));
   for (const [to, event, ms] of kept.events) {
     if (to !== 'day') continue;
