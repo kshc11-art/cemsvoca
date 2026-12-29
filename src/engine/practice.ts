@@ -1,10 +1,11 @@
 import type {
   Card, Clock, Filter, Grade, Item, LogEntry, PlannedScreen, PracticeEvent, PracticeState, PracticeStep, ReviewScreen, Snapshot, Status, Round } from './types.ts';
-import { dueAfter, isDue, nextDay, retrievability } from './memory.ts';
+import { isDue, nextDay, retrievability } from './memory.ts';
 import { blankRecord, cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
 import { buildReview } from './review.ts';
-import { holdsOnMiss, log, reviewGrade, saidOtherwise } from './grading.ts';
+import { daysOf, gradeOf, log, reviewGrade, saidOtherwise } from './grading.ts';
+import { koByLemma, usesOf } from './uses.ts';
 import { selection, statusOf } from './notebook.ts';
 import { naturalDir } from './decks.ts';
 import { cardKey, keyOf, lastByKey, must } from './util.ts';
@@ -97,17 +98,12 @@ export function practiceStep(p: PracticeState): PracticeStep {
   const s = must(p.screens[p.at]);
   const screen: ReviewScreen = {
     id: s.id, dir: s.dir, sentence: s.sentence, cue: s.cue, hinted: s.hinted,
-    targets: live(p, s).map((key) => {
+    targets: live(p, s).map((key, _i, all) => {
       const card = must(p.cards[key]);
       const item = must(p.items[card.itemId]);
       // 후보와 복습 밖 항목은 연습으로 카드가 되지 않는다
-      if (card.status !== 'active') return { item, card, ifKnown: null, ifPartly: null, ifMissed: null, heldIfMissed: false, ifEasy: null, uses: [] };
-      const partly = dueAfter(card, 2, p.day, 'ignore');
-      const holds = holdsOnMiss(card, isDue(card, p.day));
-      return {
-        item, card, ifKnown: s.hinted ? partly : dueAfter(card, 3, p.day, 'ignore'), ifPartly: partly,
-        ifMissed: holds ? null : dueAfter(card, 1, p.day, 'ignore'), heldIfMissed: holds, ifEasy: null, uses: [],
-      };
+      if (card.status !== 'active') return { item, card, ifKnown: null, ifPartly: null, ifMissed: null, heldIfMissed: false, ifEasy: null, uses: usesOf(item, item.lang ?? s.sentence.lang, koByLemma(Object.values(p.items))) };
+      return { item, card, ...daysOf(card, s, all.length === 1, p.day, isDue(card, p.day), true), uses: usesOf(item, item.lang ?? s.sentence.lang, koByLemma(Object.values(p.items))) };
     }),
   };
   return { kind: 'review', screen, index: p.at, total: p.limit };
@@ -152,10 +148,8 @@ export function practiceDispatch(p0: PracticeState, e: PracticeEvent, c: Clock):
 function judge(p: PracticeState, e: Extract<PracticeEvent, { type: 'review' | 'produce' }>, c: Clock, key: string, screen: PlannedScreen, stay: number): void {
   const before = must(p.cards[key]);
   const said = e.type === 'produce' && e.result === 'other';
-  const g: Grade =
-    e.type === 'review'
-      ? e.missed.includes(before.itemId) ? 1 : e.replayed && screen.dir === 'listen' ? 2 : 3
-      : e.result === 'missed' ? 1 : e.result === 'partly' || screen.hinted ? 2 : 3;
+  const a = gradeOf(e, before.itemId, screen, live(p, screen).length);
+  const g: Grade = a.g;
   const due = isDue(before, p.day);
   const extra = { revealMs: e.revealMs, plays: e.plays, totalMs: stay, due };
   const no = (p.record.extra?.screens ?? 0);
@@ -170,7 +164,8 @@ function judge(p: PracticeState, e: Extract<PracticeEvent, { type: 'review' | 'p
     else log(p, c, before, before, 'practice', undefined, false, { ...extra, screen: no, targets: 1, sentenceRef: screen.sentence.ref });
     return;
   }
-  const r = reviewGrade(p, c, key, g, screen, no, extra, { src: 'practice', countMiss: due, show: due });
+  // 스스로 답한 것(단추, 두 번 누름)은 기한 전이어도 간격의 절반이 지났으면 계산한다. 누르지 않은 말은 전처럼 기록만
+  const r = reviewGrade(p, c, key, g, screen, no, extra, { src: 'practice', countMiss: due, show: due, early: a.explicit ? 'half' : 'ignore', how: a.how });
   if (r.held) p.heldNow = [...new Set([...(p.heldNow ?? []), before.itemId])];
   if (due) {
     p.tally.counted++;

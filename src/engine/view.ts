@@ -1,11 +1,12 @@
 import type { Clock, DaySummary, DayState, Pack, ReadStep, ReviewScreen, Snapshot, Stage, Step, TryoutTarget } from './types.ts';
 import { FORECAST_DAYS } from './constants.ts';
 import { dueAfter, isDue, nextDay } from './memory.ts';
+import { koByLemma, usesOf } from './uses.ts';
 import { cardKey, keyOf, must, stageLabel, stepLabel } from './util.ts';
 import { current, isReadStage, liveTargets, ownLines, settle, wordsIn } from './lesson.ts';
 import { TEXT, cutsOf } from './reading.ts';
 import { canMore } from './session.ts';
-import { holdsOnMiss } from './grading.ts';
+import { daysOf } from './grading.ts';
 import { cardsOn, planDay, returnDay, startedPacks, todayOf } from './plan.ts';
 import type { PlanOpt } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
@@ -67,14 +68,10 @@ function screenOf(d: DayState, i: number): ReviewScreen {
   const s = must(d.screens[i]);
   return {
     id: s.id, dir: s.dir, sentence: s.sentence, cue: s.cue, hinted: s.hinted,
-    targets: liveTargets(d, i).map((key) => {
+    targets: liveTargets(d, i).map((key, _i, all) => {
       const card = must(d.cards[key]);
-      const partly = dueAfter(card, 2, d.day, 'ignore');
-      const holds = holdsOnMiss(card, true);
-      return {
-        item: must(d.items[card.itemId]), card, ifKnown: s.hinted ? partly : dueAfter(card, 3, d.day, 'ignore'), ifPartly: partly,
-        ifMissed: holds ? null : dueAfter(card, 1, d.day, 'ignore'), heldIfMissed: holds, ifEasy: null, uses: [],
-      };
+      const item = must(d.items[card.itemId]);
+      return { item, card, ...daysOf(card, s, all.length === 1, d.day, true, false), uses: usesOf(item, item.lang ?? s.sentence.lang, koByLemma(Object.values(d.items))) };
     }),
   };
 }

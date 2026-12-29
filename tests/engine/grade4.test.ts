@@ -124,57 +124,77 @@ test('플래시카드의 답은 복습이다: 기한인 단어는 그날 다시 
   assert.deepEqual([core(w2.s.cards), q.grades, q.known, w2.log.at(-1)!.src], [all, [], [], 'undo']);
 });
 
-test('플래시카드: 기한 전이고 간격의 절반이 안 된 단어의 맞힘은 기록만. 중국어 듣기 카드의 앞면은 소리이고 글자를 먼저 보면 어려움까지다', () => {
+test('플래시카드: 기한 전이고 간격의 절반이 안 된 단어의 맞힘은 기록만. 중국어 듣기 카드의 앞면은 소리이고 글자를 먼저 보면 어려움까지다. 카드 없는 단어의 답은 기록만', () => {
   const w = bothWorld(DAY);
-  let p = startFlash(w.s, w.log, { lang: 'zh-TW' }, { size: 30, dir: 'toKo' }, [], at(DAY, 1))!;
-  const cardOf = (id: string) => w.s.cards.find((k) => k.itemId === id && k.dir === 'listen');
-  const seen = { young: false, saw: false, none: false };
-  for (let t = 5; flashOf(p); t += 4) {
-    const x = flashOf(p)!;
-    const k = cardOf(x.itemId);
-    const next = flashNext(p);
-    assert.equal(x.front, k?.status === 'active' ? 'sound' : 'word');
-    const young = k?.status === 'active' && k.dueDay! > DAY && DAY - k.lastDay! < Math.ceil((k.dueDay! - k.lastDay!) * EARLY_SHARE);
-    const saw = k?.status === 'active' && k.dueDay! <= DAY && !seen.saw;
-    p = answerFlash(p, 3, at(DAY, t), saw ? { saw: true } : {});
-    save(w, p.changes);
-    if (young) { assert.deepEqual([cardOf(x.itemId), next.moves, w.log.at(-1)!.changed], [k, false, false]); seen.young = true; }
-    if (saw) { assert.deepEqual([cardOf(x.itemId)!.lastGrade, cardOf(x.itemId)!.dueDay], [2, next[2]]); seen.saw = true; }
-    if (!k) { assert.deepEqual([w.log.at(-1)!.src, w.log.at(-1)!.drill, next.moves], ['drill', { kind: 'flash', ok: true, g: 3 }, false]); seen.none = true; }
-  }
-  assert.deepEqual(seen, { young: true, saw: true, none: true });
+  const cardOf = (id: string) => w.s.cards.find((k) => k.itemId === id && k.dir === 'listen')!;
+  let p = startFlash(w.s, w.log, { lang: 'zh-TW', filter: { status: ['due'] } }, { size: 10, dir: 'toKo' }, [], at(DAY, 1))!;
+  const [a, b] = [p.flash[0]!, p.flash[1]!];
+  assert.deepEqual([a.front, a.card, b.front], ['sound', 'listen', 'sound']);
+  const next = flashNext(p);
+  p = answerFlash(p, 4, at(DAY, 5), { saw: true });
+  save(w, p.changes);
+  assert.deepEqual([cardOf(a.itemId).lastGrade, cardOf(a.itemId).dueDay, p.grades], [2, next[2], [2]]);
+  p = answerFlash(p, 3, at(DAY, 9));
+  save(w, p.changes);
+  const young = cardOf(b.itemId);
+  assert.ok(young.lastDay === DAY && young.dueDay! - DAY >= 4, JSON.stringify(young));
+  // 다음 날 같은 단어: 간격의 절반이 지나지 않았다. 맞힘은 기록만, 몰랐음은 계산한다
+  let q = startFlash(w.s, w.log, { lang: 'zh-TW', filter: { status: ['learning'] } }, { size: 30, dir: 'toKo' }, [], at(DAY + 1, 1))!;
+  while (flashOf(q)!.itemId !== b.itemId) q = { ...q, at: q.at + 1 };
+  assert.deepEqual([flashNext(q).moves, flashNext(q)[3], flashNext(q)[1]], [false, young.dueDay, DAY + 2]);
+  q = answerFlash(q, 3, at(DAY + 1, 5));
+  save(w, q.changes);
+  assert.deepEqual([cardOf(b.itemId), w.log.at(-1)!.changed, w.log.at(-1)!.grade, q.moved!.at(-1)], [young, false, 3, false]);
+  q = backFlash(q, at(DAY + 1, 6));
+  q = answerFlash(q, 1, at(DAY + 1, 8));
+  save(w, q.changes);
+  assert.deepEqual([cardOf(b.itemId).dueDay, cardOf(b.itemId).lastGrade, cardOf(b.itemId).lapses], [DAY + 2, 1, young.lapses]);
+  // 카드 없는 만난 단어
+  let r = startFlash(w.s, w.log, { lang: 'en', filter: { status: ['none'] } }, { size: 10, dir: 'toKo' }, [], at(DAY + 1, 20))!;
+  const cards = structuredClone(w.s.cards);
+  assert.deepEqual([flashOf(r)!.front, flashOf(r)!.card, flashNext(r)], ['word', undefined, { 1: null, 2: null, 3: null, 4: null, held: false, moves: false }]);
+  r = answerFlash(r, 3, at(DAY + 1, 24));
+  save(w, r.changes);
+  assert.deepEqual([w.s.cards, w.log.at(-1)!.src, w.log.at(-1)!.drill], [cards, 'drill', { kind: 'flash', ok: true, g: 3 }]);
 });
 
-test('0.9.0의 기록을 이어 마치면: 복습의 답은 0.9.0과 같은 카드가 되고, 달라지는 것은 플래시카드에서 답한 단어뿐이다', () => {
+test('0.9.0의 기록을 이어 마치면: 복습의 사건만으로는 플래시카드에 나온 단어 밖의 카드가 0.9.0과 같고, 플래시카드까지 하면 그 단어들만 달라지며 잃는 카드와 고쳐 쓴 줄이 없다', () => {
   const kept = keptRecord();
-  const w: World = { s: structuredClone(kept.s), log: structuredClone(kept.log) };
-  let [day, flash] = [kept.day, kept.flash as FlashState];
-  const flashed = new Set<string>();
-  for (const [to, event, ms] of kept.events) {
-    const c = { ms, tz: 540 };
-    if (to === 'flash') {
-      if (!('back' in event)) flashed.add(flashOf(flash)!.itemId);
-      flash = 'back' in event ? backFlash(flash, c) : answerFlash(flash, event.known, c);
-      save(w, flash.changes);
-      day = applyToDay(day, flash.changes);
-      save(w, day.changes);
-    } else {
-      const next = dispatch(day, { ...event, at: day.seq } as DayEvent, c);
-      assert.notEqual(next, day, `${event.type}을 받지 않음`);
-      day = next;
-      save(w, day.changes);
-      flash = applyToPractice(flash, day.changes);
+  const inFlash = new Set(kept.flash.flash.map((x) => x.itemId));
+  const rest = (cards: Card[]) => core(cards.filter((k) => !inFlash.has(k.itemId)));
+  const run = (withFlash: boolean) => {
+    const w: World = { s: structuredClone(kept.s), log: structuredClone(kept.log) };
+    let [day, flash] = [kept.day, kept.flash as FlashState];
+    for (const [to, event, ms] of kept.events) {
+      const c = { ms, tz: 540 };
+      if (to === 'flash') {
+        if (!withFlash) continue;
+        flash = 'back' in event ? backFlash(flash, c) : answerFlash(flash, event.known, c);
+        save(w, flash.changes);
+        day = applyToDay(day, flash.changes);
+        save(w, day.changes);
+      } else {
+        // 플래시카드가 먼저 답한 말의 화면은 건너뛰므로 0.9.0의 사건이 남을 수 있다: 받지 않은 것은 넘긴다
+        const next = dispatch(day, { ...event, at: day.seq } as DayEvent, c);
+        assert.ok(withFlash || next !== day, `${event.type}을 받지 않음`);
+        day = next;
+        save(w, day.changes);
+        flash = applyToPractice(flash, day.changes);
+      }
     }
-  }
+    return w;
+  };
+  assert.deepEqual(JSON.parse(JSON.stringify(rest(run(false).s.cards))), rest(kept.end.s.cards));
+  const w = run(true);
   const was = new Map(kept.end.s.cards.map((k) => [cardKey(k), k]));
-  const differ = w.s.cards.filter((k) => JSON.stringify(core([k])) !== JSON.stringify(core([was.get(cardKey(k))!])));
-  assert.ok(differ.length > 0 && differ.every((k) => flashed.has(k.itemId)), differ.map(cardKey).join(' '));
-  assert.ok(differ.every((k) => k.s !== undefined && k.reps >= was.get(cardKey(k))!.reps), '기억을 잃은 카드가 없다');
+  const now = new Map(w.s.cards.map((k) => [cardKey(k), k]));
+  assert.ok([...was.keys()].every((key) => now.get(key)?.s !== undefined === (was.get(key)!.s !== undefined) && now.get(key)!.reps >= kept.s.cards.find((k) => cardKey(k) === key)!.reps), '기억을 잃은 카드가 없다');
   assert.equal(w.s.cards.length, kept.end.s.cards.length);
-  // 옛 줄은 그대로다: 고쳐 쓰지 않는다
-  const now = new Map(w.log.map((e) => [e.id, e]));
-  assert.ok(kept.log.every((e) => JSON.stringify(now.get(e.id)) === JSON.stringify(e)));
-  assert.ok(w.log.filter((e) => !kept.log.some((o) => o.id === e.id) && e.src !== 'undo').every((e) => e.rule === RULE));
+  assert.ok(w.s.cards.some((k) => inFlash.has(k.itemId) && JSON.stringify(core([k])) !== JSON.stringify(core([was.get(cardKey(k))!]))), '플래시카드의 맞힘이 계산됐다');
+  // 옛 줄은 그대로다: 고쳐 쓰지 않는다. 새 줄에는 규칙의 이름이 있다
+  const lines = new Map(w.log.map((e) => [e.id, e]));
+  assert.ok(kept.log.every((e) => JSON.stringify(lines.get(e.id)) === JSON.stringify(e)));
+  assert.ok(w.log.filter((e) => !kept.log.some((o) => o.id === e.id)).every((e) => e.rule === RULE || e.grade === undefined));
 });
 
 const TEXT = 'When the old sailor came back to the harbour last spring, most of the neighbours believed that he would give up within a month, because nobody had stayed for long. He did not give up.';
@@ -188,28 +208,29 @@ test('빈칸: 맞게 쳐 넣으면 읽기 카드의 알았음, 한 글자 다르
   for (const d of [7, 4]) runDay(w, DAY - d, ace);
   const card = () => w.s.cards.find((k) => k.itemId === 'en:give up:d1' && k.dir === 'read')!;
   const before = card();
-  assert.ok(before.status === 'active' && before.dueDay! <= DAY, JSON.stringify(before));
-  let p = startDrill(w.s, [], {}, 'cloze', at(DAY))!;
+  assert.ok(before.status === 'active' && before.dueDay! > DAY, JSON.stringify(before));
+  const D2 = before.dueDay!; // 기한인 날에 한다
+  let p = startDrill(w.s, [], {}, 'cloze', at(D2))!;
   const d = drillOf(p)!;
   const marks = ['give up', 'gave up', 'give in', 'live up', 'quit'].map((text) => markDrill(d, { kind: 'cloze', text }));
   assert.deepEqual(marks.map((m) => [m.ok, m.near ?? false]), [[true, false], [true, true], [false, false], [false, false], [false, false]]);
-  p = answerDrill(p, { kind: 'cloze', text: 'quit' }, at(DAY, 5));
+  p = answerDrill(p, { kind: 'cloze', text: 'quit' }, at(D2, 5));
   save(w, p.changes);
   assert.deepEqual(card(), before);
-  p = backDrill(p, at(DAY, 6));
-  p = answerDrill(p, { kind: 'cloze', text: 'gave up' }, at(DAY, 9));
+  p = backDrill(p, at(D2, 6));
+  p = answerDrill(p, { kind: 'cloze', text: 'gave up' }, at(D2, 9));
   save(w, p.changes);
-  assert.deepEqual([card().lastGrade, card().lastDay, w.log.at(-1)!.how, w.log.at(-1)!.src], [2, DAY, 'typed', 'practice']);
-  p = backDrill(p, at(DAY, 10));
+  assert.deepEqual([card().lastGrade, card().lastDay, w.log.at(-1)!.how, w.log.at(-1)!.src], [2, D2, 'typed', 'practice']);
+  p = backDrill(p, at(D2, 10));
   save(w, p.changes);
   assert.deepEqual(core([card()]), core([before]));
-  p = answerDrill(p, { kind: 'cloze', text: 'give up' }, at(DAY, 12));
+  p = answerDrill(p, { kind: 'cloze', text: 'give up' }, at(D2, 12));
   save(w, p.changes);
   assert.deepEqual([card().lastGrade, card().reps], [3, before.reps + 1]);
 });
 
 test('쓰임 줄: 칸에서 고르고 셋까지. 몰랐을 때는 글자 그대로의 뜻과 헷갈리는 말이, 알았을 때는 함께 쓰는 말이 먼저다. 뜻 없는 짝은 뒤로 가고 영어 풀이는 맨 뒤다', () => {
-  const item: Pick<Item, 'extra' | 'kind' | 'attrs'> = { kind: 'expr', extra: { colloc: 'light the lantern, a paper lantern, lantern light, by lantern', syn: 'lamp, torch', similar: 'lamp', ant: 'shade', literal: 'paper light', error: '등불을 켜다 (*open the lantern)', en: 'a light in a case' } };
+  const item: Pick<Item, 'extra'> = { extra: { colloc: 'light the lantern, a paper lantern, lantern light, by lantern', syn: 'lamp, torch', similar: 'lamp', ant: 'shade', literal: 'paper light', error: '등불을 켜다 (*open the lantern)', en: 'a light in a case' } };
   const all = usesOf(item, 'en', (lemma) => (lemma === 'torch' ? '횃불' : undefined));
   assert.deepEqual(all.map((u) => [u.kind, u.parts.length, u.say, u.note ?? false]), [['colloc', 4, true, false], ['near', 2, true, false], ['opposite', 1, true, false], ['literal', 1, false, true], ['error', 1, false, true], ['gloss', 1, false, true]]);
   assert.deepEqual(pickUses(all, 'miss').map((u) => u.kind), ['literal', 'near', 'error']);
@@ -218,15 +239,15 @@ test('쓰임 줄: 칸에서 고르고 셋까지. 몰랐을 때는 글자 그대�
   const more = withKo(all, { shade: '그늘', torch: '다른 뜻' });
   assert.deepEqual([pickUses(more, 'miss').map((u) => u.kind), more[1]!.parts[1], more[2]!.parts[0]], [['literal', 'near', 'opposite'], { text: 'torch', ko: '횃불' }, { text: 'shade', ko: '그늘' }]);
   // 줄이 모자라면 영어 풀이가 선다
-  assert.deepEqual(pickUses(usesOf({ kind: 'expr', extra: { literal: 'crack the frost', en: 'make people relax' } }, 'en'), 'ok').map((u) => u.kind), ['literal', 'gloss']);
+  assert.deepEqual(pickUses(usesOf({ extra: { literal: 'crack the frost', en: 'make people relax' } }, 'en'), 'ok').map((u) => u.kind), ['literal', 'gloss']);
   // 흔한 오류: '*틀린 꼴 (X)'만 틀린 꼴로 읽는다. 다른 부호와 다른 모양은 적힌 대로
-  const err = (error: string) => usesOf({ kind: 'word', extra: { error } }, 'en')[0]!;
+  const err = (error: string) => usesOf({ extra: { error } }, 'en')[0]!;
   assert.deepEqual([err('*discuss about it (X)'), err('*informations (X) = information'), err('*more easy (X) → easier')].map((u) => [u.wrong, u.note, u.parts]), [[true, undefined, [{ text: 'discuss about it' }]], [true, undefined, [{ text: 'informations', right: 'information' }]], [true, undefined, [{ text: 'more easy', right: 'easier' }]]]);
   assert.deepEqual(['*lanterne (영국식)', '*lantern (동일)', '*lantern (O)', 'lantern =등, lamp =램프', '*a (X) b (X)'].map((e) => [err(e).wrong, err(e).note, err(e).parts[0]!.text === e]), Array(5).fill([undefined, true, true]));
   // 대만에서 쓰는 말: 한자뿐이면 들을 수 있다
-  assert.deepEqual(usesOf({ kind: 'word', extra: { measure: '本, 冊', tw: '甲乙/丙丁' } }, 'zh-TW').map((u) => [u.kind, u.say, u.parts.map((p) => p.text)]), [['measure', true, ['本', '冊']], ['tw', true, ['甲乙', '丙丁']]]);
-  assert.deepEqual(usesOf({ kind: 'word', extra: { tw: '甲乙 (입말에서)' } }, 'zh-TW').map((u) => [u.say, u.note]), [[false, true]]);
-  assert.deepEqual(usesOf({ kind: 'word' }, 'en'), []);
+  assert.deepEqual(usesOf({ extra: { measure: '本, 冊', tw: '甲乙/丙丁' } }, 'zh-TW').map((u) => [u.kind, u.say, u.parts.map((p) => p.text)]), [['measure', true, ['本', '冊']], ['tw', true, ['甲乙', '丙丁']]]);
+  assert.deepEqual(usesOf({ extra: { tw: '甲乙 (입말에서)' } }, 'zh-TW').map((u) => [u.say, u.note]), [[false, true]]);
+  assert.deepEqual(usesOf({}, 'en'), []);
 });
 
 /** 쉬움 20%, 어려움 15%를 섞는 학습자(문장 화면에서는 말 하나만 묻는 화면에서만 쉬움이 받아진다) */

@@ -4,7 +4,7 @@ import type { Card, Changes, Clock, DayEvent, DayState, DayTones, Drill, DrillAn
 import { APP, PARAMS, REVIEW_STEP_MAX_SECS, STEP_MAX_SECS } from './constants.ts';
 import { ymd } from './day.ts';
 import { naturalDir } from './decks.ts';
-import { act, unact } from './grading.ts';
+import { act, nearly, typedBack, typedRight, unact } from './grading.ts';
 import { isZh } from './libkeys.ts';
 import { selection } from './notebook.ts';
 import { blankRecord, cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
@@ -12,19 +12,15 @@ import { cutsOf } from './reading.ts';
 import { buildIndex, usableSentences } from './sentences.ts';
 import { keyOf, lineRef, sentenceId } from './util.ts';
 import { numberTones, syllables } from './answers.ts';
-
 export const DRILL = { round: 10, minPieces: 4, maxPieces: 9, minChunks: 3, dayTones: 3 };
-
 const TONE: Record<string, number> = { '\u0304': 1, '\u0301': 2, '\u030c': 3, '\u0300': 4 };
 const HAN = /[\u3400-\u9fff]/;
-
 export function tonesOf(lemma: string, read: string): number[] | null {
   const syl = syllables(lemma, read);
   return syl ? syl.map((x) => [...x.normalize('NFD')].reduce((t, ch) => TONE[ch] ?? t, 5)) : null;
 }
 /** 성조 부호만 뗀 음절(ü는 그대로) */
 const plain = (x: string): string => x.normalize('NFD').replace(/[\u0300\u0301\u0304\u030c]/g, '').normalize('NFC').toLowerCase();
-
 const norm = (x: string): string => x.toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, ' ').replace(/\s+/g, ' ').trim();
 
 /**
@@ -73,8 +69,8 @@ export function markDrill(drill: Drill, a: DrillAnswer): DrillResult {
     const ok = wrong < 0 && got.length === drill.right.length;
     return { ok, ...(ok ? {} : { wrongAt: wrong < 0 ? drill.right.length : wrong }), right: drill.right.join(isZh(drill.lang) ? '' : ' '), ...(!ok && isBroken(got, drill.right) ? { broken: true as const } : {}) };
   }
-  const said = a.kind === 'cloze' ? norm(a.text) : '';
-  return { ok: drill.right.some((x) => norm(x) === said), right: drill.right[0]! };
+  const [said, right] = [a.kind === 'cloze' ? norm(a.text) : '', drill.right.map(norm)];
+  return right.includes(said) ? { ok: true, right: drill.right[0]! } : { ok: right.some((x) => nearly(x, said)), right: drill.right[0]!, ...(right.some((x) => nearly(x, said)) ? { near: true as const } : {}) };
 }
 
 /** 문장부호만인 조각은 앞 조각에 붙인다 */
@@ -203,6 +199,7 @@ export function startDrill(s: Snapshot, recent: LogEntry[], f: Filter, kind: Dri
   // 틀린 성조가 적힐 곳: 있는 말하기 카드, 없으면 말해 볼 문장이 있는 단어만 후보가 된다
   const cards: Record<string, Card> = {};
   const speak: Record<string, string> = {};
+  if (kind === 'cloze') for (const k of cardsOn(s, day)) if (k.dir === 'read' && k.status === 'active' && ids.has(k.itemId)) cards[keyOf(k.itemId, 'read')] = k;
   if (kind === 'tone') {
     const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags, s.items);
     for (const k of cardsOn(s, day)) if (k.dir === 'produce' && ids.has(k.itemId)) cards[keyOf(k.itemId, 'produce')] = k;
@@ -235,6 +232,7 @@ export function answerDrill(p0: DrillState, a: DrillAnswer, c: Clock): DrillStat
   const res = markDrill(d, a);
   p.results.push(res);
   p.lastLog = drillLog(p, c, d, p.items[d.itemId], res, a.kind === 'cloze' ? a.text.trim() : undefined);
+  if (d.kind === 'cloze' && res.ok) typedRight(p, c, d.itemId, res.near ? 2 : 3, d.ref); else delete p.typed;
   // 보고 누른 성조가 틀린 것은 말하기의 '막힘'이다: 말하기 카드가 있으면 몰랐음, 없으면(말해 볼 문장이 있을 때) 후보.
   // 듣고 누른 것은 기록만 한다: 잘못 들은 것은 잘못 말한 것이 아니고, 듣기 카드가 묻는 것(뜻을 알아듣기)과도 다르다
   if (d.kind === 'tone' && d.mode === 'see' && !res.ok && (p.cards[keyOf(d.itemId, 'produce')] || p.speak[d.itemId])) act(p, c, d.itemId, 'produce', p.speak[d.itemId], { ref: `drill:${p.logBase}:${p.at}` });
@@ -255,6 +253,7 @@ export function backDrill(p0: DrillState, c: Clock): DrillState {
   p.results.pop();
   const d = p.drills[p.at]!;
   if (d.kind === 'tone') unact(p, c, keyOf(d.itemId, 'produce'), (x) => x.ref === `drill:${p.logBase}:${p.at}`);
+  typedBack(p, c);
   drillLog(p, c, d, p.items[d.itemId], null, undefined, p.lastLog);
   delete p.lastLog;
   p.seq++;
@@ -356,12 +355,13 @@ export function foldDrill(p0: DrillState, ch: Changes): DrillState {
   let touched = false;
   const mine = new Set(p.drills.map((d) => d.itemId));
   for (const k of ch.cards) {
-    if (k.dir !== 'produce' || !mine.has(k.itemId) || JSON.stringify(p.cards[keyOf(k.itemId, 'produce')]) === JSON.stringify(k)) continue;
-    p.cards[keyOf(k.itemId, 'produce')] = k;
-    delete p.speak[k.itemId];
+    const own = k.dir === 'produce' ? p.kind === 'tone' : p.cards[keyOf(k.itemId, k.dir)] !== undefined;
+    if (!own || !mine.has(k.itemId) || JSON.stringify(p.cards[keyOf(k.itemId, k.dir)]) === JSON.stringify(k)) continue;
+    p.cards[keyOf(k.itemId, k.dir)] = k;
+    if (k.dir === 'produce') delete p.speak[k.itemId];
     touched = true;
   }
-  for (const k of ch.removedCards) if (k.dir === 'produce' && p.cards[keyOf(k.itemId, 'produce')]) { delete p.cards[keyOf(k.itemId, 'produce')]; touched = true; }
+  for (const k of ch.removedCards) if (p.cards[keyOf(k.itemId, k.dir)]) { delete p.cards[keyOf(k.itemId, k.dir)]; touched = true; }
   // 직전 답의 changes를 다시 써도 옛 사본이 덮지 않게 한다
   const fresh = new Map(ch.cards.map((k) => [keyOf(k.itemId, k.dir), k]));
   const gone = new Set(ch.removedCards.map((k) => keyOf(k.itemId, k.dir)));

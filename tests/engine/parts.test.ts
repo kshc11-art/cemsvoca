@@ -25,7 +25,7 @@ test('0.8.0에서 하다 만 하루 넷(복습, 대화, 글, 더 하기)을 이�
       if (next !== d) save(w, next.changes);
       d = next;
     }
-    const noApp = (log: typeof w.log) => (JSON.parse(JSON.stringify(log)) as typeof w.log).map(({ app: _a, ...e }) => e).sort((a, b) => (a.id < b.id ? -1 : 1));
+    const noApp = (log: typeof w.log) => (JSON.parse(JSON.stringify(log)) as typeof w.log).map(({ app: _a, rule: _r, how: _h, want: _w, ...e }) => e).sort((a, b) => (a.id < b.id ? -1 : 1));
     assert.deepEqual(d.struck ?? [], [], name);
     assert.deepEqual(JSON.parse(JSON.stringify(core(w.s.cards))), core(x.end.s.cards), `${name}: 카드`);
     assert.deepEqual(JSON.parse(JSON.stringify(w.s.days)), x.end.s.days, `${name}: 하루 기록`);
@@ -157,7 +157,7 @@ test('구분과 빠른 선택: 새 단어를 한 구분에서만 내고, 대상�
   assert.ok(counts[0]!.all > 0 && counts[0]!.quick.due <= counts[0]!.all && selectCounts(w.s, w.log, 'zh-TW', at(DAY)).length === 2);
 });
 
-test('플래시카드: 뒤에는 언제나 예문이 있다. 알았음은 기록만, 몰랐음은 기한인 카드에만 반영하고, 끝나면 카드 없는 몰랐음을 복습에 넣는다', () => {
+test('플래시카드: 뒤에는 언제나 예문이 있다. 답은 그 카드의 복습이 되고 거두면 전의 모습이며, 끝나면 카드 없는 몰랐음을 복습에 넣는다', () => {
   const w = both();
   const sel = { lang: 'en' as const };
   assert.equal(startFlash(w.s, w.log, sel, { size: 10, dir: 'toKo' }, [], at(DAY))!.flash.length, 10);
@@ -171,10 +171,13 @@ test('플래시카드: 뒤에는 언제나 예문이 있다. 알았음은 기록
   const cardsBefore = core(w.s.cards);
   p = answerFlash(p, true, at(DAY, 5));
   save(w, p.changes);
-  assert.deepEqual([core(w.s.cards), w.log.at(-1)!.src, w.log.at(-1)!.drill, w.log.at(-1)!.grade], [cardsBefore, 'drill', { kind: 'flash', ok: true }, undefined]);
-  // 거두고 몰랐음: 기한인 카드에 몰랐음이 적힌다. 다시 거두면 카드가 전의 모습이다
+  // 0.10.0: 알았음도 그 카드의 복습이다(참은 3으로 읽는다)
+  const known = w.s.cards.find((k) => k.itemId === first.itemId && k.dir === due!.dir)!;
+  assert.deepEqual([known.lastGrade, known.lastDay, known.reps, w.log.at(-1)!.src, w.log.at(-1)!.grade], [3, DAY, due!.reps + 1, 'practice', 3]);
+  // 거두고 몰랐음: 카드에 몰랐음이 적힌다. 다시 거두면 카드가 전의 모습이다
   p = backFlash(p, at(DAY, 6));
   save(w, p.changes);
+  assert.deepEqual(core(w.s.cards), cardsBefore);
   p = answerFlash(p, false, at(DAY, 9));
   save(w, p.changes);
   const moved = w.s.cards.find((k) => k.itemId === first.itemId && k.dir === due!.dir)!;

@@ -32,5 +32,5 @@ export { WORDS_IN, parseWords, skippedWords, wordKeys, findWords, takeWord, take
 export { askLater, unknownWords, askFor, readAnswer, takeAnswers, syllables, mainlandReads } from './answers.ts';
 export { DRILL, drillCount, startDrill, drillOf, answerDrill, backDrill, markDrill, toneOf, tonesOf, finished } from './drills.ts';
 export { startDay, startPart, partOf, groupOf, home, othersOf, selectFilter, selectCounts } from './parts.ts';
-export { flashCount, flashWant, startFlash, flashOf, flashNext, answerFlash, backFlash, flashMissed, flashAdd, flashAgain } from './flash.ts';
-export { USES, usesOf, pickUses } from './uses.ts';
+export { flashCount, flashWant, startFlash, flashOf, flashNext, flashEnd, answerFlash, backFlash, flashMissed, flashAdd, flashAgain } from './flash.ts';
+export { USES, usesOf, pickUses, withKo } from './uses.ts';

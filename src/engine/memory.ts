@@ -1,6 +1,6 @@
 import { fsrs, generatorParameters, createEmptyCard, State, type Card as FCard, type Grade as FGrade } from 'ts-fsrs';
 import type { Card, Grade } from './types.ts';
-import { MAX_INTERVAL, RETENTION, W } from './constants.ts';
+import { EARLY_SHARE, MAX_INTERVAL, RETENTION, W } from './constants.ts';
 import { noon } from './day.ts';
 
 const scheduler = fsrs(
@@ -46,20 +46,30 @@ export function isDue(card: Card, today: number): boolean {
 /**
  * 판정 하나를 카드에 반영한다(8장).
  * - 같은 학습일의 두 번째 판정은 상태를 바꾸지 않는다. '몰랐음'이면 예정일은 두고 확인일을 다음 날로 둔다.
- * - early 'ignore'(복습 구간, 연습): 기한 전의 성공은 상태를 바꾸지 않고 확인일만 지운다. 'count'(써 보기)는 이른 판정도 계산한다.
- * - 그날 표현장에서 뜻을 본 카드의 '알았음'은 2로 계산한다.
+ * - early 'ignore'(문장 화면에서 누르지 않은 말): 기한 전의 성공은 상태를 바꾸지 않고 확인일만 지운다. 'count'(써 보기)는 이른 판정도 계산한다.
+ * - early 'half'(0.10.0, 사용자가 스스로 답한 것: 플래시카드, 단추, 쳐 넣기): 간격의 절반이 지난 뒤의 성공만 계산한다(ripe).
+ *   FSRS는 이른 복습을 적게 늘리지만 0은 아니어서, 날마다 답하면 30일에 안정도가 제때 복습의 두 배가 된다(112일 대 57일). 절반 뒤만 세면 그렇게 부풀지 않는다.
+ * - 그날 표현장에서 뜻을 본 카드의 '알았음'과 '쉬움'은 2로 계산한다.
  */
-export function grade(card: Card, g0: Grade, today: number, early: 'count' | 'ignore' = 'count'): { card: Card; changed: boolean; peeked: boolean } {
+export type Early = 'count' | 'ignore' | 'half';
+
+/** 기한 전이어도 맞힘을 계산할 만큼 지났는가: 간격의 절반(EARLY_SHARE) */
+export function ripe(card: Pick<Card, 'dueDay' | 'lastDay'>, today: number): boolean {
+  if (card.dueDay === undefined || card.lastDay === undefined) return true;
+  return today - card.lastDay >= Math.ceil((card.dueDay - card.lastDay) * EARLY_SHARE);
+}
+
+export function grade(card: Card, g0: Grade, today: number, early: Early = 'count'): { card: Card; changed: boolean; peeked: boolean } {
   if (card.lastDay !== undefined && today <= card.lastDay) {
     if (g0 !== 1) return { card, changed: false, peeked: false };
     return { card: { ...card, checkDay: card.lastDay + 1 }, changed: false, peeked: false };
   }
-  if (early === 'ignore' && g0 !== 1 && card.dueDay !== undefined && card.dueDay > today) {
+  if (early !== 'count' && g0 !== 1 && card.dueDay !== undefined && card.dueDay > today && (early === 'ignore' || !ripe(card, today))) {
     if (card.checkDay === undefined) return { card, changed: false, peeked: false };
     const { checkDay: _, ...rest } = card;
     return { card: rest, changed: false, peeked: false };
   }
-  const peeked = card.peekDay === today && g0 === 3;
+  const peeked = card.peekDay === today && g0 >= 3;
   const g: Grade = peeked ? 2 : g0;
   const m = nextMemory(card, g, today);
   // 8장의 라이브러리 간격과 5.4의 "'몰랐음' 카드는 다음 날"이 다르다. 틀린 것을 다음 날 다시 보는 쪽을 따른다
@@ -73,6 +83,6 @@ export function grade(card: Card, g0: Grade, today: number, early: 'count' | 'ig
 }
 
 /** 지금 이 판정을 하면 다음에 묻게 될 날 */
-export function dueAfter(card: Card, g: Grade, today: number, early: 'count' | 'ignore' = 'count'): number {
+export function dueAfter(card: Card, g: Grade, today: number, early: Early = 'count'): number {
   return nextDay(grade(card, g, today, early).card)!;
 }

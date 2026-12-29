@@ -314,7 +314,7 @@ export function toSpeak(s: Snapshot, day: number, n: number): Card[] {
   for (const k of [...s.cards].sort((a, b) => (a.lastDay ?? 0) - (b.lastDay ?? 0) || (a.itemId < b.itemId ? -1 : 1))) {
     if (out.length >= n - waiting) break;
     if (k.dir !== 'listen' || k.status !== 'active' || !items.has(k.itemId) || spoken.has(k.itemId)) continue;
-    if (k.reps < WORDS_IN.speakReps || k.lastGrade !== 3 || (k.dueDay ?? 0) - (k.lastDay ?? 0) < WORDS_IN.speakDays) continue;
+    if (k.reps < WORDS_IN.speakReps || (k.lastGrade ?? 0) < 3 || (k.dueDay ?? 0) - (k.lastDay ?? 0) < WORDS_IN.speakDays) continue;
     // 쓸 수 있는 첫 예문(제외한 것은 건너뛴다)
     const v = s.variants.filter((x) => x.item === k.itemId && speakable(x, 'zh-TW') && !s.flags.some((f) => f.sentenceRef === x.id && !f.resolved)).sort((a, b) => (a.id < b.id ? -1 : 1))[0];
     if (!v) continue;
