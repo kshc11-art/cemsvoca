@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { audit } from './lib/audit.mjs';
 import { LIMIT, reopen, use } from './lib/day.mjs';
-import { colorOf, setTextSize, setVoice } from './lib/harness.mjs';
+import { colorOf, rowsIn, setTextSize, setVoice, soon } from './lib/harness.mjs';
 import { answer, press, settled, step, where } from './lib/learner.mjs';
 import { learning } from './lib/library.mjs';
 import { history, restore } from './lib/seed.mjs';
@@ -124,17 +124,18 @@ test('설정의 갈래: 바꾼 수가 이름 곁에 서고 그 갈래만 처음�
   await press(page, '설정으로');
   await page.getByRole('button', { name: /^순서\s*바꿈 2/ }).waitFor();
   await page.getByRole('radio', { name: '간단' }).tap();
-  await page.getByRole('button', { name: /^보이는 것.*태그 숨김/s }).waitFor();
+  await page.getByRole('button', { name: /^보이는 것\s*없음/ }).waitFor();
+  await page.getByRole('button', { name: /^연습\s*새 종류 없음/ }).waitFor();
   await page.getByRole('button', { name: /^순서\s*바꿈 2/ }).waitFor();
   await page.getByRole('radio', { name: '모두' }).tap();
   await part(page, '하루');
-  await page.getByRole('button', { name: '5개 많게' }).tap();
+  await page.getByRole('group', { name: '하루 새 단어' }).getByRole('button', { name: '5개 많게' }).tap();
   await page.getByRole('radio', { name: '30분' }).tap();
-  await page.getByRole('status').getByText('25').waitFor();
+  await page.getByRole('group', { name: '하루 새 단어' }).getByRole('status').getByText('25').waitFor();
   page = await reopen(phone, page);
   await press(page, '설정');
   await settled(page);
-  await page.getByRole('button', { name: /^하루\s*바꿈 1.*30분 · 새 단어 25/s }).waitFor();
+  await page.getByRole('button', { name: /^하루\s*바꿈 1.*30분 · 새 단어 25 · 목표 20\/10\/10/s }).waitFor();
   await part(page, '순서');
   await press(page, '처음으로');
   assert.equal(await page.locator('.pref[data-changed]').count(), 0);
@@ -222,6 +223,71 @@ test('소리와 글자: 빠르기와 지역은 읽는 소리에, 밝기·색·�
   assert.deepEqual(await say(), [0.85, false]);
 });
 
+test('설정의 연습: 켠 종류만 연습 화면에 서고, 보기의 수·힌트·성조·다시 내는 횟수를 판이 따른다. 목표는 하루에, 아이콘의 숫자는 켤 때에만 묻는다', { timeout: 90_000 }, async () => {
+  const phone = await kit.phone();
+  await phone.context.addInitScript(() => {
+    window.__asked = 0; window.__badge = null;
+    let permission = 'default';
+    window.Notification = { get permission() { return permission; }, requestPermission: async () => { window.__asked++; permission = 'granted'; return permission; } };
+    navigator.setAppBadge = async (n) => { window.__badge = n; };
+    navigator.clearAppBadge = async () => { window.__badge = 0; };
+  });
+  const page = await phone.open();
+  await learning(page, undefined, undefined, undefined, true);
+  const prefs = async () => (await rowsIn(page, 'settings')).find((r) => r.name === 'main').prefs;
+  const kinds = page.getByRole('radiogroup', { name: '연습의 종류' });
+  await press(page, '설정');
+  await part(page, '연습');
+  await page.getByRole('button', { name: '뜻', exact: true }).tap();
+  await page.getByRole('radio', { name: '넷' }).tap();
+  await page.getByRole('radio', { name: '2번' }).tap();
+  for (const name of ['힌트', '병음은 성조까지', '드문 말 빼기', '최근 틀린 것 섞기']) await page.getByRole('switch', { name }).tap();
+  await choose(page, '맞히면 저절로 다음', '1초 뒤');
+  assert.equal(await page.locator('.pref[data-changed]').count(), 8);
+  await soon(async () => {
+    const { practice } = await prefs();
+    assert.deepEqual({ ...practice, kinds: practice.kinds.includes('pickKo') }, { kinds: false, options: 4, again: 2, hint: false, tones: false, skipLow: true, mixWrong: true, auto: 1, swipe: false });
+  });
+  await press(page, '설정으로'); await press(page, '홈으로');
+  await page.getByRole('button', { name: /^연습/ }).tap(); await settled(page);
+  assert.equal(await kinds.getByRole('radio', { name: /^뜻 \d/ }).count(), 0);
+  await kinds.getByRole('radio', { name: /^단어/ }).tap();
+  await page.getByRole('button', { name: /^시작/ }).tap();
+  await settled(page);
+  assert.equal(await page.locator('.opt').count(), 4);
+  // 맞히면 정한 만큼 뒤에 저절로 다음
+  const p = (await rowsIn(page, 'running')).find((r) => r.name === 'practice').state;
+  await page.locator('.opt').nth(p.quiz[0].right[0]).tap();
+  await page.locator('.topbar .count', { hasText: /^2 \// }).waitFor();
+  await press(page, '연습 닫기');
+  // 간단은 새 종류가 없다
+  await press(page, '설정'); await page.getByRole('radio', { name: '간단' }).tap(); await press(page, '홈으로');
+  await page.getByRole('button', { name: /^연습/ }).tap(); await settled(page);
+  assert.equal(await kinds.getByRole('radio', { name: /^섞어서/ }).count(), 0);
+  assert.equal(await kinds.getByRole('heading', { name: '고르기' }).count(), 0);
+  await press(page, '뒤로');
+  // 목표
+  await press(page, '설정');
+  await part(page, '하루');
+  await page.getByRole('radio', { name: '60분' }).tap();
+  await page.getByRole('switch', { name: '하루 목표' }).tap();
+  await page.getByRole('group', { name: '구동사 목표' }).getByRole('button', { name: '5개 적게' }).tap();
+  await page.getByRole('group', { name: '구동사 목표' }).getByRole('status').getByText('5', { exact: true }).waitFor();
+  await soon(async () => assert.deepEqual((await prefs()).goal, { on: true, n: { word: 20, phrasal: 5, expr: 10 } }));
+  await press(page, '설정으로');
+  await page.getByRole('button', { name: /^하루\s*바꿈 1.*60분 · 새 단어 20 · 목표 20\/5\/10/s }).waitFor();
+  // 아이콘의 숫자
+  await part(page, '보이는 것');
+  const badge = page.getByRole('switch', { name: '앱 아이콘에 기한인 수' });
+  assert.equal(await badge.isChecked(), false);
+  assert.equal(await page.evaluate(() => window.__asked), 0, '켜기 전에는 묻지 않는다');
+  await badge.tap();
+  await page.waitForFunction(() => window.__asked === 1 && window.__badge > 0);
+  assert.equal(await badge.isChecked(), true);
+  await badge.tap();
+  await page.waitForFunction(() => window.__badge === 0);
+});
+
 for (const [name, options, size] of [['밝은 화면', {}], ['어두운 화면', { colorScheme: 'dark' }], ['가장 큰 글자', {}, 53]]) test(`설정의 화면들과 네 가지 색: ${name}`, { timeout: 120_000 }, async () => {
   const phone = await kit.phone(options);
   if (size) await setTextSize(phone, size);
@@ -234,7 +300,7 @@ for (const [name, options, size] of [['밝은 화면', {}], ['어두운 화면',
     await part(page, '소리와 글자');
     await page.getByRole('radio', { name: color }).tap();
     await shot(`소리와 글자 ${color}`);
-    if (color === '초록') for (const p of ['하루', '순서', '보이는 것']) { await press(page, '설정으로'); await part(page, p); await shot(p); }
+    if (color === '초록') for (const p of ['하루', '순서', '연습', '보이는 것']) { await press(page, '설정으로'); await part(page, p); await shot(p); }
     await press(page, '설정으로');
     await press(page, '홈으로');
     await shot(`홈 ${color}`);

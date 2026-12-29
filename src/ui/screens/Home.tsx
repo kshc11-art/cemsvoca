@@ -5,13 +5,12 @@ import { IconButton } from '@astryxdesign/core/IconButton';
 import type { Clock, Home as Today, HomeRow, Pack, PartId, Settings, Snapshot } from '../../engine/index.ts';
 import { courseOf, dueOn, home, stepLabel } from '../../engine/index.ts';
 import { isOpen, isUnderway, READING, roundOf, todayIn, useApp, useAppState } from '../app.ts';
-import { dateText, GROUP, langName, num, partName, titleTag, weekdayText } from '../format.ts';
+import { dateText, GROUP, KIND_NAMES, langName, num, partName, titleTag, weekdayText } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { Frame, Title } from '../parts/Frame.tsx';
 import { textsOf } from '../reading.ts';
 import { hasArt, PageScene, SceneArt, Stamp } from '../scenes/Scene.tsx';
 import { Sheet } from '../sheets/Sheet.tsx';
-import { KIND_NAMES } from './Pick.tsx';
 
 type PartRow = Exclude<HomeRow, { part: 'practice' }>;
 type WordsRow = Extract<HomeRow, { part: 'words' }>;

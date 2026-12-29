@@ -620,6 +620,10 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .pick-order { display: flex; justify-content: space-between; margin-inline: -10px; min-block-size: 44px; }
 .set-list { border-radius: 16px; background: var(--color-background-surface); overflow: hidden; }
 .set-report:empty { display: none; }
+.set-danger { color: var(--color-text-error); }
+.set-said { min-block-size: 22px; text-align: center; }
+.erase-left { margin-block-start: 12px; }
+.pref-wide > .menu { margin-block: -8px -10px; }
 .packs { display: grid; gap: 8px; }
 .set-report .facts { padding: 4px 16px; border-radius: 12px; background: var(--color-background-surface); }
 .packs + .facts { margin-block-start: 8px; }
@@ -960,6 +964,7 @@ li[data-off] { box-shadow: none; outline: 1.5px dashed var(--color-border-emphas
 [data-text='large'] .opts:not([data-done]) small { display: none; }
 [data-text='large'] .spine { grid-template-columns: minmax(0, 1fr); }
 [data-text='large'] .spine > li { display: block; }
+[data-text='large'] .spine .gap { min-inline-size: 0; padding-inline: 0; }
 [data-text='large'] .quiz-foot > p { line-height: 1.4; }
 [data-text='large'] .over > ul:not(.nb-list) > li { grid-template-columns: 24px minmax(0, 1fr); }
 [data-text='large'] .over li > em { grid-column: 2; text-align: start; }

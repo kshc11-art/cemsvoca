@@ -9,7 +9,7 @@ import {
   readSplit, removeText, resumeItem, startDay, startDrill, startPractice, stepOf, studyDay, tagItems, unfix, unhideWord, unflag, wordKeys,
 } from '../engine/index.ts';
 import { requestPersistence } from '../device/index.ts';
-import type { ImportResult, RestoreResult, StoreErrorCode } from '../store/index.ts';
+import type { Erase, ImportResult, RestoreResult, StoreErrorCode } from '../store/index.ts';
 import type { Store } from '../store/store.ts';
 import { changedSince, StoreError, type store as wholeStore } from '../store/index.ts';
 import { allowReload } from '../pwa.ts';
@@ -452,6 +452,9 @@ export function createApp(store: Store) {
     /** 고친 것과 제외한 문장의 목록, 그것을 엑셀 원본에 넣을 표 */
     fixes: store.fixes,
     exportFixes: store.exportFixes,
+    exportRecords: () => store.exportRecords(),
+    openLog: () => store.openLog(),
+    prepareErase: (what: Erase) => store.prepareErase(what),
     /** 고친 것 하나를 버린다: 자료의 값으로 돌아간다. 지운 말은 되살린다 */
     dropFix({ id, ref, field, now }: FixRow): void {
       this.outside((s, c) => {
@@ -682,6 +685,20 @@ export function createApp(store: Store) {
         return result;
       } finally {
         if (!isIn) set({ isOutdated: false });
+      }
+    },
+    /** 저장한 백업과 함께 온 지우기. 그 사이에 배운 것이 있으면 저장 층이 던지고, 기록은 그대로다 */
+    async eraseData(erase: () => Promise<void>): Promise<void> {
+      outdate();
+      let isGone = false;
+      try {
+        await erase();
+        isGone = true;
+        await reread();
+        receiver.clear();
+        receiver.glance();
+      } finally {
+        if (!isGone) set({ isOutdated: false });
       }
     },
     /** 대화의 항목으로 합쳐진 단어의 기록은 옛 ID로 남아 있어 함께 읽는다 */
