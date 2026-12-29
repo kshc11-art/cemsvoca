@@ -64,11 +64,14 @@ const withFix = <T extends { fix?: object }>(row: T, fix: object | undefined): T
  * - 문장: 자료가 말하는 글이 같으면 같은 문장이다(자리가 옮겨 가면 ID, Flag, 카드의 srcRef가 함께 옮겨 간다).
  *   새 자료에 없는 문장은 지우되, 카드가 처음 만난 문장과, 쓸 문장(제외하지 않은 새 예문과 지운 글에서 남긴 문장)이 하나도 없을 때의 전의 문장은 남긴다.
  *   남기는 문장의 ID를 새 예문이 차지했으면 `v:<항목>:kept-<n>`으로 옮긴다.
+ *   0.13.0: 카드가 처음 만난 문장이라도, 그 자리에 전에 없던 새 문장이 왔으면 남기지 않고(카드는 새 문장을 보인다), 같은 글이 쓰지 않는 문장(bad)이 되었으면 쓸 문장으로 옮긴다.
+ *   o.rekept: 0.12.0이 옛 규칙으로 남긴 문장(`kept-<n>`)에 선 카드도 쓸 문장으로 옮긴다(0.13.0을 처음 열 때 저장 층이 한 번 돈다).
+ *   자리만 밀린 것, 쓸 문장이 없는 행, 사용자가 글을 고친 문장은 전처럼 남긴다. 밋밋함(dull)만으로는 옮기지 않는다.
  * - Flag의 열쇠는 언제나 그 문장이 저장된 열쇠다. 저장된 문장이 없을 때만 `v:<항목>:gone-<n>`으로 간다(그 문장이 다시 오면 of로 찾아 돌아온다).
  * - 행이 없어지면(e가 undefined) 저장된 문장과 열쇠는 그대로 두고 고침에 gone만 적는다.
  * 돌려주는 것은 바뀐 것뿐이다: marks, flags(쓸 줄), dropFlags(지울 열쇠), put(새 예문 전부와 남긴 문장), remove, cards. entry는 고침을 입힌 행
  */
-export function refix(id: string, e: LibEntry | undefined, own: Own, stored: Variant[], cards: Card[]): Refixed {
+export function refix(id: string, e: LibEntry | undefined, own: Own, stored: Variant[], cards: Card[], o: { rekept?: boolean } = {}): Refixed {
   const out: Refixed = { marks: [], flags: [], dropFlags: [], put: [], remove: [], cards: [] };
   const isMine = (ref: string) => { const k = sentenceId(ref); return k.kind === 'example' && k.item === id; };
   const flags = own.flags.filter((f) => isMine(f.sentenceRef));
@@ -124,8 +127,24 @@ export function refix(id: string, e: LibEntry | undefined, own: Own, stored: Var
   const taken = new Set([...stored.map((v) => v.id), ...ids, ...flags.map((f) => f.sentenceRef)]);
   const free = (word: 'kept' | 'gone'): string => { for (let n = 1; ; n++) if (!taken.has(`v:${id}:${word}-${n}`)) { taken.add(`v:${id}:${word}-${n}`); return `v:${id}:${word}-${n}`; } };
   const kept: Variant[] = [];
+  // 0.13.0: 카드가 처음 만난 문장이 새 자료에서 쓸 수 없게 되었을 때. 사용자가 고친 문장(글, 번역, 읽기)은 언제나 전처럼 남긴다
+  const dataOf = (v: Variant) => { const f = flagAt.get(v.id); return f?.of ?? f?.fix?.text?.old ?? v.text; };
+  const oldTexts = new Set(stored.filter((x) => isMine(x.id)).map(dataOf));
+  const good = next.filter((v) => !off(v.id, final.values()));
+  const jump = new Map<string, string>();
   for (const v of lost) {
     if (!needed.has(v.id) && (usable || off(v.id, flags))) continue;
+    if (needed.has(v.id) && !flagAt.get(v.id)?.fix) {
+      // 그 자리에 전에 없던 새 문장이 왔다(깨진 문장을 갈아 넣음): 옛 문장을 남기지 않는다. 카드는 그 자리의 새 문장을 보인다
+      const here = next.find((x) => x.id === v.id);
+      if (here && !oldTexts.has(here.text)) continue;
+      // 같은 글이 이제 쓰지 않는 문장이 되었다(틀림, 다른 뜻): 쓸 문장이 있으면 그리로 옮긴다(좋은 것 먼저). 없으면 전처럼 남긴다
+      // rekept(0.13.0을 처음 열 때 한 번): 0.12.0이 받은 자료에서 옛 규칙이 남긴 문장(`kept-<n>`: 글이 자료에 없다)도 쓸 문장으로 옮긴다.
+      // 남긴 문장은 제가 있던 자리를 적어 두지 않아, 그 자리의 새 문장이 아니라 그 행의 좋은 첫 문장으로 간다
+      const stale = e.ex.some((x) => x.bad && x.text === dataOf(v)) || (o.rekept === true && /:kept-\d+$/.test(v.id));
+      const to = stale ? good.find((x) => !x.dull) ?? good[0] : undefined;
+      if (to) { jump.set(v.id, to.id); continue; }
+    }
     const to = ids.has(v.id) ? free('kept') : v.id;
     moved.set(v.id, to);
     kept.push(to === v.id ? v : { ...v, id: to });
@@ -147,7 +166,7 @@ export function refix(id: string, e: LibEntry | undefined, own: Own, stored: Var
     if (!same(f, g)) out.flags.push(g);
   }
   out.dropFlags = flags.map((f) => f.sentenceRef).filter((k) => !written.has(k));
-  out.cards = cards.flatMap((c) => { const to = c.srcRef === undefined ? undefined : moved.get(c.srcRef); return to !== undefined && to !== c.srcRef ? [{ ...c, srcRef: to }] : []; });
+  out.cards = cards.flatMap((c) => { const to = c.srcRef === undefined ? undefined : moved.get(c.srcRef) ?? jump.get(c.srcRef); return to !== undefined && to !== c.srcRef ? [{ ...c, srcRef: to }] : []; });
   return out;
 }
 

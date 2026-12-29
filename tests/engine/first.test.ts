@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { DayState, LibEntry } from '../../src/engine/index.ts';
-import { FIRST, checkLibFile, checkOf, moveFirst, checkPage, dispatch, libTally, notebook, probeWords, promote, reviewQueue, startPart, statsOf } from '../../src/engine/index.ts';
+import { FIRST, checkLibFile, checkOf, sortBack, sortPage, sortWords, dispatch, libTally, notebook, probeWords, promote, reviewQueue, startPart, statsOf } from '../../src/engine/index.ts';
 import { ace, at, bothWorld, enRow, keptRecord, runDay, save, steady, type World } from './helpers.ts';
 
 const DAY = 24_500;
@@ -97,24 +97,45 @@ test('한 낱말 뒤로: 방금 답한 하나를 거두면 저장이 답하기 �
   }
 });
 
-test('목록: 스무 개를 한 번에. 누른 것은 몰랐음, 넘긴 것은 카드 없이 넘김으로 적힌다. 넘긴 말은 세 주 뒤부터 하루 둘까지 아는 말 확인으로 나온다(확인이 셋이 안 되는 날만)', () => {
+test('아는 단어 먼저 빼기(목록): 하루 없이 연다. 넘긴 것은 카드 없이 넘김으로 적히고, 누른 것은 새 단어로 남아 새 단어가 가장 먼저 가져온다. 후보도 카드도 생기지 않고 하루의 수에 들지 않는다. 한 쪽 뒤로', () => {
   const w = bothWorld(DAY);
-  let d = checking(w);
-  const page = checkPage(d, 20).map((k) => k.item.id);
+  const deck = w.s.decks!.find((x) => x.query?.lang === 'en')!;
+  const before = JSON.stringify(steady({ s: w.s }).s);
+  const page = sortPage(w.s, deck.id).map((e) => e.id);
   assert.equal(page.length, 20);
-  d = dispatch(d, { type: 'checkList', n: 20, missed: [1, 4], at: d.seq }, at(DAY, 950)); save(w, d.changes);
-  const done = page.filter((id) => w.s.items.some((it) => it.id === id));
-  const passed = done.filter((id) => w.s.items.find((it) => it.id === id)?.passed === DAY);
-  assert.deepEqual([done.length, [1, 4].map((i) => cardOf(w, page[i]!)!.status), passed.length, passed.some((id) => cardOf(w, id)), recOf(w).checkBy], [20, ['candidate', 'candidate'], 18, false, [2, 0, 18, 0]]);
+  const unknown = [page[3]!, page[11]!];
+  const cardsBefore = w.s.cards.length;
+  save(w, sortWords(w.s, deck.id, page, unknown, at(DAY, 100), 40));
+  const passed = page.filter((id) => w.s.items.find((it) => it.id === id)?.passed === DAY);
+  assert.deepEqual([passed.length, unknown.some((id) => w.s.items.some((it) => it.id === id)), w.s.cards.length, w.s.decks!.find((x) => x.id === deck.id)!.first, recOf(w)?.checkBy, recOf(w)?.checked ?? 0, recOf(w)?.extra?.secs], [18, false, cardsBefore, unknown, undefined, 0, 40]);
   assert.deepEqual(notebook(w.s, [], { passed: true }, 'due', at(DAY, 960)).rows.map((r) => r.item.id).sort(), [...passed].sort());
-  // 세 주가 되기 전에는 나오지 않는다
+  // 다음 쪽은 본 것을 다시 보이지 않는다(누른 것도)
+  const next = sortPage(w.s, deck.id).map((e) => e.id);
+  assert.equal(next.some((id) => page.includes(id)), false);
+  // 새 단어는 누른 말부터 가져온다(누른 차례로)
+  save(w, sortWords(w.s, deck.id, next, [next[5]!], at(DAY, 160)));
+  const d = checking(w);
+  assert.deepEqual(d.check!.feed.slice(0, 3).map((e) => e.id), [...unknown, next[5]!]);
+  // 한 쪽 뒤로: 그 쪽에서 한 것만 거둔다
+  save(w, sortBack(w.s, deck.id, next, [next[5]!], at(DAY, 170)));
+  assert.deepEqual([w.s.decks!.find((x) => x.id === deck.id)!.first, next.some((id) => w.s.items.some((it) => it.id === id)), sortPage(w.s, deck.id).map((e) => e.id)], [unknown, false, next]);
+  save(w, sortBack(w.s, deck.id, page, unknown, at(DAY, 180)));
+  assert.equal(JSON.stringify(steady({ s: { ...w.s, days: [], decks: w.s.decks!.map(({ first: _f, ...x }) => x) } }).s), JSON.stringify(steady({ s: { ...JSON.parse(before), days: [] } }).s));
+});
+
+test('넘긴 말은 세 주 뒤부터 하루 둘까지 아는 말 확인으로 나온다(확인이 셋이 안 되는 날만). 같은 날 다시 시작해도 같은 말이고 더 뽑지 않는다', () => {
+  const w = bothWorld(DAY);
+  const deck = w.s.decks!.find((x) => x.query?.lang === 'en')!;
+  const page = sortPage(w.s, deck.id).map((e) => e.id);
+  save(w, sortWords(w.s, deck.id, page, [], at(DAY, 100)));
   const soon = startPart(w.s, null, 'review', at(DAY + 7));
   assert.equal((soon?.changes.cards ?? []).some((k) => k.probe !== undefined), false);
   const later = startPart(w.s, null, 'review', at(DAY + FIRST.known))!;
   const drawn = later.changes.cards.filter((k) => k.probe !== undefined);
-  assert.deepEqual([drawn.length, drawn.every((k) => passed.includes(k.itemId) && k.dueDay === DAY + FIRST.known && k.probe === DAY), drawn.every((k) => (later.changes.items ?? []).some((it) => it.id === k.itemId && it.passed === undefined))], [2, true, true]);
-  // 같은 날 다시 시작해도 같은 말이다
+  assert.deepEqual([drawn.length, drawn.every((k) => page.includes(k.itemId) && k.dueDay === DAY + FIRST.known && k.probe === DAY), drawn.every((k) => (later.changes.items ?? []).some((it) => it.id === k.itemId && it.passed === undefined && it.probed === DAY + FIRST.known))], [2, true, true]);
   assert.deepEqual(startPart(w.s, null, 'review', at(DAY + FIRST.known, 5))!.changes.cards.filter((k) => k.probe !== undefined).map((k) => k.itemId), drawn.map((k) => k.itemId));
+  save(w, later.changes);
+  assert.equal(startPart(w.s, null, 'words:en', at(DAY + FIRST.known, 9))!.changes.cards.some((k) => k.probe !== undefined && !drawn.some((x) => x.itemId === k.itemId)), false);
 });
 
 test('첫 문장: 좋은 예문이 먼저, 없으면 밋밋한 것. 다른 뜻으로 쓰인 예문(other)은 그 말의 문장이 되지 않고 다른 예문 아래에만 보인다. 문장의 ID는 파일의 순서 그대로다', () => {
@@ -155,13 +176,33 @@ test('0.12.0에서 하다 만 낱말 확인(영어, 중국어)을 옛 단추로 
   }
 });
 
-test('이미 카드인 말: 처음 문장이 다른 뜻으로 판정되었거나 빠졌으면 좋은 문장으로 옮긴다. 밋밋한 것, 사용자가 고친 것은 그대로다. 기억과 보인 기록은 바뀌지 않는다', () => {
-  const v = (n: number, dull = false) => ({ id: `v:en:word7:uw1:${n}`, item: 'en:word7:uw1', text: `t${n}`, ko: '', r: [[0, 1]] as [number, number][], origin: 'user' as const, ...(dull ? { dull: true as const } : {}) });
-  const card = { itemId: 'en:word7:uw1', dir: 'read' as const, status: 'active' as const, evidenceAt: [1], srcRef: v(1).id, s: 9, d: 5, dueDay: 30, lastDay: 20, reps: 3, lapses: 0, shown: { [v(1).id]: { day: 20, n: 3 } } };
-  const all = [v(1), v(2, true), v(3)];
-  assert.deepEqual(moveFirst(card, all, new Set([v(1).id]), new Set()), { ...card, srcRef: v(3).id });
-  assert.equal(moveFirst(card, all, new Set(), new Set()), card);
-  assert.equal(moveFirst(card, all, new Set([v(1).id]), new Set([v(1).id])), card);
-  assert.equal(moveFirst(card, [v(1)], new Set([v(1).id]), new Set()), card);
-  assert.equal(moveFirst(card, [v(1), v(2, true)], new Set([v(1).id]), new Set()).srcRef, v(2).id);
+test('낱말 확인의 문장 제외: 보이던 예문이 이유와 함께 제외되고 같은 말이 다음 쓸 예문으로 남는다(좋은 것 먼저). 쓸 예문이 없으면 그 말은 카드 없이, 세지 않고 지나간다. 한 걸음 뒤로 가면 제외도 거둔다', () => {
+  const row: LibEntry = { ...enRow(7), ex: [{ text: 'The lantern7 is here.', ko: '가', dull: true }, { text: 'She lit the lantern7 before the storm came.', ko: '나' }, { text: 'They hung a lantern7 over the door.', ko: '다' }] };
+  const w = bothWorld(DAY);
+  let d = checking(w);
+  d = { ...d, check: { ...d.check!, feed: [row, ...d.check!.feed.slice(d.check!.at)], at: 0 } };
+  const refs = () => [checkOf(d)!.item.id, checkOf(d)!.sentence.ref.split(':').pop()];
+  const send = (e: { type: 'flag'; why: 'odd' | 'vague' | 'answer' } | { type: 'checkBack' }, t: number) => { d = dispatch(d, { ...e, at: d.seq }, at(DAY, t)); save(w, d.changes); };
+  assert.deepEqual(refs(), [row.id, '2']);
+  send({ type: 'flag', why: 'vague' }, 900);
+  assert.deepEqual([refs(), w.s.flags.filter((f) => f.sentenceRef === `v:${row.id}:2`).map((f) => [f.kind, f.resolved, f.of]), checkOf(d)!.more.map((m) => m.text), checkOf(d)!.canBack], [[row.id, '3'], [['vague', false, row.ex[1]!.text]], [row.ex[0]!.text], true]);
+  // 뒤로: 제외를 거두고 그 문장으로 돌아온다
+  send({ type: 'checkBack' }, 905);
+  assert.deepEqual([refs(), w.s.flags.some((f) => f.sentenceRef === `v:${row.id}:2` && !f.resolved)], [[row.id, '2'], false]);
+  // 셋을 모두 제외: 좋은 것 둘, 그다음 밋밋한 것. 마지막을 제외하면 그 말은 지나간다
+  send({ type: 'flag', why: 'odd' }, 910);
+  send({ type: 'flag', why: 'odd' }, 915);
+  assert.deepEqual(refs(), [row.id, '1']);
+  const rec = JSON.stringify([recOf(w).checked ?? 0, recOf(w).checkBy]);
+  send({ type: 'flag', why: 'answer' }, 920);
+  assert.notEqual(checkOf(d)?.item.id, row.id);
+  assert.deepEqual([cardOf(w, row.id), w.s.items.some((it) => it.id === row.id), JSON.stringify([recOf(w).checked ?? 0, recOf(w).checkBy]), w.s.flags.filter((f) => f.sentenceRef.startsWith(`v:${row.id}:`) && !f.resolved).length], [undefined, true, rec, 3]);
+  // 표현장에서 찾을 수 있다(카드 없음)
+  assert.equal(notebook(w.s, [], { q: 'lantern7' }, 'due', at(DAY, 930)).rows.some((r) => r.item.id === row.id), true);
+  // 뒤로: 그 말이 마지막 문장과 함께 돌아온다
+  send({ type: 'checkBack' }, 935);
+  assert.deepEqual([refs(), w.s.items.some((it) => it.id === row.id), w.s.flags.filter((f) => f.sentenceRef.startsWith(`v:${row.id}:`) && !f.resolved).length], [[row.id, '1'], false, 2]);
+  // 답하면 그 문장이 처음 문장이 된다
+  d = answer(w, d, 1, 940);
+  assert.equal(cardOf(w, row.id)!.srcRef, `v:${row.id}:1`);
 });

@@ -203,17 +203,17 @@ test('새 자료에서 예문이 바뀔 때: 문장, 제외와 고침, 카드의
     // 두 번 해도 같다
     assert.deepEqual(state(apply(x.own, x.stored, x.cards, refix(ID, next, x.own, x.stored, x.cards))), state(x));
   }
-  // 카드가 처음 만난 문장이 자료에서 없어지고 그 자리를 다른 문장이 차지했다: 그 문장은 어떤 예문도 갖지 못하는 ID로 남고, 그 문장의 제외도 따라간다
+  // 카드가 처음 만난 문장이 자료에서 없어지고 그 자리를 전에 없던 문장이 차지했다(0.13.0에 바꿈: 전에는 옛 문장을 kept로 남겼다): 옛 문장은 남지 않고 카드는 그 자리의 새 문장을 보인다. 제외는 그 글에 붙어 기다린다
   {
     const { stored, cards } = start();
     const o = own(undefined, [out(3, C)]);
     const next = en({ ex: [{ text: A }, { text: B }, { text: '넷째 the harbour 문장.' }] });
     const x = apply(o, stored, cards, refix(ID, next, o, stored, cards));
-    assert.deepEqual(state(x), { stored: [[`v:${ID}:1`, A], [`v:${ID}:2`, B], [`v:${ID}:3`, '넷째 the harbour 문장.'], [`v:${ID}:kept-1`, C]], flags: [[`v:${ID}:kept-1`, C, false]], src: [`v:${ID}:kept-1`] });
+    assert.deepEqual(state(x), { stored: [[`v:${ID}:1`, A], [`v:${ID}:2`, B], [`v:${ID}:3`, '넷째 the harbour 문장.']], flags: [[`v:${ID}:gone-1`, C, false]], src: [`v:${ID}:3`] });
     assert.deepEqual(state(apply(x.own, x.stored, x.cards, refix(ID, next, x.own, x.stored, x.cards))), state(x));
-    // 그 문장이 자료에 돌아오면 제자리로 간다
+    // 그 문장이 자료에 돌아오면 제외가 제자리로 간다. 카드는 그사이 보이던 문장을 그대로 갖는다(그 문장이 자료에서 빠져도 남긴다)
     const back = en({ ex: [{ text: C }, { text: A }] });
-    assert.deepEqual(state(apply(x.own, x.stored, x.cards, refix(ID, back, x.own, x.stored, x.cards))), { stored: [[`v:${ID}:1`, C], [`v:${ID}:2`, A]], flags: [[`v:${ID}:1`, C, false]], src: [`v:${ID}:1`] });
+    assert.deepEqual(state(apply(x.own, x.stored, x.cards, refix(ID, back, x.own, x.stored, x.cards))), { stored: [[`v:${ID}:1`, C], [`v:${ID}:2`, A], [`v:${ID}:3`, '넷째 the harbour 문장.']], flags: [[`v:${ID}:1`, C, false]], src: [`v:${ID}:3`] });
   }
   // 낱말 파일을 지움(행이 없음): 저장된 문장과 제외는 그 열쇠 그대로다. 제외한 문장이 다시 나오지 않는다
   {
@@ -742,4 +742,52 @@ test('옛 글의 옮김: 시작하지 않은 글에 남아 있던, 카드도 표
   assert.equal(tidy(w.s).items, undefined);
   w.s.marks.push({ itemId: 'en:harbour:d1', at: 1, star: true });
   assert.deepEqual(tidy(w.s).items?.map((it) => it.id), ['en:harbour:d1']);
+});
+
+test('0.13.0 카드가 처음 만난 문장이 새 자료에서 쓸 수 없게 된 때: 그 자리에 새 문장이 왔으면 그 문장을 보이고, 같은 글이 쓰지 않는 문장이 되었으면 좋은 문장으로 옮긴다. 자리만 밀린 것, 쓸 문장이 없는 행, 사용자가 고친 문장, 밋밋함은 전과 같다', () => {
+  const [a, b, c] = ['They saw the harbour agian befor.', 'The harbour was full of small boats.', 'Fishing boats crowded the harbour at dawn.'];
+  const stored = promote(en({ ex: [{ text: a }, { text: b }] }), '', DAY).variants;
+  const card: Card = { itemId: ID, dir: 'read', status: 'active', evidenceAt: [DAY], srcRef: `v:${ID}:1`, s: 5, d: 5, dueDay: DAY + 5, lastDay: DAY, reps: 2, lapses: 0, shown: { [`v:${ID}:1`]: { day: DAY, n: 2 } } };
+  const run = (e: LibEntry, o = own(undefined, []), st = stored) => apply(o, st, [card], refix(ID, e, o, st, [card]));
+  const texts = (r: ReturnType<typeof run>) => r.stored.map((v) => [v.id.split(':').pop(), v.text]);
+  // 1. 깨진 문장의 자리에 전에 없던 새 문장: 옛 문장을 남기지 않는다. 카드는 그 자리 그대로다
+  const one = run(en({ ex: [{ text: c, ko: '새 번역' }, { text: b }] }));
+  assert.deepEqual([one.cards[0], texts(one)], [card, [['1', c], ['2', b]]]);
+  // 2. 자리만 밀렸다(그 자리의 글이 전부터 있던 문장): 전처럼 남긴다
+  const two = run(en({ ex: [{ text: b }] }));
+  assert.deepEqual([two.cards[0]!.srcRef, texts(two)], [`v:${ID}:kept-1`, [['1', b], ['kept-1', a]]]);
+  // 3. 같은 글이 쓰지 않는 문장이 되었다(틀림, 다른 뜻): 좋은 문장으로(밋밋한 것보다 먼저). 기억은 그대로다
+  const three = run(en({ ex: [{ text: a, bad: true, other: true, otherKo: '다른 뜻' }, { text: b, dull: true }, { text: c }] }));
+  assert.deepEqual([three.cards[0], texts(three)], [{ ...card, srcRef: `v:${ID}:3` }, [['2', b], ['3', c]]]);
+  assert.equal(run(en({ ex: [{ text: a, bad: true }, { text: b, dull: true }] })).cards[0]!.srcRef, `v:${ID}:2`);
+  // 쓸 문장이 없는 행: 전처럼 남긴다
+  const none = run(en({ ex: [{ text: a, bad: true }] }), own(undefined, []), stored.slice(0, 1));
+  assert.deepEqual([none.cards[0]!.srcRef, texts(none)], [`v:${ID}:1`, [['1', a]]]);
+  // 4. 사용자가 글을 고친 문장: 언제나 전처럼
+  const mine = own(undefined, [{ ...flag(`v:${ID}:1`, { text: fixed('They saw the harbour again before winter.', a) }), of: a }]);
+  const st4 = stored.map((v, i) => (i ? v : { ...v, text: 'They saw the harbour again before winter.' }));
+  const four = run(en({ ex: [{ text: c }, { text: b }] }), mine, st4);
+  assert.deepEqual([four.cards[0]!.srcRef, four.stored.find((v) => v.id === four.cards[0]!.srcRef)?.text], [`v:${ID}:kept-1`, 'They saw the harbour again before winter.']);
+  // 밋밋하다는 판정만으로는 옮기지 않는다
+  const dull = run(en({ ex: [{ text: a, dull: true }, { text: b }] }));
+  assert.deepEqual([dull.cards[0], dull.stored.find((v) => v.id === `v:${ID}:1`)?.dull], [card, true]);
+});
+
+test('0.13.0을 처음 열 때: 0.12.0이 새 자료를 옛 규칙으로 받아 남긴 깨진 문장(kept)에 선 카드를 좋은 문장으로 옮긴다. 사용자가 고친 문장, 쓸 문장이 없는 행은 그대로다. 한 번 더 돌려도 같다', () => {
+  // 0.12.0의 refix가 낸 모습 그대로: 자리 1의 깨진 문장이 kept-1로 밀리고 카드가 따라갔다
+  const [bad, b, c] = ['They saw the harbour agian befor.', 'The harbour was full of small boats.', 'Fishing boats crowded the harbour at dawn.'];
+  const file = en({ ex: [{ text: c, ko: '새 번역', dull: true }, { text: b, ko: '번역' }] });
+  const stored: Variant[] = [...promote(file, '', DAY).variants, { ...promote(en({ ex: [{ text: bad }] }), '', DAY).variants[0]!, id: `v:${ID}:kept-1` }];
+  const card: Card = { itemId: ID, dir: 'read', status: 'active', evidenceAt: [DAY], srcRef: `v:${ID}:kept-1`, s: 5, d: 5, dueDay: DAY + 5, lastDay: DAY, reps: 2, lapses: 0, shown: { [`v:${ID}:1`]: { day: DAY, n: 2 } } };
+  const run = (o: Own, st = stored, e = file, opt = { rekept: true }) => apply(o, st, [card], refix(ID, e, o, st, [card], opt));
+  const x = run(own(undefined, []));
+  assert.deepEqual([x.cards[0], x.stored.map((v) => v.id.split(':').pop())], [{ ...card, srcRef: `v:${ID}:2` }, ['1', '2']]);
+  assert.deepEqual(apply(x.own, x.stored, x.cards, refix(ID, file, x.own, x.stored, x.cards, { rekept: true })), x);
+  // 평소의 받기(rekept 없음)는 남긴 문장을 건드리지 않는다
+  assert.equal(run(own(undefined, []), stored, file, {} as never).cards[0]!.srcRef, `v:${ID}:kept-1`);
+  // 사용자가 그 문장의 번역을 고쳤다: 그대로
+  assert.equal(run(own(undefined, [{ ...flag(`v:${ID}:kept-1`, { ko: fixed('내 번역', '') }), of: bad }])).cards[0]!.srcRef, `v:${ID}:kept-1`);
+  // 쓸 문장이 없는 행: 그대로
+  const none = en({ ex: [{ text: c, bad: true }] });
+  assert.equal(run(own(undefined, []), stored.slice(2), none).cards[0]!.srcRef, `v:${ID}:kept-1`);
 });
