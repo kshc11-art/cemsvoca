@@ -1,6 +1,7 @@
 // 내보낸 버전의 엔진과 저장 층으로 만든 기록과, 그 버전이 이어 마쳤을 때의 결과. 단어, 예문, 글은 모두 지어낸 것이다(대화는 앱에 든 것).
 // 0.8.0(aafd043): 하다 만 하루 넷. 0.9.0(a747c0c): 모든 방향의 카드와 연습의 기록이 있고, 복습하다 만 하루와 넘기다 만 플래시카드가 함께 있는 기기 하나.
 // 0.10.0(d4e29ad): 같은 기기에 등급 넷, 고친 뜻·읽기·예문·대화의 줄, 대만에서 안 쓰는 말, 직접 만든 단어, 두 행이 모두 복습 중인 같은 단어, 대화의 말로 합쳐진 단어, 내 조합이 더 있다
+// 0.11.0(27f2e46): 여섯 주. 태그(엑셀에 적힌 것도), 숨긴 말, 손으로 합친 말, 새로 시작한 말, 고친 품사·풀이·분류, 이름 붙인 조건, 바꾼 설정이 더 있고, 성조 연습을 하다 만 갈래(tone)가 함께 있다
 // 쓰는 법: git archive <커밋> | tar -x -C <폴더>, 그 폴더에서 npm ci --ignore-scripts, node <이 파일> <나갈 파일.json.br>. 다시 만들지 않는다: 지금 코드가 이 기록을 이어 하는지를 본다
 import { writeFileSync } from 'node:fs';
 import { brotliCompressSync, constants } from 'node:zlib';
@@ -11,6 +12,8 @@ const NOTHING = { cards: [], removedCards: [], progress: [], day: null, log: [],
 const { APP } = await here('src/engine/constants.ts');
 /** 등급 넷이 있는 버전(0.10.0부터) */
 const HAS_FOUR = !['0.8.0', '0.9.0'].includes(APP);
+/** 말을 고치는 일과 설정의 묶음이 있는 버전(0.11.0부터) */
+const HAS_ALL = HAS_FOUR && APP !== '0.10.0';
 const DAY = 24_000;
 
 // ── 지어낸 자료 ──
@@ -35,6 +38,14 @@ const LIBS = [
 if (HAS_FOUR) {
   LIBS[0].entries.push(entry('ladder', { sense: 2, ko: '승진의 단계', extra: { colloc: 'career ladder', syn: 'rank' }, attrs: { cefr: 'C1' }, by: { cefr: 'source' }, ex: [{ text: 'She climbed the company ladder slowly.', ko: '지어낸 번역' }] }));
   LIBS[1].entries.push(zh('名片', 'míngpiàn', '명함', [['風', 'fēng'], ['把', 'bǎ'], ['名片', 'míngpiàn'], ['吹走了', 'chuīzǒu le'], ['。', '']]));
+}
+if (HAS_ALL) {
+  // 품사, 빈도 값, 연어, 비슷한 말, 양사, 엑셀에 적은 태그
+  const more: Record<string, object> = {
+    kettle: { extra: { colloc: 'boil the kettle, kettle', syn: 'pot', tags: '부엌' } }, ladder: { extra: { colloc: 'climb a ladder' } }, basket: { extra: { colloc: 'a basket of fruit', tags: '부엌, 집' } }, hammer: { extra: { ant: 'pillow' } },
+    'look after': { extra: { formal: 'care for', separable: '불가' } }, 雨傘: { extra: { measure: '把', simp: '雨伞' } }, 地圖: { extra: { measure: '張', simp: '地图', tags: '여행' } }, 桌子: { extra: { measure: '張' } }, 窗戶: { extra: { measure: '扇', simp: '窗户' } },
+  };
+  for (const lib of LIBS) lib.entries = lib.entries.map((e: Any, i: number) => ({ ...e, pos: e.kind === 'word' ? '명사' : '표현', z: lib.lang === 'en' ? 3 + (i % 5) * 0.4 : 2 + (i % 5) * 12, ...(more[e.lemma] ?? {}), ...(e.extra && { extra: { ...e.extra, ...(more[e.lemma] as Any)?.extra } }) }));
 }
 const TEXTS = [`The Lost Kettle
 
@@ -231,6 +242,21 @@ async function oneRecord(): Promise<void> {
       await base.saveSettings({ mix: { weekday: ['review', 'words:en'], weekend: ['review', 'text:en.reading'] }, groups: { en: ['word', 'phrasal'] }, practice: { kind: 'flash', select: { lang: 'en' }, size: 20, dir: 'toKo' } });
     }
   };
+  /** 0.11.0의 기록에만: 태그, 숨김, 합치기, 새로, 새 칸의 고침, 설정, 이름 붙인 조건, 뽑아 둔 덱 */
+  const editAll = async (day: number): Promise<void> => {
+    if (day !== DAY + 16) return;
+    let n = 0;
+    const change = async (make: (s: Any, c: Any) => Any) => { const ch = make((await load(base)).snapshot, clock(day, 4e6 + (n += 1) * 1000)); if (!('cards' in ch)) throw new Error(JSON.stringify(ch)); await base.saveChanges(ch); };
+    await change((s, c) => E.tagItems(s, ['en:candle:uw1', 'en:kettle:uw1', 'zh:雨傘:uw1'], ['시험전', '지어낸 태그'], [], c));
+    await change((s, c) => E.hideWord(s, 'en:pillow:uw1', c));
+    await change((s, c) => E.mergeWords(s, 'zh-TW:雨傘:mqglpdtpk', 'zh:雨傘:uw1', c));
+    await change((s, c) => E.restartWord(s, 'zh:窗戶:uw1', c));
+    await change((s, c) => E.fixItem(s, 'en:hammer:uw1', { pos: '동사', extra: { syn: 'mallet', ant: '' }, attrs: { cefr: 'A2', freq: '1' } }, c));
+    await change((s, c) => E.setPrefs(s, { newPerDay: 12, order: { practice: 'weak' }, look: { pinyin: 'after' }, sound: { en: 'GB' } }, c));
+    await change((s, c) => E.saveFilter(s, '내 선택', { tags: ['시험전'], not: { star: true } }, c, 'en'));
+    const picked = (await base.library.members({ query: { lang: 'en' }, sort: ['random'], seed: 7, pick: 5 })).ids;
+    await change((s, c) => E.makeDeck(s, { name: '뽑은 다섯', kind: 'words', on: false, query: { lang: 'en' }, sort: ['random'], seed: 7, pick: 5, picked }, c));
+  };
   /** 한 판을 시작해 끝까지. answer는 답한 뒤의 판(그대로이면 끝) */
   const round = async (p: Any, answer: (p: Any, n: number) => Any): Promise<Any> => {
     if (!p) return null;
@@ -272,11 +298,13 @@ async function oneRecord(): Promise<void> {
     });
     return `${kind} ${p?.results.length ?? 0}`;
   };
-  const LAST = DAY + 19;
-  for (const day of [...Array(14).keys()].map((n) => DAY + n)) {
+  // 0.11.0은 여섯 주다. 쉰 날이 넷 있다(연속일이 끊긴다)
+  const LAST = DAY + (HAS_ALL ? 46 : 19);
+  for (const day of [...Array(HAS_ALL ? 41 : 14).keys()].filter((n) => ![19, 20, 27, 34].includes(n)).map((n) => DAY + n)) {
     await go(base, await open(base, day), dayOf);
     console.log(day - DAY, await practise(day));
     if (HAS_FOUR) await edit(day);
+    if (HAS_ALL) await editAll(day);
     if (day === DAY + 9) await base.saveChanges(E.holdItem((await load(base)).snapshot, 'en:ladder:uw1', clock(day, 3e6)));
   }
   // 닷새를 쉰 날: 복습만 열어 넷을 답하고, 영어 플래시카드를 셋 넘긴다. 둘 다 하다 만 채로 앱을 닫는다
@@ -286,6 +314,7 @@ async function oneRecord(): Promise<void> {
   let left4 = 4;
   day = await go(base, day, () => left4-- === 0);
   let ms = day.lastMs + 20_000;
+  const tone = HAS_ALL ? await toneLeft(ms) : undefined;
   let flash = E.startFlash((await load(base)).snapshot, await base.recentLog(7, { ms, tz: 540 }), { lang: 'en' }, { size: 20, dir: 'toKo' }, [], { ms, tz: 540 });
   await base.saveChanges(flash.changes, { practice: flash });
   type Event = ['flash', { known: boolean; g?: number } | { back: true }, number] | ['day', Any, number];
@@ -324,10 +353,39 @@ async function oneRecord(): Promise<void> {
   for (let n = 0; !dayOf(day); n += 1) for (const [e, secs] of await moves(base, day, n, new Set())) await next(['day', e, ms += secs * 1000]);
   const end = await load(base);
   const all = await base.logSince(0);
-  const record = plain({ s: left.snapshot, log, day: left.day, flash: left.practice, views, events, end: { s: end.snapshot, log: all, day: end.day, flash: end.practice } });
+  /** 같은 자리에서 플래시카드 대신 성조 연습을 넷 하다 만 갈래. events를 보내면 end가 된다 */
+  async function toneLeft(from: number): Promise<Any> {
+    const app = openApp(newDevice(), { builtins: [] });
+    await app.restoreBackup((await base.exportBackup()).text);
+    let { snapshot, day: d } = await load(app);
+    let at1 = from;
+    const c = () => ({ ms: at1 += 6000, tz: 540 });
+    let p = E.startDrill(snapshot, await app.recentLog(7, { ms: from, tz: 540 }), {}, 'tone', c());
+    await app.saveChanges(p.changes, { practice: p });
+    const answer = (n: number) => { const x = E.drillOf(p); return { kind: 'tone', tones: n % 3 ? x.tones : x.tones.map((t: number) => (t % 4) + 1) }; };
+    const events: Any[] = [];
+    const say = async (to: 'drill' | 'day', e: Any, when: Any) => {
+      if (to === 'drill') { p = E.answerDrill(p, e, when); d = E.applyToDay(d, p.changes); await app.saveChanges(p.changes, { practice: p, day: d }); }
+      else { d = E.dispatch(d, { ...e, at: d.seq }, when); p = E.applyToPractice(p, d.changes); await app.saveChanges(d.changes, { day: d, practice: p }); }
+    };
+    for (let n = 0; n < 4; n += 1) await say('drill', answer(n), c());
+    const kept = await load(app);
+    const lines = await app.logSince(0);
+    ({ day: d, practice: p } = kept);
+    for (let n = 4; E.drillOf(p); n += 1) { const [e, when] = [answer(n), c()]; events.push(['drill', e, when.ms]); await say('drill', e, when); }
+    for (let n = 0; !dayOf(d); n += 1) for (const [e, secs] of await moves(app, d, n, new Set())) { at1 += secs * 1000; events.push(['day', e, at1]); await say('day', e, { ms: at1, tz: 540 }); }
+    const done = await load(app);
+    console.log('성조 연습', `${kept.practice.at}/${kept.practice.drills.length}`, '사건', events.length);
+    return { s: kept.snapshot, log: lines, day: kept.day, practice: kept.practice, events, end: { s: done.snapshot, log: await app.logSince(0), day: done.day, practice: done.practice } };
+  }
+  const record = plain({ s: left.snapshot, log, day: left.day, flash: left.practice, views, events, end: { s: end.snapshot, log: all, day: end.day, flash: end.practice }, ...(tone && { tone }) });
   const count = <T>(list: T[], of: (x: T) => string) => JSON.stringify(list.reduce<Record<string, number>>((o, x) => ({ ...o, [of(x)]: (o[of(x)] ?? 0) + 1 }), {}));
   console.log('카드', count(left.snapshot.cards, (k: Any) => `${k.dir} ${k.status}${k.heldBy ? `(${k.heldBy})` : ''}`), '기한', left.snapshot.cards.filter((k: Any) => k.status === 'active' && k.dueDay <= LAST).length, '기한 전', left.snapshot.cards.filter((k: Any) => k.status === 'active' && k.dueDay > LAST).length);
   console.log('합쳐진 단어', left.snapshot.items.filter((it: Any) => it.aliasOf).map((it: Any) => `${it.id} → ${it.aliasOf}`).join(', ') || '없음', '| 두 행이 복습 중', ['ladder', '雨傘'].map((w) => left.snapshot.items.filter((it: Any) => it.lemma === w && left.snapshot.cards.some((k: Any) => k.itemId === it.id && k.reps)).map((it: Any) => it.id).join(' + ')).join(', '), '| 고침', left.snapshot.marks.length, left.snapshot.flags.length);
+  if (HAS_ALL) {
+    const lapses = left.snapshot.cards.flatMap((k: Any) => { const own = log.filter((e: Any) => e.itemId === k.itemId && e.dir === k.dir && e.changed && e.grade); return own.filter((e: Any, i: number) => i && e.grade === 1 && (own[i - 1].dueDayAfter - own[i - 1].day) > 7).map(() => k.itemId); });
+    console.log('간격이 7일을 넘었다가 틀린 말', [...new Set(lapses)].join(', '), '| 등급', count(log.filter((e: Any) => e.changed && e.grade), (e: Any) => `${e.dir}${e.grade}`), '| 날', new Set(log.map((e: Any) => e.day)).size, '| 태그', left.snapshot.marks.filter((m: Any) => m.tags).length, '숨김', left.snapshot.marks.filter((m: Any) => m.off).length, '합침', left.snapshot.marks.filter((m: Any) => m.merged).length, '새로', log.filter((e: Any) => e.src === 'reset').length);
+  }
   console.log('기록', count(log, (e: Any) => `${e.src}${e.drill ? `:${e.drill.kind}` : ''}`), '하루', left.day.phase, `${left.day.screenAt}/${left.day.screens.length}`, '플래시카드', `${left.practice.at}/${left.practice.flash.length}`, '사건', events.length, '→', all.length);
   write({ note: `내보낸 ${APP}으로 만든 기기 하나. s와 log는 그때 저장되어 있던 것 모두, day는 복습하다 만 하루, flash는 넘기다 만 플래시카드, views는 그때 그 버전이 보이던 것. events를 차례로 보내면(연습의 변경은 하루에, 하루의 변경은 연습에 접으며) end가 된다. libs는 낱말 파일 둘. 만드는 법은 makedays.ts`, version: APP, libs: LIBS, ...record });
 }

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import test, { mock } from 'node:test';
-import { answerFlash, applyToDay, applyToPractice, backFlash, addToReview, cardKey, checkLibFile, dispatch, fixItem, freqOf, hideWord, holdItem, markItem, memoryOf, mergeWords, notebook, restartWord, saveFilter, setPrefs, tagItems, unhideWord, unmergeWord, practiceDispatch, practiceStep, promote, readOf, startDay, startPractice, stepOf } from '../../src/engine/index.ts';
-import type { Card, Changes, DayEvent, DayState, Filter, FlashState, Item, LibEntry, LibFile, LogEntry, Pack, PracticeEvent, PracticeState, Snapshot, Tally } from '../../src/engine/index.ts';
+import { answerDrill, answerFlash, applyToDay, applyToPractice, backFlash, addToReview, cardKey, checkLibFile, dispatch, fixItem, freqOf, hideWord, holdItem, markItem, memoryOf, mergeWords, notebook, restartWord, saveFilter, setPrefs, tagItems, unhideWord, unmergeWord, practiceDispatch, practiceStep, promote, readOf, startDay, startPractice, stepOf } from '../../src/engine/index.ts';
+import type { Card, Changes, DayEvent, DayState, DrillState, Filter, FlashState, Item, LibEntry, LibFile, LogEntry, Pack, PracticeEvent, PracticeState, Snapshot, Tally } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import { DB_VERSION, type StoreErrorCode } from '../../src/store/db.ts';
 import { applyChanges } from '../../src/ui/changes.ts';
@@ -619,7 +619,26 @@ test('0.10.0의 기록에 말을 고치는 일을 하고 저장소, 새 자료, 
   assert.ok((await openApp(idb, { builtins: [] }).library.members(deck)).ids.includes(hidden));
 });
 
-for (const version of ['0.9.0', '0.10.0'] as const) test(`${version}의 기록: 열어도 카드, 고침, 기록은 한 칸도 바뀌지 않고 보이는 것이 같으며, 하다 만 것을 이어 마치면 ${version}이 마친 것과 같다`, async () => {
+test('0.11.0에서 하다 만 성조 연습을 이어 마치면 0.11.0이 마친 것과 같다', async () => {
+  const kept = keptRecord('0.11.0');
+  const { tone } = kept;
+  const idb = await deviceOf({ ...kept, s: tone!.s, log: tone!.log, day: tone!.day, flash: tone!.practice as never });
+  const app = openApp(idb, { builtins: [] });
+  const opened = await app.loadSnapshot();
+  assert.deepEqual([plain(opened.day), plain(opened.practice), sorted(opened.snapshot).cards], [tone!.day, tone!.practice, sorted(tone!.s).cards]);
+  let [day, drill] = [opened.day!, opened.practice as DrillState];
+  for (const [to, event, ms] of tone!.events) {
+    const c = { ms, tz: 540 };
+    if (to === 'drill') { drill = answerDrill(drill, event, c); day = applyToDay(day, drill.changes); await app.saveChanges(drill.changes, { practice: drill, day }); }
+    else { day = dispatch(day, { ...event, at: day.seq } as DayEvent, c); drill = applyToPractice(drill, day.changes); await app.saveChanges(day.changes, { day, practice: drill }); }
+  }
+  const [now, was] = [sorted((await openApp(idb, { builtins: [] }).loadSnapshot()).snapshot), sorted(tone!.end.s)];
+  for (const name of ['cards', 'progress', 'days', 'marks', 'flags', 'items'] as const) assert.deepEqual(now[name], was[name], name);
+  const logs = (list: LogEntry[]) => plain(list).map(({ app: _app, ...entry }) => entry);
+  assert.deepEqual(logs(await app.logSince(0)), logs(tone!.end.log));
+});
+
+for (const version of ['0.9.0', '0.10.0', '0.11.0'] as const) test(`${version}의 기록: 열어도 카드, 고침, 기록은 한 칸도 바뀌지 않고 보이는 것이 같으며, 하다 만 것을 이어 마치면 ${version}이 마친 것과 같다`, async () => {
   const kept = keptRecord(version);
   const { s, views } = kept;
   const idb = await deviceOf(kept);
