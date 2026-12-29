@@ -55,7 +55,7 @@ export function save(w: World, ch: Changes): void {
   // 복습한 카드(s가 있음)는 그 기억을 이어받는 카드가 같은 변경에 있을 때만 지울 수 있다. 엔진의 guardRemovals와 따로 쓴 검사다
   for (const k of ch.removedCards) {
     const old = cards.get(cardKey(k));
-    if (old?.s === undefined) continue;
+    if (old?.s === undefined || (old.reps === 0 && !ch.cards.some((c) => cardKey(c) === cardKey(k)))) continue; // 한 번도 복습하지 않은 카드(0.13.0의 어려움과 아는 말 확인)
     // 사용자가 이름으로 지운, 직접 만든 단어
     if (ch.erased?.includes(k.itemId) && ch.removedItems?.includes(k.itemId) && s.items.find((it) => it.id === k.itemId)?.by === 'user') continue;
     const to = ch.carried?.find((x) => cardKey(x.from) === cardKey(k))?.to;
@@ -109,7 +109,7 @@ export type Learner = (step: Step, d: DayState) => Move;
 export type DayRun = { d: DayState; steps: Step[]; refs: string[]; reviewSecsAtLastScreenStart: number; reads: ReadStep[] };
 
 /** 하루를 처음부터 완료까지: 화면마다 learner가 정한 사건을 보낸다 */
-export function runDay(w: World, day: number, learner: Learner, o: { start?: (s: Snapshot, c: Clock) => DayState; roundTrip?: boolean; from?: number; check?: (k: CheckStep, d: DayState) => boolean; checkSecs?: number; read?: Reader; afterStart?: (d: DayState) => Changes | undefined } = {}): DayRun {
+export function runDay(w: World, day: number, learner: Learner, o: { start?: (s: Snapshot, c: Clock) => DayState; roundTrip?: boolean; from?: number; check?: (k: CheckStep, d: DayState) => boolean | 1 | 2 | 3 | 4; checkSecs?: number; read?: Reader; afterStart?: (d: DayState) => Changes | undefined } = {}): DayRun {
   let t = o.from ?? 0;
   let d = o.start ? o.start(w.s, at(day, t)) : startDay(w.s, at(day, t));
   save(w, d.changes);
@@ -129,7 +129,8 @@ export function runDay(w: World, day: number, learner: Learner, o: { start?: (s:
     const k = checkOf(d);
     if (k) {
       t += o.checkSecs ?? 6;
-      d = dispatch(d, { type: 'check', known: o.check ? o.check(k, d) : true, at: d.seq }, at(day, t));
+      const ans = o.check ? o.check(k, d) : true;
+      d = dispatch(d, typeof ans === 'number' ? { type: 'check', known: ans >= 3, g: ans, at: d.seq } : { type: 'check', known: ans, at: d.seq }, at(day, t));
       save(w, d.changes);
       if (o.roundTrip) d = JSON.parse(JSON.stringify(d));
       continue;

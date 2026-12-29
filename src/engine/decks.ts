@@ -116,7 +116,7 @@ function tallyOf(s: Snapshot, items: Item[], cards: Card[]): Tally {
   for (const c of cards) by.set(c.itemId, [...(by.get(c.itemId) ?? []), c]);
   const t: Tally = { known: 0, waiting: 0, cards: 0, held: 0, empty: 0 };
   for (const it of items) {
-    const own = by.get(aliasId(it) ?? it.id) ?? [];
+    const own = (by.get(aliasId(it) ?? it.id) ?? []).filter((c) => c.probe === undefined);
     if (!own.length) t.known++;
     else if (!own.some((c) => hasSentence(c, index))) t.empty++;
     else if (own.some((c) => c.status === 'active')) t.cards++;

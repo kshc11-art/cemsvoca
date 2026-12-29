@@ -124,7 +124,7 @@ const GROUPS: ((f: Filter, x: Ctx, today: number) => boolean)[] = [
   (f, { row }) => any(f.group, [groupOf(row.item)]),
   (f, { row }, today) => !f.metToday || row.metDay === today,
   // 0.11.0: 태그(없는 것은 'none'), 넣은 날, 같은 단어, 오답노트
-  (f, { row }) => any(f.tags, row.tags?.length ? row.tags : ['none']),
+  (f, { row }) => any(f.tags, row.tags?.length ? row.tags : ['none']) && (!f.passed || row.passed !== undefined),
   (f, { row }, today) => !f.added || today - row.metDay < (f.added === 'today' ? 1 : Number(f.added)),
   (f, x) => (!f.dup || x.dup) && (!f.wrong || x.wrong),
   (f, { row }, today) => f.recent !== 'met' || today - row.metDay < RECENT_DAYS,
@@ -162,7 +162,7 @@ function rowsOf(s: Snapshot, recent: LogEntry[], today: number): Ctx[] {
     const row: Row = {
       item: met.item, status, cards: list, nextDay: days.length ? Math.min(...days) : undefined,
       star: mark?.star === true, note: mark?.note || undefined, metDay: met.metDay, missedDay: missed.get(met.item.id), hideKo: status === 'due',
-      ...(tagsFor(mark, met.item).length ? { tags: tagsFor(mark, met.item) } : {}), reps: told?.n ?? own.reduce((n, k) => n + k.reps, 0), miss: told?.miss ?? own.reduce((n, k) => n + k.lapses, 0),
+      ...(tagsFor(mark, met.item).length ? { tags: tagsFor(mark, met.item) } : {}), ...(met.item.passed !== undefined && !own.length ? { passed: met.item.passed } : {}), reps: told?.n ?? own.reduce((n, k) => n + k.reps, 0), miss: told?.miss ?? own.reduce((n, k) => n + k.lapses, 0),
     };
     // 되돌릴 수 있는 것만 빠진 것으로 센다: 쓸 문장이 없으면(문장 제외) [모두 되돌리기]가 할 일이 없다
     if (mark?.lost?.length && !own.length && index.byItem[met.item.id]?.length) row.lost = true;

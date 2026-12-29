@@ -35,4 +35,4 @@ export const STEP_MAX_SECS = 300;
 export const REVIEW_STEP_MAX_SECS = 60;
 
 /** 낱말 확인의 단추 넷(0.13.0): 어려움의 첫 간격, 알았음의 확인까지(known일에서 spread일 사이로 말마다 흩는다), 하루에 복습에 서는 아는 말 확인의 수, 목록 한 쪽 */
-export const FIRST = { hardDays: 3, known: 21, spread: 14, perDay: 3, page: 10 };
+export const FIRST = { hardDays: 3, known: 21, spread: 14, perDay: 3, draw: 2, page: 20 };

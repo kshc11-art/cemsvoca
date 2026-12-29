@@ -35,6 +35,8 @@ export type Filter = {
    * off: 지운(숨긴) 말만 보인다(없으면 숨긴 말은 어디에도 나오지 않는다). not: 빼기. 같은 꼴의 조건이고, 그 조건에 맞는 말을 결과에서 뺀다(그 안의 칸끼리는 '또는')
    */
   tags?: string[]; added?: 'today' | '7' | '30'; dup?: boolean; wrong?: boolean; off?: boolean; not?: Omit<Filter, 'not' | 'q' | 'off'>;
+  /** 0.13.0: 목록에서 넘긴 말만(카드 없이 아는 말 확인을 기다리는 말) */
+  passed?: boolean;
   /** 0.12.0. 이 말들만(통계의 숫자를 눌러 연 말들의 연습). 다른 그룹과 달리 빈 목록이면 아무것도 맞지 않는다 */
   ids?: string[];
 };
@@ -55,7 +57,7 @@ export type Row = {
   /** 뜻을 찾아봤지만 복습에 오지 못하고 빠진 것(지금 카드가 없음) */
   lost?: boolean;
   /** 0.11.0: 태그, 계산된 답의 수와 그 가운데 몰랐음(정렬과 '자세히'가 쓴다. Snapshot.tally가 없으면 카드의 횟수) */
-  tags?: string[]; reps?: number; miss?: number;
+  tags?: string[]; reps?: number; miss?: number; passed?: number;
 };
 
 export type Facets = {

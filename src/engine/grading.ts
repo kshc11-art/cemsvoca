@@ -4,7 +4,7 @@ import { ymd } from './day.ts';
 import { dueAfter, grade, retrievability, type Early } from './memory.ts';
 import { cardKey, keyOf, must } from './util.ts';
 
-type LogExtra = Pick<LogEntry, 'screen' | 'targets' | 'hinted' | 'sentenceRef' | 'sentenceShown' | 'revealMs' | 'totalMs' | 'plays' | 'due' | 'peeked' | 'undoes' | 'how'>;
+type LogExtra = Pick<LogEntry, 'probe' | 'screen' | 'targets' | 'hinted' | 'sentenceRef' | 'sentenceShown' | 'revealMs' | 'totalMs' | 'plays' | 'due' | 'peeked' | 'undoes' | 'how'>;
 
 /** 판정을 받아 적는 곳: 하루(DayState)와 연습(PracticeState)이 함께 쓴다 */
 export type Board = Pick<DayState, 'day' | 'cards' | 'items' | 'changes' | 'logBase' | 'logN' | 'record'> & Pick<Partial<DayState>, 'elsewhere'>;
@@ -123,10 +123,19 @@ export function reviewGrade(d: Board, c: Clock, key: string, g: Grade, screen: P
       card.heldDay = d.day;
     }
   }
-  if (how.show || card !== before) putCard(d, card);
+  // 아는 말 확인(0.13.0): 맞히면 카드를 없앤다(다시 묻지 않는다). 틀리면 알던 말이 아니었으므로 첫 등급 몰랐음의 새 카드로 다시 시작하고 잊음으로 세지 않는다
+  const probe = before.probe !== undefined && res.changed;
+  if (probe && g === 1) {
+    const { s: _s, d: _d, lastDay: _l, dueDay: _u, probe: _p, lastGrade: _g, ...blank } = before;
+    card = { ...grade({ ...blank, status: 'candidate' }, 1, d.day).card, shown: card.shown, ...(card.lastRef ? { lastRef: card.lastRef } : {}), lastMs: c.ms, lapses: 0 };
+  }
+  if (probe && g > 1) {
+    delete d.cards[key];
+    d.changes.removedCards.push({ itemId: before.itemId, dir: before.dir });
+  } else if (how.show || card !== before) putCard(d, card);
   // 뜻을 본 날의 '알았음'은 계산한 대로 2로 적는다
   log(d, c, before, card, how.src, res.peeked ? 2 : g, res.changed, {
-    ...extra, screen: screenNo, targets: screen.targets.length, hinted: screen.hinted || undefined,
+    ...extra, ...(probe ? { probe: true as const } : {}), screen: screenNo, targets: screen.targets.length, hinted: screen.hinted || undefined,
     sentenceRef: ref, sentenceShown: n, peeked: res.peeked || undefined, ...(how.how ? { how: how.how } : {}),
   });
   return { changed: res.changed, wasNew: res.changed && before.status === 'candidate', held: card.status === 'suspended' };
