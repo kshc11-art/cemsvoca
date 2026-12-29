@@ -233,7 +233,12 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     const items = new Map(all.snapshot.items.concat(tidying.items ?? []).map((it) => [it.id, it]));
     const banded = await unbanded([...items.values()]).catch(() => null);
     const changes: Changes = banded?.length ? { ...tidying, items: [...(tidying.items ?? []).filter((it) => !banded.some((x) => x.id === it.id)), ...banded] } : tidying;
-    if (!banded && ![changes.packs, changes.items, changes.variants].some((list) => list?.length)) return all;
+    const noted = (tx: IDBTransaction) => { if (banded) tx.objectStore('settings').put({ name: BANDS, rule: BANDS_RULE }); };
+    if (![changes.packs, changes.items, changes.variants].some((list) => list?.length)) {
+      // 바뀐 것이 없으면 저장 번호를 올리지 않는다: 다른 창이 다시 읽을 까닭이 없다
+      if (banded) await run('readwrite', ['settings'], async (tx) => noted(tx)).catch(() => {});
+      return all;
+    }
     /** 접지 못하는 연습(손상된 것, 이 앱이 모르는 종류)은 버린다. 답은 누를 때마다 저장했으므로 없어지는 것은 남은 문제뿐이다 */
     const folded = (practice: PracticeState | DrillState | FlashState): PracticeState | DrillState | FlashState | null => {
       try { return applyToPractice(practice, changes); } catch (error) { console.error('접지 못한 연습을 버림', error); return null; }
@@ -244,7 +249,7 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
         const rev = await readRev(tx);
         if (rev !== all.rev) return; // 그 사이 다른 창이 저장했다. 그 창도 열 때 옮긴다
         await putChanges(tx, changes);
-        if (banded) tx.objectStore('settings').put({ name: BANDS, rule: BANDS_RULE });
+        noted(tx);
         putRunning(tx, running, rev + 1);
       });
       return await readAll();
