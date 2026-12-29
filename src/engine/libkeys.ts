@@ -113,6 +113,20 @@ export function usableExample(lang: Lang, lemma: string, text: string): 'ok' | '
  * 덱의 조건 검색에 쓰는 토막(계획 3장): 언어, 종류, 속성마다 `<이름>:<값>`, 확인된 값이면 `<이름>!:<값>`도,
  * 쓸 예문이 있으면 `use:deck`. colBy는 값마다의 출처가 없을 때 쓰는 열의 출처
  */
+/**
+ * 빈도의 네 단계(0.11.0): 1 아주 흔함, 2 흔함, 3 보통, 4 드묾. 행의 z(말뭉치 빈도)에서 앱이 계산한다(파일은 그대로다). 경계는 언어마다 z가 있는 행을 넷으로 고르게 가르는 값이다
+ * [측정: 영어 Zipf의 사분위 3.26, 3.77, 4.24(6,121행), 중국어 대만 말뭉치 빈도의 사분위 4, 12, 41(8,719행)]. z가 없는 행(영어의 둘째 뜻과 표현)에는 값이 없다.
+ * 속성 freq로 조건, 덱의 조건과 순서, 고치기의 분류에 쓰이고 사용자가 고칠 수 있다(Mark.attrs.freq).
+ * 행의 토막(tags)에는 넣지 않는다: 파일의 토막은 파일을 검사할 때 다시 계산해 견주므로(checkLibFile) 이미 받은 파일이 틀린 파일이 된다. 덱의 조건 `attrs.freq`는 저장 층이 행의 z로 가린다
+ */
+export const FREQ: Record<Lang, [number, number, number]> = { en: [4.25, 3.75, 3.25], 'zh-TW': [40, 12, 4] };
+export const FREQ_NAMES: Record<string, string> = { 1: '아주 흔함', 2: '흔함', 3: '보통', 4: '드묾' };
+export function freqOf(lang: Lang, z: number | undefined): '1' | '2' | '3' | '4' | undefined {
+  if (z === undefined || !Number.isFinite(z)) return undefined;
+  const [a, b, c] = FREQ[lang];
+  return z >= a ? '1' : z >= b ? '2' : z >= c ? '3' : '4';
+}
+
 export function tagsOf(e: Pick<LibEntry, 'lang' | 'kind' | 'attrs' | 'by' | 'ex' | 'sense'>, colBy: Record<string, AttrBy> = {}, extra: string[] = []): string[] {
   const out = [`lang:${e.lang}`, `kind:${e.kind}`];
   for (const [name, value] of Object.entries(e.attrs).sort(([a], [b]) => (a < b ? -1 : 1))) {
