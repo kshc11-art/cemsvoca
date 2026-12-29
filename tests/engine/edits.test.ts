@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, Changes, DayState, FlashState, LibEntry, Refused } from '../../src/engine/index.ts';
-import { ORDER, answerFlash, applyToDay, applyToPractice, cardKey, dispatch, flashOf, memoryOf, stepOf, duplicates, dropFilter, fixItem, fixRows, hideWord, mergeWords, notebook, prefsOf, refix, renameWord, restartWord, saveFilter, setPrefs, setPreset, tagItems, tagList, tidy, unfix, unhideWord, unmergeWord } from '../../src/engine/index.ts';
+import { ORDER, tagsFor, answerFlash, applyToDay, applyToPractice, cardKey, dispatch, flashOf, memoryOf, stepOf, duplicates, dropFilter, fixItem, fixRows, hideWord, mergeWords, notebook, prefsOf, refix, renameWord, restartWord, saveFilter, setPrefs, setPreset, tagItems, tagList, tidy, unfix, unhideWord, unmergeWord } from '../../src/engine/index.ts';
 import { undoMerges } from '../../src/engine/decks.ts';
 import { keptRecord, save, type World } from './helpers.ts';
 
@@ -216,4 +216,30 @@ test('판과 복습이 열린 채 합치기와 기본형 고치기: 옛 ID의 �
   finish({ w: x.w, day, flash, ms: x.c.ms });
   assert.deepEqual([old.flatMap((id) => cardsOf(x.w, id)), x.w.log.slice(lines).filter((e) => old.includes(e.itemId)).map((e) => e.itemId)], [[], []]);
   assert.ok(cardsOf(x.w, fresh.id)[0]!.reps >= 8 && cardsOf(x.w, 'en:candle:uw1').length > 0);
+});
+
+test('엑셀의 태그: 자기 태그가 없는 말은 파일의 태그를 보이고, 처음 고칠 때 표시로 옮겨 와 그 뒤로는 표시가 선다. 비운 목록도 남아 뗀 태그가 돌아오지 않는다', () => {
+  const { w, c } = kept();
+  const id = 'en:candle:uw1';
+  w.s.items = w.s.items.map((it) => (it.id === id ? { ...it, extra: { ...it.extra, tags: '시험전, 부엌' } } : it));
+  const item = () => w.s.items.find((it) => it.id === id)!;
+  const mark = () => w.s.marks.find((m) => m.itemId === id);
+  const rowTags = () => notebook(w.s, w.log, {}, 'due', c).rows.find((r) => r.item.id === id)!.tags;
+  const found = (tag: string) => notebook(w.s, w.log, { tags: [tag] }, 'due', c).rows.some((r) => r.item.id === id);
+  const table = () => fixRows(w.s).filter((r) => r.id === id && r.field === 'tags').map((r) => [r.old, r.now]);
+  // 파일의 태그가 보이고 조건에 걸리고 수에 든다. 표시에는 아직 없고 표에 나갈 것도 없다
+  assert.deepEqual([tagsFor(mark(), item()), rowTags(), found('부엌'), mark()?.tags, table(), tagList(w.s).find((t) => t.tag === '부엌')?.n], [['시험전', '부엌'], ['시험전', '부엌'], true, undefined, [], 1]);
+  // 처음 고칠 때 옮겨 온다
+  save(w, tagItems(w.s, [id], ['회화'], ['부엌'], c));
+  assert.deepEqual([mark()!.tags, rowTags(), found('부엌'), found('회화'), table()], [['시험전', '회화'], ['시험전', '회화'], false, true, [['시험전, 부엌', '시험전, 회화']]]);
+  // 모두 떼어도 빈 목록이 남는다: 파일의 태그가 돌아오지 않는다
+  save(w, tagItems(w.s, [id], [], ['시험전', '회화'], c));
+  assert.deepEqual([mark()!.tags, rowTags(), found('시험전'), found('none'), tagList(w.s).find((t) => t.tag === '부엌'), table()], [[], undefined, false, true, undefined, [['시험전, 부엌', '']]]);
+  // 파일과 같아지면 표에 나가지 않는다(차례가 달라도)
+  save(w, tagItems(w.s, [id], ['부엌', '시험전'], [], c));
+  assert.deepEqual([mark()!.tags, table()], [['부엌', '시험전'], []]);
+  // 파일에 태그가 없는 말은 전과 같다: 비우면 칸이 없어진다
+  save(w, tagItems(w.s, ['en:kettle:uw1'], ['부엌'], [], c));
+  save(w, tagItems(w.s, ['en:kettle:uw1'], [], ['부엌'], c));
+  assert.equal(w.s.marks.find((m) => m.itemId === 'en:kettle:uw1')!.tags, undefined);
 });

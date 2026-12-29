@@ -37,3 +37,4 @@ export { USES, usesOf, pickUses, withKo } from './uses.ts';
 export { PRESETS, ORDER, PREFS, TAGS, prefsOf, setPreset, setPrefs, seedOf, shuffled, saveFilter, dropFilter, wordsOrder } from './prefs.ts';
 export { CELLS } from './cells.ts';
 export { tagItems, tagList, hideWord, unhideWord, duplicates, mergeWords, unmergeWord, renameWord, restartWord } from './edits.ts';
+export { fileTags, tagsFor } from './util.ts';

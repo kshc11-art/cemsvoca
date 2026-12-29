@@ -5,7 +5,7 @@ import { groupOf, isSure, isZh, matchTags } from './libkeys.ts';
 import { isDue, nextDay } from './memory.ts';
 import { cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
-import { aliasId, courseOf, lineRef, metIds, ownItems, packItems, sentenceId } from './util.ts';
+import { aliasId, courseOf, lineRef, metIds, ownItems, packItems, sentenceId, fileTags, tagsFor } from './util.ts';
 import { studyDay, ymd } from './day.ts';
 
 export const STABLE_DAYS = 21;
@@ -161,7 +161,7 @@ function rowsOf(s: Snapshot, recent: LogEntry[], today: number): Ctx[] {
     const row: Row = {
       item: met.item, status, cards: list, nextDay: days.length ? Math.min(...days) : undefined,
       star: mark?.star === true, note: mark?.note || undefined, metDay: met.metDay, missedDay: missed.get(met.item.id), hideKo: status === 'due',
-      ...(mark?.tags?.length ? { tags: mark.tags } : {}), reps: told?.n ?? own.reduce((n, k) => n + k.reps, 0), miss: told?.miss ?? own.reduce((n, k) => n + k.lapses, 0),
+      ...(tagsFor(mark, met.item).length ? { tags: tagsFor(mark, met.item) } : {}), reps: told?.n ?? own.reduce((n, k) => n + k.reps, 0), miss: told?.miss ?? own.reduce((n, k) => n + k.lapses, 0),
     };
     // 되돌릴 수 있는 것만 빠진 것으로 센다: 쓸 문장이 없으면(문장 제외) [모두 되돌리기]가 할 일이 없다
     if (mark?.lost?.length && !own.length && index.byItem[met.item.id]?.length) row.lost = true;
@@ -356,7 +356,9 @@ export function fixRows(s: Snapshot): FixRow[] {
     if (m.fix?.pos) rows.push({ ...head, field: 'pos', old: m.fix.pos.old, now: m.fix.pos.v, at: m.fix.pos.at, ...flagsOf(m.fix.pos) });
     for (const [k, f] of Object.entries(m.fix?.extra ?? {})) rows.push({ ...head, field: `x.${k}`, old: f.old, now: f.v, at: f.at, ...flagsOf(f) });
     for (const [k, v] of Object.entries(m.attrs ?? {})) if (v.by === 'user' && k !== 'tw') rows.push({ ...head, field: `a.${k}`, old: items.get(m.itemId)?.attrs?.[k]?.v ?? '', now: v.v, at: m.at });
-    if (m.tags?.length) rows.push({ ...head, field: 'tags', old: '', now: m.tags.join(', '), at: m.at });
+    // 태그: 표시의 것이 파일의 것과 다를 때만(차례는 보지 않는다. 비운 것도 나간다)
+    const was = fileTags(items.get(m.itemId));
+    if (m.tags && [...m.tags].sort().join() !== [...was].sort().join()) rows.push({ ...head, field: 'tags', old: was.join(', '), now: m.tags.join(', '), at: m.at });
     if (m.off) rows.push({ ...head, field: 'removed', old: head.lemma, now: '지움', at: m.off.at });
   }
   const variants = new Map(s.variants.map((v) => [v.id, v]));
