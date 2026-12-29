@@ -48,7 +48,7 @@ test('실제 기억률: 기한에 물은 복습의 첫 답만 센다(처음 묻�
   assert.equal(en.sum.answers + zh.sum.answers, st.sum.answers);
 });
 
-test('자꾸 잃는 말: 간격이 7일을 넘었다가 틀린 말이 앞에 서고, 마지막 일곱 답이 함께 온다. 숨긴 말은 없다. 수마다 그 말들의 ID가 온다', () => {
+test('자꾸 잊는 말: 간격이 7일을 넘었다가 틀린 말이 앞에 서고, 마지막 일곱 답이 함께 온다. 숨긴 말은 없다. 수마다 그 말들의 ID가 온다', () => {
   const st = statsOf(s, log, 0, c);
   const hidden = new Set(s.marks.filter((m) => m.off).map((m) => m.itemId));
   assert.ok(st.hard.length > 0 && st.hard.length <= STATS.hard && st.hard[0]!.lost >= 1);

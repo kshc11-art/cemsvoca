@@ -59,7 +59,7 @@ export function statsOf(s: Snapshot, log: LogEntry[], span: StatsSpan, c: Clock,
     return [{ dir, n: asked.length, right: asked.filter((e) => e.grade! > 1).length, want: asked.reduce((n, e) => n + (e.want ?? 0.9), 0) / asked.length, guess: guesses.length ? guesses.reduce((a, b) => a + b, 0) / guesses.length : null, grades }];
   });
 
-  // 자꾸 잃는 말: 간격이 7일을 넘었다가 다시 틀린 말, 세 번 넘게 틀린 말
+  // 자꾸 잊는 말: 간격이 7일을 넘었다가 다시 틀린 말, 세 번 넘게 틀린 말
   const items = new Map<string, Item>([...packItems(s.packs), ...s.items.map((it) => [it.id, it] as const)]);
   const off = new Set(s.marks.filter((m) => m.off).map((m) => m.itemId));
   const byItem = new Map<string, LogEntry[]>();

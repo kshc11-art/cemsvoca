@@ -113,7 +113,7 @@ export type Stats = {
   /** 기간의 합과 앞 기간(같은 길이)의 합. days 학습한 날, secs 쓴 초(하루와 연습), answers 답한 수, newCards 새 카드 */
   sum: { days: number; secs: number; answers: number; newCards: number }; before: { days: number; secs: number; answers: number; newCards: number } | null;
   kept: Kept[];
-  /** 자꾸 잃는 말(열 개까지): miss 틀린 수, lost 간격이 7일을 넘었다가 다시 틀린 수 */
+  /** 자꾸 잊는 말(열 개까지): miss 틀린 수, lost 간격이 7일을 넘었다가 다시 틀린 수 */
   hard: { itemId: string; lemma: string; ko: string; lang: Lang; miss: number; lost: number; /** 마지막 일곱 답(오래된 것부터): 맞았는가 */ last: boolean[] }[];
   /** 앞으로 30일: 날마다의 복습 수와 어림한 초. overdue 오늘까지 밀린 수 */
   /** ids: 그 수의 말들(누르면 그 말들을 연다) */

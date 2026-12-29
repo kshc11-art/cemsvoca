@@ -95,9 +95,9 @@ for (const [look, options, size] of [['', {}, null], ['어두운 화면과 가�
   const zh = of(0, 'zh-TW');
   await soon(async () => assert.match(await kept.getByRole('button').first().getAttribute('aria-label'), new RegExp(`답 ${zh.kept.find((x) => x.n >= 20).n}$`)));
   await page.locator('.st:not([data-old])').waitFor();
-  // 자꾸 잃는 말로 연습: 그 단어들만 나오고 다음에 열리는 연습은 그대로다
+  // 자꾸 잊는 말로 연습: 그 단어들만 나오고 다음에 열리는 연습은 그대로다
   const { practice } = (await rowsIn(page, 'settings')).find((r) => r.name === 'main');
-  await card(page, '자꾸 잃는 말').getByRole('button', { name: /개 연습$/ }).tap();
+  await card(page, '자꾸 잊는 말').getByRole('button', { name: /개 연습$/ }).tap();
   await settled(page);
   await page.getByRole('button', { name: '통계의 단어 지우기' }).waitFor();
   await page.getByRole('radiogroup', { name: '연습의 종류' }).getByRole('radio', { name: /^섞어서/ }).tap();

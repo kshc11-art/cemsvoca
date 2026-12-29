@@ -121,14 +121,14 @@ function Hard({ st, onWords }: { st: Counted; onWords: (w: Words) => void }) {
   const app = useApp();
   const [item, setItem] = useState<string | null>(null);
   return (
-    <Card name="자꾸 잃는 말" end={st.hard.length ? num(st.hard.length) : undefined}>
+    <Card name="자꾸 잊는 말" end={st.hard.length ? num(st.hard.length) : undefined}>
       {st.hard.length === 0 && <p className="note">없음</p>}
       {st.hard.slice(0, HARD_SHOWN).map((h) => (
         <button key={h.itemId} type="button" className="st-row" onClick={() => setItem(h.itemId)}>
           <span data-learn><b lang={langTag(h.lang)}>{h.lemma}</b><small>{h.ko}</small></span><span className="vh">틀림 {h.miss}</span><span className="xs" aria-hidden="true">{h.last.map((ok, i) => <i key={i} data-x={!ok || undefined} />)}</span><Icon name="next" size={16} />
         </button>
       ))}
-      {st.hard.length > 0 && <Button label={`${st.hard.length}개 연습`} size="md" variant="secondary" width="100%" onClick={() => { const [lang, other] = [...new Set(st.hard.map((h) => h.lang))]; const ids = st.hard.map((h) => h.itemId); if (other) onWords({ title: '자꾸 잃는 말', ids }); else app.openPick({ lang: lang!, filter: { ids } }); }} />}
+      {st.hard.length > 0 && <Button label={`${st.hard.length}개 연습`} size="md" variant="secondary" width="100%" onClick={() => { const [lang, other] = [...new Set(st.hard.map((h) => h.lang))]; const ids = st.hard.map((h) => h.itemId); if (other) onWords({ title: '자꾸 잊는 말', ids }); else app.openPick({ lang: lang!, filter: { ids } }); }} />}
       <ItemSheet itemId={item} onClose={() => setItem(null)} />
     </Card>
   );
