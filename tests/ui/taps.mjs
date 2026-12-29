@@ -90,17 +90,26 @@ test('신고한 문장은 다시 나오지 않고, 그 화면의 판정은 남�
   await settled(page);
   if (await page.locator('.wave').count()) await press(page, '답 보기');
   await press(page, '문장 제외');
-  await press(page, '취소');
-  await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+  assert.deepEqual(await page.getByRole('menuitem').allInnerTexts(), ['답이 틀림', '어색한 문장', '모호한 물음']);
+  await page.keyboard.press('Escape');
+  await page.getByRole('menuitem').first().waitFor({ state: 'hidden' });
   assert.equal((await rowsIn(page, 'flags')).length, 0);
   await press(page, '문장 제외');
-  await page.getByRole('alertdialog').getByRole('button', { name: '제외', exact: true }).tap();
+  await page.getByRole('menuitem', { name: '답이 틀림' }).tap();
   await page.waitForFunction(() => document.querySelector('.count')?.textContent.startsWith('2'));
   const [flag] = await rowsIn(page, 'flags');
+  assert.equal(flag.kind, 'answer');
   const today = (await rowsIn(page, 'log')).filter((e) => e.day === TODAY);
   assert.deepEqual(today, []);
   await finishDay(page);
   assert.ok((await rowsIn(page, 'log')).filter((e) => e.day === TODAY).every((e) => e.sentenceRef !== flag.sentenceRef));
+  // 이유와 함께 모아 복사한다
+  await press(page, '닫기');
+  await press(page, '설정'); await settled(page);
+  await phone.context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByRole('button', { name: /^제외한 문장 복사\s*1개와 이유/ }).tap();
+  await page.getByRole('button', { name: /^제외한 문장 복사\s*복사됨/ }).waitFor();
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^answer\t\S/);
 });
 
 test('줄 보기에서 잘못 연 뜻: [취소]하면 복습 대상에서 빠지고 보던 줄이 그대로다', LIMIT, async () => {

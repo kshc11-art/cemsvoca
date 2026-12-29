@@ -16,6 +16,7 @@ import { Icon } from '../icons.tsx';
 import { Frame, Progress, Title, TopBar } from '../parts/Frame.tsx';
 import { Slow } from '../parts/Turns.tsx';
 import { useLines, usePartners, Uses } from '../parts/Uses.tsx';
+import { FLAG_WHY } from './Review.tsx';
 import { Typed, TypedAnswer } from './Typed.tsx';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
 import { sound, soundTrouble, useSound } from '../sound.ts';
@@ -100,7 +101,7 @@ export function Quiz() {
   const menu = shown && (
     <DropdownMenu
       button={{ label: '더 보기', isIconOnly: true, icon: <Icon name="more" size={20} />, variant: 'ghost', size: 'sm', children: null }} hasChevron={false} presentation="popover" alignment="end"
-      items={[{ label: '자세히', onClick: () => setMore(quiz.itemId) }, { type: 'divider' }, { label: '답이 틀림', onClick: () => flag('answer') }, { label: '어색한 문장', onClick: () => flag('odd') }, { label: '모호한 물음', onClick: () => flag('vague') }]}
+      items={[{ label: '자세히', onClick: () => setMore(quiz.itemId) }, { type: 'divider' }, ...FLAG_WHY.map(([why, label]) => ({ label, onClick: () => flag(why) }))]}
     />
   );
   const shared: Shared = { p, quiz, shown, answer, menu };

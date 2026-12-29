@@ -160,8 +160,7 @@ test('문장 제외: 하나뿐인 문장을 빼면 쓸 문장 없음이고, 자�
   await press(page, '답 보기');
   await settled(page);
   await press(page, '문장 제외');
-  await page.getByRole('alertdialog').getByText('이번 판정은 기록 안 함 · 자세히에서 되돌리기').waitFor();
-  await page.getByRole('alertdialog').getByRole('button', { name: '제외' }).tap();
+  await page.getByRole('menuitem', { name: '어색한 문장' }).tap();
   await page.getByRole('heading', { name: '오늘 완료' }).waitFor();
   await settled(page);
   await press(page, '닫기');

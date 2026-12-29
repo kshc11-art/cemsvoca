@@ -40,7 +40,7 @@ export function Practice() {
         key={`${practice.logBase}:${practice.seq}`} mode="practice" screen={step.screen} index={step.index} total={step.total} today={practice.day} items={items} isAi={isAiSentence(snapshot, step.screen.sentence.ref)}
         onRecognise={(said, replayed, t) => send({ type: 'review', ...said, replayed, ...t })}
         onProduce={(result, t) => send({ type: 'produce', result, ...t })}
-        onFlag={() => send({ type: 'flag' })} onMore={setMore}
+        onFlag={(why) => send({ type: 'flag', why })} onMore={setMore}
         onLeave={() => (practice.at === 0 ? app.closePractice() : void send({ type: 'stop' }))}
       />
       <ItemSheet itemId={more} dir={step.screen.dir} onClose={() => setMore(null)} />

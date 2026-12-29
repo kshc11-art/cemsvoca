@@ -426,7 +426,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .swipe[data-move] > .swipe-edge { visibility: hidden; }
 .swipe-say { position: absolute; inset-block: 26px; inline-size: 62%; display: grid; align-content: center; gap: 3px; padding-inline: 16px; border-radius: 16px; font-size: var(--font-size-xl); font-weight: 700; opacity: .75; }
 .swipe-say[data-ready] { opacity: 1; }
-.swipe-say small { font-size: var(--font-size-sm); font-weight: 500; }
+.swipe-say small { font-size: var(--font-size-sm); font-weight: 500; color: inherit; }
 .swipe-say[data-side='yes'] { inset-inline-start: 0; background: var(--color-accent); color: var(--color-on-accent); }
 .swipe-say[data-side='no'] { inset-inline-end: 0; text-align: end; background: var(--color-error-muted); color: var(--color-text-error); }
 .frame-flash:has(.swipe) .frame-main { overflow-x: hidden; }
@@ -1059,6 +1059,7 @@ li[data-off] { box-shadow: none; outline: 1.5px dashed var(--color-border-emphas
 [data-text='large'] .bars > button > small { text-align: start; }
 [data-text='large'] .st-round { grid-template-columns: minmax(0, 1fr) auto; }
 [data-text='large'] .pick-quick { flex-wrap: wrap; }
+[data-text='large'] .swipe-say { align-content: start; padding-block-start: 30vh; }
 [data-text='large'] .menu-row { grid-template-columns: minmax(0, 1fr); }
 [data-text='large'] .menu-row > h3 { line-height: 1.4; }
 [data-text='large'] .ask { flex: none; overflow: visible; }
