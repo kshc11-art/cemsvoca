@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import test, { mock } from 'node:test';
 import { answerDrill, answerFlash, answerQuiz, backQuiz, quizOf, applyToDay, applyToPractice, backFlash, addToReview, cardKey, checkLibFile, dispatch, fixItem, freqOf, hideWord, holdItem, markItem, memoryOf, mergeWords, notebook, restartWord, saveFilter, setPrefs, tagItems, unhideWord, unmergeWord, practiceDispatch, practiceStep, promote, quizWant, readOf, recordsCsv, startDay, startPart, startQuiz, startPractice, stepOf } from '../../src/engine/index.ts';
-import type { Card, Changes, DayEvent, DayState, DrillState, Filter, FlashState, Item, LibEntry, LibFile, LogEntry, Mark, Pack, PracticeEvent, PracticeState, QuizState, Snapshot, Tally } from '../../src/engine/index.ts';
+import type { Card, Changes, DayEvent, DayState, DrillAnswer, DrillState, QuizAnswer, Filter, FlashState, Item, LibEntry, LibFile, LogEntry, Mark, Pack, PracticeEvent, PracticeState, QuizState, Snapshot, Tally } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import { DB_VERSION, type StoreErrorCode } from '../../src/store/db.ts';
 import { readTable } from '../../src/store/table.ts';
@@ -504,6 +504,8 @@ test('0.8.0에서 하다 만 하루 넷(복습, 대화, 글, 더 하기)을 저�
   }
 });
 
+/** 기록의 줄에서 앱의 버전을 뺀 것 */
+const withoutApp = (list: LogEntry[]) => plain(list).map(({ app: _app, ...entry }) => entry);
 /** 내보낸 버전이 저장한 것 그대로의 기기. libs: 그 낱말 파일 */
 async function deviceOf(kept: KeptRecord, libs = kept.libs): Promise<IDBFactory> {
   const { s } = kept;
@@ -807,26 +809,53 @@ test('답마다 앱을 닫았다 열며 푼 판은 닫지 않고 푼 것과 같�
   assert.ok(open.loaded.snapshot.cards.length >= kept.s.cards.length);
 });
 
-test('0.11.0에서 하다 만 성조 연습을 이어 마치면 0.11.0이 마친 것과 같다', async () => {
-  const kept = keptRecord('0.11.0');
-  const { tone } = kept;
-  const idb = await deviceOf({ ...kept, s: tone!.s, log: tone!.log, day: tone!.day, flash: tone!.practice as never });
+for (const [version, what] of [['0.11.0', '성조 연습'], ['0.12.0', '섞어서 푸는 판']] as const) test(`${version}에서 하다 만 ${what}을 이어 마치면 ${version}이 마친 것과 같다`, async () => {
+  const kept = keptRecord(version);
+  const left = (kept.tone ?? kept.quiz)!;
+  const idb = await deviceOf({ ...kept, s: left.s, log: left.log, day: left.day, flash: left.practice as never });
   const app = openApp(idb, { builtins: [] });
   const opened = await app.loadSnapshot();
-  assert.deepEqual([plain(opened.day), plain(opened.practice), sorted(opened.snapshot).cards], [tone!.day, tone!.practice, sorted(tone!.s).cards]);
-  let [day, drill] = [opened.day!, opened.practice as DrillState];
-  for (const [to, event, ms] of tone!.events) {
+  assert.deepEqual([plain(opened.day), plain(opened.practice), sorted(opened.snapshot).cards], [left.day, left.practice, sorted(left.s).cards]);
+  let [day, drill] = [opened.day!, opened.practice as DrillState | QuizState];
+  for (const [to, event, ms] of left.events) {
     const c = { ms, tz: 540 };
-    if (to === 'drill') { drill = answerDrill(drill, event, c); day = applyToDay(day, drill.changes); await app.saveChanges(drill.changes, { practice: drill, day }); }
-    else { day = dispatch(day, { ...event, at: day.seq } as DayEvent, c); drill = applyToPractice(drill, day.changes); await app.saveChanges(day.changes, { day, practice: drill }); }
+    if (to === 'drill') {
+      drill = drill.kind === 'quiz' ? answerQuiz(drill, event as QuizAnswer, c) : answerDrill(drill, event as DrillAnswer, c);
+      day = applyToDay(day, drill.changes);
+      await app.saveChanges(drill.changes, { practice: drill, day });
+    } else {
+      day = dispatch(day, { ...event, at: day.seq } as DayEvent, c);
+      drill = applyToPractice(drill, day.changes);
+      await app.saveChanges(day.changes, { day, practice: drill });
+    }
   }
-  const [now, was] = [sorted((await openApp(idb, { builtins: [] }).loadSnapshot()).snapshot), sorted(tone!.end.s)];
+  const [now, was] = [sorted((await openApp(idb, { builtins: [] }).loadSnapshot()).snapshot), sorted(left.end.s)];
   for (const name of ['cards', 'progress', 'days', 'marks', 'flags', 'items'] as const) assert.deepEqual(now[name], was[name], name);
-  const logs = (list: LogEntry[]) => plain(list).map(({ app: _app, ...entry }) => entry);
-  assert.deepEqual(logs(await app.logSince(0)), logs(tone!.end.log));
+  assert.deepEqual(withoutApp(await app.logSince(0)), withoutApp(left.end.log));
 });
 
-for (const version of ['0.9.0', '0.10.0', '0.11.0'] as const) test(`${version}의 기록: 열어도 카드, 고침, 기록은 한 칸도 바뀌지 않고 보이는 것이 같으며, 하다 만 것을 이어 마치면 ${version}이 마친 것과 같다`, async () => {
+test('0.12.0에서 하다 만 낱말 확인을 이어 마치면 0.12.0이 마친 것과 같다: 옛 답(알았음, 몰랐음)은 옛 뜻 그대로다', async () => {
+  const kept = keptRecord('0.12.0');
+  for (const left of Object.values(kept.words!)) {
+    const idb = await deviceOf({ ...kept, s: left.s, log: left.log, day: left.day, flash: null as never });
+    const app = openApp(idb, { builtins: [] });
+    let day = (await app.loadSnapshot()).day!;
+    assert.deepEqual(plain(day), left.day);
+    for (const [, event, ms] of left.events) {
+      const next = dispatch(day, { ...event, at: day.seq } as DayEvent, { ms, tz: 540 });
+      assert.notEqual(next, day);
+      day = next;
+      await app.saveChanges(day.changes, { day });
+    }
+    const [now, was] = [sorted((await openApp(idb, { builtins: [] }).loadSnapshot()).snapshot), sorted(left.end.s)];
+    for (const name of ['cards', 'progress', 'marks', 'flags', 'items', 'variants'] as const) assert.deepEqual(now[name], was[name], name);
+    // 단추마다의 수(checkBy, 0.13.0)만 더해질 수 있다
+    assert.deepEqual(now.days.map(({ checkBy: _by, ...r }) => r), was.days);
+    assert.deepEqual(withoutApp(await app.logSince(0)), withoutApp(left.end.log));
+  }
+});
+
+for (const version of ['0.9.0', '0.10.0', '0.11.0', '0.12.0'] as const) test(`${version}의 기록: 열어도 카드, 고침, 기록은 한 칸도 바뀌지 않고 보이는 것이 같으며, 하다 만 것을 이어 마치면 ${version}이 마친 것과 같다`, async () => {
   const kept = keptRecord(version);
   const { s, views } = kept;
   const idb = await deviceOf(kept);
@@ -864,8 +893,7 @@ for (const version of ['0.9.0', '0.10.0', '0.11.0'] as const) test(`${version}�
     }
     const [now, was] = [sorted((await openApp(idb, { builtins: [] }).loadSnapshot()).snapshot), sorted(kept.end.s)];
     for (const name of ['cards', 'progress', 'days', 'marks', 'flags', 'items'] as const) assert.deepEqual(now[name], was[name], name);
-    const logs = (list: LogEntry[]) => plain(list).map(({ app: _app, ...entry }) => entry);
-    return assert.deepEqual(logs(await app.logSince(0)), logs(kept.end.log));
+    return assert.deepEqual(withoutApp(await app.logSince(0)), withoutApp(kept.end.log));
   }
   // 이어 마치기(0.10.0): 플래시카드의 답은 이제 복습으로 계산되므로 그 단어들은 0.9.0과 달라진다(일부러). 복습의 사건만 보내면 그 밖의 카드는 0.9.0이 마친 것과 같다
   const flashed = new Set(kept.flash.flash.map((x) => x.itemId));
