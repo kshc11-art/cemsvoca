@@ -102,6 +102,28 @@ test('뜻 고르기: 누르면 답이고, 아무것도 움직이지 않고, 틀�
   assert.equal(await again.locator('.topbar .count').innerText(), `3 / ${p.first}`);
 });
 
+test('연습 화면: 섞어서가 처음에 선택되어 있고, 갈래마다 한 줄, 그 언어에 있고 낼 것이 있는 종류만, 대상보다 적은 종류에만 수', LIMIT, async () => {
+  const { page } = await phoneWith();
+  await page.getByRole('button', { name: /^연습/ }).tap(); await settled(page);
+  const menu = page.getByRole('radiogroup', { name: '연습의 종류' });
+  const names = async () => Object.fromEntries(await menu.locator('.menu-row').evaluateAll((els) => els.map((el) => [el.querySelector('h3').textContent, [...el.querySelectorAll('.chip')].map((b) => b.firstChild.textContent)])));
+  assert.equal(await menu.getByRole('radio').first().getAttribute('aria-checked'), 'true');
+  assert.match(await menu.getByRole('radio').first().innerText(), /^섞어서/);
+  await page.getByRole('radiogroup', { name: '언어' }).getByRole('radio', { name: '영어' }).tap();
+  await soon(async () => assert.deepEqual(await names(), { 카드: ['플래시카드', '뜻 떠올리기'], 고르기: ['뜻', '단어', '빈칸', '듣고'], '쳐 넣기': ['철자', '받아쓰기'], 짝: ['연어', '불변화사'] }));
+  const chip = (name) => menu.getByRole('radio', { name: new RegExp(`^${name}`) });
+  assert.equal(await chip('철자').innerText(), '철자', '대상 모두가 나오면 수를 적지 않는다');
+  assert.match(await chip('연어').innerText(), /^연어\s*2$/);
+  await audit(page, '연습 화면의 영어'); await shot(page, '연습-영어');
+  await page.getByRole('radiogroup', { name: '언어' }).getByRole('radio', { name: '중국어' }).tap();
+  await soon(async () => assert.deepEqual(await names(), { 카드: ['플래시카드', '뜻 떠올리기'], 고르기: ['뜻', '단어', '빈칸', '듣고'], '쳐 넣기': ['병음', '받아쓰기'], 짝: ['연어', '양사', '간체'], '그 밖': ['성조', '문장 순서'] }));
+  await audit(page, '연습 화면의 중국어'); await shot(page, '연습-중국어');
+  // 구분을 좁히면 그 구분에 낼 것이 있는 것만
+  await page.getByRole('radiogroup', { name: '언어' }).getByRole('radio', { name: '영어' }).tap();
+  await page.getByRole('group', { name: '구분' }).getByRole('button', { name: /^구동사/ }).tap();
+  await soon(async () => assert.deepEqual((await names()).짝, ['불변화사']));
+});
+
 for (const [look, options, size] of LOOKS) {
   const id = size ? 'big' : 'base';
   test(`${look}고르기의 네 가지: 영어와 중국어의 앞과 뒤`, { timeout: 150_000 }, async () => {

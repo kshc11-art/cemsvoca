@@ -259,6 +259,14 @@ test('설정의 연습: 켠 종류만 연습 화면에 서고, 보기의 수·�
   const p = (await rowsIn(page, 'running')).find((r) => r.name === 'practice').state;
   await page.locator('.opt').nth(p.quiz[0].right[0]).tap();
   await page.locator('.topbar .count', { hasText: /^2 \// }).waitFor();
+  // 더 보기를 열면 넘어가지 않는다
+  await settled(page);
+  await page.locator('.opt').nth(p.quiz[1].right[0]).tap();
+  await press(page, '더 보기');
+  await page.waitForTimeout(1500);
+  assert.match(await page.locator('.topbar .count').innerText(), /^2 \//);
+  await page.keyboard.press('Escape');
+  await press(page, '다음'); await settled(page);
   await press(page, '연습 닫기');
   // 간단은 새 종류가 없다
   await press(page, '설정'); await page.getByRole('radio', { name: '간단' }).tap(); await press(page, '홈으로');

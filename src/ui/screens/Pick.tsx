@@ -26,13 +26,13 @@ const ROUNDS: Round[] = [10, 20, 30];
 
 type Kind = PracticeChoice['kind'];
 /** 새 종류를 하나라도 켰는지 */
-const on0 = (settings: Settings) => prefsOf(settings).practice.kinds.length > 0;
+const hasQuizzes = (settings: Settings) => prefsOf(settings).practice.kinds.length > 0;
 
 export function PickPractice() {
   const app = useApp();
   const { snapshot, recent, now, practice, pick } = useAppState();
   const last = pick ?? snapshot.settings.practice;
-  const [choice, setChoice] = useState<PracticeChoice>(() => last ?? { kind: on0(snapshot.settings) ? 'mix' : 'flash', size: 20, select: { lang: snapshot.settings.courses[0]?.startsWith('zh') ? 'zh-TW' : 'en' } });
+  const [choice, setChoice] = useState<PracticeChoice>(() => last ?? { kind: hasQuizzes(snapshot.settings) ? 'mix' : 'flash', size: 20, select: { lang: snapshot.settings.courses[0]?.startsWith('zh') ? 'zh-TW' : 'en' } });
   const { select, size } = choice;
   const { lang } = select;
   const [group] = select.group ?? [];
@@ -114,7 +114,8 @@ export function PickPractice() {
           </div>
         )}
       </div>
-      <div className="menu" role="radiogroup" aria-label="연습의 종류">
+      {/* 수가 서면 줄이 바뀔 수 있어, 다 센 뒤에 한 번에 나온다 */}
+      <div className="menu" role="radiogroup" aria-label="연습의 종류" data-wait={(quizzes.length > 0 && !counted) || undefined}>
         {quizzes.length > 0 && canAsk('mix') && (
           <button type="button" role="radio" className="menu-mix" aria-checked={kind.kind === 'mix'} onClick={() => setChoice({ ...choice, kind: 'mix' })}>
             <Icon name="shuffle" size={24} /><span><b>{MIX.name}</b><small>말마다 맞는 종류로</small></span><span className="num">{counted && num(counted.mix ?? 0)}</span>

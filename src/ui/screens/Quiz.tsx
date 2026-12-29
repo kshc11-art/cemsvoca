@@ -48,6 +48,8 @@ export function Quiz() {
   const [shown, setShown] = useState<Answered | null>(null);
   const [turn, setTurn] = useState(0);
   const [more, setMore] = useState<string | null>(null);
+  /** 더 보기를 연 문제: 저절로 넘어가지 않는다 */
+  const [heldAt, setHeldAt] = useState<number | null>(null);
   const announce = useAnnounce({ hasReplace: true });
   const from = useRef(performance.now());
   useEffect(() => keepAwake(), []);
@@ -58,7 +60,7 @@ export function Quiz() {
   useEffect(() => { from.current = performance.now(); }, [at, turn]);
   /** 맞힌 고르기는 정한 만큼 뒤에 저절로 넘어간다(기본은 끔). 무엇이든 열면 멈춘다 */
   const { auto } = prefsOf(snapshot.settings).practice;
-  const isAuto = shown !== null && shown.result.ok && shown.quiz.form === 'choice' && auto > 0 && more === null;
+  const isAuto = shown !== null && shown.result.ok && shown.quiz.form === 'choice' && auto > 0 && more === null && heldAt !== at;
   const goOn = useRef(() => {});
   useEffect(() => { if (!isAuto) return; const timer = setTimeout(() => goOn.current(), auto * 1000); return () => clearTimeout(timer); }, [isAuto, auto, at]);
   if (!p) return null;
@@ -99,10 +101,10 @@ export function Quiz() {
   ) : null;
   const n = isAgain ? `다시 ${at - p.first + 1} / ${p.quiz.length - p.first}` : `${at + 1} / ${p.first}`;
   const menu = shown && (
-    <DropdownMenu
+    <span onPointerDown={() => setHeldAt(at)}><DropdownMenu
       button={{ label: '더 보기', isIconOnly: true, icon: <Icon name="more" size={20} />, variant: 'ghost', size: 'sm', children: null }} hasChevron={false} presentation="popover" alignment="end"
       items={[{ label: '자세히', onClick: () => setMore(quiz.itemId) }, { type: 'divider' }, ...FLAG_WHY.map(([why, label]) => ({ label, onClick: () => flag(why) }))]}
-    />
+    /></span>
   );
   const shared: Shared = { p, quiz, shown, answer, menu };
   return (
@@ -309,13 +311,14 @@ function QuizOver({ p }: { p: QuizState }) {
   const again = rows.filter(isFixed).length;
   const last = pick ?? snapshot.settings.practice;
   const pool = usePool(last?.select ?? null);
-  const more = last && pool && quizCount(snapshot, recent, last.select, p.mode, now, pool) > 0 ? () => { flushSync(() => { void app.startRound({ ...last, kind: p.mode }, pool); }); focusField(); } : null;
+  const hasMore = useMemo(() => !last || !pool || quizCount(snapshot, recent, last.select, p.mode, now, pool) > 0, [last, pool, snapshot, recent, p.mode, now]);
+  const goAgain = () => { if (last && pool) { flushSync(() => { void app.startRound({ ...last, kind: p.mode }, pool); }); focusField(); } };
   const flip = (id: string) => { const next = new Set(off); if (!next.delete(id)) next.add(id); setOff(next); };
   const close = <Button label="닫기" size="lg" variant="primary" width="100%" onClick={app.closePractice} />;
   return (
     <Frame
       step="quiz-done" className="frame-flash-done" top={<TopBar leave={{ label: '연습 닫기', onPress: app.closePractice }} />}
-      foot={<div className="foot-stack">{more && <Button label="한 판 더" size="md" variant="ghost" width="100%" onClick={more} />}{ids.length ? <Button label={`${ids.length}개 복습에 넣기`} size="lg" variant="primary" width="100%" onClick={() => app.addQuiz(ids)} /> : close}</div>}
+      foot={<div className="foot-stack">{last && hasMore && <Button label="한 판 더" size="md" variant="ghost" width="100%" isDisabled={!pool} onClick={goAgain} />}{ids.length ? <Button label={`${ids.length}개 복습에 넣기`} size="lg" variant="primary" width="100%" onClick={() => app.addQuiz(ids)} /> : close}</div>}
     >
       <Title className="over-n"><b className="num">{end.right}</b> <span>/ {end.asked} 맞힘{again > 0 && ` · 다시 맞힘 ${again}`} · {Math.max(1, Math.round(end.secs / 60))}분</span></Title>
       {counted.length > 0 && (
