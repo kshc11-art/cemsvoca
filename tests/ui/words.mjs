@@ -564,7 +564,7 @@ test('문장 더하기: 기다리던 단어가 그 문장으로 복습에 들어
     assert.equal(await row(word).locator('.nb-when').textContent(), '대기');
     // 지우면 다시 문장을 기다린다
     await row(word).locator('button').first().tap();
-    await sheet(page).getByRole('button', { name: '단어 지우기' }).tap();
+    await sheet(page).getByRole('button', { name: '지우기', exact: true }).tap();
     await page.getByRole('alertdialog').getByText('남는 문장 없음 · 복습 대기').waitFor();
     await page.getByRole('alertdialog').getByRole('button', { name: '지우기', exact: true }).tap();
     await use.waitFor({ state: 'detached' });
@@ -579,7 +579,7 @@ test('문장 더하기: 기다리던 단어가 그 문장으로 복습에 들어
   assert.equal(await row('散步').count(), 2);
   await row('kettle').locator('button').first().tap();
   await sheet(page).getByText('Please fill the kettle').waitFor();
-  assert.equal(await sheet(page).getByRole('button', { name: '단어 지우기' }).count(), 0);
+  assert.equal(await sheet(page).getByRole('button', { name: '지우기', exact: true }).count(), 0);
 });
 
 const DAY = dayOf('2026-12-24');
@@ -720,9 +720,9 @@ for (const [name, options, prepare] of [
     await topSheet(page).getByLabel('문장', { exact: true }).fill('下雨天我也去散步。');
     await topSheet(page).getByRole('button', { name: '넣기' }).tap();
     await heading(page, '문장 더하기').waitFor({ state: 'detached' });
-    await sheet(page).getByRole('button', { name: '단어 지우기' }).scrollIntoViewIfNeeded();
+    await sheet(page).getByRole('button', { name: '지우기', exact: true }).scrollIntoViewIfNeeded();
     await check('더한 문장');
-    await sheet(page).getByRole('button', { name: '단어 지우기' }).tap();
+    await sheet(page).getByRole('button', { name: '지우기', exact: true }).tap();
     await page.getByRole('alertdialog').waitFor();
     await check('문장 지우기');
     assert.deepEqual(seen.flatMap(copyFaults), []);
