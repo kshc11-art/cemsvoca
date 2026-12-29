@@ -1,7 +1,7 @@
 // 0.12.0 연습의 새 종류: 문제 만들기와 오답 보기(DESIGN 7장, 형은 quizTypes.ts). 채점은 quizmark.ts, 판을 이어 가는 일은 quizrun.ts
 // 보기는 사용자의 자료에서만 뽑고 새로 짓지 않는다. 정답도 될 수 있는 말은 보기로 쓰지 않는다(alsoRight)
 import type { ChoiceQuiz, Clock, Group, Item, Lang, LibEntry, LogEntry, Quiz, QuizFamily, QuizKind, QuizMode, QuizOption, QuizShow, QuizWant, Row, Select, Sentence, Snapshot, TypedQuiz } from './types.ts';
-import { sameMeaning } from './decks.ts';
+import { koPieces, sameMeaning } from './decks.ts';
 import { freqOf, groupOf, isZh, libKey } from './libkeys.ts';
 import { selection } from './notebook.ts';
 import { selectFilter } from './parts.ts';
@@ -45,9 +45,34 @@ const listed = (c: Cand): string[] => [c.extra?.syn, c.extra?.similar].flatMap((
  */
 export function alsoRight(a: Cand, b: Cand): boolean {
   if (a.id === b.id || a.alias === b.id || b.alias === a.id) return true;
-  if (libKey(a.lang, a.lemma) === libKey(b.lang, b.lemma) || sameMeaning(a.ko, b.ko)) return true;
-  if (listed(a).includes(b.lemma.toLowerCase()) || listed(b).includes(a.lemma.toLowerCase())) return true;
+  const [pa, pb] = [prep(a), prep(b)];
+  if (pa.key === pb.key || sameMeaning(a.ko, b.ko, pa.ko, pb.ko)) return true;
+  if (pa.listed.includes(pb.low) || pb.listed.includes(pa.low)) return true;
   return a.extra?.simp !== undefined && a.extra.simp === b.extra?.simp;
+}
+/** 말마다 한 번만 셈해 두는 것(견줄 때마다 가르고 소문자로 바꾸지 않는다) */
+type Prep = { low: string; key: string; ko: string[]; listed: string[]; colloc: string[] };
+const PREP = new WeakMap<Cand, Prep>();
+function prep(c: Cand): Prep {
+  let p = PREP.get(c);
+  if (!p) PREP.set(c, (p = { low: c.lemma.toLowerCase(), key: libKey(c.lang, c.lemma), ko: koPieces(c.ko), listed: listed(c), colloc: (c.extra?.colloc ?? '').split(/[,，、;；]/).map((x) => x.trim().toLowerCase()).filter(Boolean) }));
+  return p;
+}
+/** 꼭 같아야 하는 것: 언어, 구분, 품사(둘 다 있으면 하나는 같고, 한쪽만 있으면 안 된다), 중국어는 글자 수 ±1 */
+export function canPair(t: Cand, c: Cand): boolean {
+  if (t.lang !== c.lang || t.group !== c.group) return false;
+  if (t.pos.length && c.pos.length ? !t.pos.some((p) => c.pos.includes(p)) : t.pos.length !== c.pos.length) return false;
+  return !isZh(t.lang) || Math.abs([...t.lemma].length - [...c.lemma].length) <= 1;
+}
+/** 차례대로 보며 서로 정답이 되지 않는 보기 n개가 모이면 멈춘다(점수를 매기지 않는다). 세기와, 점수로 뽑은 것이 모자랄 때 쓴다 */
+export function fitting(t: Cand, list: Cand[], n: number, text: (c: Cand) => string, skip?: (c: Cand) => boolean): Cand[] {
+  const out: Cand[] = [];
+  const mine = text(t);
+  for (const c of list) {
+    if (out.length >= n) break;
+    if (canPair(t, c) && text(c) !== mine && !skip?.(c) && !alsoRight(t, c) && !out.some((o) => text(o) === text(c) || alsoRight(o, c))) out.push(c);
+  }
+  return out;
 }
 
 const edits = (a: string, b: string): number => {
@@ -63,14 +88,12 @@ const tonePattern = (c: Cand): string => (c.read ? (tonesOf(c.lemma, c.read) ?? 
  * 중국어: 같은 글자를 나눠 가짐 +4, 성조의 꼴이 같음 +3
  */
 export function nearness(t: Cand, c: Cand): number {
-  if (t.lang !== c.lang || t.group !== c.group) return -1;
-  if (t.pos.length && c.pos.length ? !t.pos.some((p) => c.pos.includes(p)) : t.pos.length !== c.pos.length) return -1;
+  if (!canPair(t, c)) return -1;
   const [a, b] = [t.lemma.toLowerCase(), c.lemma.toLowerCase()];
   let n = 0;
   if (t.level && t.level === c.level) n += 4;
   if (t.freq && c.freq) n += t.freq === c.freq ? 3 : Math.abs(Number(t.freq) - Number(c.freq)) === 1 ? 1 : 0;
   if (isZh(t.lang)) {
-    if (Math.abs([...a].length - [...b].length) > 1) return -1;
     if ([...a].some((ch) => b.includes(ch))) n += 4;
     if (tonePattern(t) && tonePattern(t) === tonePattern(c)) n += 3;
   } else {
@@ -85,8 +108,8 @@ export function nearness(t: Cand, c: Cand): number {
  * 오답 보기 n개: 정답도 될 수 있는 말과 글이 겹치는 것을 빼고, 점수 위쪽 여덟에서 씨앗으로 뽑는다(점수가 같으면 그 말의 씨앗 순서: 자료의 앞쪽만 나오지 않게).
  * text: 보기로 보일 글(뜻, 단어). 서로 정답이 될 수 있는 보기끼리도 함께 쓰지 않는다
  */
-export function distract(target: Cand, cands: Cand[], n: number, seed: number, text: (c: Cand) => string): Cand[] {
-  const fit = cands
+export function distract(target: Cand, cands: Cand[], n: number, seed: number, text: (c: Cand) => string, skip?: (c: Cand) => boolean): Cand[] {
+  const fit = (skip ? cands.filter((c) => !skip(c)) : cands)
     .map((c) => ({ c, score: nearness(target, c), order: seedOf(`${seed}:${c.id}`) }))
     .filter((x) => x.score >= 0 && !alsoRight(target, x.c) && text(x.c) !== text(target))
     .sort((a, b) => b.score - a.score || a.order - b.order);
@@ -95,12 +118,15 @@ export function distract(target: Cand, cands: Cand[], n: number, seed: number, t
     if (out.length < n && !out.some((o) => text(o) === text(x.c) || alsoRight(o, x.c))) out.push(x.c);
   }
   for (const x of fit.slice(QUIZ.top)) if (out.length < n && !out.some((o) => text(o) === text(x.c) || alsoRight(o, x.c))) out.push(x.c);
+  // 점수의 차례로는 모자라도 자료의 차례로는 모일 수 있다(서로 정답이 되는 말이 앞에 설 때): 세는 법과 같은 답이 되게 한다
+  if (out.length < QUIZ.least - 1) { const plainOrder = fitting(target, cands, QUIZ.least - 1, text, skip); if (plainOrder.length > out.length) return plainOrder; }
   return out;
 }
 
 /** fit: 섞어서가 보는 그 말의 자리(카드에서 읽는다. 기한인지는 보지 않는다): none 카드가 없거나 기다림, weak 마지막 답이 몰랐음이거나 이어서 두 번 틀림, stable 간격 21일 이상, learning 그 밖 */
 type Word = { cand: Cand; row: Row; sentence?: Sentence; fit: 'none' | 'weak' | 'learning' | 'stable' };
-type Ctx = { s: Snapshot; lang: Lang; cands: Cand[]; seed: number; options: number; tones: boolean; skipLow: boolean };
+/** near: 그 말과 구분과 품사가 같은 재료(자료의 차례). count: 세기만 한다(보기를 다 뽑지 않는다). memo, phrasal, measures: 한 번 셈해 두는 것 */
+type Ctx = { s: Snapshot; lang: Lang; cands: Cand[]; seed: number; options: number; tones: boolean; skipLow: boolean; near: (t: Cand) => Cand[]; count?: true; memo: Map<string, Cand[]>; phrasal?: Cand[]; measures?: string[] };
 
 /** 보기를 섞어 문제로. 보기가 넷이 안 되면 null */
 function choice(kind: QuizKind, w: Word, show: QuizShow, right: QuizOption | QuizOption[], wrong: QuizOption[], ctx: Ctx): ChoiceQuiz | null {
@@ -123,20 +149,34 @@ const parts = (v: string | undefined): string[] => (v ?? '').replace(/[（(].*?[
 export function makeQuiz(kind: QuizKind, w: Word, ctx: Ctx): Quiz | null {
   const { cand: t } = w;
   const seed = seedOf(`${ctx.seed}:${kind}:${t.id}`);
-  const others = (text: (c: Cand) => string) => distract(t, ctx.cands, ctx.options - 1, seed, text);
+  const others = (text: (c: Cand) => string, name: string, skip?: (c: Cand) => boolean): Cand[] => {
+    const list = ctx.near(t);
+    if (!ctx.count) return distract(t, list, ctx.options - 1, seed, text, skip);
+    // 세기: 넉넉히 모이면 멈춘다. 모자랄 때만 만들 때와 같은 법으로 본다. 뜻이 보기인 종류끼리, 단어가 보기인 종류끼리 한 번만 센다
+    const key = `${t.id}|${name}`;
+    const had = skip ? undefined : ctx.memo.get(key);
+    if (had) return had;
+    const quick = fitting(t, list, QUIZ.least - 1, text, skip);
+    // 모자라면: 쓸 수 있는 재료가 셋도 안 되면 어느 차례로도 모자란다. 셋은 되는데 서로 정답이 되어 모자란 때만 만들 때의 법으로 본다
+    const usable = quick.length >= QUIZ.least - 1 ? [] : list.filter((c) => canPair(t, c) && text(c) !== text(t) && !skip?.(c) && !alsoRight(t, c));
+    const got = usable.length < QUIZ.least - 1 ? quick : distract(t, usable, ctx.options - 1, seed, text);
+    if (!skip) ctx.memo.set(key, got);
+    return got;
+  };
+  const [byKo, byWord] = [() => others((c) => c.ko, 'ko'), () => others((c) => c.lemma, 'word')];
   const zh = isZh(ctx.lang);
   // 드문 말 빼기: 빈도가 드묾('4', 사용자가 고친 값이 먼저)인 말은 쳐 넣지 않는다. 고르기에는 그대로 나온다
   if (ctx.skipLow && t.freq === '4' && (QUIZ_KINDS[kind].family === 'type' || kind === 'dictate')) return null;
   switch (kind) {
-    case 'pickKo': return choice(kind, w, { word: t.lemma, ...(t.read ? { read: t.read } : {}) }, koOption(t), others((c) => c.ko).map(koOption), ctx);
-    case 'pickHear': return choice(kind, w, { say: t.lemma }, koOption(t), others((c) => c.ko).map(koOption), ctx);
-    case 'pickWord': return choice(kind, w, { ko: t.ko }, wordOption(t), others((c) => c.lemma).map(wordOption), ctx);
+    case 'pickKo': return choice(kind, w, { word: t.lemma, ...(t.read ? { read: t.read } : {}) }, koOption(t), byKo().map(koOption), ctx);
+    case 'pickHear': return choice(kind, w, { say: t.lemma }, koOption(t), byKo().map(koOption), ctx);
+    case 'pickWord': return choice(kind, w, { ko: t.ko }, wordOption(t), byWord().map(wordOption), ctx);
     case 'pickBlank': {
       const sen = w.sentence;
       const r = sen?.spans.find((sp) => sp.item === t.id)?.r[0];
       if (!sen || !r) return null;
       // 보기는 기본형이다: 문장에 쓰인 꼴(gave up)을 정답으로 두면 꼴이 답을 알려 준다
-      return choice(kind, w, { before: sen.text.slice(0, r[0]), after: sen.text.slice(r[1]), ko: t.ko, ...(sen.ko ? { lineKo: sen.ko } : {}), ref: sen.ref }, wordOption(t), others((c) => c.lemma).map(wordOption), ctx);
+      return choice(kind, w, { before: sen.text.slice(0, r[0]), after: sen.text.slice(r[1]), ko: t.ko, ...(sen.ko ? { lineKo: sen.ko } : {}), ref: sen.ref }, wordOption(t), byWord().map(wordOption), ctx);
     }
     case 'colloc': {
       // 그 말이 다른 말과 함께 든 연어만 문제가 된다(낱말 하나뿐인 조각은 문맥이 아니다)
@@ -145,8 +185,8 @@ export function makeQuiz(kind: QuizKind, w: Word, ctx: Ctx): Quiz | null {
       // 같은 빈칸을 가진 구를 셋까지 함께 보인다: 구가 많을수록 그 말 하나로 좁혀진다. 그 자리에 넣어 자기 연어가 되는 말은 보기가 아니다
       const lines = shuffled(phrases, seed).slice(0, 3);
       if (!lines.length) return null;
-      const fits = (c: Cand) => { const own = split(c.extra?.colloc).map((p) => p.toLowerCase()); return lines.some((l) => own.includes(`${l.before}${c.lemma}${l.after}`.toLowerCase())); };
-      const wrong = distract(t, ctx.cands.filter((c) => !fits(c)), ctx.options - 1, seed, (c) => c.lemma);
+      const fits = (c: Cand) => { const own = prep(c).colloc; return own.length > 0 && lines.some((l) => own.includes(`${l.before}${c.lemma}${l.after}`.toLowerCase())); };
+      const wrong = others((c) => c.lemma, 'colloc', fits);
       return choice(kind, w, { ...lines[0]!, lines, ko: t.ko }, wordOption(t), wrong.map(wordOption), ctx);
     }
     case 'particle': {
@@ -154,8 +194,9 @@ export function makeQuiz(kind: QuizKind, w: Word, ctx: Ctx): Quiz | null {
       if (zh || t.group !== 'phrasal' || !verb || !rest.length) return null;
       const mine = rest.join(' ');
       // 같은 동사와 붙어 같은 뜻의 구동사가 되는 불변화사는 보기에서 뺀다. 재료는 사용자의 구동사에 쓰인 것, 모자라면 옛 앱의 열넷
-      const same = new Set(ctx.cands.filter((c) => c.group === 'phrasal' && c.lemma.startsWith(`${verb} `) && sameMeaning(c.ko, t.ko)).map((c) => c.lemma.slice(verb.length + 1)));
-      const used = [...new Set(ctx.cands.filter((c) => c.group === 'phrasal').map((c) => c.lemma.split(' ').slice(1).join(' ')).filter(Boolean))];
+      const phrasal = (ctx.phrasal ??= ctx.cands.filter((c) => c.group === 'phrasal'));
+      const same = new Set(phrasal.filter((c) => c.lemma.startsWith(`${verb} `) && sameMeaning(c.ko, t.ko)).map((c) => c.lemma.slice(verb.length + 1)));
+      const used = [...new Set(phrasal.map((c) => c.lemma.split(' ').slice(1).join(' ')).filter(Boolean))];
       const pool = [...shuffled(used, seed), ...QUIZ.particles].filter((p, i, list) => p !== mine && !same.has(p) && list.indexOf(p) === i);
       return choice(kind, w, { before: `${verb} `, after: '', ko: t.ko }, { text: mine }, pool.map((text) => ({ text })), ctx);
     }
@@ -164,13 +205,14 @@ export function makeQuiz(kind: QuizKind, w: Word, ctx: Ctx): Quiz | null {
       const ask = mine.filter((m) => m !== '個');
       if (!zh || !ask.length) return null;
       // 個는 대개 맞는 말이라 오답으로 쓰지 않는다. 적힌 양사는 모두 정답이다: 둘까지 보기에 넣고 둘 다 맞는 것으로 한다
-      const pool = [...new Set(shuffled(ctx.cands, seed).flatMap((c) => parts(c.extra?.measure)))].filter((m) => m !== '個' && !mine.includes(m));
+      // 셀 때는 차례가 쓸모없다: 재료의 양사를 한 번만 모은다
+      const pool = (ctx.count ? (ctx.measures ??= [...new Set(ctx.cands.flatMap((c) => parts(c.extra?.measure)))]) : [...new Set(shuffled(ctx.cands, seed).flatMap((c) => parts(c.extra?.measure)))]).filter((m) => m !== '個' && !mine.includes(m));
       return choice(kind, w, { word: t.lemma, ...(t.read ? { read: t.read } : {}), ko: t.ko }, shuffled(ask, seed).slice(0, 2).map((text) => ({ text, say: text })), pool.map((text) => ({ text, say: text })), ctx);
     }
     case 'script': {
       const simp = t.extra?.simp;
       if (!zh || !simp || simp === t.lemma) return null;
-      return choice(kind, w, { word: simp, ko: t.ko }, wordOption(t), others((c) => c.lemma).filter((c) => c.extra?.simp !== simp).map(wordOption), ctx);
+      return choice(kind, w, { word: simp, ko: t.ko }, wordOption(t), byWord().filter((c) => c.extra?.simp !== simp).map(wordOption), ctx);
     }
     case 'spell': {
       if (zh) return null;
@@ -200,8 +242,10 @@ export function quizWords(s: Snapshot, recent: LogEntry[], sel: Select, pool: Li
   const out = new Set([...s.cards.filter((k) => k.status === 'suspended' && k.heldBy === 'user').map((k) => k.itemId), ...s.marks.filter((m) => m.attrs?.tw?.by === 'user').map((m) => m.itemId)]);
   const langOf = (r: Row): Lang | undefined => r.item.lang ?? index.byItem[r.item.id]?.[0]?.lang;
   const rank = { due: 0, weak: 1, waiting: 2, learning: 3, none: 4, stable: 5, held: 6, empty: 7 };
+  const cardsOf = new Map<string, typeof s.cards>();
+  for (const k of s.cards) if (k.status === 'active' && k.s !== undefined) cardsOf.set(k.itemId, [...(cardsOf.get(k.itemId) ?? []), k]);
   const fitOf = (id: string): Word['fit'] => {
-    const own = s.cards.filter((k) => k.itemId === id && k.status === 'active' && k.s !== undefined);
+    const own = cardsOf.get(id) ?? [];
     if (!own.length) return 'none';
     if (own.some((k) => k.lastGrade === 1 || k.lapses >= 2)) return 'weak';
     return own.every((k) => (k.dueDay ?? 0) - (k.lastDay ?? 0) >= 21) ? 'stable' : 'learning';
@@ -233,17 +277,29 @@ export function inOrder(s: Snapshot, recent: LogEntry[], words: Word[], seed: nu
   return out;
 }
 
-export const ctxOf = (s: Snapshot, lang: Lang, cands: Cand[], seed: number): Ctx => ({ s, lang, cands, seed, options: prefsOf(s.settings).practice.options, tones: prefsOf(s.settings).practice.tones, skipLow: prefsOf(s.settings).practice.skipLow });
-
-/** 그 대상으로 만들 수 있는 문제의 수(보기의 재료는 만난 말뿐이라 저장 층의 행이 더해지면 늘 수 있다) */
-export function quizCount(s: Snapshot, recent: LogEntry[], sel: Select, mode: QuizMode, c: Clock, pool: LibEntry[] = []): number {
-  const day = todayOf(s, c);
-  const { words, cands } = quizWords(s, recent, sel, pool, day);
-  const ctx = ctxOf(s, sel.lang, cands, 0);
-  if (mode === 'mix') { const kinds = prefsOf(s.settings).practice.kinds; return words.filter((w) => fitKinds({ item: w.row.item, status: w.fit, lang: sel.lang }, kinds, 0).some((k) => makeQuiz(k, w, ctx) !== null)).length; }
-  if (!QUIZ_KINDS[mode].langs.includes(sel.lang)) return 0;
-  return words.filter((w) => makeQuiz(mode, w, ctx) !== null).length;
+export function ctxOf(s: Snapshot, lang: Lang, cands: Cand[], seed: number): Ctx {
+  const pr = prefsOf(s.settings).practice;
+  // 구분과 품사로 갈라 둔다: 말마다 재료 전부를 보지 않는다
+  const by = new Map<string, Cand[]>();
+  for (const c of cands) for (const p of c.pos.length ? c.pos : ['']) by.set(`${c.group}|${p}`, [...(by.get(`${c.group}|${p}`) ?? []), c]);
+  const near = (t: Cand): Cand[] => (t.pos.length <= 1 ? by.get(`${t.group}|${t.pos[0] ?? ''}`) ?? [] : [...new Set(t.pos.flatMap((p) => by.get(`${t.group}|${p}`) ?? []))]);
+  return { s, lang, cands, seed, options: pr.options, tones: pr.tones, skipLow: pr.skipLow, near, memo: new Map() };
 }
+
+/**
+ * 그 대상으로 만들 수 있는 문제의 수, 종류마다와 섞어서(한 번에 센다: 말과 재료를 한 번만 읽고 종류들이 나눠 쓴다).
+ * 문제를 만들지 않는다: 보기가 넉넉히 모이면 멈춘다. 수는 만든 문제의 수와 같다
+ */
+export function quizCounts(s: Snapshot, recent: LogEntry[], sel: Select, c: Clock, pool: LibEntry[] = []): Record<QuizMode, number> {
+  const { words, cands } = quizWords(s, recent, sel, pool, todayOf(s, c));
+  const ctx: Ctx = { ...ctxOf(s, sel.lang, cands, 0), count: true };
+  const kinds = (Object.keys(QUIZ_KINDS) as QuizKind[]).filter((k) => QUIZ_KINDS[k].langs.includes(sel.lang));
+  const can = new Map(kinds.map((k) => [k, new Set(words.filter((w) => makeQuiz(k, w, ctx) !== null).map((w) => w.cand.id))]));
+  const on = prefsOf(s.settings).practice.kinds;
+  const mix = words.filter((w) => fitKinds({ item: w.row.item, status: w.fit, lang: sel.lang }, on, 0).some((k) => can.get(k)?.has(w.cand.id))).length;
+  return { ...(Object.fromEntries((Object.keys(QUIZ_KINDS) as QuizKind[]).map((k) => [k, can.get(k)?.size ?? 0])) as Record<QuizKind, number>), mix };
+}
+export const quizCount = (s: Snapshot, recent: LogEntry[], sel: Select, mode: QuizMode, c: Clock, pool: LibEntry[] = []): number => quizCounts(s, recent, sel, c, pool)[mode];
 
 /** 저장 층이 읽어 올 보기의 재료: 판에 들 말들의 구분, 품사('' 는 품사 없음), 급수(가까운 것부터: 많이 든 급수 먼저) */
 export function quizWant(s: Snapshot, recent: LogEntry[], sel: Select, mode: QuizMode, size: number, c: Clock): QuizWant | null {
