@@ -1,10 +1,10 @@
 // 복습 화면 하나. 하루의 복습과 표현장의 연습이 함께 쓴다.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { useAnnounce } from '@astryxdesign/core/hooks';
-import type { Card, Item, ReviewScreen, ReviewTarget, Sentence } from '../../engine/index.ts';
+import type { Card, Grade, Item, ReviewScreen, ReviewTarget, Sentence, WordMark } from '../../engine/index.ts';
 import { statusOf } from '../../engine/index.ts';
 import { dayText, farText, langName, langTag } from '../format.ts';
 import { Icon } from '../icons.tsx';
@@ -12,8 +12,9 @@ import { DueRow, type DueNote } from '../parts/Due.tsx';
 import { Frame, Progress, Title, TopBar } from '../parts/Frame.tsx';
 import { Gloss, nextNote, openPiece, type Opened } from '../parts/Gloss.tsx';
 import type { Mark } from '../parts/pieces.ts';
-import { Results } from '../parts/Results.tsx';
+import { Grades } from '../parts/Results.tsx';
 import { Slow } from '../parts/Turns.tsx';
+import { useLines, Uses } from '../parts/Uses.tsx';
 import { Wave } from '../parts/Wave.tsx';
 import { AiMark } from '../parts/Attrs.tsx';
 import { Words } from '../parts/Words.tsx';
@@ -21,7 +22,10 @@ import { sound, soundTrouble, useSound, type SoundState } from '../sound.ts';
 import { FixButton } from '../sheets/FixSheet.tsx';
 
 export type Timing = { revealMs: number; plays: number };
-export type Produced = 'missed' | 'partly' | 'known' | 'other';
+export type Produced = 'missed' | 'partly' | 'known' | 'easy' | 'other';
+const PRODUCED: Record<Grade, Exclude<Produced, 'other'>> = { 1: 'missed', 2: 'partly', 3: 'known', 4: 'easy' };
+/** 문장 화면의 답: 한 번 누른 말, 두 번 누른 말, 하나만 묻는 화면의 쉬움 */
+export type Recognised = { missed: string[]; hard: string[]; easy?: boolean };
 
 type Props = {
   screen: ReviewScreen;
@@ -34,7 +38,7 @@ type Props = {
   cards?: Record<string, Card>;
   /** AI가 쓴 예문 */
   isAi?: boolean;
-  onRecognise: (missed: string[], replayed: boolean, t: Timing) => void;
+  onRecognise: (said: Recognised, replayed: boolean, t: Timing) => void;
   onProduce: (result: Produced, t: Timing) => void;
   onLookup?: (itemId: string, pos: number) => void;
   /** 방금 연 뜻을 되돌림 */
@@ -73,9 +77,11 @@ function Recognise({ screen, today, mode, items, cards, isAi, onRecognise, onLoo
   const announce = useAnnounce();
   const revealMs = useTiming(isOpen);
   const [plays, setPlays] = useState(dir === 'listen' ? 1 : 0);
-  // 앞에서 한 번 끝까지 들은 후 다시 들었으면 '알았음'이 '겨우'가 된다. 소리가 나지 않아 다시 누른 것은 세지 않는다.
+  // 앞에서 한 번 끝까지 들은 후 다시 들었으면 '알았음'이 '어려움'이 된다. 소리가 나지 않아 다시 누른 것은 세지 않는다.
   const [replayed, setReplayed] = useState(false);
-  const [missed, setMissed] = useState<ReadonlySet<string>>(new Set());
+  const [touched, setTouched] = useState<Readonly<Record<string, WordMark>>>({});
+  /** 마지막에 누른 말: 그 말의 쓰임이 목록 아래에 나온다 */
+  const [last, setLast] = useState<string | null>(null);
   const [opened, setOpened] = useState<Opened | null>(null);
   const trouble = soundTrouble(heard, langName(sentence.lang));
 
@@ -90,21 +96,33 @@ function Recognise({ screen, today, mode, items, cards, isAi, onRecognise, onLoo
     setPlays((n) => n + 1);
     sound.slow(key, sentence.text, sentence.lang);
   };
-  const noteOf = (t: ReviewTarget) => dueNote(t, missed.has(t.item.id) ? 'missed' : replayed ? 'partly' : 'known', today, mode);
-  const toggle = (t: ReviewTarget) => {
-    const next = new Set(missed);
-    const now = !next.delete(t.item.id);
-    if (now) next.add(t.item.id);
-    setMissed(next);
-    const note = dueNote(t, now ? 'missed' : replayed ? 'partly' : 'known', today, mode);
-    announce(`${now ? '몰랐음' : '알았음'} ${t.item.lemma} ${note.label} ${note.day ?? ''}`);
+  /** 말 하나만 묻는 화면은 누르는 대신 단추로 답한다 */
+  const alone = targets.length === 1 ? targets[0]! : null;
+  const markOf = (t: ReviewTarget): WordMark => touched[t.item.id] ?? 'known';
+  const gradeOf = (m: WordMark) => (m === 'missed' ? 'missed' : m === 'hard' || replayed ? 'partly' : 'known');
+  const setMark = (t: ReviewTarget, to: WordMark) => {
+    // 다시 들은 화면은 누르지 않은 것이 이미 어려움이다
+    const mark = to === 'hard' && replayed ? 'known' : to;
+    setTouched({ ...touched, [t.item.id]: mark });
+    setLast(t.item.id);
+    const note = dueNote(t, gradeOf(mark), today, mode);
+    announce(`${SAID[gradeOf(mark)]} ${t.item.lemma} ${note.label} ${note.day ?? ''}`);
   };
+  const turn = (t: ReviewTarget) => setMark(t, ({ known: 'missed', missed: 'hard', hard: 'known' } as const)[markOf(t)]);
+  /** 줄에는 답의 이름과 날을 적는다. 이 답으로 날이 바뀌지 않는 것만 그 까닭을 적는다 */
+  const notesOf = (t: ReviewTarget): Record<WordMark, DueNote> => {
+    const one = (m: WordMark) => { const [note, day] = [dueNote(t, gradeOf(m), today, mode), dayOf(t, gradeOf(m))]; return note.tone === 'quiet' ? note : { ...note, ...(note.tone === 'plain' && { label: SAID[gradeOf(m)] }), day: day === null ? null : dayText(day, today) }; };
+    return { known: one('known'), missed: one('missed'), hard: one('hard') };
+  };
+  const idsOf = (mark: WordMark) => targets.filter((t) => markOf(t) === mark).map((t) => t.item.id);
+  const next = () => onRecognise({ missed: idsOf('missed'), hard: idsOf('hard') }, replayed, { revealMs, plays });
+  const answer = (t: ReviewTarget, grade: Grade) => onRecognise({ missed: grade === 1 ? [t.item.id] : [], hard: grade === 2 ? [t.item.id] : [], ...(grade === 4 && { easy: true }) }, replayed, { revealMs, plays });
   const marks = useMemo<Mark[]>(() => {
     const own = targets.flatMap((t) => sentence.spans.filter((sp) => sp.item === t.item.id).map((sp): Mark => ({
-      key: `${t.item.id}:${sp.r[0]![0]}`, ranges: sp.r, state: missed.has(t.item.id) ? 'missed' : 'due',
+      key: `${t.item.id}:${sp.r[0]![0]}`, ranges: sp.r, state: ({ missed: 'missed', hard: 'hard', known: 'due' } as const)[touched[t.item.id] ?? 'known'],
     })));
     return opened ? [{ ...opened.mark, ranges: opened.mark.ranges }, ...own] : own;
-  }, [sentence, targets, missed, opened]);
+  }, [sentence, targets, touched, opened]);
   const targetOf = (markKey: string | undefined) => targets.find((t) => markKey?.startsWith(`${t.item.id}:`));
 
   if (!isOpen) return <Front step={`${screen.id}:front`} top={top} sentence={sentence} marks={marks} dir={dir === 'read' ? 'read' : 'listen'} heard={heard} onPlay={play} onSlow={playSlow} onOpen={open} />;
@@ -112,7 +130,9 @@ function Recognise({ screen, today, mode, items, cards, isAi, onRecognise, onLoo
   return (
     <Frame
       step={`${screen.id}:back`} top={top}
-      foot={<Button label="다음" size="lg" variant="primary" width="100%" onClick={() => onRecognise([...missed], replayed, { revealMs, plays })} />}
+      foot={alone
+        ? <Grades {...datesOf(alone, today, mode)} most={replayed ? 2 : alone.ifEasy === null ? 3 : 4} why={replayed ? '다시 들음' : undefined} onGrade={(grade) => answer(alone, grade)} />
+        : <Button label="다음" size="lg" variant="primary" width="100%" onClick={next} />}
     >
       <Title isHidden>답</Title>
       <div className="answer">
@@ -121,7 +141,7 @@ function Recognise({ screen, today, mode, items, cards, isAi, onRecognise, onLoo
           press={({ mark, pieces }) => {
             const t = targetOf(mark?.key);
             const name = pieces.map((p) => p.text).join('');
-            if (t) return { label: `${name} ${t.item.ko}`, pressed: missed.has(t.item.id), onPress: () => { setOpened(null); toggle(t); } };
+            if (t) return alone ? null : { label: `${name} ${t.item.ko}`, pressed: markOf(t) !== 'known', onPress: () => { setOpened(null); turn(t); } };
             const found = openPiece(sentence, pieces[0]!, items);
             if (!found) return null;
             const isShown = opened?.itemId === found.itemId && opened.pos === found.pos;
@@ -144,7 +164,7 @@ function Recognise({ screen, today, mode, items, cards, isAi, onRecognise, onLoo
       </div>
       <div className="pick">
         <div className="pick-head">
-          <h2 className="label">{targets.length ? '몰랐던 표현' : ''}</h2>
+          <h2 className="label">{targets.length > 1 ? '몰랐던 표현' : ''}</h2>
           <FlagButton onFlag={onFlag} />
           <Slow onPlay={playSlow} />
           <IconButton label="문장 듣기" icon={<Icon name="sound" />} variant="ghost" size="sm" onClick={play} />
@@ -152,12 +172,32 @@ function Recognise({ screen, today, mode, items, cards, isAi, onRecognise, onLoo
         {trouble && <p className="note" role="status">{trouble}</p>}
         <ul className="due-list" data-dense={targets.length > 4 || undefined}>
           {targets.map((t) => (
-            <DueRow key={t.item.id} item={t.item} lang={sentence.lang} note={noteOf(t)} isMissed={missed.has(t.item.id)} onToggle={() => toggle(t)} onMore={() => onMore(t.item.id)} />
+            <DueRow key={t.item.id} item={t.item} lang={sentence.lang} mark={markOf(t)} notes={alone ? undefined : notesOf(t)} onNext={() => turn(t)} onMark={(m) => setMark(t, m)} onMore={() => onMore(t.item.id)} />
           ))}
         </ul>
+        {alone ? <About target={alone} lang={sentence.lang} after="ok" /> : (
+          <Steady>
+            {targets.filter((t) => t.item.id === last && markOf(t) !== 'known').map((t) => (
+              <section key={t.item.id} className="about" aria-label={`${t.item.lemma} 쓰임`} data-learn>
+                <div className="about-head"><b lang={langTag(sentence.lang)}>{t.item.lemma}</b><Button label="자세히" variant="ghost" size="sm" onClick={() => onMore(t.item.id)} /></div>
+                <About target={t} lang={sentence.lang} after="miss" />
+              </section>
+            ))}
+          </Steady>
+        )}
       </div>
     </Frame>
   );
+}
+
+const About = ({ target, lang, after }: { target: ReviewTarget; lang: Sentence['lang']; after: 'ok' | 'miss' }) => <Uses lines={useLines(target.uses, target.item.id, after)} of={{ word: target.item.lemma, ko: target.item.ko, lang }} />;
+
+/** 내용이 바뀌거나 없어져도 한번 차지한 높이를 지킨다: 다른 말을 눌렀을 때 화면이 움직이지 않게 */
+function Steady({ children }: { children: React.ReactNode }) {
+  const inner = useRef<HTMLDivElement>(null);
+  const [tall, setTall] = useState(0);
+  useLayoutEffect(() => { const now = inner.current?.offsetHeight ?? 0; if (now > tall) setTall(now); });
+  return <div style={{ minBlockSize: tall }}><div ref={inner}>{children}</div></div>;
 }
 
 type FrontProps = { step: string; top: React.ReactNode; sentence: Sentence; marks: Mark[]; dir: 'listen' | 'read'; heard: SoundState; onPlay: () => void; onSlow: () => void; onOpen: () => void };
@@ -213,11 +253,6 @@ function Produce({ screen, today, mode, isAi, onProduce, onFlag, onMore, top, is
     open();
   };
   const give = (result: Produced) => () => onProduce(result, { revealMs, plays });
-  const when = (grade: Exclude<Produced, 'other'>) => {
-    if (!target) return undefined;
-    const note = dueNote(target, grade, today, mode);
-    return note.tone !== 'quiet' && note.day ? dayText(dayOf(target, grade) ?? today, today) : note.label;
-  };
   const otherwise = mode === 'day' || (target && statusOf(target.card, today) === 'due') ? '내일' : target?.card.status === 'active' ? '기한 그대로' : '기록만';
   /** 자료실의 단어: 상황 문구가 없어 예문의 번역을 보고 말한다. 판정하는 것은 그 단어이므로 어느 단어인지 앞면에서 알린다 */
   const isWord = target?.item.by === 'library';
@@ -228,9 +263,9 @@ function Produce({ screen, today, mode, isAi, onProduce, onFlag, onMore, top, is
       step={screen.id} isOpen={isOpen} top={top}
       foot={!isOpen ? <Button label="답 보기" size="lg" variant="primary" width="100%" onClick={reveal} />
         : target ? (
-          <Results
-            list={[{ label: '몰랐음', when: when('missed'), onPress: give('missed') }, { label: '겨우', when: when('partly'), onPress: give('partly') }, { label: '알았음', when: when('known'), onPress: give('known') }]}
-            extra={{ label: '다른 말로 함', when: otherwise, onPress: give('other') }}
+          <Grades
+            {...datesOf(target, today, mode)} most={target.ifEasy === null ? 3 : 4} onGrade={(grade) => give(PRODUCED[grade])()}
+            extra={<Button label={`다른 말로 함, ${otherwise}`} variant="ghost" size="sm" onClick={give('other')}><span className="result-line">다른 말로 함<span className="result-when">{otherwise}</span></span></Button>}
           />
         ) : <Button label="다음" size="lg" variant="primary" width="100%" onClick={give('known')} />}
     >
@@ -242,7 +277,7 @@ function Produce({ screen, today, mode, isAi, onProduce, onFlag, onMore, top, is
           {isWord && hinted && <> <span className="hint-tag">힌트</span> <span lang={langTag(sentence.lang)} data-learn>{firstOf(target.item)}</span></>}
         </p>
       )}
-      <SpokenAnswer isOpen={isOpen} prompt={isWord ? `${langName(sentence.lang)}로 소리 내어 말하기` : undefined}>
+      <SpokenAnswer isOpen={isOpen} isShort prompt={isWord ? `${langName(sentence.lang)}로 소리 내어 말하기` : undefined}>
         <div className="card-top">
           <Words sentence={sentence} marks={marks} hasRead={sentence.read !== undefined} />
           <IconButton label="문장 듣기" icon={<Icon name="sound" />} variant="ghost" size="sm" onClick={play} />
@@ -257,6 +292,7 @@ function Produce({ screen, today, mode, isAi, onProduce, onFlag, onMore, top, is
           {trouble && <p className="note" role="status">{trouble}</p>}
         </div>
       )}
+      {isOpen && target && <About target={target} lang={sentence.lang} after="ok" />}
     </Frame>
   );
 }
@@ -276,7 +312,8 @@ function FlagButton({ onFlag }: { onFlag: () => void }) {
 }
 
 /** 말하기의 답. 답의 자리를 처음부터 비워 두어 열 때 화면이 움직이지 않는다 */
-export function SpokenAnswer({ isOpen, prompt = '소리 내어 말하기', children }: { isOpen: boolean; prompt?: string; children: React.ReactNode }) {
+/** isShort: 카드가 남은 자리를 다 쓰지 않는다. 답과 함께 아래에 쓰임이 나오는 화면에서, 카드가 줄어들며 움직이지 않게 */
+export function SpokenAnswer({ isOpen, isShort, prompt = '소리 내어 말하기', children }: { isOpen: boolean; isShort?: boolean; prompt?: string; children: React.ReactNode }) {
   const card = useRef<HTMLDivElement>(null);
   const answer = useRef<HTMLDivElement>(null);
   // 누른 단추가 사라지므로 초점을 답으로 옮긴다. 큰 글자에서는 답이 화면 아래에 있을 수 있어 보이는 곳까지 올린다.
@@ -287,7 +324,7 @@ export function SpokenAnswer({ isOpen, prompt = '소리 내어 말하기', child
     void card.current.scrollIntoView({ block: card.current.offsetHeight > room ? 'start' : 'nearest' });
   }, [isOpen]);
   return (
-    <div className="spoken" data-open={isOpen || undefined} ref={card}>
+    <div className="spoken" data-open={isOpen || undefined} data-short={isShort || undefined} ref={card}>
       <div className="spoken-answer" ref={answer} tabIndex={-1} inert={!isOpen} aria-hidden={!isOpen}>{children}</div>
       {!isOpen && <p className="spoken-wait"><Icon name="mic" size={24} />{prompt}</p>}
     </div>
@@ -295,7 +332,21 @@ export function SpokenAnswer({ isOpen, prompt = '소리 내어 말하기', child
 }
 
 function dayOf(t: ReviewTarget, grade: Exclude<Produced, 'other'>): number | null {
-  return grade === 'missed' ? t.ifMissed : grade === 'partly' ? t.ifPartly : t.ifKnown;
+  return { missed: t.ifMissed, partly: t.ifPartly, known: t.ifKnown, easy: t.ifEasy }[grade];
+}
+
+const SAID: Record<Exclude<Produced, 'other'>, string> = { missed: '몰랐음', partly: '어려움', known: '알았음', easy: '쉬움' };
+
+/** 단추마다의 날. 맞힌 답으로 날이 바뀌지 않으면 단추에는 적지 않고 그 까닭을 한 줄로 위에 둔다 */
+function datesOf(t: ReviewTarget, today: number, mode: 'day' | 'practice'): { when: Partial<Record<Grade, string>>; note?: string } {
+  const when: Partial<Record<Grade, string>> = {};
+  for (const g of [1, 2, 3, 4] as Grade[]) {
+    const note = dueNote(t, PRODUCED[g], today, mode);
+    const day = dayOf(t, PRODUCED[g]);
+    if (note.tone !== 'quiet') when[g] = day === null ? note.label : dayText(day, today);
+  }
+  const quiet = dueNote(t, 'known', today, mode);
+  return quiet.tone !== 'quiet' ? { when } : { when, note: quiet.day ? `맞히면 ${quiet.label}` : quiet.label };
 }
 
 /** 판정에 따른 다음 날짜. 연습에서는 기한이 된 표현만 오늘 복습으로 기록된다 */

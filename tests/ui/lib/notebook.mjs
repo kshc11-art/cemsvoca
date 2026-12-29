@@ -1,6 +1,6 @@
 // 표현장과 연습의 시험이 함께 쓰는 손짓.
 import { rowsIn } from './harness.mjs';
-import { press, settled, where } from './learner.mjs';
+import { answer, press, settled, where } from './learner.mjs';
 
 export const card = async (page, itemId, dir = 'listen') => (await rowsIn(page, 'cards')).find((c) => c.itemId === itemId && c.dir === dir);
 export const notebook = async (page) => { await page.getByRole('button', { name: /^표현장/ }).tap(); await settled(page); };
@@ -42,7 +42,7 @@ export async function practise(page, miss) {
     if (await page.getByRole('heading', { name: '연습 완료' }).isVisible()) return;
     const at = await where(page);
     if (at === 'front') await press(page, '답 보기');
-    else if (at === 'review') { await miss?.(page); await press(page, '다음'); } else await page.locator('.results-row button').last().tap();
+    else { if (at === 'review') await miss?.(page); await answer(page); }
   }
   throw new Error('연습 완료에 이르지 못함');
 }

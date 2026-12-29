@@ -1,25 +1,33 @@
-// 플래시카드(0.9.0): 단어를 보고 뜻을, 뜻을 보고 단어를. 뒤에는 언제나 예문이 있다. 앞은 누르면 넘어가고, 답은 복습과 같은 자리의 단추 둘이다.
+// 플래시카드: 단어를 보거나 듣고 뜻을, 뜻을 보고 단어를. 뒤에는 예문과 쓰임 줄이 있다. 앞은 누르면 넘어가고, 답은 복습과 같은 자리의 단추 넷이다.
 // 끝에는 몰랐던 단어를 모아 보이고, 아직 복습에 없는 것을 한 번에 넣는다.
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Switch } from '@astryxdesign/core/Switch';
-import type { Flash as Card, FlashState } from '../../engine/index.ts';
-import { flashAgain, flashMissed, flashOf, groupOf } from '../../engine/index.ts';
+import type { Flash as Card, FlashState, Grade, Use } from '../../engine/index.ts';
+import { flashAgain, flashMissed, flashNext, flashOf, groupOf } from '../../engine/index.ts';
 import { keepAwake } from '../../device/index.ts';
-import { clock, FLASH_SOUND, isFlash, useApp, useAppState } from '../app.ts';
+import { clock, FLASH_SOUND, frontOf, isFlash, useApp, useAppState } from '../app.ts';
 import { isAiSentence } from '../attrs.ts';
-import { GROUP, langName, langTag } from '../format.ts';
+import { dayText, GROUP, langName, langTag } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { recall, remember } from '../memory.ts';
 import { AiMark } from '../parts/Attrs.tsx';
 import { Frame, Progress, Title, TopBar } from '../parts/Frame.tsx';
+import { Grades } from '../parts/Results.tsx';
+import { Slow } from '../parts/Turns.tsx';
+import { useLines, usePartners, Uses } from '../parts/Uses.tsx';
 import { FixButton } from '../sheets/FixSheet.tsx';
+import { ItemSheet } from '../sheets/ItemSheet.tsx';
 import { sound, soundTrouble, useSound } from '../sound.ts';
 
 export function Flash() {
   const { practice } = useAppState();
   useEffect(() => keepAwake(), []);
+  const round = practice && isFlash(practice) ? practice : null;
+  // 장마다 다시 찾지 않게 판의 단어가 바뀔 때만
+  const ids = round?.flash.map((x) => x.itemId).join(' ');
+  usePartners(useMemo(() => round?.flash.flatMap((x) => round.items[x.itemId] ?? round.fresh[x.itemId] ?? []) ?? [], [ids]));
   if (!practice || !isFlash(practice)) return null;
   const card = flashOf(practice);
   return card ? <Side key={`${practice.logBase}:${practice.seq}`} p={practice} card={card} /> : <Over p={practice} />;
@@ -33,84 +41,111 @@ function Side({ p, card }: { p: FlashState; card: Card }) {
   const { snapshot } = useAppState();
   const [isOpen, setOpen] = useState(false);
   const [hasPinyin, setPinyin] = useState(() => recall<boolean>(PINYIN) === true);
+  /** 소리가 앞면인 장: 글자가 보이는지와, 답하기 전에 한 번이라도 보았는지 */
+  const [isShown, setShown] = useState(false);
+  const [saw, setSaw] = useState(false);
+  const [isMore, setMore] = useState(false);
+  const [from] = useState(() => performance.now());
+  const [revealMs, setRevealMs] = useState(0);
   const isZh = card.lang !== 'en';
   const isFromKo = p.dir === 'fromKo';
   const tag = langTag(card.lang);
   const [word, line] = [useSound(FLASH_SOUND), useSound(LINE_SOUND)];
   const trouble = soundTrouble(word, langName(card.lang)) ?? soundTrouble(line, langName(card.lang));
+  // 음성이 없으면 소리 대신 글자가 앞면이다. 이때 글자를 본 것은 도움이 아니다
+  const front = frontOf(p, card) === 'sound' && word.end !== 'no-voice' && word.end !== 'unsupported' ? 'sound' : isFromKo ? 'ko' : 'word';
+  const hear = () => sound.play(FLASH_SOUND, card.word, card.lang);
   // 아이폰은 누른 순간에만 소리를 낸다: 뒤집는 누름이 그 단어를 읽는다
-  const flip = () => { setOpen(true); sound.play(FLASH_SOUND, card.word, card.lang); };
-  const answer = (known: boolean) => { sound.stop(); app.answerFlash(p.seq, known); };
+  const flip = () => { setOpen(true); setRevealMs(Math.round(performance.now() - from)); hear(); };
+  const answer = (grade: Grade) => { sound.stop(); app.answerFlash(p.seq, grade, { revealMs, ...(saw && { saw }) }); };
   const item = p.items[card.itemId];
   const row = p.fresh[card.itemId];
-  const notes = usageOf({ ...item?.extra, ...row?.extra }, item?.note ?? row?.note);
+  const lines = useLines(card.uses ?? NONE, card.itemId, 'ok');
   const isAi = isAiSentence(snapshot, card.sentence.ref) || row?.ex[Number(card.sentence.ref.split(':').at(-1)) - 1]?.ai === true;
   const turnName = isFromKo ? '뜻 → 단어' : '단어 → 뜻';
+  const next = useMemo(() => flashNext(p), [p]);
+  const when = (day: number | null) => (next.moves && day !== null ? dayText(day, p.day) : undefined);
+  const group = groupOf(item ?? row!);
+  const split = { ...item?.extra, ...row?.extra }.separable;
   return (
-    <Frame
-      step={`flash:${p.seq}:${isOpen}`} isOpen={isOpen} className="frame-flash"
-      top={<TopBar leave={{ label: '연습 닫기', onPress: () => { sound.stop(); app.leavePick(); } }} end={<span className="count num">{p.at + 1} / {p.flash.length}</span>}><Progress index={p.at} total={p.flash.length} label="플래시카드" /></TopBar>}
-      foot={
-        <div className="foot-stack">
-          {!isOpen && (
+    <>
+      <Frame
+        step={`flash:${p.seq}:${isOpen}`} isOpen={isOpen} className="frame-flash"
+        top={<TopBar leave={{ label: '연습 닫기', onPress: () => { sound.stop(); app.leavePick(); } }} end={<span className="count num">{p.at + 1} / {p.flash.length}</span>}><Progress index={p.at} total={p.flash.length} label="플래시카드" /></TopBar>}
+        foot={isOpen ? (
+          <Grades
+            when={{ 1: next.moves && next.held ? '보류' : when(next[1]), 2: when(next[2]), 3: when(next[3]), 4: when(next[4]) }}
+            note={next.moves ? undefined : card.card ? '오늘 답한 단어' : '복습에 없는 단어'} {...(saw && { most: 2, why: '글자 봄' })} onGrade={answer}
+          />
+        ) : (
+          <div className="foot-stack">
             <div className="flash-set">
               <Button label={`방향 ${turnName}`} variant="ghost" size="md" icon={<Icon name="swap" size={18} />} onClick={() => app.turnFlash(isFromKo ? 'toKo' : 'fromKo')}>{turnName}</Button>
               {p.at > 0 && p.lastLog !== undefined && <Button label="앞 장 다시" variant="ghost" size="md" onClick={() => app.backFlash()} />}
-              {isZh && !isFromKo && <Switch label="병음" labelPosition="start" value={hasPinyin} onChange={(on) => { setPinyin(on); remember(PINYIN, on); }} />}
+              {isZh && front === 'word' && <Switch label="병음" labelPosition="start" value={hasPinyin} onChange={(on) => { setPinyin(on); remember(PINYIN, on); }} />}
             </div>
-          )}
-          {isOpen ? (
-            <div className="flash-say">
-              <Button label="몰랐음" size="lg" variant="secondary" width="100%" onClick={() => answer(false)} />
-              <Button label="알았음" size="lg" variant="primary" width="100%" onClick={() => answer(true)} />
-            </div>
-          ) : <Button label={isFromKo ? '단어 보기' : '뜻 보기'} size="lg" variant="primary" width="100%" onClick={flip} />}
-        </div>
-      }
-    >
-      {!isOpen ? (
-        // 카드 어디를 눌러도 넘어간다. 이름과 글쇠는 아래의 단추가 갖는다
-        <div className="flash" data-front onClick={flip}>
-          <Title isHidden>{isFromKo ? '뜻' : '단어'}</Title>
-          {isFromKo ? <p className="flash-ko" data-learn>{card.ko}</p> : <p className="flash-word" lang={tag} data-learn>{card.word}</p>}
-          {isFromKo ? <p className="note">{GROUP[groupOf(item ?? row!)]}</p> : isZh && hasPinyin && <p className="flash-read" data-learn>{card.read}</p>}
-        </div>
-      ) : (
-        <div className="flash">
-          <Title isHidden>답</Title>
-          <div className="flash-head">
-            <p className="flash-word" lang={tag} data-learn>{card.word}</p>
-            <p className="flash-read">{card.read && <span data-learn>{card.read}</span>}<IconButton label={word.playing ? '멈춤' : '단어 듣기'} icon={<Icon name={word.playing ? 'stop' : 'sound'} />} variant="ghost" size="sm" onClick={() => sound.toggle(FLASH_SOUND, card.word, card.lang)} /></p>
-            <p className="flash-ko" data-learn>{card.ko}</p>
+            {front === 'sound' ? (
+              <div className="flash-open">
+                <Button label={isShown ? '글자 가리기' : '글자 보기'} size="lg" variant="secondary" width="100%" onClick={() => { setShown(!isShown); setSaw(true); }} />
+                <Button label="뜻 보기" size="lg" variant="primary" width="100%" onClick={flip} />
+              </div>
+            ) : <Button label={isFromKo ? '단어 보기' : '뜻 보기'} size="lg" variant="primary" width="100%" onClick={flip} />}
           </div>
-          <div className="flash-line">
-            <p className="use-text" lang={tag} data-learn><Marked text={card.sentence.text} at={card.sentence.r} /></p>
-            <div className="flash-under">
-              <p className="use-ko"><span data-learn>{card.sentence.ko}</span>{isAi && <AiMark />}</p>
-              <IconButton label={line.playing ? '멈춤' : '문장 듣기'} icon={<Icon name={line.playing ? 'stop' : 'sound'} />} variant="ghost" size="sm" onClick={() => sound.toggle(LINE_SOUND, card.sentence.text, card.lang)} />
-              <FixButton target={{ ref: card.sentence.ref, itemIds: [card.itemId], ...(row && { entry: row }) }} />
+        )}
+      >
+        {isOpen ? (
+          <div className="flash" data-back>
+            <Title isHidden>답</Title>
+            <div className="flash-head">
+              <div className="flash-top">
+                <p className="flash-word" lang={tag} data-learn>{card.word}</p>
+                {card.read && <p className="flash-read" data-learn>{card.read}</p>}
+                <IconButton label={word.playing ? '멈춤' : '단어 듣기'} icon={<Icon name={word.playing ? 'stop' : 'sound'} />} variant="ghost" size="sm" onClick={() => sound.toggle(FLASH_SOUND, card.word, card.lang)} />
+              </div>
+              <p className="flash-ko"><span data-learn>{card.ko}</span>{group === 'phrasal' && <small>{[GROUP.phrasal, split && `분리 ${split}`].filter(Boolean).join(' · ')}</small>}</p>
             </div>
-            {notes.map(([name, value]) => <p key={name} className="flash-note"><span>{name}</span> <span data-learn>{value}</span></p>)}
+            <div className="flash-line">
+              <p className="use-text" lang={tag} data-learn><Marked text={card.sentence.text} at={card.sentence.r} /></p>
+              <div className="flash-under">
+                <p className="use-ko"><span data-learn>{card.sentence.ko}</span>{isAi && <AiMark />}</p>
+                <IconButton label={line.playing ? '멈춤' : '문장 듣기'} icon={<Icon name={line.playing ? 'stop' : 'sound'} />} variant="ghost" size="sm" onClick={() => sound.toggle(LINE_SOUND, card.sentence.text, card.lang)} />
+              </div>
+              {trouble && <p className="note" role="status">{trouble}</p>}
+            </div>
+            <Uses lines={lines} of={card} />
+            <div className="flash-end">
+              <FixButton target={{ ref: card.sentence.ref, itemIds: [card.itemId], ...(row && { entry: row }) }} />
+              <Button label="자세히" variant="ghost" size="sm" onClick={() => setMore(true)} />
+            </div>
+          </div>
+        ) : front === 'sound' ? (
+          <div className="flash" data-front>
+            <Title isHidden>소리</Title>
+            <button type="button" className="flash-sound" aria-label="단어 듣기" data-on={word.playing || undefined} onClick={hear}><Icon name="sound" size={56} /></button>
+            <Slow onPlay={() => sound.slow(FLASH_SOUND, card.word, card.lang)} />
+            <p className="flash-word" lang={tag} data-learn data-hidden={!isShown || undefined} aria-hidden={!isShown}>{isShown ? card.word : '\u00a0'}</p>
             {trouble && <p className="note" role="status">{trouble}</p>}
           </div>
-        </div>
-      )}
-    </Frame>
+        ) : (
+          // 카드 어디를 눌러도 넘어간다. 이름과 글쇠는 아래의 단추가 갖는다
+          <div className="flash" data-front onClick={flip}>
+            <Title isHidden>{isFromKo ? '뜻' : '단어'}</Title>
+            {isFromKo ? <p className="flash-ko" data-learn>{card.ko}</p> : <p className="flash-word" lang={tag} data-learn>{card.word}</p>}
+            {isFromKo ? <p className="note">{GROUP[group]}</p> : isZh && hasPinyin && <p className="flash-read" data-learn>{card.read}</p>}
+            {word.end && trouble && <p className="note" role="status">{trouble}</p>}
+          </div>
+        )}
+      </Frame>
+      <ItemSheet itemId={isMore ? card.itemId : null} entry={isMore ? row : null} onClose={() => setMore(false)} />
+    </>
   );
 }
+const NONE: Use[] = [];
 
 /** 문장 속의 그 단어를 짙게 */
 function Marked({ text, at }: { text: string; at: [number, number][] }) {
   const cuts = [...at].sort((a, b) => a[0] - b[0]);
   return <>{cuts.map(([from, to], i) => <span key={from}>{text.slice(cuts[i - 1]?.[1] ?? 0, from)}<b>{text.slice(from, to)}</b></span>)}{text.slice(cuts.at(-1)?.[1] ?? 0)}</>;
-}
-
-/** 뒤에 작게 적는 쓰임새: 자료에 있을 때만, 둘까지 */
-const USAGE: [key: string, name: string][] = [['colloc', '함께 쓰는 말'], ['measure', '양사'], ['separable', '목적어 끼우기'], ['error', '흔한 오류']];
-function usageOf(extra: Record<string, string>, note?: string): [name: string, value: string][] {
-  const out = USAGE.flatMap(([key, name]): [string, string][] => (extra[key] ? [[key === 'error' && !/[A-Za-z]/.test(extra[key]) ? '참고' : name, extra[key]]] : []));
-  if (note) out.push(['쓰임', note]);
-  return out.slice(0, 2);
 }
 
 function Over({ p }: { p: FlashState }) {

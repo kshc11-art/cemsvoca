@@ -5,6 +5,7 @@ import type { Dir } from '../../engine/index.ts';
 import { toneOf } from '../../engine/index.ts';
 import { type DayMove, READING, screenOf, useApp, useAppState } from '../app.ts';
 import { isAiSentence } from '../attrs.ts';
+import { usePartners } from '../parts/Uses.tsx';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
 import { OtherButton } from '../sheets/OtherSheet.tsx';
 import { Check } from './Check.tsx';
@@ -40,6 +41,7 @@ export function Day() {
   if (day && toneOf(day)) isAsked.current = true;
   useEffect(() => keepAwake(), []);
   const step = useMemo(() => (day ? screenOf(day) : null), [day]);
+  usePartners(useMemo(() => Object.values(day?.items ?? {}), [day?.items]));
   if (!day || !step) return null;
 
   const send = (e: DayMove) => app.move(day.seq, e);
@@ -62,7 +64,7 @@ export function Day() {
         <>
           <Review
             key={key} mode="day" screen={step.screen} index={step.index} total={step.total} today={day.day} items={day.items} cards={day.cards} isAi={isAiSentence(snapshot, step.screen.sentence.ref)}
-            onRecognise={(missed, replayed, t) => send({ type: 'review', missed, replayed, ...t })}
+            onRecognise={(said, replayed, t) => send({ type: 'review', ...said, replayed, ...t })}
             onProduce={(result, t) => send({ type: 'produce', result, ...t })}
             onLookup={(itemId, pos) => send({ type: 'lookup', itemId, pos, line: 0 })} onUndo={(itemIds) => undo(itemIds, step.screen.dir)}
             onFlag={() => send({ type: 'flag' })} onMore={setMore} onLeave={onLeave}
