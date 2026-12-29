@@ -1,6 +1,6 @@
 // 자료실(자료실과 덱 계획 3장의 LibraryStore). 행은 library에, 올린 파일은 uploads에 있고 엔진에 넘기는 Snapshot에는 행을 싣지 않는다.
 // 덱의 조건은 tags 색인으로 찾는다. 한 번 읽은 것은 이 창이 들고 있다가 자료실이 바뀌면 버린다.
-import { fixEntry, groupOf, libKey, nextUnseen, promote, refix, seedOf, sumOf, usesOf } from '../engine/index.ts';
+import { freqOf, groupOf, isSure, libKey, nextUnseen, promote, refix, seedOf, sumOf, usesOf } from '../engine/index.ts';
 import { coveredKeys, sameMeaning } from '../engine/decks.ts';
 import type { Card, Deck, DeckQuery, Group, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Mark, Snapshot, Upload, UploadPlan, Variant } from '../engine/index.ts';
 import { ask, LONG_WORK_MS, type StoreName } from './db.ts';
@@ -31,14 +31,14 @@ const BATCH = 1000;
 /** 순서를 정하는 데 필요한 것만 */
 type Light = Pick<LibEntry, 'key' | 'attrs' | 'z' | 'n' | 'upload'>;
 /** 덱에 무엇이 드는지를 정하는 칸 */
-type Playing = Partial<Pick<Deck, 'query' | 'sort' | 'seed' | 'pick'>>;
+type Playing = Partial<Pick<Deck, 'query' | 'sort' | 'seed' | 'pick' | 'picked'>>;
 type Folded = { id: string; lang: Lang; lemma: string; read: string; ko: string; rest: string; rank: number };
-type Cache = { stamp: string; pool: Map<string, string>; tags: Map<string, Set<string>>; light: Map<string, Light>; names: string[] | null; search: Folded[] | null; groups: Map<string, Group> | null; marked: Map<string, LibEntry | undefined> };
+type Cache = { stamp: string; pool: Map<string, string>; tags: Map<string, Set<string>>; light: Map<string, Light>; names: string[] | null; search: Folded[] | null; groups: Map<string, Group> | null; marked: Map<string, LibEntry | undefined>; bands: Map<Lang, Map<string, Set<string>>> };
 /**
- * 지금의 표시(Mark)를 입혀 본 자료실. 지운(숨긴) 말은 어느 토막에도 없고, 태그는 `tag:<이름>`, 사용자가 고친 분류의 값은 그 값의 토막이다.
+ * 지금의 표시(Mark)를 입혀 본 자료실. 지운(숨긴) 말은 어느 토막에도 없고, 태그는 `tag:<이름>`, 사용자가 고친 분류의 값은 그 값의 토막이다(엔진의 attrsOf처럼 표시가 이긴다).
  * rows: 분류의 값을 고친 행. names: 자료에는 없고 표시에서만 온 토막
  */
-type Seen = { off: Set<string>; rows: Map<string, LibEntry>; names: string[]; having: (tag: string) => Promise<Set<string>> };
+type Seen = { off: Set<string>; rows: Map<string, LibEntry>; names: string[]; having: (tag: string, lang: Lang) => Promise<Set<string>> };
 
 /** 성조, 띄어쓰기, 대소문자 없이 찾는다. ü는 u로도 v로도 찾는다(표현장의 검색과 같은 규칙) */
 const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, '').toLowerCase().replace(/v/g, 'u');
@@ -52,7 +52,7 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
   async function fresh(tx: IDBTransaction): Promise<{ held: Cache; uploads: LibUpload[] }> {
     const uploads = await uploadsIn(tx);
     const stamp = JSON.stringify(uploads.map((u) => [u.id, u.at, u.sha256]));
-    if (cache?.stamp !== stamp) cache = { stamp, pool: new Map(), tags: new Map(), light: new Map(), names: null, search: null, groups: null, marked: new Map() };
+    if (cache?.stamp !== stamp) cache = { stamp, pool: new Map(), tags: new Map(), light: new Map(), names: null, search: null, groups: null, marked: new Map(), bands: new Map() };
     return { held: cache, uploads };
   }
   const reading = <T>(work: (tx: IDBTransaction, held: Cache, seen: Seen, uploads: LibUpload[]) => Promise<T>) =>
@@ -61,16 +61,35 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
       return work(tx, held, await seenIn(tx, held), uploads);
     }, LONG_WORK_MS);
 
-  /** 토막 하나가 붙은 행(자료 그대로). 같은 id의 글자는 하나만 둔다. */
-  async function indexed(tx: IDBTransaction, held: Cache, tag: string, index: 'tags' | 'upload' = 'tags'): Promise<Set<string>> {
-    const name = index === 'tags' ? tag : `\u0000${tag}`;
+  /** 토막 하나가 붙은 행(자료 그대로). 같은 id의 글자는 하나만 둔다. 빈도의 단계는 행의 토막에 없으므로 z에서 온 것을 더한다 */
+  async function indexed(tx: IDBTransaction, held: Cache, tag: string, lang?: Lang): Promise<Set<string>> {
+    const name = lang && isBand(tag) ? `${tag}\u0000${lang}` : tag;
     let ids = held.tags.get(name);
     if (!ids) {
-      const keys = (await ask(tx.objectStore('library').index(index).getAllKeys(IDBKeyRange.only(tag)))) as string[];
-      ids = new Set(keys.map((id) => held.pool.get(id) ?? (held.pool.set(id, id), id)));
+      const keys = (await ask(tx.objectStore('library').index('tags').getAllKeys(IDBKeyRange.only(tag)))) as string[];
+      ids = new Set([...keys.map((id) => pooled(held, id)), ...(name === tag ? [] : (await bandsIn(tx, held, lang!)).get(tag.replace('!', '')) ?? [])]);
       held.tags.set(name, ids);
     }
     return ids;
+  }
+  async function uploaded(tx: IDBTransaction, held: Cache, upload: string): Promise<Set<string>> {
+    return new Set(((await ask(tx.objectStore('library').index('upload').getAllKeys(IDBKeyRange.only(upload)))) as string[]).map((id) => pooled(held, id)));
+  }
+  const pooled = (held: Cache, id: string) => held.pool.get(id) ?? (held.pool.set(id, id), id);
+
+  /** z에서 온 빈도의 단계: `freq:<단계>` → 행. 한 언어의 행을 모두 읽어야 알므로, 그때 순서에 쓰는 칸도 함께 들고 있는다 */
+  async function bandsIn(tx: IDBTransaction, held: Cache, lang: Lang): Promise<Map<string, Set<string>>> {
+    const old = held.bands.get(lang);
+    if (old) return old;
+    const out = new Map<string, Set<string>>();
+    await eachRow(tx, lang, (row) => {
+      const id = pooled(held, row.id);
+      const light = lightRow(row);
+      held.light.set(id, light);
+      if (light.attrs !== row.attrs) { const tag = `freq:${light.attrs.freq}`; out.set(tag, (out.get(tag) ?? new Set<string>()).add(id)); }
+    });
+    held.bands.set(lang, out);
+    return out;
   }
 
   /** 표시는 자료실과 따로 바뀌므로 볼 때마다 읽는다. 표시가 있는 말은 자료실의 행에 견주면 몇 되지 않는다 */
@@ -85,14 +104,20 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
       if (mark.off) seen.off.add(mark.itemId);
       const row = held.marked.get(mark.itemId);
       if (!row) continue;
-      const fixed = mark.attrs ? fixEntry(row, { mark, flags: [] }) : row;
-      if (fixed !== row) seen.rows.set(row.id, fixed);
-      const [had, now] = [new Set(row.tags), new Set(mark.off ? [] : [...fixed.tags, ...(mark.tags ?? []).map((t) => `tag:${t}`)])];
+      // 만나기 전의 '대만에서 쓰지 않는 말'(tw)은 엔진이 가린다(nextUnseen)
+      const said = Object.entries(mark.attrs ?? {}).filter(([name]) => name !== 'tw');
+      const attrs = { ...lightRow(row).attrs };
+      const data = attrs.freq === row.attrs.freq ? row.tags : [...row.tags, `freq:${attrs.freq}`, `freq!:${attrs.freq}`];
+      for (const [name, a] of said) attrs[name] = a.v;
+      if (said.length) seen.rows.set(row.id, { ...row, attrs });
+      const kept = data.filter((tag) => !said.some(([name]) => tag.startsWith(`${name}:`) || tag.startsWith(`${name}!:`)));
+      const own = said.flatMap(([name, a]) => a.v.split('|').flatMap((v) => [`${name}:${v}`, ...(isSure(a.by) ? [`${name}!:${v}`] : [])]));
+      const [had, now] = [new Set(data), new Set(mark.off ? [] : [...kept, ...own, ...(mark.tags ?? []).map((t) => `tag:${t}`)])];
       for (const tag of had) if (!now.has(tag)) note(tag, 'off', row.id);
       for (const tag of now) if (!had.has(tag)) note(tag, 'on', row.id);
     }
-    const having = async (tag: string) => {
-      const [ids, diff] = [await indexed(tx, held, tag), changed.get(tag)];
+    const having = async (tag: string, lang: Lang) => {
+      const [ids, diff] = [await indexed(tx, held, tag, lang), changed.get(tag)];
       if (!diff) return ids;
       const out = new Set([...ids, ...diff.on]);
       for (const id of diff.off) out.delete(id);
@@ -126,7 +151,7 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     const out: { name: string; ids: Set<string> }[] = [];
     for (const [name, tags, index] of wanted) {
       if (!tags?.length) continue;
-      const sets = await Promise.all(tags.map((tag) => (index ? indexed(tx, held, tag, index) : seen.having(tag))));
+      const sets = await Promise.all(tags.map((tag) => (index ? uploaded(tx, held, tag) : seen.having(tag, q.lang))));
       out.push({ name, ids: sets.length === 1 ? sets[0]! : new Set(sets.flatMap((s) => [...s])) });
     }
     return out;
@@ -134,7 +159,7 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
 
   async function matching(tx: IDBTransaction, held: Cache, seen: Seen, q: DeckQuery, skip?: string): Promise<string[]> {
     const groups = (await groupsOf(tx, held, seen, q)).filter((g) => g.name !== skip).map((g) => g.ids).sort((a, b) => a.size - b.size);
-    const not = await Promise.all((q.not ?? []).map(seen.having));
+    const not = await Promise.all((q.not ?? []).map((tag) => seen.having(tag, q.lang)));
     return [...groups[0]!].filter((id) => groups.every((ids) => ids.has(id)) && !not.some((ids) => ids.has(id)));
   }
 
@@ -142,7 +167,7 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     const store = tx.objectStore('library');
     await Promise.all(ids.filter((id) => !held.light.has(id)).map(async (id) => {
       const row = await ask<LibEntry | undefined>(store.get(id));
-      if (row) held.light.set(id, { key: row.key, attrs: row.attrs, z: row.z, n: row.n, upload: row.upload });
+      if (row) held.light.set(id, lightRow(row));
     }));
     return (id) => seen.rows.get(id) ?? held.light.get(id)!;
   }
@@ -235,10 +260,11 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     ])).flatMap(({ entry, own }) => (own?.mark?.off ? [] : [entry]));
   });
 
-  /** 덱에 드는 행: 조건에 맞고 쓸 예문이 있는 것. noExample은 예문이 없어 빠진 수. 무작위 덱은 차례까지 정해져 있다(isOrdered) */
-  async function usableOf(tx: IDBTransaction, held: Cache, seen: Seen, { query, sort, seed, pick }: Playing): Promise<{ ids: string[]; noExample: number; isOrdered: boolean }> {
+  /** 덱에 드는 행: 조건에 맞고 쓸 예문이 있는 것. noExample은 예문이 없어 빠진 수. 무작위 덱과 뽑아 둔 덱(picked)은 차례까지 정해져 있다(isOrdered) */
+  async function usableOf(tx: IDBTransaction, held: Cache, seen: Seen, { query, sort, seed, pick, picked }: Playing): Promise<{ ids: string[]; noExample: number; isOrdered: boolean }> {
+    const usable = await seen.having(USABLE, query!.lang);
+    if (picked) return { ids: picked.filter((id) => usable.has(id)), noExample: 0, isOrdered: true };
     const all = await matching(tx, held, seen, query!);
-    const usable = await seen.having(USABLE);
     const ids = all.filter((id) => usable.has(id));
     if (sort?.[0] !== 'random') return { ids, noExample: all.length - ids.length, isOrdered: false };
     return { ids: scattered(ids, seed ?? 0).slice(0, pick), noExample: pick === undefined ? all.length - ids.length : 0, isOrdered: true };
@@ -379,7 +405,7 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
         if (old?.stamp === stamp) return { stamp, isKept: true, groups: old.groups };
         const [group, english] = [await groupsIn(tx, held), await indexed(tx, held, 'lang:en')];
         const out: NonNullable<Snapshot['groups']> = {};
-        for (const id of await seen.having(USABLE)) {
+        for (const id of await seen.having(USABLE, 'en')) {
           const of = (out[english.has(id) ? 'en' : 'zh-TW'] ??= {});
           const name = group.get(id)!;
           of[name] = (of[name] ?? 0) + 1;
@@ -420,18 +446,18 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
 
     facets: (q) => reading(async (tx, held, seen) => {
       held.names ??= await tagNames(tx);
-      const usable = await seen.having(USABLE);
+      const [usable, bands] = [await seen.having(USABLE, q.lang), await bandsIn(tx, held, q.lang)];
       const base = new Map<string, Set<string>>();
       const out: Record<string, Record<string, { all: number; sure: number }>> = {};
-      for (const tag of seen.names.length ? [...new Set([...held.names, ...seen.names])].sort() : held.names) {
+      for (const tag of new Set([...held.names, ...seen.names, ...bands.keys()].sort())) {
         const [, name, value] = /^([^:!]+):(.*)$/su.exec(tag) ?? [];
         if (!name || NOT_FACETS.has(name)) continue;
         // 고른 묶음 자신의 조건은 빼고 센다. B2를 켜도 C1의 수가 0이 되지 않는다.
         const own = name in (q.attrs ?? {}) || name === 'kind' || name === 'sheet' ? name : '';
         if (!base.has(own)) base.set(own, new Set((await matching(tx, held, seen, q, own)).filter((id) => usable.has(id))));
         const rows = base.get(own)!;
-        const all = countIn(await seen.having(tag), rows);
-        if (all) (out[name] ??= {})[value!] = { all, sure: countIn(await seen.having(`${name}!:${value}`), rows) };
+        const all = countIn(await seen.having(tag, q.lang), rows);
+        if (all) (out[name] ??= {})[value!] = { all, sure: countIn(await seen.having(`${name}!:${value}`, q.lang), rows) };
       }
       return out;
     }),
@@ -446,6 +472,15 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
       await follow(tx, { rows: [], before: new Map(rows.map((e) => [e.id, e])), gone: rows.map((e) => e.id), src: '' });
     }),
   };
+}
+
+/** 빈도의 단계의 토막인가. 행의 토막에는 파일이 스스로 적은 것만 있다 */
+const isBand = (tag: string) => tag.startsWith('freq:') || tag.startsWith('freq!:');
+
+/** 순서에 쓰는 칸. 파일이 빈도의 단계를 적지 않았으면 z에서 온 것을 더한다(엔진의 promote와 같다) */
+function lightRow({ key, attrs, z, n, upload, lang }: LibEntry): Light {
+  const freq = attrs.freq ? undefined : freqOf(lang, z);
+  return { key, attrs: freq ? { ...attrs, freq } : attrs, z, n, upload };
 }
 
 /** 무작위의 차례: 행마다 제 이름에서 나온 수의 순서. 목록을 통째로 섞지 않는다: 행이 하나 빠지거나 늘어도 나머지의 차례는 그대로다 */

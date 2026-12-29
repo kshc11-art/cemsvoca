@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  adopt, checkOf, deckStatus, dispatch, fixItem, flashWant, groupOf, homeSummary, mainlandReads, makeDeck, matchTags, nextUnseen, parseWords, phraseKeysOf, planText, planUpload, promote, readAnswer, recognize, removeDeck, usesOf, removeText, seedOf, startDay, startPractice, WORDS,
+  adopt, checkOf, deckStatus, dispatch, fixItem, flashWant, freqOf, groupOf, homeSummary, mainlandReads, makeDeck, matchTags, nextUnseen, parseWords, phraseKeysOf, planText, planUpload, promote, readAnswer, recognize, removeDeck, usesOf, removeText, seedOf, startDay, startPractice, tagsOf, WORDS,
 } from '../../src/engine/index.ts';
 import type { AttrValue, Changes, DayEvent, Deck, DeckQuery, Item, LibEntry, LibFile, Snapshot, Table, Variant } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
@@ -344,8 +344,10 @@ test('members와 facets는 행을 하나씩 엔진의 matchTags로 가린 것과
   await put(app, file(manyEntries(400)));
   await put(app, file(manyEntries(40, 'zh-TW'), { lang: 'zh-TW' }), 2);
   await app.library.save(await upload(app, table(['zzword', '뜻', 'This is a zzword for you all.', 'B2'])));
-  const { rows } = await shelf(app);
+  // 빈도의 단계는 행의 토막에 없다. 파일이 적지 않았으면 z에서 온다
+  const rows = (await shelf(app)).rows.map((r) => { const f = r.attrs.freq ? undefined : freqOf(r.lang, r.z); return f ? { ...r, tags: [...r.tags, `freq:${f}`, `freq!:${f}`] } : r; });
   const queries: DeckQuery[] = [
+    { lang: 'en', attrs: { freq: ['1', '4'] } }, { lang: 'zh-TW', attrs: { freq: ['4'] }, sure: true }, { lang: 'en', attrs: { freq: ['2'], priority: ['P1'] }, not: ['freq:없는 값'] }, { lang: 'en', attrs: { freq: ['K2'] } },
     { lang: 'en' }, { lang: 'zh-TW' }, { lang: 'en', attrs: { priority: ['P1'] } }, { lang: 'en', attrs: { priority: ['P1', 'P2'], list: ['시험'] } },
     { lang: 'en', attrs: { cefr: ['B2'] } }, { lang: 'en', attrs: { cefr: ['B2', 'C1'] }, sure: true }, { lang: 'en', kind: ['expr'], sheet: ['idiom'], not: ['tw:other'] },
     { lang: 'en', sheet: ['word', 'idiom'], attrs: { register: ['격식'], cefr: [] } }, { lang: 'en', upload: ['up:en:a.xlsx'] }, { lang: 'en', attrs: { cefr: ['없는 값'] } },
@@ -588,10 +590,11 @@ test('Snapshot.groups: 언어와 구분마다 쓸 예문이 있는 행의 수. �
 /** 자료실에서 보이는 것 모두. entries는 이름으로 읽는 것이라 넣지 않는다 */
 async function seenOf(app: Store) {
   const { snapshot: s } = await app.loadSnapshot();
-  const queries: DeckQuery[] = [{ lang: 'en' }, { lang: 'zh-TW' }, { lang: 'en', sheet: ['idiom'] }, { lang: 'en', attrs: { priority: ['P1', 'P2'] } }, { lang: 'en', attrs: { cefr: ['B2'] }, sure: true }, { lang: 'en', upload: ['lib:en:시험 자료'] }];
+  const queries: DeckQuery[] = [{ lang: 'en' }, { lang: 'zh-TW' }, { lang: 'en', sheet: ['idiom'] }, { lang: 'en', attrs: { priority: ['P1', 'P2'] } }, { lang: 'en', attrs: { cefr: ['B2'] }, sure: true }, { lang: 'en', upload: ['lib:en:시험 자료'] },
+    { lang: 'en', attrs: { freq: ['1'] } }, { lang: 'zh-TW', attrs: { freq: ['3', '4'] }, sure: true }];
   const out: unknown[] = [plain(s.groups)];
   for (const query of queries) {
-    out.push(await app.library.members({ ...words(), query }), await app.library.facets(query));
+    out.push(await app.library.members({ ...words(), query }), await app.library.members({ ...words(), query, sort: ['freq', 'cefr'] }), await app.library.facets(query));
     const want = { query, deck: null, n: 500 };
     out.push((await app.library.flashRows(s, want)).map((e) => e.id), await app.library.flashCount(s, want));
   }
@@ -633,6 +636,31 @@ test('지운(숨긴) 말은 그 행이 자료에 없는 것과 같다: 덱, 수,
   assert.deepEqual(await seenOf(app), whole);
 });
 
+test('사용자가 고친 분류의 값(급수, 우선순위, 빈도)은 파일에 그렇게 적힌 것과 같다: 덱의 조건과 순서, 필터의 수, 확인된 값', async () => {
+  const [en, zh] = [manyEntries(60), manyEntries(20, 'zh-TW')];
+  const said: Record<string, Record<string, string>> = { [en[4]!.id]: { cefr: 'B2', freq: '1' }, [en[9]!.id]: { priority: 'P1' }, [en[12]!.id]: { cefr: 'B2', list: '시험|학술' }, [en[16]!.id]: { freq: '4', register: '격식' }, [en[7]!.id]: { freq: '1' }, [zh[2]!.id]: { freq: '1' } };
+  const fill = async (list: (e: (typeof en)[number]) => (typeof en)[number]) => {
+    const app = openApp(newDevice(), { builtins: [] });
+    await app.loadSnapshot();
+    await put(app, file(en.map(list)));
+    await put(app, file(zh.map(list), { lang: 'zh-TW' }), 2);
+    return app;
+  };
+  const app = await fill((e) => e);
+  const before = await seenOf(app);
+  await app.saveChanges({ ...NOTHING, marks: Object.entries(said).map(([itemId, x]) => ({ itemId, at: 5, attrs: Object.fromEntries(Object.entries(x).map(([k, v]) => [k, { v, by: 'user' as const }])) })) });
+  const written = await fill((e) => {
+    if (!said[e.id]) return e;
+    const next = { ...e, attrs: { ...e.attrs, ...said[e.id] }, by: { ...e.by, ...Object.fromEntries(Object.keys(said[e.id]!).map((k) => [k, 'user' as const])) } };
+    return { ...next, tags: tagsOf(next, {}, e.tags.filter((t) => /^sheet:|^tw:/.test(t))) };
+  });
+  const now = await seenOf(app);
+  assert.notDeepEqual(now, before);
+  assert.deepEqual(now, await seenOf(written));
+  await app.saveChanges({ ...NOTHING, marks: Object.keys(said).map((itemId) => ({ itemId, at: 6 })) });
+  assert.deepEqual(await seenOf(app), before);
+});
+
 test('태그를 조건으로 한 덱: 그 태그가 달린 행만. 태그는 표시에 있고, 떼면 바로 빠진다', async () => {
   const app = openApp(newDevice(), { builtins: [] });
   await app.loadSnapshot();
@@ -671,13 +699,20 @@ test('무작위 덱: 씨앗이 정한 차례이고 날마다 같다. 행이 빠�
     assert.equal(await app.library.flashCount(s, want), ids.length);
   }
 
+  // 뽑아 둔 덱: 적힌 행만 적힌 차례로. 자료가 늘어도 그대로이고, 지운 말과 없어진 행만 빠진다
+  const picked = [...some.ids.slice(0, 10)].reverse();
+  const fixed = { ...random({ pick: 10 }), picked: [picked[0]!, 'en:없는 행:uw1', ...picked.slice(1)] };
+  assert.deepEqual(await app.library.members(fixed), { ids: picked, keys: picked.map((id) => file1.keys[file1.ids.indexOf(id)]), levels: picked.map((id) => file1.levels[file1.ids.indexOf(id)]), noExample: 0 });
+
   await app.saveChanges({ ...NOTHING, marks: [{ itemId: all.ids[4]!, at: 5, off: { at: 5 } }] });
   assert.deepEqual((await app.library.members(random())).ids, all.ids.filter((_, i) => i !== 4));
+  assert.deepEqual((await app.library.members(fixed)).ids, picked.filter((id) => id !== all.ids[4]));
   await app.saveChanges({ ...NOTHING, marks: [{ itemId: all.ids[4]!, at: 5 }] });
   await put(app, file(manyEntries(260)), 2);
   const more = (await app.library.members(random())).ids;
   assert.ok(more.length > all.ids.length);
   assert.deepEqual(more.filter((id) => all.ids.includes(id)), all.ids);
+  assert.deepEqual((await app.library.members(fixed)).ids, picked);
 });
 
 test('덱의 순서: 우선순위, 빈도, 급수, 가나다. 급수순은 값의 순서. 파일 순은 올린 순서', async () => {

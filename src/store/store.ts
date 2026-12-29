@@ -1,7 +1,7 @@
 // 저장의 창구(설계서 6.4, 6.6, 6.7). 규칙은 엔진이 정하고 여기서는 받은 값을 그대로 넣고 꺼낸다.
 // 저장소의 문제는 StoreError로 던지고, 파일의 문제(틀린 묶음, 틀린 백업)는 값으로 돌려준다.
-import { applyToDay, applyToPractice, cardKey, fixCsv, fixRows, guardRemovals, studyDay, tidy, ymd } from '../engine/index.ts';
-import type { Card, Changes, Clock, DayState, DrillState, FixRow, FlashState, LogEntry, Pack, PracticeState, Settings, Snapshot, Tally, Upload } from '../engine/index.ts';
+import { applyToDay, applyToPractice, cardKey, fixCsv, fixRows, FREQ, guardRemovals, promote, studyDay, tidy, ymd } from '../engine/index.ts';
+import type { Card, Changes, Clock, DayState, DrillState, FixRow, FlashState, Item, LibEntry, LogEntry, Pack, PracticeState, Settings, Snapshot, Tally, Upload } from '../engine/index.ts';
 import type { FeedState, Secrets } from '../engine/feedTypes.ts';
 import { ALL, ask, LONG_WORK_MS, StoreError, transact, type StoreName } from './db.ts';
 import { itemsIn, PACK_STORES, packsIn, putChecked, putNewer, type ImportResult, type ItemRow } from './packs.ts';
@@ -34,6 +34,9 @@ const TALLY = 'tally';
 type Counted = { name: typeof TALLY; upTo: number; since: Record<string, number>; tally: Tally };
 /** 기록을 한 번에 읽는 줄 수 */
 const LOG_BATCH = 5000;
+/** 만난 말에 빈도의 단계를 더했다는 줄(settings 저장소). 경계(FREQ)가 바뀌면 다시 한다 */
+const BANDS = 'freq';
+const BANDS_RULE = JSON.stringify(FREQ);
 
 const read = <T>(tx: IDBTransaction, name: StoreName) => ask<T[]>(tx.objectStore(name).getAll());
 /** 설정으로 다뤄도 되는 칸. 열쇠가 섞여 들어와도 여기서 떨어진다 */
@@ -204,12 +207,31 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     }
   });
   /**
-   * 앱을 열 때의 손질(엔진의 tidy): 0.5.0까지의 글이 들던 항목의 사본을 옮기고, 고침을 모르는 옛 앱이 다녀가 어긋난 값을 고침대로 맞춘다.
+   * 0.10.0까지 올라온 말에 빈도의 단계(attrs.freq)를 더한다. 새로 올라오는 말과 새 자료를 받은 말에는 promote가 넣으므로 한 번이면 된다.
+   * 행이 없어졌거나 빈도 값이 없는 말, 파일이나 사용자가 적은 값은 그대로 둔다. 할 것이 없으면 빈 목록, 이미 했으면 null
+   */
+  const unbanded = (items: Item[]) => run('readonly', ['library', 'uploads', 'settings'], async (tx): Promise<Item[] | null> => {
+    const met = items.filter((it) => it.by === 'library' && (it.attrs?.freq?.by ?? 'calc') === 'calc');
+    if (!met.length || (await ask<{ rule: string } | undefined>(tx.objectStore('settings').get(BANDS)))?.rule === BANDS_RULE) return null;
+    const names = new Map((await read<Upload>(tx, 'uploads')).map((u) => [u.id, u.name]));
+    const rows = await Promise.all(met.map((it) => ask<LibEntry | undefined>(tx.objectStore('library').get(it.id))));
+    return met.flatMap((it, i): Item[] => {
+      const row = rows[i];
+      const freq = row && promote(row, names.get(row.upload) ?? '').item.attrs?.freq;
+      return freq && freq.v !== it.attrs?.freq?.v ? [{ ...it, attrs: { ...it.attrs, freq } }] : [];
+    });
+  }, LONG_WORK_MS);
+
+  /**
+   * 앱을 열 때의 손질(엔진의 tidy): 0.5.0까지의 글이 들던 항목의 사본을 옮기고, 고침을 모르는 옛 앱이 다녀가 어긋난 값을 고침대로 맞춘다. 빈도의 단계도 이때 한 번 더한다(unbanded).
    * 진행 중인 하루와 연습에도 접는다. 앱을 열 때마다 보며 할 일이 없으면 쓰지 않는다. 저장하지 못해도 앱은 연다: 다음에 열 때 다시 하고, 엔진은 하루를 시작할 때 스스로도 한다
    */
   async function tidied(all: Awaited<ReturnType<typeof readAll>>): Promise<typeof all> {
-    const changes = tidy(all.snapshot);
-    if (![changes.packs, changes.items, changes.variants].some((list) => list?.length)) return all;
+    const tidying = tidy(all.snapshot);
+    const items = new Map(all.snapshot.items.concat(tidying.items ?? []).map((it) => [it.id, it]));
+    const banded = await unbanded([...items.values()]).catch(() => null);
+    const changes: Changes = banded?.length ? { ...tidying, items: [...(tidying.items ?? []).filter((it) => !banded.some((x) => x.id === it.id)), ...banded] } : tidying;
+    if (!banded && ![changes.packs, changes.items, changes.variants].some((list) => list?.length)) return all;
     /** 접지 못하는 연습(손상된 것, 이 앱이 모르는 종류)은 버린다. 답은 누를 때마다 저장했으므로 없어지는 것은 남은 문제뿐이다 */
     const folded = (practice: PracticeState | DrillState | FlashState): PracticeState | DrillState | FlashState | null => {
       try { return applyToPractice(practice, changes); } catch (error) { console.error('접지 못한 연습을 버림', error); return null; }
@@ -220,6 +242,7 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
         const rev = await readRev(tx);
         if (rev !== all.rev) return; // 그 사이 다른 창이 저장했다. 그 창도 열 때 옮긴다
         await putChanges(tx, changes);
+        if (banded) tx.objectStore('settings').put({ name: BANDS, rule: BANDS_RULE });
         putRunning(tx, running, rev + 1);
       });
       return await readAll();
