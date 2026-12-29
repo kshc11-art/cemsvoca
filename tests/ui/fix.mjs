@@ -5,7 +5,7 @@ import test from 'node:test';
 import { audit } from './lib/audit.mjs';
 import { LIMIT, reopen, use } from './lib/day.mjs';
 import { rowsIn, setTextSize, soon } from './lib/harness.mjs';
-import { firstRun, press, settled, step, where } from './lib/learner.mjs';
+import { answer, firstRun, press, settled, step, where } from './lib/learner.mjs';
 import { begin, bring, chinese, english, newDeck } from './lib/library.mjs';
 import { closeSheet, fixGone, notebook, openFix, saveFix, sheet, topSheet } from './lib/notebook.mjs';
 import { history, restore } from './lib/seed.mjs';
@@ -41,7 +41,7 @@ test('복습 도중에 성조 하나를 네 번 눌러 고친다: 그 문장이 
   assert.deepEqual(await readings(page), ['nǐ', 'shì', 'nálǐ', 'rén']);
   assert.equal(await page.locator('.count').textContent(), before.count);
   assert.equal(await where(page), 'review', '답이 열린 채다');
-  await press(page, '다음');
+  await answer(page);
   await settled(page);
   assert.notEqual(await page.locator('.count').textContent(), before.count);
   assert.equal((await rowsIn(page, 'log')).length - before.log, 2, '그 문장의 두 표현만 기록된다');

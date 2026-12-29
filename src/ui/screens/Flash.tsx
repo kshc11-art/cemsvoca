@@ -5,7 +5,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Switch } from '@astryxdesign/core/Switch';
 import type { Flash as Card, FlashState, Grade, Use } from '../../engine/index.ts';
-import { flashAgain, flashMissed, flashNext, flashOf, groupOf } from '../../engine/index.ts';
+import { flashAgain, flashEnd, flashMissed, flashNext, flashOf, groupOf } from '../../engine/index.ts';
 import { keepAwake } from '../../device/index.ts';
 import { clock, FLASH_SOUND, frontOf, isFlash, useApp, useAppState } from '../app.ts';
 import { isAiSentence } from '../attrs.ts';
@@ -64,7 +64,9 @@ function Side({ p, card }: { p: FlashState; card: Card }) {
   const isAi = isAiSentence(snapshot, card.sentence.ref) || row?.ex[Number(card.sentence.ref.split(':').at(-1)) - 1]?.ai === true;
   const turnName = isFromKo ? '뜻 → 단어' : '단어 → 뜻';
   const next = useMemo(() => flashNext(p), [p]);
-  const when = (day: number | null) => (next.moves && day !== null ? dayText(day, p.day) : undefined);
+  // 맞혀도 날이 바뀌지 않는 장(간격의 절반이 안 됨, 오늘 이미 답함)은 바뀌는 날만 적고 까닭을 위에 둔다
+  const when = (day: number | null) => (day !== null && (next.moves || day !== next[3]) ? dayText(day, p.day) : undefined);
+  const note = next.moves ? undefined : next[3] === null ? '복습에 없는 단어' : next[1] === next[3] ? '오늘 이미 답함' : '맞히면 기한 그대로';
   const group = groupOf(item ?? row!);
   const split = { ...item?.extra, ...row?.extra }.separable;
   return (
@@ -74,8 +76,8 @@ function Side({ p, card }: { p: FlashState; card: Card }) {
         top={<TopBar leave={{ label: '연습 닫기', onPress: () => { sound.stop(); app.leavePick(); } }} end={<span className="count num">{p.at + 1} / {p.flash.length}</span>}><Progress index={p.at} total={p.flash.length} label="플래시카드" /></TopBar>}
         foot={isOpen ? (
           <Grades
-            when={{ 1: next.moves && next.held ? '보류' : when(next[1]), 2: when(next[2]), 3: when(next[3]), 4: when(next[4]) }}
-            note={next.moves ? undefined : card.card ? '오늘 답한 단어' : '복습에 없는 단어'} {...(saw && { most: 2, why: '글자 봄' })} onGrade={answer}
+            when={{ 1: next.held ? '보류' : when(next[1]), 2: when(next[2]), 3: when(next[3]), 4: when(next[4]) }}
+            note={note} {...(saw && { most: 2, why: '글자 봄' })} onGrade={answer}
           />
         ) : (
           <div className="foot-stack">
@@ -148,8 +150,32 @@ function Marked({ text, at }: { text: string; at: [number, number][] }) {
   return <>{cuts.map(([from, to], i) => <span key={from}>{text.slice(cuts[i - 1]?.[1] ?? 0, from)}<b>{text.slice(from, to)}</b></span>)}{text.slice(cuts.at(-1)?.[1] ?? 0)}</>;
 }
 
+/** 다음에 묻는 날의 묶음: 내일, 일주일 안, 한 달 안, 그 뒤 */
+const SPANS: [name: string, to: number][] = [['내일', 1], ['일주일 안', 7], ['한 달 안', 30], ['그 뒤', Infinity]];
+
+/** 한 판이 복습에 한 일: 단어마다 점 하나가 다음에 묻는 날 위에 선다. 점의 모양은 답의 등급이다 */
+function Days({ p, cards }: { p: FlashState; cards: ReturnType<typeof flashEnd>['cards'] }) {
+  const spans = SPANS.map(([name, to], i) => ({ name, list: cards.filter((k) => k.next !== null && k.next - p.day <= to && (i === 0 || k.next - p.day > SPANS[i - 1]![1])).sort((a, b) => b.grade - a.grade) }));
+  return (
+    <section className="flash-days">
+      <h2 className="label">다음에 묻는 날</h2>
+      <ul>
+        {spans.map(({ name, list }) => (
+          <li key={name}>
+            <span aria-hidden="true">{list.map((k) => <i key={k.itemId} data-grade={k.grade} />)}</span>
+            <p><b className="num">{list.length}</b><small>{name}</small></p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function Over({ p }: { p: FlashState }) {
   const app = useApp();
+  const { snapshot } = useAppState();
+  const end = useMemo(() => flashEnd(snapshot, p, clock()), [snapshot, p]);
+  const inReview = end.cards.filter((k) => k.next !== null);
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const missed = p.flash.filter((_, i) => p.known[i] === false);
   const open = new Set(flashMissed(p).map((x) => x.itemId));
@@ -170,7 +196,9 @@ function Over({ p }: { p: FlashState }) {
       }
     >
       <Title>{`${p.flash.length}장 완료`}</Title>
-      <p className="note">{[`${Math.max(1, Math.round(p.secs / 60))}분`, `알았음 ${known}`, added.size > 0 && `복습에 넣음 ${added.size}`].filter(Boolean).join(' · ')}</p>
+      <p className="note">{[`${Math.max(1, Math.round(p.secs / 60))}분`, `맞힘 ${known}`, added.size > 0 && `복습에 넣음 ${added.size}`].filter(Boolean).join(' · ')}</p>
+      {inReview.length > 0 && <Days p={p} cards={inReview} />}
+      {end.left.before > end.left.after && <p className="flash-left"><span>오늘 남은 복습</span><span className="num">{end.left.before} <span aria-hidden="true">→</span><span className="vh">에서</span> <b>{end.left.after}</b></span></p>}
       {missed.length > 0 && (
         <section className="flash-missed">
           <h2 className="label">몰랐음 <span className="num">{missed.length}</span></h2>
@@ -180,7 +208,7 @@ function Over({ p }: { p: FlashState }) {
               <li key={c.itemId} className="nb-row">
                 {open.has(c.itemId)
                   ? <button type="button" className="ready" aria-pressed={!off.has(c.itemId)} onClick={() => flip(c.itemId)}><span className="tick" aria-hidden="true">{!off.has(c.itemId) && <Icon name="check" size={18} />}</span>{row}</button>
-                  : <div className="flash-in">{row}<span className="note">{added.has(c.itemId) ? '내일부터' : '복습 중'}</span></div>}
+                  : <div className="flash-in">{row}<span className="note">{added.has(c.itemId) || inReview.some((k) => k.itemId === c.itemId && k.next === p.day + 1) ? '내일' : '복습 중'}</span></div>}
               </li>
             );
           })}</ul>

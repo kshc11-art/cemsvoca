@@ -111,6 +111,8 @@ button.word:active { background: var(--color-accent-muted); }
 .about-head > b:lang(zh) { font-size: var(--font-size-zh-md); font-weight: 500; }
 .about-head > button { margin-inline-end: -12px; font-weight: 500; color: var(--color-text-secondary); }
 .about .use-line:first-child { border-block-start: 0; padding-block-start: 0; }
+:is(.pick, .frame-body) > .use-lines { margin-block-start: 6px; }
+:is(.pick, .frame-body) > .use-lines > :first-child { border-block-start: 0; }
 
 /* ── 판정 단추 ───────────────────────────────────── */
 
@@ -122,7 +124,7 @@ button.word:active { background: var(--color-accent-muted); }
 .result-line { display: inline-flex; align-items: baseline; gap: 8px; }
 
 /* 단추 넷. 몰랐음은 떨어져 있고 떠올린 셋은 한 테두리 안이다. 어려움의 반만 찬 모양은 문장의 표시, 완료의 점과 같다 */
-:root { --half: linear-gradient(0deg, var(--color-accent-muted) 47%, transparent 0); }
+:root { --half: linear-gradient(0deg, color-mix(in srgb, var(--color-accent) 22%, transparent) 47%, transparent 0); }
 .grades { display: grid; }
 .grades-top { display: flex; justify-content: space-between; align-items: center; min-block-size: 36px; margin-block-start: -8px; }
 .grades-top > button { margin-inline: auto -8px; }
@@ -156,11 +158,12 @@ button.use-say:active { opacity: .6; }
 .use-around > li > :first-child { text-align: end; }
 .use-around b { font-weight: 700; color: var(--color-text-accent); }
 .use-around + .use-list { margin-block-start: 8px; }
-.use-chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.8em), 1fr)); gap: 8px; }
-.use-chips > button.use-say { min-block-size: 56px; padding: 6px 12px; border-radius: 12px; background: var(--color-accent-muted); color: var(--color-on-accent-muted); }
+.use-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+/* 네 글자 둘이 한 줄에 선다. 긴 것은 저 혼자 한 줄을 쓴다 */
+.use-chips > button.use-say { flex: 1 1 auto; gap: 6px; min-block-size: 56px; padding: 6px 10px 6px 12px; border-radius: 12px; font-size: calc(var(--font-size-zh-md) * .92); background: var(--color-accent-muted); color: var(--color-on-accent-muted); }
 .use-line[data-kind='measure'] > button.use-say { inline-size: 100%; font-size: calc(var(--font-size-zh-md) * 1.5); line-height: 1.3; }
 .use-line[data-kind='measure'] b { margin-inline: .12em; padding-inline: .06em; font-weight: 500; color: var(--color-text-accent); border-block-end: 3px solid var(--color-accent); }
-.use-line[data-kind='tw'] > .use-say { inline-size: 100%; font-size: calc(var(--font-size-zh-md) * 1.6); line-height: 1.3; color: var(--color-text-accent); }
+.use-line[data-kind='tw'] .use-say { inline-size: 100%; font-size: calc(var(--font-size-zh-md) * 1.6); line-height: 1.3; color: var(--color-text-accent); }
 .use-near { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 18px; margin: 0; }
 .use-near > div { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
 .use-near dt { font-weight: 700; }

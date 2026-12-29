@@ -4,7 +4,7 @@ import test from 'node:test';
 import { forecastOf } from '../../src/engine/index.ts';
 import { LIMIT, use } from './lib/day.mjs';
 import { rowsIn } from './lib/harness.mjs';
-import { finishDay, press, settled, step, where } from './lib/learner.mjs';
+import { finishDay, press, settled, step } from './lib/learner.mjs';
 import { quick, startRound } from './lib/notebook.mjs';
 import { dayOf, history, restore } from './lib/seed.mjs';
 
@@ -38,7 +38,6 @@ test('내일 기한은 연습 후에도 내일 물을 표현의 수와 같다', 
   for (let i = 0; i < 6; i++) {
     await settled(page);
     if (await page.locator('.receipt').count()) break;
-    if ((await where(page)) === 'review') for (const m of await page.locator('.due-main').all()) await m.tap();
     await step(page, { judge: 0 });
   }
   await settled(page);

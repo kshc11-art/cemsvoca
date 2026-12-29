@@ -122,8 +122,8 @@ export type PracticeChoice = NonNullable<Settings['practice']>;
 /** 채점하는 연습의 소리의 이름. 문제가 바뀌어도 같다: 맞힌 단어와 다음 문제의 소리가 한 재생에 이어진다 */
 export const DRILL_SOUND = 'drill';
 export const FLASH_SOUND = 'flash';
-/** 플래시카드의 앞면. 도중에 방향을 바꾸면 장에 적힌 앞면과 다를 수 있다 */
-export const frontOf = (p: FlashState, x: FlashCard): Front => (p.dir === 'fromKo' ? 'ko' : x.front === 'sound' || (x.front === 'ko' && x.card === 'listen') ? 'sound' : 'word');
+/** 플래시카드의 앞면. 장에 적힌 것은 단어 → 뜻의 앞면이다 */
+export const frontOf = (p: FlashState, x: FlashCard): Front => (p.dir === 'fromKo' ? 'ko' : x.front ?? 'word');
 /** 마친 연습. 손상된 연습도 더 할 것이 없다 */
 function isPracticeOver(practice: Running): boolean {
   // 플래시카드는 몰랐던 단어를 복습에 넣는 일까지 남아 있다

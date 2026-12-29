@@ -24,6 +24,13 @@ export async function answer(page, n = 3) {
   await press(page, '다음');
 }
 
+/** 답 화면에 적힌, 그 답(기본은 도움 없이 맞힘. 다시 들었으면 어려움)으로 다음에 묻는 날. 말이 여럿이면 첫째의 것 */
+export async function dateOf(page, n = 3) {
+  const one = page.locator('.grade');
+  const text = await (await one.count() ? ((await one.count()) >= n ? one.nth(n - 1) : one.last()) : page.locator('.due-day').first()).textContent();
+  return text.match(/(내일|보류|[\d.]+\.)$/)?.[1] ?? null;
+}
+
 export async function firstRun(page, minutes = 20) {
   await page.getByRole('radio', { name: `${minutes}분` }).tap();
   await press(page, '시작');

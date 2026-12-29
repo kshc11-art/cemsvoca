@@ -2,13 +2,13 @@
 // 소리 표시는 중국어에만 둔다: 영어는 읽는 말이다.
 import { useEffect, useMemo, type ReactNode } from 'react';
 import type { Item, Lang, LibEntry, Use, UseKind } from '../../engine/index.ts';
-import { pickUses } from '../../engine/index.ts';
+import { pickUses, withKo } from '../../engine/index.ts';
 import { useApp, useAppState } from '../app.ts';
 import { langTag } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { sound, useSound } from '../sound.ts';
 
-const NAME: Record<UseKind, string> = { colloc: '함께 쓰는 말', near: '비슷한 말', opposite: '반대말', measure: '양사', literal: '글자대로', formal: '격식 있는 말', error: '흔한 오류', usage: '쓰임', tw: '대만에서는' };
+const NAME: Record<UseKind, string> = { colloc: '함께 쓰는 말', near: '비슷한 말', opposite: '반대말', measure: '양사', literal: '글자대로', formal: '격식 있는 말', error: '흔한 오류', usage: '쓰임', tw: '대만에서는', gloss: '영어 풀이' };
 
 type Word = { word: string; ko: string; lang: Lang };
 
@@ -21,7 +21,7 @@ export function usePartners(items: (Item | LibEntry)[]): void {
 /** 보일 줄. 뜻을 찾은 짝에는 뜻을 붙인다 */
 export function useLines(uses: Use[], itemId: string, after: 'ok' | 'miss'): Use[] {
   const found = useAppState().partners[itemId];
-  return useMemo(() => pickUses(uses.map((u) => ({ ...u, parts: u.parts.map((p) => (p.ko || !found?.[p.text] ? p : { ...p, ko: found[p.text]! })) })), after), [uses, found, after]);
+  return useMemo(() => pickUses(withKo(uses, found), after), [uses, found, after]);
 }
 
 export function Uses({ lines, of }: { lines: Use[]; of: Word }) {
@@ -30,7 +30,7 @@ export function Uses({ lines, of }: { lines: Use[]; of: Word }) {
     <div className="use-lines">
       {lines.map((use) => (
         <section key={use.kind} className="use-line" data-kind={use.kind}>
-          <h3 className={use.kind === 'formal' ? 'vh' : 'use-name'}>{NAME[use.kind]}</h3>
+          <h3 className={use.kind === 'formal' ? 'vh' : 'use-name'}>{use.kind === 'error' && !use.wrong ? '참고' : NAME[use.kind]}</h3>
           <Body use={use} of={of} />
         </section>
       ))}
@@ -47,7 +47,7 @@ function Body({ use, of }: { use: Use; of: Word }) {
     case 'colloc': return isHeard ? <div className="use-chips">{texts.map((t) => <Say key={t} text={t} lang={of.lang}>{t}</Say>)}</div> : <Around parts={texts} word={of.word} tag={tag} />;
     // 양사는 셀 때의 모양으로. 자료의 값은 밑줄 친 한 글자이고 나머지는 앱이 둔 틀이다. 양사가 여럿이면 첫째, 나머지는 자세히
     case 'measure': return say(`一${texts[0]}${of.word}`, <>一<b>{texts[0]}</b>{of.word}</>);
-    case 'tw': return say(texts[0]!);
+    case 'tw': return use.note ? <Plain text={texts[0]!} tag={tag} /> : <>{texts.map((t) => <div key={t}>{say(t)}</div>)}</>;
     case 'formal': return <Register word={of.word} formal={texts} tag={tag} />;
     case 'opposite': return (
       <div className="use-pair">
@@ -59,10 +59,14 @@ function Body({ use, of }: { use: Use; of: Word }) {
     case 'near': return use.parts.some((p) => p.ko)
       ? <dl className="use-near">{use.parts.map((p) => <div key={p.text}><dt>{say(p.text)}</dt><dd data-learn>{p.ko && <Differs ko={p.ko} mine={of.ko} />}</dd></div>)}</dl>
       : <div className="use-list">{use.parts.map((p) => <span key={p.text}>{say(p.text)}</span>)}</div>;
-    case 'error': return <p className="use-note" data-learn><del lang={tag}>{texts[0]}</del></p>;
-    default: return <p className="use-note" lang={/[가-힣]/.test(texts[0]!) ? undefined : tag} data-learn>{texts.join(', ')}</p>;
+    // 틀린 꼴이라고 확실한 것만 줄을 긋는다
+    case 'error': return use.wrong ? <p className="use-note" lang={tag} data-learn><del>{texts[0]}</del>{use.parts[0]!.right && <> <b>{use.parts[0]!.right}</b></>}</p> : <Plain text={texts[0]!} tag={tag} />;
+    default: return <Plain text={texts.join(', ')} tag={tag} />;
   }
 }
+
+/** 적힌 그대로. 우리말이 섞였으면 우리말의 글꼴로 */
+const Plain = ({ text, tag }: { text: string; tag: string }) => <p className="use-note" lang={/[가-힣]/.test(text) ? undefined : tag} data-learn>{text}</p>;
 
 /** 누르면 읽는 조각 */
 function Say({ text, lang, children }: { text: string; lang: Lang; children: ReactNode }) {

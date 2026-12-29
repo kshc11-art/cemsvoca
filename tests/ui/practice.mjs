@@ -51,11 +51,14 @@ test('기한 전 표현은 맞혀도 기한이 그대로이고, 틀리면 내일
   await startRound(page);
   let missed = null;
   await practise(page, async (p) => {
-    for (const row of await p.locator('.due').all()) assert.match(await row.textContent(), /기한 그대로/);
-    if (missed) return;
+    const alone = await p.locator('.grade').count() > 0;
+    if (alone) assert.equal(await p.locator('.grades .note').textContent(), '맞히면 기한 그대로');
+    else for (const row of await p.locator('.due').all()) assert.match(await row.textContent(), /기한 그대로/);
+    if (missed) return 3;
     missed = await p.locator('.due').first().locator('.due-lemma').textContent();
-    await p.locator('.due-main').first().tap();
-    assert.match(await p.locator('.due').first().textContent(), /내일 다시12\.25\./);
+    if (!alone) await p.locator('.due-main').first().tap();
+    assert.match(await p.locator('.due-pick, .grade').first().textContent(), /^몰랐음내일$/);
+    return alone ? 1 : 3;
   });
   assert.match(await page.locator('.receipt').textContent(), /내일 다시 볼 표현1/);
   const log = (await rowsIn(page, 'log')).filter((e) => e.src === 'practice');

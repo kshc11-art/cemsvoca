@@ -197,7 +197,7 @@ function Steady({ children }: { children: React.ReactNode }) {
   const inner = useRef<HTMLDivElement>(null);
   const [tall, setTall] = useState(0);
   useLayoutEffect(() => { const now = inner.current?.offsetHeight ?? 0; if (now > tall) setTall(now); });
-  return <div style={{ minBlockSize: tall }}><div ref={inner}>{children}</div></div>;
+  return <div style={{ minBlockSize: tall }}><div ref={inner} style={{ display: 'flow-root' }}>{children}</div></div>;
 }
 
 type FrontProps = { step: string; top: React.ReactNode; sentence: Sentence; marks: Mark[]; dir: 'listen' | 'read'; heard: SoundState; onPlay: () => void; onSlow: () => void; onOpen: () => void };
@@ -357,5 +357,5 @@ export function dueNote(t: ReviewTarget, grade: Exclude<Produced, 'other'>, toda
   if (day === null) return { label: t.card.evidenceAt.length ? '대기' : '복습 밖', day: null, tone: grade === 'missed' ? 'missed' : 'quiet' };
   if (grade === 'missed') return { label: '내일 다시', day: farText(day, today), tone: 'missed' };
   if (mode === 'day') return { label: '다음 기한', day: farText(day, today), tone: 'plain' };
-  return statusOf(t.card, today) === 'due' ? { label: '오늘 복습', day: farText(day, today), tone: 'plain' } : { label: '기한 그대로', day: farText(day, today), tone: 'quiet' };
+  return statusOf(t.card, today) === 'due' || day !== (t.card.checkDay ?? t.card.dueDay) ? { label: '오늘 복습', day: farText(day, today), tone: 'plain' } : { label: '기한 그대로', day: farText(day, today), tone: 'quiet' };
 }

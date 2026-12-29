@@ -4,7 +4,7 @@ import test from 'node:test';
 import { audit } from './lib/audit.mjs';
 import { LIMIT, use } from './lib/day.mjs';
 import { rowsIn } from './lib/harness.mjs';
-import { finishDay, firstRun, press, settled, step, where } from './lib/learner.mjs';
+import { answer, finishDay, firstRun, press, settled, step, where } from './lib/learner.mjs';
 import { dayOf, history, restore } from './lib/seed.mjs';
 
 const kit = use();
@@ -170,7 +170,7 @@ test('복습의 답에서 잘못 연 뜻: [취소]하면 카드가 전의 것으
       done += 1;
       break;
     }
-    await press(page, '다음');
+    await answer(page);
   }
   assert.equal(done, 1, '되돌린 뜻이 하나 있다');
   assert.equal((await rowsIn(page, 'log')).filter((e) => e.src === 'undo').length <= 1, true);

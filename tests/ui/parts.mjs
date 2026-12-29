@@ -4,8 +4,8 @@ import test from 'node:test';
 import { audit, copyFaults } from './lib/audit.mjs';
 import { LIMIT, reopen, use } from './lib/day.mjs';
 import { overflowX, rowsIn, setTextSize, soon } from './lib/harness.mjs';
-import { press, settled, step, where } from './lib/learner.mjs';
-import { begin, chinese, english, inSheet, newDeck } from './lib/library.mjs';
+import { answer, press, settled, step, where } from './lib/learner.mjs';
+import { begin, chinese, english, inSheet, learning, newDeck } from './lib/library.mjs';
 import { closeSheet, kindOf, notebook, sheet, sheetGone } from './lib/notebook.mjs';
 import { addText, ARTICLE } from './lib/reading.mjs';
 import { history, restore } from './lib/seed.mjs';
@@ -115,10 +115,174 @@ test('플래시카드: 앞을 누르면 뜻과 예문과 소리가 나오고, �
   assert.deepEqual(await cards(page), before, '넣기 전에는 카드가 생기지 않는다');
   await page.getByRole('button', { name: new RegExp(`^${flash[2].word}`) }).tap();
   await press(page, '1개 복습에 넣기');
-  await page.locator('.flash-in', { hasText: flash[0].word }).getByText('내일부터').waitFor();
+  await page.locator('.flash-in', { hasText: flash[0].word }).getByText('내일').waitFor();
   await soon(async () => assert.equal((await cards(page)).length, before.length + 1));
   await press(page, '틀린 2장 다시');
   await page.locator('.topbar .count', { hasText: '1 / 2' }).waitFor();
+});
+
+/** 복습 중인 단어로 플래시카드를 연다 */
+async function flash(page, language, isDayOpen = false) {
+  if (isDayOpen) { await row(page, '연습').tap(); await settled(page); } else await pick(page);
+  await lang(page, language).tap();
+  await kindOf(page, '플래시카드').tap();
+  await startOf(page).tap();
+  await page.locator('.topbar .count').waitFor();
+  await settled(page);
+}
+const grade = (page, n) => page.locator(`.grade[data-grade="${n}"]`);
+const when = (page) => page.locator('.grade').evaluateAll((list) => list.map((b) => b.querySelector('small')?.textContent ?? null));
+/** 한 판을 끝까지 답하고 닫는다. looks: 단어마다 그 뒷면에서 볼 것 */
+async function round(page, looks) {
+  const { flash: list } = await practice(page);
+  for (const [i, { word }] of list.entries()) {
+    await page.locator('.topbar .count', { hasText: `${i + 1} / ` }).waitFor();
+    await settled(page);
+    await press(page, '뜻 보기');
+    await settled(page);
+    await looks[word]?.();
+    await answer(page);
+  }
+  assert.deepEqual(Object.keys(looks).filter((w) => !list.some((x) => x.word === w)), []);
+  await page.getByRole('heading', { name: `${list.length}장 완료` }).waitFor();
+  await settled(page);
+  await page.getByRole('button', { name: '닫기' }).first().tap();
+  await settled(page);
+  await press(page, '홈으로');
+  await settled(page);
+}
+const useLine = (page, kind) => page.locator(`.use-line[data-kind="${kind}"]`);
+const said = (page, text) => page.waitForFunction((t) => window.__said.at(-1) === t, text);
+
+test('플래시카드의 단추 넷: 기한인 단어는 단추마다 다음 날이 있고, 답한 단어는 그날 복습에 다시 나오지 않는다. 카드가 없으면 날이 없다', { timeout: 90_000 }, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  // meeting은 기다리는 단어, promise는 어제 답해 아직 이른 단어
+  await learning(page, (w, today) => (w === 'meeting' ? { status: 'candidate', reps: 0, dueDay: undefined, s: undefined, d: undefined, lastDay: undefined } : w === 'promise' ? { s: 90, lastDay: today - 1, dueDay: today + 89 } : {}));
+  // 복습을 열어 두고 플래시카드로 간다: 서 있던 화면의 말을 거기서 답하면 돌아왔을 때 그다음 말이다
+  await press(page, '오늘 시작');
+  await settled(page);
+  assert.match(await page.locator('.words .vh').innerText(), /appointment/);
+  await press(page, '홈으로');
+  await settled(page);
+  await flash(page, '영어', true);
+  const n = (await practice(page)).flash.length;
+  const seen = {};
+  for (let i = 0; i < n; i++) {
+    const { flash: list, at } = await practice(page);
+    await settled(page);
+    await press(page, '뜻 보기');
+    await settled(page);
+    seen[list[at].word] = [await when(page), (await page.locator('.grades .note').allTextContents()).join('')];
+    await grade(page, [1, 2, 3, 4][i % 4]).tap();
+    if (i < n - 1) await soon(async () => assert.equal((await practice(page)).at, at + 1));
+  }
+  await page.getByRole('heading', { name: `${n}장 완료` }).waitFor();
+  // 끝: 복습에 있는 단어마다 점 하나가 다음에 묻는 날 위에 서고, 오늘 남은 복습이 준 것이 보인다
+  assert.equal(await page.locator('.flash-days i').count(), n - 1);
+  assert.deepEqual(await page.locator('.flash-days i').evaluateAll((list) => [...new Set(list.map((i) => i.dataset.grade))].sort()), ['1', '2', '3', '4']);
+  assert.match(await page.locator('.flash-left').innerText(), new RegExp(`${n + 4 - 2}[^\d]+4$`));
+  const [first, ...rest] = seen.appointment[0];
+  assert.equal(first, '내일');
+  assert.ok(rest.every((d) => /^(\d{4}\.)?\d+\.\d+\.$/.test(d)) && new Set(rest).size === 3, rest.join());
+  assert.deepEqual(seen.meeting, [[null, null, null, null], '복습에 없는 단어']);
+  assert.deepEqual(seen.promise, [['내일', null, null, null], '맞히면 기한 그대로']);
+  assert.deepEqual([...new Set((await rowsIn(page, 'log')).filter((e) => e.how === 'button').map((e) => e.grade))].sort(), [1, 2, 3, 4]);
+  await settled(page);
+  await page.getByRole('button', { name: '닫기' }).first().tap();
+  await settled(page);
+  await press(page, '이어 하기');
+  const asked = [];
+  while (await settled(page), ['front', 'review'].includes(await where(page))) {
+    asked.push(...await page.locator('.due-lemma').allTextContents());
+    const before = await page.locator('.frame-body').innerHTML();
+    await step(page);
+    await page.waitForFunction((t) => document.querySelector('.frame-body')?.innerHTML !== t, before);
+  }
+  assert.ok(asked.length > 0);
+  assert.deepEqual(asked.filter((w) => /[a-z]/.test(w)), ['meeting'], '영어는 기다리던 단어만 묻는다');
+});
+
+test('카드 뒷면의 쓰임: 영어는 단어를 줄 맞춘 연어, 비슷한 말의 다른 뜻, 격식의 짝, 틀린 꼴. 중국어는 눌러 듣는 연어, 양사를 넣은 말, 반대말, 대만에서 쓰는 말', { timeout: 90_000 }, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await learning(page);
+  await flash(page, '영어');
+  await round(page, {
+    appointment: async () => {
+      const words = useLine(page, 'colloc').locator('b');
+      assert.deepEqual(await words.allTextContents(), ['appointment', 'appointment', 'appointment']);
+      assert.equal(new Set(await words.evaluateAll((list) => list.map((b) => Math.round(b.getBoundingClientRect().x)))).size, 1, '단어가 한 줄로 선다');
+      await useLine(page, 'near').locator('dt', { hasText: 'promise' }).waitFor();
+      assert.deepEqual([await useLine(page, 'near').locator('dd i').allTextContents(), await useLine(page, 'near').locator('dd b').allTextContents()], [['약속'], ['다짐', '회의', '모임']], '같은 뜻은 흐리게, 다른 뜻은 짙게');
+      assert.equal(await page.locator('.use-lines button').count(), 0, '영어에는 소리 표시가 없다');
+    },
+    'put up with': async () => {
+      assert.match(await page.locator('.flash-ko').innerText(), /참다\s*구동사 · 분리 불가/);
+      assert.equal(await page.locator('.use-line').count(), 3);
+      assert.match(await useLine(page, 'formal').innerText(), /put up with[\s\S]*tolerate/);
+      assert.equal(await useLine(page, 'error').locator('del').innerText(), 'put up the noise');
+      await press(page, '자세히');
+      await sheet(page).getByText('to accept something annoying').waitFor();
+      await closeSheet(page);
+      await sheetGone(page);
+    },
+    'spill the beans': async () => assert.deepEqual(await page.locator('.use-name').allTextContents(), ['글자대로', '영어 풀이']),
+  });
+  await flash(page, '중국어');
+  await round(page, {
+    雨傘: async () => {
+      assert.equal((await useLine(page, 'measure').locator('b').innerText()).trim(), '把', '양사가 여럿이면 첫째');
+      await useLine(page, 'measure').getByRole('button').tap();
+      await said(page, '一把雨傘');
+      await useLine(page, 'colloc').getByRole('button', { name: /^撐雨傘/ }).tap();
+      await said(page, '撐雨傘');
+    },
+    便宜: async () => assert.match(await useLine(page, 'opposite').innerText(), /便宜\s*싸다\s*貴\s*비싸다/),
+    地鐵: async () => {
+      assert.equal(await page.locator('.use-line').first().getAttribute('data-kind'), 'tw', '대만에서 쓰는 말이 맨 앞');
+      await useLine(page, 'tw').getByRole('button', { name: /^捷運/ }).tap();
+      await said(page, '捷運');
+    },
+  });
+});
+
+test('중국어 듣기 카드의 플래시카드는 소리가 앞이다. 앞 장의 단추를 누르는 순간 다음 단어가 나고, 글자를 먼저 보면 몰랐음과 어려움뿐이다', { timeout: 90_000 }, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await learning(page);
+  await flash(page, '중국어');
+  const { flash: list } = await practice(page);
+  assert.ok(!(await page.locator('.flash').innerText()).includes(list[0].word), '글자가 보이지 않는다');
+  await said(page, list[0].word);
+  await press(page, '뜻 보기');
+  await settled(page);
+  await answer(page);
+  await said(page, list[1].word);
+  await settled(page);
+  await press(page, '글자 보기');
+  await page.locator('.flash').getByText(list[1].word, { exact: true }).waitFor();
+  await press(page, '글자 가리기');
+  assert.ok(!(await page.locator('.flash').innerText()).includes(list[1].word));
+  await press(page, '뜻 보기');
+  await settled(page);
+  assert.equal(await page.locator('.grade').count(), 2);
+  assert.match(await grade(page, 2).innerText(), /어려움\s*글자 봄 · /);
+  await grade(page, 2).tap();
+  await soon(async () => assert.equal((await rowsIn(page, 'log')).filter((e) => e.itemId === list[1].itemId && e.how === 'button').at(-1)?.grade, 2));
+});
+
+test('중국어 음성이 없으면 플래시카드는 글자가 앞이고, 글자를 본 것으로 세지 않는다', LIMIT, async () => {
+  const phone = await kit.phone({ voice: 'none' });
+  const page = await phone.open();
+  await learning(page);
+  await flash(page, '중국어');
+  const { flash: list } = await practice(page);
+  await page.locator('.flash-word', { hasText: list[0].word }).waitFor();
+  assert.equal(await page.getByRole('button', { name: '글자 보기' }).count(), 0);
+  await press(page, '뜻 보기');
+  await settled(page);
+  assert.equal(await page.locator('.grade').count(), 4);
 });
 
 test('플래시카드의 방향과 병음은 카드에서 바꾸고 다음에도 그대로다. 뜻이 앞이면 병음은 없다', LIMIT, async () => {
@@ -330,4 +494,40 @@ for (const [name, options, size] of LOOKS) test(`${name}: 연습, 플래시카�
   await settled(page);
   await check('카드 완료');
   assert.deepEqual(seen.flatMap(copyFaults), []);
+});
+
+for (const [name, options, size] of LOOKS) test(`${name}: 단추 넷과 쓰임이 있는 모든 화면`, { timeout: 120_000 }, async () => {
+  const phone = await kit.phone(options);
+  if (size) await setTextSize(phone, size);
+  const page = await phone.open();
+  await learning(page);
+  const seen = [];
+  const check = async (at) => {
+    seen.push(...await audit(page, at));
+    assert.equal(await overflowX(page), 0, at);
+    // 카드와 줄 안에서도 글자가 밖으로 나가지 않는다
+    assert.deepEqual(await page.locator('.flash, .due, .grades, .use-line').evaluateAll((list) => list.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.className)), [], at);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}-${at}.png` });
+  };
+  for (const [language, words] of [['영어', 6], ['중국어', 4]]) {
+    await flash(page, language);
+    const { flash: list } = await practice(page);
+    for (let i = 0; i < list.length; i++) {
+      await page.locator('.topbar .count', { hasText: `${i + 1} / ` }).waitFor();
+      await settled(page);
+      if (i === 1 && language === '중국어') { await check('소리가 앞인 카드'); await press(page, '글자 보기'); }
+      await press(page, '뜻 보기');
+      await settled(page);
+      if (i < words) await check(`${list[i].word}의 뒤`);
+      await answer(page, [3, 1, 2, 4][i % 4]);
+    }
+    await page.getByRole('heading', { name: `${list.length}장 완료` }).waitFor();
+    await check(`${language} 한 판의 끝`);
+    await settled(page);
+    await page.getByRole('button', { name: '닫기' }).first().tap();
+    await settled(page);
+    await press(page, '홈으로');
+    await settled(page);
+  }
+  assert.ok(seen.length > 0);
 });

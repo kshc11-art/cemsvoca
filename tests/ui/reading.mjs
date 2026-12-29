@@ -5,7 +5,7 @@ import { entry } from '../store/lib.ts';
 import { audit } from './lib/audit.mjs';
 import { LIMIT, reopen, use } from './lib/day.mjs';
 import { overflowX, rowsIn, setTextSize, setTime, waitForOffline } from './lib/harness.mjs';
-import { finishDay, firstRun, press, settled, step, where } from './lib/learner.mjs';
+import { answer, finishDay, firstRun, press, settled, step, where } from './lib/learner.mjs';
 import { begin, bring, chinese, deckSheet, english, newDeck } from './lib/library.mjs';
 import { closeSheet, notebook, sheet, sheetGone, partsOf } from './lib/notebook.mjs';
 import { ARTICLE, addText, LONG, onlyReading, readTo, tapWord, wordBox } from './lib/reading.mjs';
@@ -355,7 +355,7 @@ test('다음 읽는 날: 전에 읽은 글을 다시 읽고 지난번과의 차�
   await press(page, '답 보기');
   await settled(page);
   await audit(page, '글의 문장으로 하는 복습');
-  await press(page, '다음');
+  await answer(page);
   await settled(page);
   assert.equal(await where(page), 'read');
   await page.getByText(/다시 읽기 · \d+단어 · 지난번 분당 \d+단어/).waitFor();
@@ -431,7 +431,7 @@ test('하루 도중에 다음 글이나 읽던 글을 지움: 이어 해도, 앱
   await press(page, '이어 하기');
   await settled(page);
   await press(page, '답 보기');
-  await press(page, '다음');
+  await answer(page);
   await settled(page);
   assert.equal(await where(page), 'read');
   page = await goBack(phone, page);
@@ -629,7 +629,7 @@ test('이미 복습에 있는 말을 잘못 선택하면 [선택 취소]가 표�
   // 둘째 날에 한 번 맞히고, 셋째 날에는 기한이 아닌 말
   page = await nextDay(phone, page, 25);
   await press(page, '답 보기');
-  await press(page, '다음');
+  await answer(page);
   await goOn(page);
   await press(page, '닫기');
   page = await nextDay(phone, page, 26);

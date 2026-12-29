@@ -402,6 +402,20 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .flash-end > :last-child { margin-inline-start: auto; }
 .flash-set { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 8px; min-block-size: 44px; }
 .flash-open { display: grid; grid-template-columns: 1fr 1.6fr; gap: 12px; }
+.flash-days { margin-block-start: 16px; padding-block-start: 12px; border-block-start: 1.5px dashed var(--color-border-emphasized); }
+.flash-days ul { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.flash-days li { display: flex; flex-direction: column; justify-content: flex-end; text-align: center; }
+.flash-days li > span { display: flex; flex-wrap: wrap-reverse; justify-content: center; align-content: flex-start; align-self: center; gap: 4px; inline-size: 68px; min-block-size: 50px; padding-block-end: 7px; }
+.flash-days li > p { display: grid; padding-block-start: 5px; border-block-start: 2px solid var(--color-border-emphasized); color: var(--color-text-secondary); }
+.flash-days small { font-size: var(--font-size-xs); line-height: 1.35; }
+.flash-days b { font-size: var(--font-size-base); line-height: 1.25; font-weight: 700; color: var(--color-text-primary); }
+.flash-days i { inline-size: 14px; block-size: 14px; border-radius: 50%; background: var(--color-accent); }
+.flash-days i[data-grade='1'] { background: var(--color-error); }
+.flash-days i[data-grade='2'] { background: linear-gradient(0deg, var(--color-accent) 50%, transparent 0); box-shadow: inset 0 0 0 1.5px var(--color-accent); }
+.flash-days i[data-grade='4'] { box-shadow: 0 0 0 1px var(--color-background-body), 0 0 0 2.5px var(--color-accent); scale: .8; }
+.flash-left { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; margin-block-start: 14px; padding-block: 10px; border-block: 1.5px dashed var(--color-border-emphasized); }
+.flash-left > .num { font-size: var(--font-size-xl); color: var(--color-text-secondary); }
+.flash-left b { font-size: var(--font-size-2xl); font-weight: 700; color: var(--color-text-accent); }
 .flash-missed { margin-block-start: 16px; }
 .flash-in { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; min-block-size: 58px; inline-size: 100%; }
 .flash-in .nb-word, .flash-in .nb-ko { grid-column: 2; }
@@ -774,6 +788,21 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 [data-text='large'] .home-more .today-name small { flex: 0 0 100%; }
 [data-text='large'] .today-sum .stamp { inset: -40px 0 auto auto; }
 [data-text='large'] :is(.pick-quick, .flash-open, .grades-row, .grades-known, .use-pair) { grid-template-columns: minmax(0, 1fr); }
+[data-text='large'] .grades-row .grade { grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: stretch; padding: 10px 14px; text-align: start; }
+[data-text='large'] .grade small { text-align: end; }
+[data-text='large'] .grades-top { flex-wrap: wrap; }
+[data-text='large'] .flash-end { flex-wrap: wrap; }
+[data-text='large'] .flash-ko small { margin: 0; white-space: normal; }
+[data-text='large'] .flash-days ul { grid-template-columns: minmax(0, 1fr); }
+[data-text='large'] .flash-days li { gap: 4px; padding-block: 8px; border-block-end: 1px solid var(--color-border); text-align: start; }
+[data-text='large'] .flash-days li > span { justify-content: flex-start; align-self: stretch; inline-size: auto; min-block-size: 0; padding: 0; order: 1; }
+[data-text='large'] .flash-days li > p { display: flex; gap: 12px; padding: 0; border: 0; }
+[data-text='large'] .use-register { grid-template-columns: minmax(0, 1fr); }
+[data-text='large'] .use-register p:last-child { justify-items: start; text-align: start; }
+[data-text='large'] .use-register i { display: none; }
+[data-text='large'] :is(.use-around, .use-near) { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+[data-text='large'] :is(.use-around > li, .use-near > div) { display: block; }
+[data-text='large'] .use-pair > .icon { display: none; }
 [data-text='large'] .pick-groups { grid-auto-flow: row; }
 [data-text='large'] .flash-in { grid-template-columns: minmax(0, 1fr); padding-block: 8px; }
 [data-text='large'] .flash-in > * { grid-area: auto; }

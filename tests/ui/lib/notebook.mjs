@@ -35,14 +35,14 @@ export async function startRound(page, kind = '뜻 떠올리기') {
   await settled(page);
 }
 
-/** 연습을 끝까지. miss: 답 화면마다 부름 */
+/** 연습을 끝까지. miss: 답 화면마다 부르고, 돌려준 등급으로 답한다 */
 export async function practise(page, miss) {
   for (let i = 0; i < 90; i++) {
     await settled(page);
     if (await page.getByRole('heading', { name: '연습 완료' }).isVisible()) return;
     const at = await where(page);
     if (at === 'front') await press(page, '답 보기');
-    else { if (at === 'review') await miss?.(page); await answer(page); }
+    else await answer(page, (at === 'review' && await miss?.(page)) || 3);
   }
   throw new Error('연습 완료에 이르지 못함');
 }

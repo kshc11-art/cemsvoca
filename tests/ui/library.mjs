@@ -6,7 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import { audit } from './lib/audit.mjs';
 import { LIMIT, reopen, use } from './lib/day.mjs';
 import { rowsIn, setTime } from './lib/harness.mjs';
-import { finishDay, firstRun, lookAll, press, settled, where } from './lib/learner.mjs';
+import { answer, finishDay, firstRun, lookAll, press, settled, where } from './lib/learner.mjs';
 import { begin, bring, chinese, english, fact, newDeck, packed, pick, table } from './lib/library.mjs';
 import { closeSheet, notebook, numberIn, quick, rows, sheet, sheetGone } from './lib/notebook.mjs';
 import { builtinPacks, restoreFile } from './lib/seed.mjs';
@@ -305,7 +305,7 @@ test('자료실 예문의 병음: 있으면 대화의 줄처럼 조각마다 보
     await press(page, '답 보기');
     await settled(page);
     next[(await page.locator('.due-lemma').first().textContent())] = await pieces();
-    await press(page, '다음');
+    await answer(page);
   }
   assert.deepEqual(next['散步'], seen['散步'], '복습의 답도 같다');
   await page.getByRole('heading', { name: '오늘 완료' }).waitFor();
