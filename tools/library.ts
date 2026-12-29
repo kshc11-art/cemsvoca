@@ -491,6 +491,10 @@ async function build({ file: book, lang, name, out: outName, title }: Config['bo
     if (key) bad(row, `ID 비어 있음. ID 열에 기재할 값: ${libId(lang, cls, key, sense)}`);
   }
   for (const row of removed) for (const id of (row.cells.Into_ID ?? '').split(/\r?\n/).filter(Boolean)) if (!taken.has(id)) bad(row, `Into_ID ${id}: 없는 줄`); // 합친 곳을 나중에 지웠을 수 있다
+  // 앱에서 없앤 행을 배우고 있었으면 합친 행이 그 카드를 이어받는다. 합친 행도 나중에 다른 행에 합쳤으면 끝까지 따라간다. 둘로 나눈 것은 어느 쪽인지 알 수 없어 적지 않는다
+  const into = new Map(removed.flatMap((row) => { const to = (row.cells.Into_ID ?? '').split(/\r?\n/).filter(Boolean); return row.cells.Removed_ID && to.length === 1 ? [[row.cells.Removed_ID.trim(), to[0]!.trim()] as const] : []; }));
+  const live = (id: string, seen = new Set<string>()): string | undefined => (seen.has(id) ? undefined : into.has(id) ? live(into.get(id)!, seen.add(id)) : taken.has(id) && !removed.includes(taken.get(id)!) ? id : undefined);
+  const merged = Object.fromEntries([...into.keys()].sort().flatMap((id) => { const to = live(id); return to ? [[id, to]] : []; }));
   const before = new Map<string, string>();
   if (existsSync(out)) for (const e of JSON.parse(gunzipSync(readFileSync(out)).toString()).entries) before.set(e.id, JSON.stringify(e));
   for (const id of before.keys()) if (!taken.has(id)) problems.push(`${book}: 줄이 없어진 ID ${id}. '${REMOVED}' 시트의 Removed_ID에 기재 필요`);
@@ -499,7 +503,7 @@ async function build({ file: book, lang, name, out: outName, title }: Config['bo
   const order = (row: Row) => (row.cells.Order === undefined ? Infinity : Number(row.cells.Order));
   const entries = rows.map((row, i) => ({ row, i })).sort((a, b) => (order(a.row) === order(b.row) ? a.i - b.i : order(a.row) - order(b.row))).map(({ row }) => entryOf(row, lang));
   const attrs = Object.fromEntries(Object.entries(ATTRS[lang]).map(([key, a]) => [key, { label: a.label, values: a.values, ...(a.src && { src: a.src }) }]));
-  const file = { format: 'cems-lib-1', lang, name, madeAt: savedOn(bytes), attrs, entries };
+  const file = { format: 'cems-lib-1', lang, name, madeAt: savedOn(bytes), attrs, ...(Object.keys(merged).length && { merged }), entries };
   if (!problems.length) {
     const checked = checkLibFile(JSON.parse(JSON.stringify(file)));
     if (!checked.ok) problems.push(...checked.errors.map((e: string) => whose(e, entries, book)));

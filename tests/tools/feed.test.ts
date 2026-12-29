@@ -222,7 +222,7 @@ test('모든 칸의 고침을 엑셀에: 풀이, 품사, 분류, 태그. 열이 
       ['basket', '명사', '바구니', 'A', '추정', '', 'The basket is full.', '', '3행', 'en:basket:uw1', '', ''],
       ['candle', '명사', '양초', 'A', '추정', '높임', 'A candle burns.', '', '4행', 'en:candle:uw1', '', '']],
     Many: [['Head', 'Meaning', 'Example1', 'Split', 'More', 'ID', 'Changed'], ['put off', '미루다', 'They put off the trip.', '가능', 'syn: delay', 'en:put off:up1', ''], ['get by', '그럭저럭 지내다', 'We get by.', '', '', 'en:get by:up1', '']],
-    Gone: [['Removed_Word', 'Removed_Meaning', 'Into_ID', 'Reason', 'Removed_ID', 'Source', 'Original'], ['pan', '냄비', 'en:kettle:uw1', '겹침', 'en:pan:uw1', '', '']],
+    Gone: [['Removed_Word', 'Removed_Meaning', 'Into_ID', 'Reason', 'Removed_ID', 'Source', 'Original'], ['pan', '냄비', 'en:kettle:uw1', '겹침', 'en:pan:uw1', '', ''], ['skillet', '냄비', 'en:pan:uw1', '겹침', 'en:skillet:uw1', '', ''], ['both', '둘', 'en:ladder:uw1\nen:basket:uw1', '나눔', 'en:both:uw1', '', '']],
   }));
   save('library/b.xlsx', workbook({ Zh: [['Zi', 'Pinyin', 'Meaning_KO', 'POS', 'Zone', 'Measure', 'Simple', 'ID', 'Changed'], ['雨傘', 'yǔsǎn', '우산', 'N', '1', '', '雨伞', 'zh:雨傘:uw1', ''], ['帽子', 'màozi', '모자', 'N', '2', '頂', '帽子', 'zh:帽子:uw1', '']], Gone: [['Removed_ID']] }));
   assert.equal(runIn(dir, 'library').status, 0);
@@ -262,6 +262,9 @@ test('모든 칸의 고침을 엑셀에: 풀이, 품사, 분류, 태그. 열이 
   assert.deepEqual([one.basket!.Level, one.basket!.Level_By, one.basket!.Tone, one.basket!.More, one.candle!.Changed], ['A', '직접', '보통', '직접: Tone', undefined]);
   assert.deepEqual([many['put off']!.More, many['put off']!.POS, many['put off']!.Usage, many['put off']!.Split], ['syn: delay, postpone', '동사', '첫 줄\n둘째 줄', '불가']);
   assert.deepEqual([zh1['雨傘']!.Measure, zh1['雨傘']!.Zone, zh1['雨傘']!.More, zh1['帽子']!.Simple, zh1['帽子']!.Tags], ['把', '2', '직접: Zone', '帽', '회화']);
+  // 겹쳐서 합친 줄은 파일에 적혀 앱의 카드가 따라간다. 둘로 나눈 줄과, 합친 곳도 지운 줄은 적지 않는다
+  const mergedIn = async () => (await readLibFile(new Uint8Array(readFileSync(path.join(dir, DIR, 'words-en.cemslib'))))).merged;
+  assert.deepEqual(await mergedIn(), { 'en:pan:uw1': 'en:kettle:uw1', 'en:skillet:uw1': 'en:kettle:uw1' });
   const now = await words();
   const seen = (id: string) => { const { attrs, by, extra, pos } = now[id]!; return { attrs, by, extra, pos }; };
   assert.deepEqual(seen('en:ladder:uw1'), { attrs: { level: 'B', tone: '높임', freq: '1' }, by: { level: 'user', tone: 'user', freq: 'user' }, extra: { syn: 'steps, stepladder', tags: '회화, 시험 전' }, pos: '명사' });
@@ -284,7 +287,8 @@ test('모든 칸의 고침을 엑셀에: 풀이, 품사, 분류, 태그. 열이 
   assert.deepEqual(is, Object.fromEntries(Object.entries(was).filter(([name]) => name !== 'kettle')));
   assert.deepEqual((await raw('a.xlsx')).One!.map((r) => r[0]), ['Head', 'ladder', 'basket', 'candle']);
   const gone = await cells('a.xlsx', 'Gone');
-  assert.deepEqual([Object.keys(gone), gone.pan!.Into_ID], [['pan', 'kettle', 'get by'], 'en:kettle:uw1']);
+  assert.deepEqual([Object.keys(gone), gone.pan!.Into_ID], [['pan', 'skillet', 'both', 'kettle', 'get by'], 'en:kettle:uw1']);
+  assert.equal(await mergedIn(), undefined);
   assert.deepEqual({ ...gone.kettle, Original: '' }, { Removed_Word: 'kettle', Removed_Meaning: '주전자', Reason: '앱에서 지움 2027-01-05', Removed_ID: 'en:kettle:uw1', Source: '2행', Original: '' });
   assert.match(gone.kettle!.Original!, /^Head: kettle ¦ POS: 명사 ¦ Meaning: 주전자 ¦ Level: B ¦ .*ID: en:kettle:uw1/);
   assert.match(runIn(dir, 'library', table, allow).said, /엑셀에 넣음 0, 이미 있음 19, 넣지 않음 10/);

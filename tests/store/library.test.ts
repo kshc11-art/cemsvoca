@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  adopt, checkOf, deckStatus, dispatch, fixItem, flashWant, freqOf, groupOf, hideWord, homeSummary, mainlandReads, makeDeck, matchTags, nextUnseen, parseWords, phraseKeysOf, planText, planUpload, promote, readAnswer, recognize, removeDeck, usesOf, removeText, seedOf, setPrefs, startDay, startPractice, tagsOf, WORDS,
+  adopt, applyToDay, checkOf, deckStatus, dispatch, fixItem, flashWant, freqOf, groupOf, hideWord, homeSummary, mainlandReads, makeDeck, matchTags, nextUnseen, parseWords, phraseKeysOf, planText, planUpload, promote, readAnswer, recognize, removeDeck, usesOf, removeText, seedOf, setPrefs, startDay, startPractice, tagsOf, unmergeWord, WORDS,
 } from '../../src/engine/index.ts';
 import type { AttrValue, Changes, DayEvent, Deck, DeckQuery, Item, LibEntry, LibFile, Order, Snapshot, Table, Variant } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
@@ -12,6 +12,7 @@ import type { Store } from '../../src/store/store.ts';
 import { dump, everything, failAt, newDevice, openApp, plain } from './device.ts';
 import { entry, file, manyEntries } from './lib.ts';
 import { createFeeder } from '../../src/ui/feed.ts';
+import { changedSince } from '../../src/store/store.ts';
 
 const DAY = 21_000;
 const NOTHING: Changes = { cards: [], removedCards: [], progress: [], day: null, log: [], flags: [], marks: [], settings: null };
@@ -273,6 +274,80 @@ const table = (...rows: string[][]): Table[] => [{ name: '낱말', rows: [['Word
 async function upload(app: Store, tables: Table[], name = 'a.xlsx', when = 5) {
   return planUpload(recognize(tables), tables, { lang: 'en', name, bytes: 1, sha256: 'bb', at: when, known: await app.library.known('en') });
 }
+
+test('원본에서 한 행으로 합친 두 뜻: 없어진 쪽을 배우고 있었으면 합친 행의 말이 카드를 이어받는다. 덱은 그 말을 새 단어로 또 내지 않고, 하던 하루도 이어진다', async () => {
+  const row = (lemma: string, sense: number, ko: string) => entry(lemma, { sense, ko, ex: [{ text: `The ${lemma} number ${sense} is old.`, ko: '지어낸 번역' }] });
+  const words1 = ['ladder', 'kettle', 'basket', 'candle', 'pillow'];
+  const old = file([...words1.flatMap((w) => [row(w, 1, `${w} 하나`), row(w, 2, `${w} 둘`)]), entry('ribbon')]);
+  const merged = Object.fromEntries(words1.map((w) => [`en:${w}:uw2`, `en:${w}:uw1`]));
+  const next = file([...words1.map((w) => row(w, 1, `${w} 하나, 둘`)), entry('ribbon')], { merged: { ...merged, 'en:ribbon:uw2': 'en:없는 행:uw1' } });
+  const card = (itemId: string, reps: number) => ({ itemId, dir: 'read' as const, status: 'active' as const, evidenceAt: [DAY], reps, lapses: 1, shown: {}, s: reps * 2, d: 5, lastDay: DAY, dueDay: DAY + 3, lastGrade: 3 as const, srcRef: `v:${itemId}:1` });
+  const make = async () => {
+    const app = openApp(newDevice(), { builtins: [] });
+    await app.loadSnapshot();
+    await put(app, old);
+    const meet = async (id: string) => { const [e] = await app.library.entries([id]); const { cards: _c, ...rest } = adopt((await app.loadSnapshot()).snapshot, e!, at(DAY)); await app.saveChanges({ ...rest, cards: [] }); };
+    // 사다리: 없어질 쪽만. 주전자: 둘 다(없어질 쪽을 더 많이). 바구니: 둘 다(남을 쪽을 더 많이). 양초: 없어질 쪽을 알았음으로 만남. 베개: 없어질 쪽을 지움
+    for (const id of ['en:ladder:uw2', 'en:kettle:uw1', 'en:kettle:uw2', 'en:basket:uw1', 'en:basket:uw2', 'en:candle:uw2', 'en:pillow:uw2']) await meet(id);
+    await app.saveChanges({ ...NOTHING, decks: [{ ...words(), sort: ['file'] }], cards: [card('en:ladder:uw2', 6), card('en:kettle:uw1', 2), card('en:kettle:uw2', 5), card('en:basket:uw1', 7), card('en:basket:uw2', 3), card('en:pillow:uw2', 4)], marks: [{ itemId: 'en:ladder:uw2', at: 1, star: true }] });
+    await app.saveChanges(hideWord((await app.loadSnapshot()).snapshot, 'en:pillow:uw2', at(DAY)));
+    return app;
+  };
+  const fed = async (app: Store, day: number): Promise<Snapshot> => { const { snapshot: s } = await app.loadSnapshot(); return { ...s, ...(await createFeeder(app.library).load(s, at(day))) }; };
+  const cards = (s: Snapshot) => Object.fromEntries(s.cards.map((c) => [`${c.itemId}|${c.dir}`, c.reps]));
+
+  const app = await make();
+  const start = (await app.loadSnapshot()).snapshot;
+  await put(app, next, 2);
+  const s = await fed(app, DAY + 4);
+  assert.deepEqual(cards(s), { 'en:ladder:uw1|read': 6, 'en:kettle:uw1|read': 5, 'en:basket:uw1|read': 7, 'en:pillow:uw2|read': 4 });
+  const { itemId: _i, ...memory } = s.cards.find((c) => c.itemId === 'en:ladder:uw1')!;
+  assert.deepEqual(plain({ itemId: 'en:ladder:uw2', ...memory }), plain(start.cards.find((c) => c.itemId === 'en:ladder:uw2')));
+  assert.equal(s.items.find((it) => it.id === 'en:ladder:uw1')!.ko, 'ladder 하나, 둘');
+  assert.ok(s.marks.some((m) => m.itemId === 'en:ladder:uw1' && m.star));
+  assert.deepEqual(s.feed![deck.id]!.map((e) => e.id), ['en:pillow:uw1', 'en:ribbon:uw1'], '배우던 말과 알았음이라 한 말은 새 단어가 아니다. 한쪽을 지운 말의 남은 뜻은 새 단어다');
+  // 기한인 날에 한 번씩만 묻는다
+  assert.deepEqual(startDay(s, at(DAY + 4)).screens.flatMap((x) => x.targets).sort(), ['en:basket:uw1|read', 'en:kettle:uw1|read', 'en:ladder:uw1|read']);
+  // 다시 받아도 그대로이고, 풀 수 있다
+  await put(app, next, 3);
+  const again = (await app.loadSnapshot()).snapshot;
+  assert.deepEqual([cards(again), plain(again.marks.length)], [cards(s), s.marks.length]);
+  const free = unmergeWord(again, 'en:ladder:uw2', at(DAY + 1));
+  assert.ok('cards' in free);
+  await app.saveChanges(free);
+  assert.equal(cards((await app.loadSnapshot()).snapshot)['en:ladder:uw2|read'], 6);
+
+  // 합친 것을 모르던 앱(0.10.0)이 그 파일을 먼저 받아 합친 행의 카드가 따로 생긴 뒤에도 된다
+  const late = await make();
+  const { merged: _m, ...unknown } = next;
+  await put(late, unknown, 2);
+  await late.saveChanges({ ...NOTHING, items: [promote((await late.library.entries(['en:ladder:uw1']))[0]!, '시험 자료', DAY).item], cards: [card('en:ladder:uw1', 1)] });
+  await put(late, next, 3);
+  assert.deepEqual(cards((await late.loadSnapshot()).snapshot), cards(s));
+
+  // 하던 하루: 앱처럼 차이를 접고 마친다. 옮겨 간 카드는 다음 날 묻는다
+  const busy = await make();
+  let day = startDay(await fed(busy, DAY + 4), at(DAY + 4));
+  await busy.saveChanges(day.changes, { day });
+  const before = (await busy.loadSnapshot()).snapshot;
+  await put(busy, next, 2);
+  day = applyToDay(day, changedSince(before, (await busy.loadSnapshot()).snapshot));
+  await busy.saveChanges(NOTHING, { day });
+  for (let n = 1; day.phase !== 'done' && n < 60; n += 1) {
+    const event = checkOf(day) ? { type: 'check' as const, known: false } : { type: 'review' as const, missed: [], replayed: false };
+    const more = dispatch(day, { ...event, at: day.seq } as DayEvent, { ...at(DAY + 4), ms: at(DAY + 4).ms + n * 9000 });
+    if (more === day) break;
+    day = more;
+    await busy.saveChanges(day.changes, { day });
+  }
+  assert.deepEqual([day.phase, day.struck ?? []], ['done', []]);
+  const after = cards((await busy.loadSnapshot()).snapshot);
+  for (const [k, reps] of Object.entries(cards(s))) assert.ok(after[k]! >= reps, `${k} ${after[k]}`);
+  assert.ok(!Object.keys(after).some((k) => /uw2/.test(k) && !/pillow/.test(k)), Object.keys(after).join(' '));
+  const tomorrow = startDay(await fed(busy, DAY + 5), at(DAY + 5));
+  const asked = tomorrow.screens.flatMap((x) => x.targets);
+  assert.deepEqual([...new Set(asked)].length, asked.length);
+});
 
 test('엑셀: 정리본에 있는 행은 덮지 못하고, 다시 올리면 같음·바뀜·없어짐이 맞는다', async () => {
   const app = openApp(newDevice());

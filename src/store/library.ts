@@ -1,11 +1,11 @@
 // 자료실(자료실과 덱 계획 3장의 LibraryStore). 행은 library에, 올린 파일은 uploads에 있고 엔진에 넘기는 Snapshot에는 행을 싣지 않는다.
 // 덱의 조건은 tags 색인으로 찾는다. 한 번 읽은 것은 이 창이 들고 있다가 자료실이 바뀌면 버린다.
-import { freqOf, groupOf, isSure, libKey, nextUnseen, promote, refix, seedOf, sumOf, usesOf, wordsOrder } from '../engine/index.ts';
+import { cardKey, freqOf, groupOf, guardRemovals, isSure, libKey, mergeWords, nextUnseen, promote, refix, seedOf, sumOf, usesOf, wordsOrder } from '../engine/index.ts';
 import { coveredKeys, sameMeaning } from '../engine/decks.ts';
 import type { Card, Deck, DeckQuery, Group, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Mark, Snapshot, Upload, UploadPlan, Variant } from '../engine/index.ts';
 import { ask, LONG_WORK_MS, type StoreName } from './db.ts';
 import { readLibFile } from './libfile.ts';
-import { dropEmpty, exampleOf, FIXED, fixesIn, ownsIn, putOwn, withFixes } from './owns.ts';
+import { dropEmpty, exampleOf, FIXED, fixesIn, ownsIn, putMark, putOwn, withFixes } from './owns.ts';
 import { readTable } from './table.ts';
 
 /** 정리본은 속성의 화면 이름과 값의 순서를 함께 둔다 */
@@ -231,6 +231,34 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     for (const entry of rows) settle(entry.id, entry);
   }
 
+  /**
+   * 원본에서 한 행으로 합친 두 뜻(LibFile.merged) 가운데 없어진 쪽을 이미 만났으면, 합친 행의 말이 그 카드의 기억을 이어받는다. 그대로 두면 덱이 합친 행을 새 단어로 또 내어
+   * 같은 말의 카드가 둘이 되고, 고친 뜻이 배우던 카드에 오지 않는다. 옮기는 것은 사용자가 손으로 합칠 때와 같은 함수(mergeWords)이고 풀 수 있다.
+   * 지운 말과 이미 다른 말로 합쳐진 말은 건드리지 않는다
+   */
+  async function join(tx: IDBTransaction, file: LibFile, rows: LibEntry[]): Promise<void> {
+    const pairs = Object.entries(file.merged ?? {});
+    if (!pairs.length) return;
+    const [items, variants, cards, marks] = [tx.objectStore('items'), tx.objectStore('variants'), tx.objectStore('cards'), tx.objectStore('marks')];
+    const byId = new Map(rows.map((e) => [e.id, e]));
+    for (const [fromId, intoId] of pairs) {
+      const [from, met, row] = [await ask<Item | undefined>(items.get(fromId)), await ask<Item | undefined>(items.get(intoId)), byId.get(intoId)];
+      if (!from || from.aliasOf || met?.aliasOf || !row) continue;
+      const said = (await Promise.all([fromId, intoId].map((id) => ask<Mark | undefined>(marks.get(id))))).filter((m) => m !== undefined);
+      if (said.some((m) => m.off)) continue;
+      const fresh = met ? null : promote((await withFixes(tx, [row]))[0]!.entry, file.name, from.met);
+      const held = (await Promise.all([fromId, intoId].map((id) => ask<Card[]>(cards.getAll(IDBKeyRange.bound([id], [id, []])))))).flat();
+      const s: Snapshot = { packs: [], variants: [], items: [from, met ?? fresh!.item], cards: held, progress: [], days: [], flags: [], marks: said, settings: { courses: [], minutes: 20, levels: {} } };
+      const ch = mergeWords(s, fromId, intoId, { ms: Date.now(), tz: 0 });
+      if ('refused' in ch || guardRemovals((key) => held.find((k) => cardKey(k) === key), ch).length) continue;
+      if (fresh) { items.put(fresh.item); for (const v of fresh.variants) variants.put(v); }
+      for (const it of ch.items ?? []) items.put(it);
+      for (const k of ch.cards) cards.put(k);
+      for (const k of ch.removedCards) cards.delete([k.itemId, k.dir]);
+      for (const m of ch.marks) putMark(tx, m);
+    }
+  }
+
   /** 한 트랜잭션에서 자료실을 바꾼다. 도중에 실패하거나 닫히면 앞의 자료실이 그대로 남는다. */
   const writing = <T>(work: (tx: IDBTransaction) => Promise<T>) => inOrder(async () => {
     const result = await run('readwrite', ['library', 'uploads', 'items', 'variants', 'cards', 'marks', 'flags'], work, LONG_WORK_MS);
@@ -337,6 +365,7 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
       const gone = [...before.values()].filter((e) => e.upload === upload && !here.has(e.id)).map((e) => e.id);
       for (const id of gone) store.delete(id);
       await follow(tx, { rows: now, before, gone, src: file.name });
+      await join(tx, file, now);
       const cols = Object.fromEntries(Object.entries(file.attrs).map(([name, a]) => [name, { to: `attr:${name}`, by: a.src ? 'source' as const : 'guess' as const, ...(a.src && { src: a.src }) }]));
       tx.objectStore('uploads').put({
         id: upload, name: file.name, bytes, sha256, at, lang: file.lang, attrs: file.attrs, sheets: [{ name: file.name, kind: 'clean', rows: file.entries.length, cols }],
