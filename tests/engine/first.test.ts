@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { DayState, LibEntry } from '../../src/engine/index.ts';
-import { FIRST, checkLibFile, checkOf, sortBack, sortPage, sortWords, dispatch, libTally, notebook, probeWords, promote, reviewQueue, startPart, statsOf } from '../../src/engine/index.ts';
+import { FIRST, adopt, checkEnd, checkLibFile, checkOf, startFlash, startQuiz, sortBack, sortPage, sortWords, dispatch, libTally, notebook, probeWords, promote, reviewQueue, startPart, statsOf } from '../../src/engine/index.ts';
 import { ace, at, bothWorld, enRow, keptRecord, runDay, save, steady, type World } from './helpers.ts';
 
 const DAY = 24_500;
@@ -205,4 +205,48 @@ test('낱말 확인의 문장 제외: 보이던 예문이 이유와 함께 제�
   // 답하면 그 문장이 처음 문장이 된다
   d = answer(w, d, 1, 940);
   assert.equal(cardOf(w, row.id)!.srcRef, `v:${row.id}:1`);
+});
+
+test('말을 대표하는 문장은 어디서나 같은 법으로 고른다: 좋은 것 먼저, 없으면 밋밋한 것. 사용자가 제외한 문장은 서지 않는다(새 단어의 플래시카드, 만난 말의 플래시카드, 빈칸, 복습에 넣기)', () => {
+  const row: LibEntry = { ...enRow(907), ex: [{ text: 'The lantern907 is here.', ko: '가', dull: true }, { text: 'She lit the lantern907 before the storm came.', ko: '나' }, { text: 'They hung a lantern907 over the door.', ko: '다' }] };
+  const w = bothWorld(DAY);
+  const ref = (n: number) => `v:${row.id}:${n}`;
+  // 아직 만나지 않은 말의 플래시카드
+  const fresh = (s = w.s) => startFlash(s, [], { lang: 'en', fresh: true }, { size: 10, dir: 'mixed' }, [row], at(DAY, 50))!.flash[0]!.sentence.ref;
+  assert.equal(fresh(), ref(2));
+  assert.equal(fresh({ ...w.s, flags: [...w.s.flags, { sentenceRef: ref(2), at: 1, kind: 'odd', resolved: false }] }), ref(3));
+  assert.equal(fresh({ ...w.s, flags: [...w.s.flags, { sentenceRef: ref(2), at: 1, kind: 'odd', resolved: false }, { sentenceRef: ref(3), at: 1, kind: 'odd', resolved: false }] }), ref(1));
+  // 복습에 넣기: 처음 문장
+  save(w, adopt(w.s, row, at(DAY, 60)));
+  assert.equal(cardOf(w, row.id)!.srcRef, ref(2));
+  // 만난 말의 플래시카드와 빈칸 고르기
+  const met = startFlash(w.s, [], { lang: 'en', filter: { ids: [row.id] } }, { size: 10, dir: 'mixed' }, [], at(DAY, 70))!.flash.find((f) => f.itemId === row.id)!;
+  assert.equal(met.sentence.ref, ref(2));
+  w.s.settings.prefs = { preset: 'all' } as never;
+  const blank = startQuiz(w.s, [], { lang: 'en', filter: { ids: [row.id] } }, 'spell', { size: 5 }, [], at(DAY, 80));
+  assert.equal(blank?.refs[row.id], ref(2));
+});
+
+test('낱말 확인의 끝: 마지막 답으로 하루의 수가 차도 바로 넘어가지 않는다. 넷의 수를 보이고 한 낱말 뒤로 갈 수 있으며, [다음]을 보내야 넘어간다. 옛 사건은 전처럼 바로 넘어간다', () => {
+  const w = bothWorld(DAY);
+  let d = checking(w);
+  let last = '';
+  for (let i = 0; i < 80 && checkOf(d); i++) { last = checkOf(d)!.item.id; d = answer(w, d, 1, 900 + i); }
+  assert.deepEqual([d.phase, checkOf(d), checkEnd(d)?.canBack, checkEnd(d)?.by[0] === recOf(w).checkBy![0], cardOf(w, last)!.status], ['check', null, true, true, 'candidate']);
+  // 끝에서는 답을 받지 않는다
+  assert.equal(dispatch(d, { type: 'check', known: false, g: 1, at: d.seq }, at(DAY, 990)), d);
+  // 뒤로: 마지막 말이 돌아온다
+  const back = dispatch(d, { type: 'checkBack', at: d.seq }, at(DAY, 991));
+  save(w, back.changes);
+  assert.deepEqual([checkOf(back)!.item.id, checkEnd(back), cardOf(w, last)], [last, null, undefined]);
+  // 다시 답하고 [다음]
+  d = answer(w, back, 2, 992);
+  assert.equal(checkEnd(d) !== null, true);
+  d = dispatch(d, { type: 'next', at: d.seq }, at(DAY, 995)); save(w, d.changes);
+  assert.notEqual(d.phase, 'check');
+  // 옛 사건
+  const w2 = bothWorld(DAY);
+  let o = checking(w2);
+  for (let i = 0; i < 80 && o.phase === 'check'; i++) { o = dispatch(o, { type: 'check', known: false, at: o.seq }, at(DAY, 900 + i)); save(w2, o.changes); assert.equal(checkEnd(o), null); }
+  assert.notEqual(o.phase, 'check');
 });

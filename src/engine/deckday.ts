@@ -6,10 +6,14 @@ import { putCard } from './grading.ts';
 import { firstD } from './memory.ts';
 import { blankRecord, emptyChanges, todayOf } from './plan.ts';
 import { seedOf } from './prefs.ts';
-import { variantSentence } from './sentences.ts';
+import { best, variantSentence } from './sentences.ts';
 import { koByLemma, usesOf } from './uses.ts';
 import { keyOf, must } from './util.ts';
 import { groupOf, isZh } from './libkeys.ts';
+
+/** 끝에 서 있는 낱말 확인(0.13.0): 넷의 수와, 한 낱말 뒤로 갈 수 있는지. 아니면 null */
+export const checkEnd = (d: DayState): { by: [number, number, number, number]; canBack: boolean } | null =>
+  (d.phase === 'check' && d.check?.hold ? { by: d.record.checkBy ?? [0, 0, 0, 0], canBack: d.check.undo !== undefined } : null);
 
 /** 낱말 확인을 이어 갈지: 확인할 낱말이 있고, 기다리는 후보가 하루 몫의 2배가 안 되고, 시간이 남았을 때 */
 export function checkOpen(d: DayState): boolean {
@@ -18,7 +22,7 @@ export function checkOpen(d: DayState): boolean {
 }
 
 /** 처음 물을 문장: 밋밋하지 않은 첫 예문(자료의 판정). 모두 밋밋하면 첫 예문. 예문 전체에서 고른다(좋은 예문이 맨 뒤에 더해져 있을 수 있다) */
-export const firstOf = (variants: Variant[]): Variant => variants.find((v) => !v.dull) ?? must(variants[0]);
+export const firstOf = (variants: Variant[]): Variant => must(best(variants));
 /** 아는 말 확인까지의 날수: 말마다 흩는다(같은 날 넘긴 말이 한날에 몰리지 않게) */
 export const probeGap = (itemId: string): number => FIRST.known + (seedOf(`probe:${itemId}`) % FIRST.spread);
 /**
@@ -50,7 +54,7 @@ const usable = (k: DayState['check'], all: Variant[]): Variant[] => { const rest
 
 /** 지금 확인할 낱말. 낱말 확인 단계가 아니면 null */
 export function checkOf(d: DayState): CheckStep | null {
-  if (d.phase !== 'check' || !d.check) return null;
+  if (d.phase !== 'check' || !d.check || d.check.hold) return null;
   return stepOf(d, must(d.check.feed[d.check.at]), d.check.at);
 }
 /**
@@ -109,6 +113,18 @@ function count(d: DayState, g: Grade, group: ReturnType<typeof groupOf>, n: 1 | 
 export function checkEvent(d: DayState, e: DayEvent, _c: Clock): boolean {
   const k = d.check;
   if (!k) return false;
+  // 끝에 서 있을 때: [다음]이 넘기고, 한 낱말 뒤로만 받는다
+  if (k.hold) {
+    if (e.type === 'next') { delete k.hold; return true; }
+    if (e.type !== 'checkBack') return false;
+    delete k.hold;
+  }
+  const done = handle(d, k, e, _c);
+  // 단추 넷으로 답한 마지막 낱말에서 확인이 닫히면 끝에 선다(옛 사건은 전처럼 바로 넘어간다)
+  if (done && e.type !== 'checkBack' && !(e.type === 'check' && e.g === undefined) && !checkOpen(d)) k.hold = true;
+  return done;
+}
+function handle(d: DayState, k: NonNullable<DayState['check']>, e: DayEvent, _c: Clock): boolean {
   // g가 없는 옛 사건은 옛 뜻 그대로다: 알았음은 카드 없음(지금의 쉬움), 몰랐음은 후보
   if (e.type === 'check') { one(d, e.g ?? (e.known ? 4 : 1), e.g === undefined); return true; }
   if (e.type === 'flag') {

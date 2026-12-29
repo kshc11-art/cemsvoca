@@ -216,7 +216,7 @@ function settle0(d: DayState): void {
     if (d.phase === 'check') {
       const words = d.check ? (`words:${d.check.lang}` as const) : null;
       if (words && on(words)) {
-        if (checkOpen(d)) return;
+        if (checkOpen(d) || d.check?.hold) return;
         d.record.checkDone = true;
         // 하나도 확인하지 못하고 끝난 새 단어(덱이 비었거나 후보가 한도에 닿아 있었다)는 마친 것이 아니다: 새 자료가 오면 그날 열 수 있다
         if (d.check!.at > 0 || (d.record.byDeck?.[d.check!.deck.id]?.checked ?? 0) > 0) fin(words);

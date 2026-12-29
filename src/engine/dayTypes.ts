@@ -47,6 +47,8 @@ export type Sentence = {
   spans: Span[];
   give?: Give[];
   variant: boolean;
+  /** 밋밋한 예문(0.13.0): 그 말을 대표하는 문장으로는 좋은 것 다음에 고른다(best) */
+  dull?: true;
   /** 이 문장에 사용자가 적어 둔 고침과 of(Flag). 제외할 때 그 줄을 지우지 않고 함께 쓴다 */
   own?: Pick<Flag, 'fix' | 'of'>;
 };
@@ -311,6 +313,8 @@ export type DayCheck = {
   fixes?: Record<string, LineFix>;
   budget: number;
   secs: number;
+  /** 끝에 서 있다(0.13.0): 마지막 답으로 확인이 닫혔지만 넘어가지 않고 넷의 수를 보인다. 한 낱말 뒤로 갈 수 있고 [다음](next)이 넘긴다. 옛 사건은 서지 않는다 */
+  hold?: true;
   /** 방금 답한 하나(0.13.0): 거둘 때 지울 것과 되돌릴 수. 다음 답이 덮어쓴다 */
   undo?: { items: string[]; variants: string[]; card?: string; g: Grade; group: Group; /** 문장 제외를 거둘 때: 그 문장, 그리고 그 말이 지나갔는지 */ flag?: string; skipped?: boolean };
   /** 제외한 예문(0.13.0): 하루를 시작할 때의 제외와 이 확인에서 제외한 것. 그 말의 문장으로 내지 않는다 */
