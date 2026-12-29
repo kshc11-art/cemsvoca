@@ -7,7 +7,7 @@ import { dupKey, langOfItem } from './sorts.ts';
 import { selection } from './notebook.ts';
 import { emptyChanges, todayOf } from './plan.ts';
 import { PREFS, TAGS } from './prefs.ts';
-import { OWN_ID, aliasId, packItems } from './util.ts';
+import { OWN_ID, aliasId, fileTags, packItems, tagsFor } from './util.ts';
 import { removeWord } from './words.ts';
 
 const markOf = (s: Snapshot, itemId: string, at: number): Mark => s.marks.find((m) => m.itemId === itemId) ?? { itemId, at };
@@ -17,12 +17,15 @@ const without = <T extends object, K extends keyof T>(x: T, key: K): Omit<T, K> 
 /** 태그를 달고 뗀다. 말 하나에 12개까지(넘는 것은 달지 않는다) */
 export function tagItems(s: Snapshot, itemIds: string[], add: string[], remove: string[], c: Clock): Changes {
   const ch = emptyChanges();
-  const [plus, minus] = [clean(add), new Set(clean(remove))];
+  const [plus, minus, packs] = [clean(add), new Set(clean(remove)), packItems(s.packs)];
   for (const id of new Set(itemIds)) {
     const old = markOf(s, id, c.ms);
-    const tags = [...new Set([...(old.tags ?? []).filter((t) => !minus.has(t)), ...plus])].slice(0, PREFS.tagsPerItem);
-    if (JSON.stringify(tags) === JSON.stringify(old.tags ?? [])) continue;
-    ch.marks.push(tags.length ? { ...old, tags, at: c.ms } : { ...without(old, 'tags'), at: c.ms });
+    // 처음 고칠 때 파일의 태그가 표시로 옮겨 온다. 파일에 태그가 있는 말은 비운 목록도 남긴다(뗀 태그가 돌아오지 않게)
+    const item = s.items.find((it) => it.id === id) ?? packs.get(id);
+    const base = tagsFor(old, item);
+    const tags = [...new Set([...base.filter((t) => !minus.has(t)), ...plus])].slice(0, PREFS.tagsPerItem);
+    if (JSON.stringify(tags) === JSON.stringify(base) && (old.tags !== undefined || !plus.length && !minus.size)) continue;
+    ch.marks.push(tags.length || fileTags(item).length ? { ...old, tags, at: c.ms } : { ...without(old, 'tags'), at: c.ms });
   }
   return ch;
 }
@@ -30,7 +33,10 @@ export function tagItems(s: Snapshot, itemIds: string[], add: string[], remove: 
 /** 쓰인 태그와 그 수. 미리 정한 것이 앞(쓰이지 않았어도 나온다), 그다음은 많이 쓰인 순서 */
 export function tagList(s: Snapshot): { tag: string; n: number }[] {
   const n = new Map<string, number>(TAGS.map((t) => [t, 0]));
-  for (const m of s.marks) if (!m.off) for (const t of m.tags ?? []) n.set(t, (n.get(t) ?? 0) + 1);
+  const marks = new Map(s.marks.map((m) => [m.itemId, m]));
+  const items = new Map<string, Item>([...packItems(s.packs), ...s.items.filter((it) => !aliasId(it)).map((it) => [it.id, it] as const)]);
+  // 만난 말은 그 말의 태그(표시, 없으면 파일의 것), 아직 만나지 않은 말은 표시에 적힌 것
+  for (const id of new Set([...items.keys(), ...marks.keys()])) if (!marks.get(id)?.off) for (const t of tagsFor(marks.get(id), items.get(id))) n.set(t, (n.get(t) ?? 0) + 1);
   const rows = [...n].map(([tag, count]) => ({ tag, n: count }));
   return [...rows.filter((r) => TAGS.includes(r.tag)), ...rows.filter((r) => !TAGS.includes(r.tag)).sort((a, b) => b.n - a.n || (a.tag < b.tag ? -1 : 1))];
 }

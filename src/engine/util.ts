@@ -130,3 +130,11 @@ export const deckDay = (r: DayRecord, deckId: string): { checked: number; deckNe
 export function leftIds(ch: Pick<Changes, 'items' | 'carried' | 'marks'>): Set<string> {
   return new Set([...(ch.items ?? []).filter((it) => aliasId(it)).map((it) => it.id), ...(ch.carried ?? []).map((x) => x.from.itemId), ...ch.marks.filter((m) => m.off).map((m) => m.itemId)]);
 }
+
+/** 파일이 적어 온 태그(엑셀의 태그 열, `extra.tags`: 쉼표로 이은 글) */
+export const fileTags = (item: Pick<Item, 'extra'> | undefined): string[] => [...new Set((item?.extra?.tags ?? '').split(/[,，]/).map((t) => t.trim()).filter(Boolean))];
+/**
+ * 그 말의 태그(0.11.0): 표시에 자기 태그가 있으면(빈 목록도) 그것이고, 없으면 파일의 태그다. 사용자가 처음 고칠 때 파일의 것이 표시로 옮겨 오고(tagItems)
+ * 그 뒤로는 표시가 선다: 뗀 태그가 자료를 다시 받아도 돌아오지 않는다. 보이기, 조건, 태그의 수, 덱의 조건, 고친 것의 표가 모두 이것을 쓴다
+ */
+export const tagsFor = (mark: Pick<Mark, 'tags'> | undefined, item: Pick<Item, 'extra'> | undefined): string[] => mark?.tags ?? fileTags(item);
