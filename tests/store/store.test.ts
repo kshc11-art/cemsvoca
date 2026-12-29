@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import test, { mock } from 'node:test';
-import { answerDrill, answerFlash, applyToDay, applyToPractice, backFlash, addToReview, cardKey, checkLibFile, dispatch, fixItem, freqOf, hideWord, holdItem, markItem, memoryOf, mergeWords, notebook, restartWord, saveFilter, setPrefs, tagItems, unhideWord, unmergeWord, practiceDispatch, practiceStep, promote, quizWant, readOf, startDay, startPart, startQuiz, startPractice, stepOf } from '../../src/engine/index.ts';
-import type { Card, Changes, DayEvent, DayState, DrillState, Filter, FlashState, Item, LibEntry, LibFile, LogEntry, Mark, Pack, PracticeEvent, PracticeState, Snapshot, Tally } from '../../src/engine/index.ts';
+import { answerDrill, answerFlash, answerQuiz, backQuiz, quizOf, applyToDay, applyToPractice, backFlash, addToReview, cardKey, checkLibFile, dispatch, fixItem, freqOf, hideWord, holdItem, markItem, memoryOf, mergeWords, notebook, restartWord, saveFilter, setPrefs, tagItems, unhideWord, unmergeWord, practiceDispatch, practiceStep, promote, quizWant, readOf, startDay, startPart, startQuiz, startPractice, stepOf } from '../../src/engine/index.ts';
+import type { Card, Changes, DayEvent, DayState, DrillState, Filter, FlashState, Item, LibEntry, LibFile, LogEntry, Mark, Pack, PracticeEvent, PracticeState, QuizState, Snapshot, Tally } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import { DB_VERSION, type StoreErrorCode } from '../../src/store/db.ts';
 import { applyChanges } from '../../src/ui/changes.ts';
@@ -751,6 +751,42 @@ test('하던 판(고르기, 쳐 넣기)은 연습의 자리에 저장되고, 앱
     const moved = await next.loadSnapshot();
     assert.deepEqual([plain(moved.practice), plain(moved.day)], [plain(p), plain(kept.day)]);
   }
+});
+
+test('답마다 앱을 닫았다 열며 푼 판은 닫지 않고 푼 것과 같다: 카드, 기록, 하던 하루. 틀린 고르기는 카드에 몰랐음으로 남고 하던 복습에서도 빠진다', async () => {
+  const kept = keptRecord('0.11.0');
+  const play = async (closes: boolean) => {
+    const idb = await deviceOf(kept);
+    let app = openApp(idb, { builtins: [] });
+    let { snapshot: s, day } = await app.loadSnapshot();
+    const c = (n: number) => ({ ms: kept.views.ms + n * 7000, tz: 540 });
+    for (const [i, [lang, mode]] of ([['en', 'pickKo'], ['zh-TW', 'pinyin'], ['en', 'spell']] as const).entries()) {
+      const recent = await app.recentLog(7, c(i * 100));
+      const pool = await app.library.quizRows(s, quizWant(s, recent, { lang }, mode, 10, c(i * 100)), 1);
+      let p = startQuiz(s, recent, { lang }, mode, { size: 10 }, pool, c(i * 100))!;
+      await app.saveChanges(p.changes, { practice: p });
+      for (let n = 1; quizOf(p); n += 1) {
+        const q = quizOf(p)!;
+        const wrong = n % 3 === 0;
+        p = n === 5 ? backQuiz(p, c(i * 100 + n)) : answerQuiz(p, q.form === 'choice' ? { form: 'choice', pick: wrong ? q.options.findIndex((_, k) => !q.right.includes(k)) : q.right[0]! } : { form: 'typed', text: wrong ? 'zz' : q.answer }, c(i * 100 + n));
+        day = applyToDay(day!, p.changes);
+        await app.saveChanges(p.changes, { practice: p, day });
+        if (!closes) continue;
+        app = openApp(idb, { builtins: [] });
+        const again = await app.loadSnapshot();
+        ({ snapshot: s, day } = again);
+        p = again.practice as QuizState;
+      }
+      await app.saveChanges(NOTHING, { practice: null });
+      s = (await app.loadSnapshot()).snapshot;
+    }
+    return everything(idb, []);
+  };
+  const [open, closed] = [await play(false), await play(true)];
+  assert.deepEqual(closed, open);
+  const mine = (open.log as LogEntry[]).slice(kept.log.length);
+  assert.ok(mine.filter((e) => e.drill?.kind === 'pickKo').length > 5 && mine.some((e) => e.retry) && mine.some((e) => e.src === 'undo') && mine.some((e) => e.changed && e.grade === 1));
+  assert.ok(open.loaded.snapshot.cards.length >= kept.s.cards.length);
 });
 
 test('0.11.0에서 하다 만 성조 연습을 이어 마치면 0.11.0이 마친 것과 같다', async () => {
