@@ -8,7 +8,7 @@ import { isAiSentence } from '../attrs.ts';
 import { usePartners } from '../parts/Uses.tsx';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
 import { OtherButton } from '../sheets/OtherSheet.tsx';
-import { Check } from './Check.tsx';
+import { Check, Checked } from './Check.tsx';
 import { Done } from './Done.tsx';
 import { DayTones } from './Drills.tsx';
 import { Lines } from './Lines.tsx';
@@ -39,6 +39,8 @@ export function Day() {
   /** 이 화면에서 성조를 묻기 시작했다 */
   const isAsked = useRef(false);
   if (day && toneOf(day)) isAsked.current = true;
+  /** 이 화면에서 새 단어를 보았고 그 결과를 아직 넘기지 않았다 */
+  const isSorting = useRef(false);
   useEffect(() => keepAwake(), []);
   const step = useMemo(() => (day ? screenOf(day) : null), [day]);
   usePartners(useMemo(() => Object.values(day?.items ?? {}), [day?.items]));
@@ -55,10 +57,13 @@ export function Day() {
     }
   };
   const next = () => send({ type: 'next' });
+  // 새 단어를 다 본 자리: 다음 부분으로 가기 전에 결과가 한 번 나온다. 다시 열었을 때는 없다
+  if (step.kind === 'check') isSorting.current = true;
+  else if (isSorting.current && day.check?.at) return <Checked day={day} onNext={() => { isSorting.current = false; if (step.kind === 'done' && day.parts?.only) onLeave(); else app.go(); }} onLeave={onLeave} />;
 
   switch (step.kind) {
     case 'check':
-      return <Check key={key} day={day} step={step} onAnswer={(known) => send({ type: 'check', known })} onLeave={onLeave} />;
+      return <Check key={key} day={day} step={step} onAnswer={(g) => send({ type: 'check', known: g > 2, g })} onBack={() => send({ type: 'checkBack' })} onLeave={onLeave} />;
     case 'review':
       return (
         <>

@@ -1,8 +1,9 @@
 // 덱: 새 덱의 제안과 조건, 홈의 줄, 단어 확인에서 다음 날의 복습까지, 답 화면의 표시.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { audit } from './lib/audit.mjs';
 import { LIMIT, reopen, use } from './lib/day.mjs';
-import { rowsIn, setTime } from './lib/harness.mjs';
+import { rowsIn, setTextSize, setTime } from './lib/harness.mjs';
 import { finishDay, press, settled, step, where } from './lib/learner.mjs';
 import { begin, chinese, deckSheet, english, inSheet, newDeck } from './lib/library.mjs';
 import { closeSheet, notebook, sheet, sheetGone, partsOf } from './lib/notebook.mjs';
@@ -10,6 +11,7 @@ import { closeSheet, notebook, sheet, sheetGone, partsOf } from './lib/notebook.
 const kit = use();
 const count = (page) => sheet(page).locator('.deck-count');
 const said = (page) => page.evaluate(() => window.__said);
+const shot = async (page, name) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }); };
 
 test('새 덱: 첫 제안, 조건과 수, 확인된 값만, 만든 후 홈의 줄. 단추는 하나다', LIMIT, async () => {
   const phone = await kit.phone();
@@ -82,30 +84,34 @@ test('단어 확인: 몰랐던 단어만 다음 날 복습에 나오고, 이어�
   await press(page, '오늘 시작');
   await settled(page);
   assert.equal(await where(page), 'front');
-  assert.match(await page.locator('.words .vh').textContent(), /give up/);
-  assert.equal(await page.locator('.word[data-state="key"]').textContent(), 'giveup');
-  assert.equal(await page.getByText('포기하다').count(), 0, '앞면에는 뜻이 없다');
-  await press(page, '답 보기');
+  assert.match(await page.locator('.new-say').textContent(), /give up/);
+  assert.equal(await page.locator('.new-say b').textContent(), 'give up');
+  assert.doesNotMatch(await page.locator('.frame').innerText(), /포기하다/, '앞면에는 뜻이 없다');
+  await press(page, '뜻 보기');
   await page.getByText('포기하다').waitFor();
   assert.equal(await page.locator('.attrs').textContent(), 'CEFR B2? 추정', '중립은 답 화면에 보이지 않는다');
-  const unknown = () => page.getByRole('button', { name: '몰랐음, 내일부터 복습' });
-  const known = () => page.getByRole('button', { name: '알았음, 복습 없음' });
+  const unknown = () => page.getByRole('button', { name: '몰랐음, 내일' });
+  const known = () => page.getByRole('button', { name: '쉬움, 복습 없음' });
   await settled(page);
   await unknown().dblclick();
   await settled(page);
   assert.equal((await rowsIn(page, 'items')).filter((it) => it.by === 'library').length, 1, '두 번 눌러도 한 단어다');
-  await page.getByText('2번째').waitFor();
+  await page.locator('.count', { hasText: /^1 \/ / }).waitFor();
   // 도중에 닫아도 그 자리다.
   page = await reopen(phone, page);
   await press(page, '이어 하기');
-  await page.getByText('2번째').waitFor();
-  await press(page, '답 보기');
+  await page.locator('.count', { hasText: /^1 \/ / }).waitFor();
+  await press(page, '뜻 보기');
   await settled(page);
   await known().tap();
   let n = 2;
-  for (; await where(page) === 'front'; n++) { await settled(page); await press(page, '답 보기'); await settled(page); await known().tap(); await settled(page); }
+  for (; await where(page) === 'front'; n++) { await settled(page); await press(page, '뜻 보기'); await settled(page); await known().tap(); await settled(page); }
   assert.equal(n, 10);
-  assert.equal(await where(page), 'listen', '확인을 마치면 대화가 이어진다');
+  // 다 보면 결과가 한 번 나오고, 거기서 대화로 간다
+  assert.equal(await where(page), 'sorted');
+  await press(page, '중국어 대화로');
+  await settled(page);
+  assert.equal(await where(page), 'listen');
   assert.deepEqual((await rowsIn(page, 'cards')).map((c) => [c.itemId, c.status, c.dir]), [['en:give up:up1', 'candidate', 'read']]);
   await finishDay(page);
   await page.locator('.entry', { hasText: '단어 확인' }).getByText('10').waitFor();
@@ -123,7 +129,105 @@ test('단어 확인: 몰랐던 단어만 다음 날 복습에 나오고, 이어�
   await page.locator('.due-main', { hasText: 'give up' }).waitFor();
 });
 
-test('중국어 단어는 소리로 묻고, 문장의 낱말을 나누어 그 단어만 표시한다', LIMIT, async () => {
+for (const [name, size, more] of [['', null, {}], ['어두운 화면과 가장 큰 글자에서 ', 53, { colorScheme: 'dark' }]]) {
+  test(`${name}새 단어 한 장: 뜻을 열어도 단어와 문장이 그 자리이고, 네 답의 날이 적혀 있고, 앞 단어로 돌아갈 수 있고, 끝에 새로 배운 단어가 열린다`, { timeout: 120_000 }, async () => {
+    const phone = await kit.phone(more);
+    if (size) await setTextSize(phone, size);
+    const page = await phone.open();
+    for (const lang of ['영어', '중국어']) {
+      const isZh = lang === '중국어';
+      if (!isZh) await begin(page, english(), chinese());
+      await newDeck(page, { lang, preset: '자주 쓰는 단어' });
+      await closeSheet(page);
+      await page.getByRole('button', { name: /^새 단어/ }).tap();
+      await settled(page);
+      await page.getByRole('radio', { name: new RegExp(`^${lang}`) }).tap();
+      await page.getByRole('button', { name: /개 시작$/ }).tap();
+      await settled(page);
+      const word = () => page.locator('.new-word').innerText();
+      const places = () => page.evaluate(() => ['.new-word', '.new-line', '.new-under', '.frame-foot'].map((q) => Math.round(document.querySelector(q).getBoundingClientRect().top)));
+      const left = async () => Number(await page.locator('.new-far b').innerText());
+      const grade = (g) => page.locator(`.grade[data-grade="${g}"]`);
+      const [first, before, rest] = [await word(), await places(), await left()];
+      await audit(page, `${lang} 새 단어의 앞`); await shot(page, `${name}${lang}-앞`);
+      await press(page, '뜻 보기');
+      await settled(page);
+      if (!size) assert.deepEqual(await places(), before, '채워질 뿐 움직이지 않는다');
+      await audit(page, `${lang} 새 단어의 뒤`); await shot(page, `${name}${lang}-뒤`);
+      assert.match((await page.locator('.grade').allTextContents()).join('|'), /^몰랐음내일\|어려움12\.27\.\|알았음1\.\d+\. 한 번\|쉬움복습 없음$/);
+      await page.locator('.new-acts').getByRole('button', { name: '자세히' }).tap();
+      await sheet(page).locator('.item-ko').waitFor();
+      assert.equal(await sheet(page).getByRole('button', { name: '복습에 넣기' }).count(), 0, '넣는 것은 네 답이 한다');
+      await closeSheet(page);
+      await page.getByRole('button', { name: '북마크' }).tap();
+      // 어려움은 오늘의 수에 든다. 거두면 그 단어가 다시 나오고 남은 것이 없다
+      await grade(2).tap();
+      await settled(page);
+      await page.locator('.count', { hasText: /^1 \/ / }).waitFor();
+      assert.equal(await left(), rest - 1);
+      await press(page, '앞 단어 다시');
+      await settled(page);
+      assert.deepEqual([await word(), await left()], [first, rest]);
+      await page.locator('.count', { hasText: /^0 \/ / }).waitFor();
+      assert.equal((await rowsIn(page, 'cards')).filter((c) => c.itemId.startsWith(isZh ? 'zh' : 'en')).length, 0);
+      // 넷을 돌아가며 끝까지
+      const given = [];
+      for (let i = 0; await where(page) === 'front'; i++) {
+        await press(page, '뜻 보기');
+        await settled(page);
+        const g = [1, 2, 3, 4][i % 4];
+        given.push([await word(), g]);
+        await grade(g).tap();
+        await settled(page);
+      }
+      const news = given.filter(([, g]) => g < 3);
+      assert.equal(await page.locator('.new-n b').innerText(), String(news.length));
+      assert.deepEqual(await page.locator('.flash-days b .num').allTextContents(), [1, 2, 3, 4].map((g) => String(given.filter((x) => x[1] === g).length)));
+      assert.match(await page.locator('.flash-left').innerText(), new RegExp(`${rest}\\D+${rest - given.length}$`));
+      assert.deepEqual((await page.locator('.over-row b').allTextContents()).sort(), news.map(([w]) => w).sort());
+      await audit(page, `${lang} 새 단어의 끝`); await shot(page, `${name}${lang}-끝`);
+      await page.locator('.over-row').first().tap();
+      await sheet(page).locator('.item-ko').waitFor();
+      await closeSheet(page);
+      const stars = (await rowsIn(page, 'marks')).filter((m) => m.star && m.itemId.startsWith(isZh ? 'zh' : 'en'));
+      assert.equal(stars.length, 1, '만나기 전에 단 북마크도 남는다');
+      await press(page, `${news.length}장 한 번 더`);
+      await settled(page);
+      await page.locator('.count', { hasText: `1 / ${news.length}` }).waitFor();
+      await press(page, '연습 닫기');
+      await settled(page);
+      assert.equal(await where(page), 'home');
+    }
+  });
+}
+
+test('설정 [새 단어 뜻 바로 보기]: 앞을 건너뛰고 뜻까지 한 번에 보인다. 앞 단어로도 돌아간다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await begin(page, english());
+  await newDeck(page);
+  await closeSheet(page);
+  await press(page, '설정');
+  await settled(page);
+  await page.getByRole('button', { name: /^보이는 것/ }).tap();
+  await settled(page);
+  await page.getByRole('switch', { name: '새 단어 뜻 바로 보기' }).tap();
+  await audit(page, '설정의 보이는 것');
+  await press(page, '설정으로');
+  await press(page, '홈으로');
+  await press(page, '오늘 시작');
+  await settled(page);
+  await page.locator('.new-ko', { hasText: '포기하다' }).waitFor();
+  await page.locator('.grade').first().tap();
+  await settled(page);
+  assert.equal(await page.getByRole('button', { name: '뜻 보기' }).count(), 0);
+  await press(page, '앞 단어 다시');
+  await settled(page);
+  await page.locator('.new-ko', { hasText: '포기하다' }).waitFor();
+  assert.deepEqual(await rowsIn(page, 'cards'), []);
+});
+
+test('중국어의 새 단어는 글자와 소리로 함께 만나고, 문장의 낱말을 나누어 그 단어만 표시한다', LIMIT, async () => {
   const phone = await kit.phone();
   const page = await phone.open();
   await begin(page, chinese());
@@ -131,10 +235,11 @@ test('중국어 단어는 소리로 묻고, 문장의 낱말을 나누어 그 �
   await closeSheet(page);
   await press(page, '오늘 시작');
   await settled(page);
-  await page.getByRole('heading', { name: '소리만 듣고 뜻 떠올리기' }).waitFor();
-  assert.deepEqual(await said(page), ['外面下雨，你帶雨傘了嗎？'], '누르자마자 소리가 난다');
-  await press(page, '다시 듣기');
-  await press(page, '답 보기');
+  assert.deepEqual(await said(page), ['雨傘'], '글자와 함께 단어의 소리가 난다');
+  assert.doesNotMatch(await page.locator('.frame').innerText(), /우산|yǔsǎn/, '앞면에는 뜻도 병음도 없다');
+  await press(page, '뜻 보기');
+  assert.deepEqual(await said(page), ['雨傘', '外面下雨，你帶雨傘了嗎？'], '여는 누름이 문장을 읽는다');
+  await page.locator('.new-read', { hasText: 'yǔsǎn' }).waitFor();
   assert.equal(await page.locator('.word[data-state="key"]').textContent(), '雨傘');
   assert.ok(await page.locator('.word').count() > 4);
   await page.getByText('밖에 비가 오는데 우산 가져왔어?').waitFor();
@@ -150,9 +255,9 @@ test('AI가 쓴 예문, 확인이 필요한 뜻, 중립이 아닌 격식은 답 
   await closeSheet(page);
   await press(page, '오늘 시작');
   await settled(page);
-  await press(page, '답 보기');
-  await page.locator('.check-card').getByText('뜻 확인 필요').waitFor();
-  assert.equal(await page.locator('.answer .ai-mark').textContent(), 'AI');
+  await press(page, '뜻 보기');
+  await page.locator('.paper').getByText('뜻 확인 필요').waitFor();
+  assert.equal(await page.locator('.new-under .ai-mark').textContent(), 'AI');
   assert.equal(await page.locator('.attrs').textContent(), 'CEFR B1시험격식? 추정');
   await settled(page);
   await page.getByRole('button', { name: /^몰랐음/ }).tap();

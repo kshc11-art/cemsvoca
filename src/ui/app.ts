@@ -5,7 +5,7 @@ import type {
   AnyPractice, FlagWhy, Preset, PrefsPatch, QuizAnswer, QuizMode, QuizState, UploadPlan, WordLine,
 } from '../engine/index.ts';
 import {
-  addToReview, answerDrill, answerFlash, backFlash, flashAdd, flashAgain, flashMissed, flashOf, flashWant, selectFilter, startFlash, startPart, applyFound, applyToDay, applyToPractice, backDrill, checkOf, dispatch, drillOf, findInText, fixItem, hideWord, fixLine, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, prefsOf, setPrefs, setPreset, seedOf, answerQuiz, backQuiz, flagQuiz, QUIZ_KINDS, quizAdd, quizEnd, quizOf, quizWant, startQuiz, readOf,
+  addToReview, answerDrill, answerFlash, backFlash, flashAdd, flashAgain, flashMissed, flashOf, flashWant, selectFilter, startFlash, startPart, applyFound, applyToDay, applyToPractice, backDrill, checkOf, dispatch, drillOf, findInText, fixItem, hideWord, fixLine, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, prefsOf, probeWords, setPrefs, setPreset, seedOf, answerQuiz, backQuiz, flagQuiz, QUIZ_KINDS, quizAdd, quizEnd, quizOf, quizWant, startQuiz, readOf,
   readSplit, removeText, resumeItem, startDay, startDrill, startPractice, stepOf, studyDay, tagItems, unfix, unhideWord, unflag, wordKeys,
 } from '../engine/index.ts';
 import { requestPersistence } from '../device/index.ts';
@@ -45,6 +45,8 @@ export type AppState = {
   pick: PracticeChoice | null;
   /** 답 화면에 보일 짝(비슷한 말, 반대말, 격식의 짝)의 뜻: 항목의 ID → 짝의 글자 → 뜻. 저장하지 않는다 */
   partners: Record<string, Record<string, string>>;
+  /** 덱의 수(Snapshot.status)를 읽었을 때 새 단어를 어디까지 보았는지. 그 뒤에 본 만큼 남은 수에서 뺀다(leftIn) */
+  countedAt: number;
   /** 자료 바로 받기 */
   receive: ReceiveState;
   /** 저장소의 것이 통째로 바뀌었는데(다른 창의 저장, 복원) 화면은 아직 옛 자료다. 그동안의 누름은 옛 자료로 계산한 것이라 받지 않는다 */
@@ -88,9 +90,20 @@ export const screenOf = (day: DayState): AnyStep => checkOf(day) ?? readOf(day) 
 /** 단어 확인을 소리로 묻는지. 덱에 방향이 없으면 중국어는 소리, 영어는 글자 */
 export const isHeard = ({ deck, entry }: CheckStep): boolean => (deck.dir ?? (entry.lang.startsWith('zh') ? 'listen' : 'read')) === 'listen';
 
+/** 덱에 남은 단어. 수는 부분을 마칠 때마다 다시 읽으므로, 그 사이에는 지금 본 것을 뺀다. 거두면 돌아온다 */
+export function leftIn({ snapshot, day, countedAt }: Pick<AppState, 'snapshot' | 'day' | 'countedAt'>, deckId: string): number | undefined {
+  const [status, k] = [snapshot.status?.[deckId], day?.check];
+  if (!status || k?.deck.id !== deckId) return status?.unseen;
+  const met = (to: number) => k.feed.slice(0, to).reduce((n, e) => n + 1 + (k.twins?.[e.id]?.length ?? 0), 0);
+  return Math.max(0, status.unseen - met(k.at) + met(countedAt));
+}
+
+/** 새 단어의 소리 둘의 이름: 단어, 문장 */
+export const checkSound = ({ id }: { id: string }): [word: string, line: string] => [`check:${id}`, `check:${id}:line`];
+
 /** 화면이 열리면서 나는 소리: 누른 순간에 시작한다 */
 export function openingSound(step: AnyStep): { key: string; lines: string | string[]; lang: string } | null {
-  if (step.kind === 'check') return isHeard(step) ? { key: `check:${step.entry.id}`, lines: step.sentence.text, lang: step.entry.lang } : null;
+  if (step.kind === 'check') return isHeard(step) ? { key: checkSound(step.entry)[0], lines: step.item.lemma, lang: step.entry.lang } : null;
   if (step.kind === 'review') return screenSound(step.screen);
   if (step.kind === 'lines' || (step.kind === 'shadow' && step.line !== 'all')) {
     const line = step.pack.lines[step.line as number];
@@ -141,7 +154,7 @@ function isPracticeOver(practice: Running): boolean {
 }
 
 export function createApp(store: Store) {
-  let state: AppState = { phase: 'loading', trouble: null, view: 'home', snapshot: EMPTY, recent: [], day: null, practice: null, pick: null, partners: {}, receive: NOT_RECEIVED, isOutdated: false, undo: null, now: clock() };
+  let state: AppState = { phase: 'loading', trouble: null, view: 'home', snapshot: EMPTY, recent: [], day: null, practice: null, pick: null, partners: {}, countedAt: 0, receive: NOT_RECEIVED, isOutdated: false, undo: null, now: clock() };
   /** 하루나 연습의 화면을 마지막으로 누른 시각 */
   let touchedAt = 0;
   /** 연습을 정하는 화면에 온 곳 */
@@ -244,7 +257,7 @@ export function createApp(store: Store) {
     turn++;
     feedDay = todayIn(part.snapshot, part.now);
     feedTurn++;
-    set({ ...part, isOutdated: false });
+    set({ ...part, isOutdated: false, countedAt: (part.day ?? state.day)?.check?.at ?? 0 });
     if (state.view !== view) show('home'); // 보던 것이 새 자료에 없다
     else if (view !== 'day' && view !== 'practice') closeOldDay();
   }
@@ -260,7 +273,7 @@ export function createApp(store: Store) {
   }
   function fillWords(words: Partial<Feed>, c: Clock): void {
     feedDay = todayIn(state.snapshot, c);
-    set({ snapshot: { ...state.snapshot, ...words } });
+    set({ snapshot: { ...state.snapshot, ...words }, countedAt: state.day?.check?.at ?? 0 });
   }
 
   /** 엔진이 돌려준 변경 하나를 화면과 저장소에 함께 넣는다. 정말 저장되면 true: 적던 것은 그 뒤에 잊는다 */
@@ -342,6 +355,7 @@ export function createApp(store: Store) {
     if (day.phase === 'done' && state.snapshot.days.every((r) => !r.done || r.day === day.day)) void requestPersistence();
     const before = state.day?.phase;
     // 하던 연습은 그대로 두고, 하루가 바꾼 카드를 그 안에도 접는다
+    if (day.check?.at === 0) set({ countedAt: 0 });
     commit(day.changes, { day, ...(state.practice && { practice: applyToPractice(state.practice, day.changes) }) });
     // 복습이나 단어 확인을 마친 때와 하루를 마친 때 읽어 두면 홈이 처음부터 새 수로 열린다.
     if (before !== day.phase) void freshen();
@@ -403,6 +417,14 @@ export function createApp(store: Store) {
       playOpening(day);
       return true;
     },
+    /** 부분 사이에서 멈춘 화면(새 단어의 결과)에서 다음 부분으로 */
+    go(): void { if (state.day) { set({ now: clock() }); playOpening(state.day); } },
+    /** 방금 본 단어들만 플래시카드로. 하던 하루는 그 자리에 있다 */
+    flashThese(ids: string[], lang: Lang): void {
+      this.leaveDay();
+      pickedFrom = 'home';
+      void this.startRound({ kind: 'flash', size: ids.length > 20 ? 30 : ids.length > 10 ? 20 : 10, select: { lang, filter: { ids } } });
+    },
     /** 지금 부분을 그 자리에 두고 홈으로 */
     leaveDay(): void { const { day } = state; if (day) this.move(day.seq, { type: 'leave' }); show('home'); },
     /** 홈에서 '오늘은 여기까지': 멈추고 영수증을 보인다 */
@@ -429,7 +451,8 @@ export function createApp(store: Store) {
       if (state.day !== next) return state.day;
       // 잘못 연 뜻을 되돌려도 보던 화면이다
       if (next.seq !== day.seq && e.type !== 'undo') {
-        if (next.phase === 'done') sound.reset();
+        // 새 단어를 다 본 때는 그 결과가 먼저 나온다. 다음 부분의 소리는 go가 낸다
+        if (next.phase === 'done' || (day.phase === 'check' && next.phase !== 'check')) sound.reset();
         else playOpening(next);
       }
       return next;
@@ -496,6 +519,16 @@ export function createApp(store: Store) {
       };
       set({ undo: { text: `${name} 지움`, make: (s, c) => chain(s, [() => back, ...ids.filter((id) => !own.has(id)).map((id) => (x: Snapshot) => unhideWord(x, id, c))]) } });
       return true;
+    },
+    /** 아는 말로 두었던 것(카드 없음)을 몇 주 뒤에 한 번 묻는다. 넣은 수를 돌려준다. 되돌리면 전의 모습이다 */
+    probe(ids: string[]): number {
+      const { snapshot: had } = state;
+      const c = clock();
+      const made = probeWords(had, ids, c);
+      if (!made.cards.length || !this.outside(() => made)) return 0;
+      const own = new Set(made.cards.map((k) => k.itemId));
+      set({ undo: { text: `${made.cards.length}개 나중에 한 번 확인`, make: () => ({ ...NO_CHANGES, removedCards: made.cards.map(({ itemId, dir }) => ({ itemId, dir })), items: had.items.filter((it) => own.has(it.id)) }) } });
+      return made.cards.length;
     },
     undo(): void { const { undo } = state; if (undo && this.outside(undo.make)) set({ undo: null }); },
     /** 말마다의 답한 수를 다시 읽는다: 앱을 연 뒤에 답한 것까지 */

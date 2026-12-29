@@ -7,13 +7,13 @@ export type { Sort };
 export const SORTS: Record<Sort, string> = { due: '기한', recent: '최근', alpha: '가나다', added: '넣은 날', missRate: '틀린 비율', hitRate: '맞힌 비율', reps: '복습 횟수', random: '무작위' };
 
 type ListKey = 'status' | 'kind' | 'dir' | 'course' | 'packs' | 'level' | 'exam' | 'group' | 'tags';
-type FlagKey = 'star' | 'noted' | 'lost' | 'dup' | 'wrong' | 'off';
+type FlagKey = 'star' | 'noted' | 'lost' | 'dup' | 'wrong' | 'passed' | 'off';
 /** 켜고 끄는 값 하나 */
 export type Atom = { [K in ListKey]: { key: K; v: NonNullable<Filter[K]>[number] } }[ListKey] | { key: 'attrs'; name: string; v: string } | { key: FlagKey } | { key: 'recent'; v: 'met' | 'missed' } | { key: 'added'; v: 'today' | '7' | '30' };
 export type FilterChip = { key: string; label: string; /** 뺀 조건 */ isOut: boolean; /** 배우는 글자의 이름표(대화와 글의 제목) */ isLearn?: boolean; without: Filter };
 
 const LISTS: ListKey[] = ['group', 'status', 'kind', 'tags', 'dir', 'course', 'packs', 'level', 'exam'];
-const FLAGS: Record<FlagKey, string> = { lost: '놓친 표현', star: '북마크', noted: '메모', wrong: '오답노트', dup: '같은 단어', off: '숨긴 말' };
+const FLAGS: Record<FlagKey, string> = { lost: '놓친 표현', star: '북마크', noted: '메모', wrong: '오답노트', dup: '같은 단어', passed: '넘긴 말', off: '숨긴 말' };
 const RECENT = { met: '만남 7일', missed: '틀림 7일' };
 const ADDED = { today: '오늘 넣음', 7: '7일 안에 넣음', 30: '30일 안에 넣음' };
 

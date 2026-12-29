@@ -110,7 +110,7 @@ test('보류한 단어는 덱 시트에서 한 번에 되돌린다. 자료를 �
   await page.locator('.home-date').waitFor();
   await press(page, '오늘 시작');
   await settled(page);
-  await press(page, '답 보기');
+  await press(page, '뜻 보기');
   await settled(page);
   await page.getByRole('button', { name: /^몰랐음/ }).tap();
   await settled(page);
@@ -140,7 +140,7 @@ test('덱 수정: 이름을 바꾸고, 지우면 끈 것과 같으며 복습은 
   await closeSheet(page);
   await press(page, '오늘 시작');
   await settled(page);
-  await press(page, '답 보기');
+  await press(page, '뜻 보기');
   await settled(page);
   await page.getByRole('button', { name: /^몰랐음/ }).tap();
   await settled(page);
@@ -228,7 +228,7 @@ test('단어 확인 도중에 덱을 끄면 그날은 더 묻지 않는다. 다�
   await closeSheet(page);
   await press(page, '오늘 시작');
   await settled(page);
-  await press(page, '답 보기');
+  await press(page, '뜻 보기');
   await settled(page);
   await page.getByRole('button', { name: /^몰랐음/ }).tap();
   await settled(page);

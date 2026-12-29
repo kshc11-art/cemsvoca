@@ -160,8 +160,8 @@ test('느리게: 영어의 답과 자세히에도 있고 등급은 그대로다'
   await closeSheet(page);
   await press(page, '오늘 시작');
   await settled(page);
-  assert.equal(await page.getByRole('button', { name: '느리게' }).count(), 0, '읽기의 앞면에는 소리가 없다');
-  await press(page, '답 보기');
+  assert.deepEqual(await page.evaluate(() => window.__said), [], '영어는 저절로 소리 나지 않는다');
+  await press(page, '뜻 보기');
   await settled(page);
   await press(page, '느리게');
   assert.deepEqual(await last(page), ['We will not give up the garden this year.', 0.75]);

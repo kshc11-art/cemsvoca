@@ -7,7 +7,7 @@ import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { useAnnounce } from '@astryxdesign/core/hooks';
 import type { DictEntry, DupGroup, Filter, LibEntry, Row, Snapshot, Sort, WordHit, WordLine } from '../../engine/index.ts';
-import { askLater, duplicates, findWords, finished, libKey, notebook, parseWords, peekItem, restoreLost, prefsOf, resumeItem, takeWord, unhideWord, unknownWords } from '../../engine/index.ts';
+import { addToReview, askLater, duplicates, findWords, finished, libKey, notebook, parseWords, peekItem, restoreLost, prefsOf, resumeItem, takeWord, unhideWord, unknownWords } from '../../engine/index.ts';
 import { isUnderway, roundOf, todayIn, useApp, useAppState } from '../app.ts';
 import { itemLang, langTag, num, titleTag, whenOf } from '../format.ts';
 import { chain } from '../changes.ts';
@@ -28,6 +28,7 @@ import { Again } from './Again.tsx';
 
 const HELD: Filter = { status: ['held'] };
 const LOST: Filter = { lost: true };
+const PASSED: Filter = { passed: true };
 
 export function Notebook() {
   const app = useApp();
@@ -51,6 +52,7 @@ export function Notebook() {
   const full: Filter = useMemo(() => tidy({ ...filter, q: typed }), [filter, typed]);
   const { rows: all, counts, facets } = useMemo(() => notebook(snapshot, recent, full, sort, now, seed), [snapshot, recent, full, sort, now, seed]);
   const missed = useMemo(() => notebook(snapshot, recent, { recent: 'missed' }, 'due', now).rows.length, [snapshot, recent, now]);
+  const passed = useMemo(() => notebook(snapshot, recent, PASSED, 'due', now).rows.length, [snapshot, recent, now]);
   const [wide, setWide] = useState({ q: '', n: LIB_SHOWN });
   const limit = wide.q === typed ? wide.n : LIB_SHOWN;
   const found = useLibrary(uploads.length > 0 ? typed : '', limit);
@@ -100,6 +102,8 @@ export function Notebook() {
     ...(counts.held > 0 || sameFilter(filter, HELD) ? [{ label: '보류', n: counts.held, filter: HELD }] : []),
     // 뜻을 찾아봤지만 14학습일 동안 복습에 오지 못한 것. 있을 때만 나온다.
     ...(counts.lost > 0 || sameFilter(filter, LOST) ? [{ label: '놓친 표현', n: counts.lost, filter: LOST }] : []),
+    // 목록에서 아는 말로 넘긴 것. 있을 때만 나온다
+    ...(passed > 0 || sameFilter(filter, PASSED) ? [{ label: '넘긴 말', n: passed, filter: PASSED }] : []),
     { label: '북마크', n: counts.star, filter: { star: true }, isStar: true },
   ];
   const chips = quick.some((c) => sameFilter(c.filter, filter)) ? [] : chipsOf(filter, facets, uploads, snapshot.decks);
@@ -124,6 +128,7 @@ export function Notebook() {
   const actOf = (row: Row): RowAct | null => {
     if (filter.off) return { label: '되살리기', onPress: () => revive([row.item.id]) };
     if (row.status === 'held' || (filter.status?.includes('held') && row.cards.some((c) => c.status === 'held'))) return { label: '다시 복습', onPress: () => resume(row) };
+    if (row.passed !== undefined) return { label: '복습에 넣기', onPress: () => { if (app.outside((s, c) => addToReview(s, [row.item.id], c))) announce(`${row.item.lemma} 내일부터 복습`); } };
     return row.lost ? { label: '되돌리기', onPress: () => restore([row.item.id]) } : null;
   };
   /** 조건에 두 언어가 섞여 있으면 많은 쪽부터 */
@@ -224,6 +229,8 @@ function Picking({ rows, picked, groups, onPick, list }: { rows: Row[]; picked: 
   const app = useApp();
   const [sheet, setSheet] = useState<'tag' | 'deck' | 'merge' | 'erase' | null>(null);
   const ids = rows.flatMap((r) => (picked.has(r.item.id) ? [r.item.id] : []));
+  /** 카드가 없는 말만: 아는 말로 두었던 것을 몇 주 뒤에 한 번 묻는다 */
+  const quiet = rows.flatMap((r) => (picked.has(r.item.id) && !r.cards.length && r.status !== 'empty' ? [r.item.id] : []));
   const same = groups.map((g) => ({ ...g, rows: g.rows.filter((r) => picked.has(r.item.id)) })).filter((g) => g.rows.length > 1);
   const act = (name: string, icon: IconName, what: typeof sheet, isOn = true) => <button type="button" disabled={!ids.length || !isOn} onClick={() => setSheet(what)}><Icon name={icon} size={22} />{name}</button>;
   return (
@@ -231,7 +238,7 @@ function Picking({ rows, picked, groups, onPick, list }: { rows: Row[]; picked: 
       <Frame
         step="notebook-pick" className="frame-notebook"
         top={<TopBar leave={{ label: '선택 취소', onPress: () => onPick(null) }} end={<Button label={ids.length === rows.length ? '모두 해제' : '모두'} variant="ghost" size="sm" onClick={() => onPick(new Set(ids.length === rows.length ? [] : rows.map((r) => r.item.id)))} />}><Title className="step-title">{`${num(ids.length)}개 선택`}</Title></TopBar>}
-        foot={<div className="pick-acts" role="group" aria-label="선택한 말">{act('태그', 'tag', 'tag')}{act('덱에 넣기', 'layers', 'deck')}{act('합치기', 'merge', 'merge', same.length > 0)}{act('지우기', 'trash', 'erase')}</div>}
+        foot={<div className="pick-acts" role="group" aria-label="선택한 말">{act('태그', 'tag', 'tag')}{act('덱에 넣기', 'layers', 'deck')}{act('합치기', 'merge', 'merge', same.length > 0)}<button type="button" aria-label="나중에 한 번 확인" disabled={!quiet.length} onClick={() => { if (app.probe(quiet)) onPick(null); }}><Icon name="replay" size={22} />한 번 확인</button>{act('지우기', 'trash', 'erase')}</div>}
       >
         {list}
       </Frame>
