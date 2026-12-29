@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, ChoiceQuiz, DayEvent, DayState, DrillState, FlashState, LibEntry, LogEntry, Quiz, QuizKind, QuizResult, Snapshot, TypedQuiz } from '../../src/engine/index.ts';
-import { QUIZ_KINDS, answerDrill, answerFlash, answerQuiz, applyToDay, applyToPractice, backFlash, backQuiz, dispatch, flagQuiz, hideWord, isRetry, markQuiz, promote, quizAdd, quizCount, quizEnd, quizOf, quizWant, startQuiz } from '../../src/engine/index.ts';
+import { QUIZ_KINDS, quizCounts, answerDrill, answerFlash, answerQuiz, applyToDay, applyToPractice, backFlash, backQuiz, dispatch, flagQuiz, hideWord, isRetry, markQuiz, promote, quizAdd, quizCount, quizEnd, quizOf, quizWant, startQuiz } from '../../src/engine/index.ts';
 import { sameMeaning } from '../../src/engine/decks.ts';
 import { at, keptRecord, save, world, type World } from './helpers.ts';
 
@@ -384,4 +384,23 @@ test('최근 틀린 것 섞기: 켜면 최근에 틀린 말이 다섯마다 하�
   const [off, on] = [seedSame(false), seedSame(true)];
   assert.deepEqual([off.some((id) => missed.includes(id)), [4, 9, 14, 19].map((i) => missed.includes(on[i]!)), on.filter((id) => missed.includes(id)).length, new Set(on).size], [false, [true, true, true, true], 4, size]);
   assert.deepEqual(on.filter((id) => !missed.includes(id)), off.slice(0, size - 4));
+});
+
+test('빠른 세기: 문제를 만들지 않고 센 수가 만든 문제의 수와 같다(말 몇백 개, 두 언어, 모든 종류와 섞어서. 재료가 모자란 때도)', () => {
+  const big = quizWorld();
+  for (const e of [...EN.slice(60, 280), ...ZH.slice(60, 100)]) { const up = promote(e, 'u', DAY - 5); save(big.w, { ...NOTHING, items: [up.item], variants: up.variants }); }
+  big.w.s.cards = [...EN.slice(0, 90), ...PVS].map((e, i) => due(e.id, 'read', i % 3 ? {} : { s: 40, dueDay: DAY + 30, lastDay: DAY - 10 })).concat(ZH.slice(0, 50).map((e, i) => due(e.id, 'listen', i % 3 ? {} : { lastGrade: 1 })));
+  const few = quizWorld();
+  few.w.s.items = few.w.s.items.filter((_, i) => i % 9 === 0);
+  for (const [x, pools] of [[big, true], [few, false], [few, true]] as const) {
+    for (const lang of ['en', 'zh-TW'] as const) {
+      const pool = pools ? [...EN.slice(280), ...ZH.slice(100)].filter((e) => e.lang === lang) : [];
+      const counts = quizCounts(x.w.s, [], { lang }, at(DAY), pool);
+      for (const mode of [...(Object.keys(QUIZ_KINDS) as QuizKind[]), 'mix' as const]) {
+        const built = startQuiz(x.w.s, [], { lang }, mode, { size: 9999 }, pool, at(DAY))?.quiz.length ?? 0;
+        assert.deepEqual([counts[mode], quizCount(x.w.s, [], { lang }, mode, at(DAY), pool)], [built, built], `${lang} ${mode} ${pools}`);
+      }
+    }
+  }
+  assert.ok(quizCounts(big.w.s, [], { lang: 'en' }, at(DAY), []).pickKo > 250);
 });
