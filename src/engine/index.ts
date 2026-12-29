@@ -38,6 +38,6 @@ export { PRESETS, ORDER, PREFS, TAGS, prefsOf, setPreset, setPrefs, seedOf, shuf
 export { CELLS } from './cells.ts';
 export { tagItems, tagList, hideWord, unhideWord, duplicates, mergeWords, unmergeWord, renameWord, restartWord } from './edits.ts';
 export { fileTags, tagsAt, tagsFor } from './util.ts';
-export { QUIZ, QUIZ_KINDS, quizCount, quizWant } from './quiz.ts';
+export { QUIZ, QUIZ_KINDS, quizCount, quizWant, fitKinds } from './quiz.ts';
 export { markQuiz, typedForm } from './quizmark.ts';
 export { startQuiz, quizOf, isRetry, answerQuiz, backQuiz, flagQuiz, quizEnd, quizAdd } from './quizrun.ts';
