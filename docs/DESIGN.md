@@ -1164,7 +1164,7 @@ IndexedDB 이름 `cems`, 버전 1(`src/store/db.ts`의 `STORES`, `DB_VERSION`). 
 
 - 순서: 시험을 먼저 쓴다 → `npm test` → `npm run build` → `npm run test:ui` → `src/`와 `app/`을 함께 커밋. CI는 새로 빌드한 것이 커밋된 `app/`과 같은지 본다.
 - 엔진의 규칙은 `tests/engine/`에 규칙마다 시험이 있다. 시험 도구는 `helpers.ts`(하루를 돌림), `synth.ts`(만든 대화), 화면은 `tests/ui/lib/`(전화기, 학습자, 점검).
-- 화면의 점검(`audit`): 문구, 누르는 영역, 이름, 대비, 옆으로 넘침을 밝은 화면과 어두운 화면, 375×812부터 1024×768, 큰 글자에서 본다. 새 화면은 `look.mjs`, `screens.mjs`, `library-look.mjs` 가운데 하나에 더한다.
+- 화면의 점검(`audit`): 문구, 누르는 영역, 이름, 대비, 옆으로 넘침을 밝은 화면과 어두운 화면, 375×812부터 1024×768, 큰 글자에서 본다. 새 화면은 `look.mjs`, `screens.mjs`, `library-look.mjs` 가운데 하나에 더한다. 연습의 새 종류는 `quiz.mjs`가, 통계는 `stats.mjs`가 스스로 점검한다.
 - 배포: GitHub Pages가 `main`의 파일을 그대로 내보낸다. 주소는 `https://<계정>.github.io/cemsvoca/app/`. PR의 CI가 통과한 후 `main`에 합치면 배포다. 모든 경로는 상대 경로이고, `_`나 `.`으로 시작하는 파일은 나가지 않는다.
 - 빌드 설정에서 바꾸지 않을 것: `target: 'safari17.5'`(`light-dark()`가 처음 되는 버전), 스크립트 한 파일(`codeSplitting: false`, 열려 있는 옛 화면이 지워진 조각을 찾지 않게 함).
 - 버전을 올릴 때: `package.json`, `package-lock.json`, `APP`을 고치고 빌드한다. 앞 버전에서 저장한 하루와 백업이 그대로 열리는 시험을 둔다. 아이폰에서 `check/`를 다시 돌린다. `check/`(0.1.3)의 '소리 방식' 단계는 앱 없이 방식을 하나씩 들어 까닭을 가르는 단추 다섯이다. 소리의 시험은 부름의 차례를 본다(`window.__calls`, `log.calls`): 기본 방식에서는 `speak()`뿐이어야 하고, 대역은 페이지의 소리가 켜지면 읽는 소리를 끊는다.
