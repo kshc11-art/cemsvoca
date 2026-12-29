@@ -404,3 +404,30 @@ test('빠른 세기: 문제를 만들지 않고 센 수가 만든 문제의 수�
   }
   assert.ok(quizCounts(big.w.s, [], { lang: 'en' }, at(DAY), []).pickKo > 250);
 });
+
+test('뜻의 꼴: 뜻이 보기인 문제는 정답과 같은 꼴(…다, …한·…의, 그 밖)의 뜻을 먼저 고른다. 품사가 없는 행도 꼴이 답을 알려 주지 않는다', () => {
+  const KO = [(i: number) => `푸른 ${'가나다라마바사아자차카타'[i]}돌`, (i: number) => `${'가나다라마바사아자차카타'[i]}돌을 굴리다`, (i: number) => `${'가나다라마바사아자차카타'[i]}돌 같은`, (i: number) => `${'가나다라마바사아자차카타'[i]}빛의`];
+  const rows = Array.from({ length: 48 }, (_, i): LibEntry => ({ id: `en:stone saying ${i}:ux1`, rev: 1, lang: 'en', kind: 'expr', lemma: `stone saying ${String.fromCharCode(97 + (i % 26))}${i}`, key: `stone saying ${i}`, ko: KO[i % 4]!(Math.floor(i / 4)), attrs: {}, tags: ['sheet:expression'], upload: 'u1', n: 900 + i, ex: [] }) as LibEntry);
+  const shape = (ko: string) => (ko.endsWith('다') ? 'pred' : /(같은|의)$/.test(ko) ? 'attr' : 'noun');
+  const x = quizWorld();
+  for (const e of rows.slice(0, 12)) { const up = promote(e, 'u', DAY - 5); save(x.w, { ...NOTHING, items: [up.item], variants: up.variants }); }
+  for (const kind of ['pickKo', 'pickHear'] as const) {
+    const quiz = startQuiz(x.w.s, [], { lang: 'en', group: ['expr'] }, kind, { size: 12 }, rows.slice(12), at(DAY))!.quiz as ChoiceQuiz[];
+    assert.equal(quiz.length, 12);
+    for (const q of quiz) assert.deepEqual([...new Set(q.options.map((o) => shape(o.text)))], [shape(q.options[q.right[0]!]!.text)], q.options.map((o) => o.text).join(' / '));
+  }
+});
+
+test('양사의 짝: 사람의 名과 位, 條와 根, 台와 輛, 間과 家는 한쪽이 적혀 있으면 다른 쪽을 오답으로 내지 않는다', () => {
+  const x = quizWorld();
+  const nouns = ZH.slice(0, 60).filter((e) => e.extra?.measure?.includes('、個')).slice(0, 8);
+  const give = ['名', '位', '條', '根', '台', '輛', '間', '家'];
+  x.w.s.items = x.w.s.items.map((it) => { const i = nouns.findIndex((e) => e.id === it.id); return i < 0 ? it : { ...it, extra: { ...it.extra, measure: give[i]! } }; });
+  const pair: Record<string, string> = { 名: '位', 位: '名', 條: '根', 根: '條', 台: '輛', 輛: '台', 間: '家', 家: '間' };
+  for (const seedDay of [DAY, DAY + 1, DAY + 2]) {
+    const quiz = startQuiz(x.w.s, [], { lang: 'zh-TW' }, 'measure', { size: 60 }, x.pool['zh-TW'], at(seedDay))!.quiz as ChoiceQuiz[];
+    const mine = quiz.filter((q) => nouns.some((e) => e.id === q.itemId));
+    assert.equal(mine.length, 8);
+    for (const q of mine) { const right = q.options[q.right[0]!]!.text; assert.ok(!q.options.some((o) => o.text === pair[right]), `${right}: ${q.options.map((o) => o.text).join(' ')}`); }
+  }
+});
