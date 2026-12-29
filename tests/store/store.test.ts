@@ -687,12 +687,16 @@ test('학습 기록 지우기: 카드, 기록, 하루, 진행만 없어지고 �
   const fed = { ...s, ...(await createFeeder(app.library).load(s, c)) };
   const next = Object.values(fed.feed!).flat().map((e) => e.id);
   assert.ok(next.includes('en:hammer:uw1') && next.includes('zh:鑰匙:uw1') && !next.includes('en:pillow:uw1'), next.join(' '));
-  // 이어서 하루를 배울 수 있다
-  assert.ok(startDay(fed, c).screens.every((x) => x.targets.every((k) => s.cards.some((card) => cardKey(card) === k))));
-  let d = startPart(fed, null, 'words:en', c);
+  // 이어서 복습할 수 있다: 남은 말이 처음 넣은 때처럼 나온다
+  let d = startPart(fed, null, 'review', c)!;
   await app.saveChanges(d.changes, { day: d });
-  for (let n = 1; d.phase === 'check' && n < 40; n += 1) { d = dispatch(d, { type: 'check', known: n % 2 === 0, at: d.seq }, { ...c, ms: c.ms + n * 5000 }); await app.saveChanges(d.changes, { day: d }); }
-  assert.ok((await app.loadSnapshot()).snapshot.cards.length > s.cards.length);
+  for (let n = 1; d.phase === 'review' && n < 40; n += 1) {
+    const step = stepOf(d);
+    assert.equal(step.kind, 'review');
+    d = dispatch(d, { ...(step.kind === 'review' && step.screen.dir === 'produce' ? { type: 'produce', result: 'known' } : { type: 'review', missed: [], replayed: false }), at: d.seq } as DayEvent, { ...c, ms: c.ms + n * 9000 });
+    await app.saveChanges(d.changes, { day: d });
+  }
+  assert.deepEqual([d.struck ?? [], (await app.loadSnapshot()).snapshot.cards.filter((k) => k.s !== undefined).length > 3], [[], true]);
   assert.ok((await app.restoreBackup(ready.bytes)).ok);
   await app.loadSnapshot();
   assert.deepEqual(await contents(idb), whole);

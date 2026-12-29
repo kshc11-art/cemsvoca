@@ -1,0 +1,55 @@
+// 0.12.0 연습의 새 종류: 답 보기(고른 보기, 친 답). 문제 만들기는 quiz.ts
+import type { Lang, Quiz, QuizAnswer, QuizKind, QuizResult } from './types.ts';
+import { numberTones } from './answers.ts';
+import { nearly } from './grading.ts';
+import { isZh } from './libkeys.ts';
+import { plain, tonesOf } from './marks.ts';
+
+/** 같은 글자로 보는 다른 꼴(받아쓰기를 글자로 쳤을 때): 왼쪽을 오른쪽으로 */
+const VARIANTS: Record<string, string> = { 臺: '台', 裏: '裡', 着: '著', 爲: '為', 羣: '群', 綫: '線', 峯: '峰', 牀: '床' };
+const HAN = /[\u3400-\u9fff]/;
+const SYLLABLE = /[a-zāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜü]+[0-5]?/g;
+
+/**
+ * 친 답을 견줄 꼴로.
+ * 영어: 소문자, 굽은 따옴표, 문장부호와 겹친 빈칸을 떼고, 표현 앞의 to·a·an·the를 떼고, someone's·somebody's·sb's는 one's로, someone·somebody는 sb로, something은 sth로.
+ * 중국어: 글자로 쳤으면 다른 꼴을 맞춘 글자(`字:…`). 병음이면 성조 부호와 숫자를 같은 꼴로(ni3hao3 = nǐhǎo), 빈칸과 나눔표를 떼고, v와 u:는 ü로, 경성의 5와 0은 없는 것과 같게.
+ * 돌려주는 병음의 꼴은 `글자들|성조들`이다(lemma가 있어 음절을 가를 수 있을 때. 못 가르면 성조 자리는 `?`). tones가 거짓이면 글자들만
+ */
+export function typedForm(lang: Lang, _kind: QuizKind, text: string, tones = true, lemma?: string): string {
+  const t = text.normalize('NFC').trim().toLowerCase();
+  if (!isZh(lang)) {
+    return t.replace(/[\u2018\u2019]/g, "'").replace(/[^\p{L}\p{N}\s'-]/gu, ' ').replace(/\s+/g, ' ').trim()
+      .replace(/^(to|a|an|the) (?=\S)/, '').replace(/\b(someone|somebody|sb|one)'s\b/g, "one's").replace(/\b(someone|somebody)\b/g, 'sb').replace(/\bsomething\b/g, 'sth');
+  }
+  if (HAN.test(t)) return `字:${[...t].filter((ch) => HAN.test(ch)).map((ch) => VARIANTS[ch] ?? ch).join('')}`;
+  const marked = (t.replace(/u:/g, 'ü').replace(/v/g, 'ü').match(SYLLABLE) ?? []).map((x) => (/[0-5]$/.test(x) ? numberTones(x.replace(/0$/, '5')).replace(/5$/, '') : x)).join('');
+  const letters = plain(marked);
+  if (!tones) return letters;
+  const found = lemma ? tonesOf(lemma, marked) : null;
+  return `${letters}|${found ? found.join('') : '?'}`;
+}
+
+/** 채점만. counted는 언제나 none이다(일정에 한 일은 answerQuiz가 적는다) */
+export function markQuiz(q: Quiz, a: QuizAnswer): QuizResult {
+  if (q.form === 'choice') {
+    const right = q.options[q.right[0]!]!.text;
+    return { ok: a.form === 'choice' && q.right.includes(a.pick), right, counted: 'none' };
+  }
+  const text = a.form === 'typed' ? a.text : '';
+  const base: QuizResult = { ok: false, right: q.answer, counted: 'none' };
+  if (!isZh(q.lang)) {
+    const said = typedForm(q.lang, q.kind, text);
+    if (q.accept.includes(said)) return { ...base, ok: true };
+    return q.accept.some((x) => nearly(x, said)) ? { ...base, ok: true, near: true } : base;
+  }
+  // 글자로 친 답과 병음으로 친 답을 모두 받는다. 음절을 가를 글자는 문제에 보인 것이거나 받는 답의 글자 꼴에서 얻는다
+  const lemma = q.show.word ?? q.accept.find((x) => x.startsWith('字:'))?.slice(2);
+  const said = typedForm(q.lang, q.kind, text, true, lemma);
+  if (q.accept.includes(said)) return { ...base, ok: true };
+  const letters = (x: string) => x.split('|')[0]!;
+  const sameLetters = !said.startsWith('字:') && q.accept.some((x) => !x.startsWith('字:') && letters(x) === letters(said));
+  if (!sameLetters) return base;
+  // 글자는 맞고 성조만 다르다: 성조까지 보는 설정이면 틀림(성조라고 알린다), 아니면 맞힘
+  return q.tones === false ? { ...base, ok: true } : { ...base, tone: true };
+}

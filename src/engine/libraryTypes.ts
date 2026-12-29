@@ -1,6 +1,6 @@
 // 자료실, 올린 파일, 덱의 형(자료실과 덱 계획 17.1). 0.2.0에서는 자리만 두고 쓰지 않는다
 import type { Filter } from './noteTypes.ts';
-import type { Group, Item, Lang, Snapshot } from './types.ts';
+import type { Group, Item, Lang, QuizWant, Snapshot } from './types.ts';
 
 /**
  * 값의 출처. source: 공개 목록과 같은 값, calc: 공개 값에서 규칙으로 계산, user: 앱에서 직접 고친 값,
@@ -169,7 +169,6 @@ export type DeckStatus = {
 export type Known = { rev: number; clean: boolean; sum?: string; upload?: string };
 
 /** 저장 층이 자료실에 대해 하는 일 전부. 화면과 엔진은 library 저장소를 직접 읽지 않는다 */
-export type QuizWant = { lang: Lang; pos: string[]; levels: string[]; n: number; group?: Group[] };
 export type LibraryStore = {
   readTable(bytes: Uint8Array, fileName: string): Promise<Table[]>;
   readLibFile(bytes: Uint8Array): Promise<LibFile>;

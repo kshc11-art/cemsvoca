@@ -1,0 +1,233 @@
+// 0.12.0 연습의 새 종류: 문제 만들기와 오답 보기(DESIGN 7장, 형은 quizTypes.ts). 채점은 quizmark.ts, 판을 이어 가는 일은 quizrun.ts
+// 보기는 사용자의 자료에서만 뽑고 새로 짓지 않는다. 정답도 될 수 있는 말은 보기로 쓰지 않는다(alsoRight)
+import type { ChoiceQuiz, Clock, Group, Item, Lang, LibEntry, LogEntry, Quiz, QuizFamily, QuizKind, QuizMode, QuizShow, QuizWant, Row, Select, Sentence, Snapshot, TypedQuiz } from './types.ts';
+import { sameMeaning } from './decks.ts';
+import { freqOf, groupOf, isZh, libKey } from './libkeys.ts';
+import { selection } from './notebook.ts';
+import { selectFilter } from './parts.ts';
+import { startedPacks, todayOf } from './plan.ts';
+import { prefsOf, seedOf, shuffled } from './prefs.ts';
+import { buildIndex } from './sentences.ts';
+import { ordered } from './sorts.ts';
+import { syllables } from './answers.ts';
+import { tonesOf, plain } from './marks.ts';
+import { typedForm } from './quizmark.ts';
+import { aliasId } from './util.ts';
+
+export const QUIZ_KINDS: Record<QuizKind, { family: QuizFamily; langs: Lang[] }> = {
+  pickKo: { family: 'pick', langs: ['en', 'zh-TW'] }, pickWord: { family: 'pick', langs: ['en', 'zh-TW'] }, pickBlank: { family: 'pick', langs: ['en', 'zh-TW'] },
+  pickHear: { family: 'hear', langs: ['en', 'zh-TW'] }, dictate: { family: 'hear', langs: ['en', 'zh-TW'] },
+  spell: { family: 'type', langs: ['en'] }, pinyin: { family: 'type', langs: ['zh-TW'] },
+  colloc: { family: 'pair', langs: ['en', 'zh-TW'] }, particle: { family: 'pair', langs: ['en'] }, measure: { family: 'pair', langs: ['zh-TW'] }, script: { family: 'pair', langs: ['zh-TW'] },
+};
+export const QUIZ = { options: 5, least: 4, top: 8, pool: 40, particles: ['up', 'down', 'out', 'in', 'on', 'off', 'away', 'back', 'over', 'through', 'around', 'about', 'along', 'apart'] };
+const CHOICE: QuizKind[] = ['pickKo', 'pickWord', 'pickBlank', 'pickHear', 'colloc', 'particle', 'measure', 'script'];
+
+/** 보기의 재료 하나: 만난 말이거나 낱말 파일의 행 */
+export type Cand = { id: string; lang: Lang; lemma: string; read?: string; ko: string; pos: string[]; group: Group; level?: string; freq?: string; extra?: Record<string, string>; alias?: string };
+
+const LEVELS = ['cefr', 'tocfl', 'hsk'];
+const posOf = (pos: string | undefined): string[] => (pos ?? '').split(/[,，、/]/).map((p) => p.trim()).filter(Boolean);
+export function candOfItem(it: Item, lang: Lang): Cand {
+  const level = LEVELS.flatMap((k) => (it.attrs?.[k] ? [`${k}:${it.attrs[k]!.v.split('|')[0]}`] : it.exam?.[k as 'cefr'] !== undefined ? [`${k}:${it.exam[k as 'cefr']}`] : []))[0];
+  return { id: it.id, lang, lemma: it.lemma, ...(it.read ? { read: it.read } : {}), ko: it.ko, pos: posOf(it.pos), group: groupOf(it), ...(level ? { level } : {}), ...(it.attrs?.freq ? { freq: it.attrs.freq.v } : {}), ...(it.extra ? { extra: it.extra } : {}), ...(aliasId(it) ? { alias: aliasId(it)! } : {}) };
+}
+export function candOfEntry(e: LibEntry): Cand {
+  const level = LEVELS.flatMap((k) => (e.attrs[k] ? [`${k}:${e.attrs[k]!.split('|')[0]}`] : []))[0];
+  const freq = e.attrs.freq ?? freqOf(e.lang, e.z);
+  return { id: e.id, lang: e.lang, lemma: e.lemma, ...(e.read ? { read: e.read } : {}), ko: e.ko, pos: posOf(e.pos), group: groupOf(e), ...(level ? { level } : {}), ...(freq ? { freq } : {}), ...(e.extra ? { extra: e.extra } : {}) };
+}
+
+const listed = (c: Cand): string[] => [c.extra?.syn, c.extra?.similar].flatMap((v) => (v ?? '').split(/[,，、;；]/).map((t) => t.trim().toLowerCase()).filter(Boolean));
+/**
+ * 그 보기가 정답도 될 수 있는가: 같은 말(같은 ID, 합쳐진 말, 같은 단어의 다른 뜻), 뜻이 겹치는 말, 비슷한 말·비슷한 표현의 칸에 서로 적힌 말, 간체가 같은 말.
+ * 하나라도 맞으면 보기로 쓰지 않는다: 틀린 문제 하나가 보기 전체의 믿음을 깬다
+ */
+export function alsoRight(a: Cand, b: Cand): boolean {
+  if (a.id === b.id || a.alias === b.id || b.alias === a.id) return true;
+  if (libKey(a.lang, a.lemma) === libKey(b.lang, b.lemma) || sameMeaning(a.ko, b.ko)) return true;
+  if (listed(a).includes(b.lemma.toLowerCase()) || listed(b).includes(a.lemma.toLowerCase())) return true;
+  return a.extra?.simp !== undefined && a.extra.simp === b.extra?.simp;
+}
+
+const edits = (a: string, b: string): number => {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) { const next = [i]; for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1)); row = next; }
+  return row[b.length]!;
+};
+const tonePattern = (c: Cand): string => (c.read ? (tonesOf(c.lemma, c.read) ?? []).join('') : '');
+
+/**
+ * 오답 보기로서의 점수(옛 앱의 점수에서 시작, OLD_CEMS 3.2). 꼭 같아야 하는 것(언어, 구분, 품사가 둘 다 있으면 하나는 같음, 중국어는 글자 수 ±1)이 다르면 -1.
+ * 급수 같음 +4, 빈도의 단계 같음 +3(옆 단계 +1). 영어: 닮은 철자(앞의 세 글자가 같거나 두 글자 이하로 다름) +3, 글자 수 차이 2 이하 +1, 주제 같음 +1.
+ * 중국어: 같은 글자를 나눠 가짐 +4, 성조의 꼴이 같음 +3
+ */
+export function nearness(t: Cand, c: Cand): number {
+  if (t.lang !== c.lang || t.group !== c.group) return -1;
+  if (t.pos.length && c.pos.length ? !t.pos.some((p) => c.pos.includes(p)) : t.pos.length !== c.pos.length) return -1;
+  const [a, b] = [t.lemma.toLowerCase(), c.lemma.toLowerCase()];
+  let n = 0;
+  if (t.level && t.level === c.level) n += 4;
+  if (t.freq && c.freq) n += t.freq === c.freq ? 3 : Math.abs(Number(t.freq) - Number(c.freq)) === 1 ? 1 : 0;
+  if (isZh(t.lang)) {
+    if (Math.abs([...a].length - [...b].length) > 1) return -1;
+    if ([...a].some((ch) => b.includes(ch))) n += 4;
+    if (tonePattern(t) && tonePattern(t) === tonePattern(c)) n += 3;
+  } else {
+    if ((a.length >= 4 && a.slice(0, 3) === b.slice(0, 3)) || edits(a, b) <= 2) n += 3;
+    if (Math.abs(a.length - b.length) <= 2) n += 1;
+    if (t.extra?.topic2 && t.extra.topic2 === c.extra?.topic2) n += 1;
+  }
+  return n;
+}
+
+/**
+ * 오답 보기 n개: 정답도 될 수 있는 말과 글이 겹치는 것을 빼고, 점수 위쪽 여덟에서 씨앗으로 뽑는다(점수가 같으면 그 말의 씨앗 순서: 자료의 앞쪽만 나오지 않게).
+ * text: 보기로 보일 글(뜻, 단어). 서로 정답이 될 수 있는 보기끼리도 함께 쓰지 않는다
+ */
+export function distract(target: Cand, cands: Cand[], n: number, seed: number, text: (c: Cand) => string): Cand[] {
+  const fit = cands
+    .map((c) => ({ c, score: nearness(target, c), order: seedOf(`${seed}:${c.id}`) }))
+    .filter((x) => x.score >= 0 && !alsoRight(target, x.c) && text(x.c) !== text(target))
+    .sort((a, b) => b.score - a.score || a.order - b.order);
+  const out: Cand[] = [];
+  for (const x of shuffled(fit.slice(0, QUIZ.top), seed)) {
+    if (out.length < n && !out.some((o) => text(o) === text(x.c) || alsoRight(o, x.c))) out.push(x.c);
+  }
+  for (const x of fit.slice(QUIZ.top)) if (out.length < n && !out.some((o) => text(o) === text(x.c) || alsoRight(o, x.c))) out.push(x.c);
+  return out;
+}
+
+type Word = { cand: Cand; row: Row; sentence?: Sentence };
+type Ctx = { s: Snapshot; lang: Lang; cands: Cand[]; seed: number; options: number; tones: boolean };
+
+/** 보기를 섞어 문제로. 보기가 넷이 안 되면 null */
+function choice(kind: QuizKind, w: Word, show: QuizShow, right: { text: string; read?: string; say?: string }, wrong: { text: string; read?: string; say?: string }[], ctx: Ctx): ChoiceQuiz | null {
+  if (wrong.length < QUIZ.least - 1) return null;
+  const options = shuffled([right, ...wrong.slice(0, ctx.options - 1)], seedOf(`${ctx.seed}:${kind}:${w.cand.id}`));
+  return { form: 'choice', kind, itemId: w.cand.id, lang: ctx.lang, show, options, right: [options.indexOf(right)] };
+}
+const wordOption = (c: Cand) => ({ text: c.lemma, ...(c.read ? { read: c.read } : {}), ...(isZh(c.lang) ? { say: c.lemma } : {}) });
+/** 글에서 그 말이 선 자리의 앞뒤(영어는 낱말의 경계에서만) */
+function around(text: string, word: string, lang: Lang): { before: string; after: string } | null {
+  const at = isZh(lang) ? text.indexOf(word) : text.toLowerCase().search(new RegExp(`(?<![a-z])${word.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z])`));
+  return at < 0 ? null : { before: text.slice(0, at), after: text.slice(at + word.length) };
+}
+const parts = (v: string | undefined): string[] => (v ?? '').replace(/[（(].*?[）)]/g, '').split(/[、,，;；/／\s]+/).map((t) => t.trim()).filter(Boolean);
+
+/** 문제 하나. 그 말로 그 종류의 문제를 만들 재료가 없으면 null */
+export function makeQuiz(kind: QuizKind, w: Word, ctx: Ctx): Quiz | null {
+  const { cand: t } = w;
+  const seed = seedOf(`${ctx.seed}:${kind}:${t.id}`);
+  const others = (text: (c: Cand) => string) => distract(t, ctx.cands, ctx.options - 1, seed, text);
+  const zh = isZh(ctx.lang);
+  switch (kind) {
+    case 'pickKo': return choice(kind, w, { word: t.lemma, ...(t.read ? { read: t.read } : {}) }, { text: t.ko }, others((c) => c.ko).map((c) => ({ text: c.ko })), ctx);
+    case 'pickHear': return choice(kind, w, { say: t.lemma }, { text: t.ko }, others((c) => c.ko).map((c) => ({ text: c.ko })), ctx);
+    case 'pickWord': return choice(kind, w, { ko: t.ko }, wordOption(t), others((c) => c.lemma).map(wordOption), ctx);
+    case 'pickBlank': {
+      const sen = w.sentence;
+      const r = sen?.spans.find((sp) => sp.item === t.id)?.r[0];
+      if (!sen || !r) return null;
+      // 보기는 기본형이다: 문장에 쓰인 꼴(gave up)을 정답으로 두면 꼴이 답을 알려 준다
+      return choice(kind, w, { before: sen.text.slice(0, r[0]), after: sen.text.slice(r[1]), ko: t.ko, ...(sen.ko ? { lineKo: sen.ko } : {}), ref: sen.ref }, wordOption(t), others((c) => c.lemma).map(wordOption), ctx);
+    }
+    case 'colloc': {
+      // 그 말이 다른 말과 함께 든 연어만 문제가 된다(낱말 하나뿐인 조각은 문맥이 아니다)
+      const phrases = (t.extra?.colloc ?? '').split(/[,，、;；]/).map((p) => p.trim()).filter(Boolean).flatMap((p) => { const x = p !== t.lemma ? around(p, t.lemma, ctx.lang) : null; return x && (x.before.trim() || x.after.trim()) ? [x] : []; });
+      const x = phrases[seed % Math.max(1, phrases.length)];
+      return x ? choice(kind, w, { ...x, ko: t.ko }, wordOption(t), others((c) => c.lemma).map(wordOption), ctx) : null;
+    }
+    case 'particle': {
+      const [verb, ...rest] = t.lemma.split(' ');
+      if (zh || t.group !== 'phrasal' || !verb || !rest.length) return null;
+      const mine = rest.join(' ');
+      // 같은 동사와 붙어 같은 뜻의 구동사가 되는 불변화사는 보기에서 뺀다. 재료는 사용자의 구동사에 쓰인 것, 모자라면 옛 앱의 열넷
+      const same = new Set(ctx.cands.filter((c) => c.group === 'phrasal' && c.lemma.startsWith(`${verb} `) && sameMeaning(c.ko, t.ko)).map((c) => c.lemma.slice(verb.length + 1)));
+      const used = [...new Set(ctx.cands.filter((c) => c.group === 'phrasal').map((c) => c.lemma.split(' ').slice(1).join(' ')).filter(Boolean))];
+      const pool = [...shuffled(used, seed), ...QUIZ.particles].filter((p, i, list) => p !== mine && !same.has(p) && list.indexOf(p) === i);
+      return choice(kind, w, { before: `${verb} `, after: '', ko: t.ko }, { text: mine }, pool.map((text) => ({ text })), ctx);
+    }
+    case 'measure': {
+      const mine = parts(t.extra?.measure);
+      const ask = mine.filter((m) => m !== '個');
+      if (!zh || !ask.length) return null;
+      // 個는 대개 맞는 말이라 오답으로 쓰지 않는다. 적힌 양사는 모두 정답이므로 보기에는 하나만 넣는다
+      const pool = [...new Set(shuffled(ctx.cands, seed).flatMap((c) => parts(c.extra?.measure)))].filter((m) => m !== '個' && !mine.includes(m));
+      return choice(kind, w, { word: t.lemma, ...(t.read ? { read: t.read } : {}), ko: t.ko }, { text: ask[seed % ask.length]!, say: ask[seed % ask.length]! }, pool.map((text) => ({ text, say: text })), ctx);
+    }
+    case 'script': {
+      const simp = t.extra?.simp;
+      if (!zh || !simp || simp === t.lemma) return null;
+      return choice(kind, w, { word: simp, ko: t.ko }, { text: t.lemma }, others((c) => c.lemma).filter((c) => c.extra?.simp !== simp).map((c) => ({ text: c.lemma })), ctx);
+    }
+    case 'spell': {
+      if (zh) return null;
+      const hint = t.lemma.split(' ').map((x) => x.charAt(0) + '_'.repeat(Math.max(0, x.length - 1))).join(' ');
+      return { form: 'typed', kind, itemId: t.id, lang: ctx.lang, show: { ko: t.ko }, accept: [typedForm('en', kind, t.lemma)], answer: t.lemma, hint: { first: hint, length: t.lemma.replace(/\s/g, '').length } } satisfies TypedQuiz;
+    }
+    case 'pinyin': {
+      const syl = zh && t.read ? syllables(t.lemma, t.read) : null;
+      if (!syl) return null;
+      return { form: 'typed', kind, itemId: t.id, lang: ctx.lang, show: { word: t.lemma, ko: t.ko }, accept: [typedForm('zh-TW', kind, t.read!, true, t.lemma)], answer: t.read!, hint: { first: plain(syl[0]!), length: syl.length }, tones: ctx.tones } satisfies TypedQuiz;
+    }
+    case 'dictate': {
+      if (!zh) return { form: 'typed', kind, itemId: t.id, lang: ctx.lang, show: { say: t.lemma, ko: t.ko }, accept: [typedForm('en', kind, t.lemma)], answer: t.lemma, hint: { first: t.lemma.charAt(0), length: t.lemma.replace(/\s/g, '').length } };
+      const syl = t.read ? syllables(t.lemma, t.read) : null;
+      if (!syl) return null;
+      return { form: 'typed', kind, itemId: t.id, lang: ctx.lang, show: { say: t.lemma, ko: t.ko }, accept: [typedForm('zh-TW', kind, t.read!, true, t.lemma), typedForm('zh-TW', kind, t.lemma, true, t.lemma)], answer: `${t.lemma} ${t.read}`, hint: { first: plain(syl[0]!), length: syl.length }, tones: ctx.tones };
+    }
+  }
+}
+
+/**
+ * 그 대상의 말들(급한 순서)과 보기의 재료. 플래시카드와 같은 말이 나온다: 이름, 사용자가 복습에서 뺀 말, 대만에서 쓰지 않는 말로 적은 말은 빠진다(숨긴 말은 selection이 뺀다).
+ * 보기의 재료는 그 언어의 만난 말 모두와 저장 층이 준 행(pool)이다
+ */
+export function quizWords(s: Snapshot, recent: LogEntry[], sel: Select, pool: LibEntry[], day: number): { words: Word[]; cands: Cand[] } {
+  const index = buildIndex(s.packs, s.variants, startedPacks(s), s.flags, s.items);
+  const out = new Set([...s.cards.filter((k) => k.status === 'suspended' && k.heldBy === 'user').map((k) => k.itemId), ...s.marks.filter((m) => m.attrs?.tw?.by === 'user').map((m) => m.itemId)]);
+  const langOf = (r: Row): Lang | undefined => r.item.lang ?? index.byItem[r.item.id]?.[0]?.lang;
+  const rank = { due: 0, weak: 1, waiting: 2, learning: 3, none: 4, stable: 5, held: 6, empty: 7 };
+  const words = selection(s, recent, selectFilter(sel), day).rows
+    .filter((r) => !r.item.name && !out.has(r.item.id) && langOf(r) !== undefined && isZh(langOf(r)!) === isZh(sel.lang))
+    .sort((a, b) => rank[a.status] - rank[b.status] || a.metDay - b.metDay || (a.item.id < b.item.id ? -1 : 1))
+    .map((row): Word => ({ cand: candOfItem(row.item, sel.lang), row, ...(index.byItem[row.item.id]?.[0] ? { sentence: index.byItem[row.item.id]![0]! } : {}) }));
+  const met = selection(s, recent, { lang: sel.lang }, day).rows.filter((r) => !r.item.name).map((r) => candOfItem(r.item, sel.lang));
+  const have = new Set(met.map((c) => c.id));
+  return { words, cands: [...met, ...pool.filter((e) => e.lang === sel.lang && !have.has(e.id)).map(candOfEntry)] };
+}
+
+/** 판의 씨앗: 그날과 그 종류로 지금까지 답한 수(채점하는 연습과 같다). 답하기 전에는 미리 보기와 시작이 같은 판이다 */
+export const quizSeed = (recent: LogEntry[], mode: QuizMode, day: number): number => seedOf(`quiz:${mode}:${day}:${recent.filter((e) => e.src === 'drill' && e.day === day && e.drill?.kind !== undefined && e.drill.kind in QUIZ_KINDS).length}`);
+
+/** 그 말들을 설정의 순서로(연습의 순서와 같은 규칙) */
+export function inOrder(s: Snapshot, recent: LogEntry[], words: Word[], seed: number, day: number): Word[] {
+  const pr = prefsOf(s.settings);
+  const lately = new Set(recent.filter((e) => e.src !== 'lookup' && e.src !== 'undo').map((e) => e.itemId));
+  return ordered(words, pr.order.practice, seed, { weak: (w) => Number(w.row.status === 'weak') + (w.row.reps ? (w.row.miss ?? 0) / w.row.reps : 0), added: (w) => w.row.metDay, recent: (w) => lately.has(w.cand.id), ...(pr.recentFirst ? { first: (w: Word) => day - w.row.metDay < 30 } : {}) });
+}
+
+export const ctxOf = (s: Snapshot, lang: Lang, cands: Cand[], seed: number): Ctx => ({ s, lang, cands, seed, options: prefsOf(s.settings).practice.options, tones: prefsOf(s.settings).practice.tones });
+
+/** 그 대상으로 만들 수 있는 문제의 수(보기의 재료는 만난 말뿐이라 저장 층의 행이 더해지면 늘 수 있다) */
+export function quizCount(s: Snapshot, recent: LogEntry[], sel: Select, mode: QuizMode, c: Clock): number {
+  const day = todayOf(s, c);
+  const { words, cands } = quizWords(s, recent, sel, [], day);
+  if (mode === 'mix') return words.length;
+  if (!QUIZ_KINDS[mode].langs.includes(sel.lang)) return 0;
+  const ctx = ctxOf(s, sel.lang, cands, 0);
+  return words.filter((w) => makeQuiz(mode, w, ctx) !== null).length;
+}
+
+/** 저장 층이 읽어 올 보기의 재료: 판에 들 말들의 구분, 품사('' 는 품사 없음), 급수(가까운 것부터: 많이 든 급수 먼저) */
+export function quizWant(s: Snapshot, recent: LogEntry[], sel: Select, mode: QuizMode, size: number, c: Clock): QuizWant | null {
+  if (mode !== 'mix' && !CHOICE.includes(mode)) return null;
+  const day = todayOf(s, c);
+  const { words } = quizWords(s, recent, sel, [], day);
+  const picked = inOrder(s, recent, words, quizSeed(recent, mode, day), day).slice(0, size * 2);
+  if (!picked.length) return null;
+  const count = (xs: string[]) => [...new Set(xs)].sort((a, b) => xs.filter((x) => x === b).length - xs.filter((x) => x === a).length || (a < b ? -1 : 1));
+  return { lang: sel.lang, pos: count(picked.flatMap((w) => (w.cand.pos.length ? w.cand.pos : ['']))), levels: count(picked.flatMap((w) => (w.cand.level ? [w.cand.level] : []))), group: count(picked.map((w) => w.cand.group)) as Group[], n: QUIZ.pool };
+}
+

@@ -53,16 +53,19 @@ export type QuizState = {
 /** 판의 끝: 문제 수(처음 낸 것), 맞힌 수, 다시 낸 수, 쓴 초, 일정에 계산된 답의 수, 카드 없이 틀린 말(복습에 넣기를 권한다) */
 export type QuizEnd = { asked: number; right: number; retried: number; secs: number; counted: number; missedNoCard: { itemId: string; word: string; ko: string }[] };
 
+export type QuizWant = { lang: Lang; pos: string[]; levels: string[]; group?: Group[]; n: number };
+
 export type QuizEngine = {
   /** 종류의 갈래와, 그 언어에 있는 종류(영어에는 양사와 간체가 없고 중국어에는 불변화사와 철자가 없다) */
   QUIZ_KINDS: Record<QuizKind, { family: QuizFamily; langs: Lang[] }>;
   /** 그 대상으로 만들 수 있는 문제의 수(종류마다. 섞어서는 대상의 말 수). pool 없이 센 수라 보기가 모자라 빠질 문제까지 든다 */
   quizCount(s: Snapshot, recent: LogEntry[], sel: Select, mode: QuizMode, c: Clock): number;
   /**
-   * 오답 보기의 재료로 저장 층이 읽어 올 것(고르는 종류가 든 판만. 아니면 null): 그 언어의 낱말 파일에서 품사마다 n개까지, 급수가 가까운 행부터.
-   * 숨긴 말은 내지 않는다. 읽기만 한다
+   * 오답 보기의 재료로 저장 층이 읽어 올 것(고르는 종류가 든 판만. 아니면 null. 저장 층의 `library.quizRows(s, want, seed)`가 받는다).
+   * levels: 행의 토막의 꼴(`cefr:B1`, `tocfl:L1`), 가까운 급수부터. pos: 그 가운데 하나라도 맞는 행('' 는 품사가 없는 행). group: 구분(단어, 구동사, 표현)마다.
+   * n: 구분과 품사의 짝마다 읽을 수. 숨긴 말과 다른 말로 합쳐진 행은 오지 않는다. 그 보기가 정답도 되는지는 엔진이 가린다
    */
-  quizWant(s: Snapshot, recent: LogEntry[], sel: Select, mode: QuizMode, size: number, c: Clock): { lang: Lang; pos: string[]; levels: string[]; n: number } | null;
+  quizWant(s: Snapshot, recent: LogEntry[], sel: Select, mode: QuizMode, size: number, c: Clock): QuizWant | null;
   /** 한 판(10, 20, 30). pool: quizWant로 읽은 행. 순서는 설정을 따르고(채점하는 연습과 같은 규칙) 씨앗은 그날과 그 종류로 답한 수다. 만들 것이 없으면 null */
   startQuiz(s: Snapshot, recent: LogEntry[], sel: Select, mode: QuizMode, o: { size: number }, pool: LibEntry[], c: Clock): QuizState | null;
   /** 지금 문제(다 했으면 null)와 그 문제가 다시 낸 것인지 */
