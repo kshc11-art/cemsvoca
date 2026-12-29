@@ -1,6 +1,6 @@
 // 설계서 6.2, 6.3의 형. 날짜는 모두 학습일 번호(day.ts)이며 YYYYMMDD는 ymd()로 얻는다.
 
-import type { Filter } from './dayTypes.ts';
+import type { Filter } from './noteTypes.ts';
 import type { AttrValue } from './libraryTypes.ts';
 
 export type Lang = 'zh-TW' | 'en';
@@ -314,6 +314,7 @@ export type LogEntry = {
 };
 
 export type * from './dayTypes.ts';
+export type * from './noteTypes.ts';
 export type * from './libraryTypes.ts';
 export type * from './readingTypes.ts';
 export type * from './feedTypes.ts';

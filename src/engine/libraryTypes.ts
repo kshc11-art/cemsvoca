@@ -1,5 +1,5 @@
 // 자료실, 올린 파일, 덱의 형(자료실과 덱 계획 17.1). 0.2.0에서는 자리만 두고 쓰지 않는다
-import type { Filter } from './dayTypes.ts';
+import type { Filter } from './noteTypes.ts';
 import type { Group, Item, Lang, Snapshot } from './types.ts';
 
 /**
