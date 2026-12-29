@@ -293,10 +293,10 @@ export function sameMeaning(a: string, b: string): boolean {
 /**
  * 0.3.0은 뜻을 보지 않고 합쳤다. 대화의 항목으로 합쳐진 자료실의 말 가운데 뜻이 겹치지 않는 것은 푼다(8.4).
  * 기억은 나눌 수 없으므로 대화의 항목에 그대로 두고, 덱의 뜻은 직접 넣은 후보로 다시 묻는다(만난 것으로만 세면 다시 묻지 않는다).
- * 같은 행의 쌍둥이는 풀린 행을 가리킨다. 풀 것이 없으면 아무것도 돌려주지 않는다
- */
+ * 같은 행의 쌍둥이는 풀린 행을 가리킨다. 풀 것이 없으면 아무것도 돌려주지 않는다 */
 export function undoMerges(s: Snapshot, day: number): { items: Item[]; cards: Card[] } {
-  const merged = s.items.filter((it) => isLib(it) && aliasId(it) && it.lang !== undefined);
+  // 사용자가 손으로 합친 것(Mark.merged, 0.11.0)은 뜻이 달라도 풀지 않는다: 사용자가 정한 것이다
+  const merged = s.items.filter((it) => isLib(it) && aliasId(it) && it.lang !== undefined && !s.marks.some((m) => m.itemId === it.id && m.merged));
   if (!merged.length) return { items: [], cards: [] };
   const libIds = new Set(s.items.filter((it) => isLib(it)).map((it) => it.id));
   const packItem = new Map<string, Item>();

@@ -149,7 +149,8 @@ export type Card = CardKey & {
 /** 북마크, 메모(200자), 묶음의 항목에 붙인 속성(묶음을 다시 가져와도 남는다) */
 export type Mark = { itemId: string; star?: boolean; note?: string; attrs?: Record<string, AttrValue>; at: number; /** 고친 뜻과 읽기(0.6.0). 문장의 고침은 Flag.fix */ fix?: Fix; /** 뜻을 찾아봤지만 14학습일 동안 카드가 되지 못해 빠진 후보(5.9) */ lost?: { day: number; dir: Dir; ref?: string }[];
   /** 0.11.0: 태그, 숨김(지운 낱말 파일·대화의 말. 카드는 쉬는 카드로 남는다), 합치기의 기록(합쳐진 쪽에) */
-  tags?: string[]; off?: { at: number }; merged?: Merged;
+  /** off.live: 숨길 때 쉬고 있지 않던 카드의 방향(되살릴 때 이 카드들만 다시 복습에 온다) */
+  tags?: string[]; off?: { at: number; live?: Dir[] }; merged?: Merged;
 };
 
 /** D1~D5는 5.7의 단계, R2·R1은 역할 말하기(둘째·첫째 화자), NOW는 새 상황 */
