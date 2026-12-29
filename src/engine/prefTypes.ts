@@ -20,8 +20,8 @@ export type Order = {
   sentence: 'oldest' | 'random';
 };
 
-/** 소리: 속도(0.7, 0.88, 1.05, 1.2)와 지역. auto: 카드가 바뀔 때 저절로 읽기(듣기 화면은 언제나 읽는다) */
-export type SoundPrefs = { rate: 0.7 | 0.88 | 1.05 | 1.2; en: 'US' | 'GB' | 'AU'; zh: 'TW' | 'CN'; auto: boolean };
+/** 소리: 속도(0.7, 0.85, 1, 1.2. 기본은 1: 0.10.0까지의 빠르기)와 지역. auto: 카드가 바뀔 때 저절로 읽기(듣기 화면은 언제나 읽는다) */
+export type SoundPrefs = { rate: 0.7 | 0.85 | 1 | 1.2; en: 'US' | 'GB' | 'AU'; zh: 'TW' | 'CN'; auto: boolean };
 /** 글자와 모양: 병음(늘, 답을 본 뒤, 숨김), 한자 글꼴, 글자 크기(1 작게, 2, 3 크게), 밝게·어둡게, 강조색 */
 export type LookPrefs = { pinyin: 'always' | 'after' | 'hidden'; font: 'kai' | 'sans'; size: 1 | 2 | 3; theme: 'auto' | 'light' | 'dark'; accent: 'green' | 'blue' | 'brown' | 'gray' };
 /** 보이는 것. stats, streak, badge는 0.12.0의 화면이 읽는다(값은 지금부터 저장된다) */
