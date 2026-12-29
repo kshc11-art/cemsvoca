@@ -1,7 +1,7 @@
 // 저장의 창구(설계서 6.4, 6.6, 6.7). 규칙은 엔진이 정하고 여기서는 받은 값을 그대로 넣고 꺼낸다.
 // 저장소의 문제는 StoreError로 던지고, 파일의 문제(틀린 묶음, 틀린 백업)는 값으로 돌려준다.
 import { applyToDay, applyToPractice, cardKey, fixCsv, fixRows, guardRemovals, studyDay, tidy, ymd } from '../engine/index.ts';
-import type { Card, Changes, Clock, DayState, DrillState, FixRow, FlashState, LogEntry, Pack, PracticeState, Settings, Snapshot, Upload } from '../engine/index.ts';
+import type { Card, Changes, Clock, DayState, DrillState, FixRow, FlashState, LogEntry, Pack, PracticeState, Settings, Snapshot, Tally, Upload } from '../engine/index.ts';
 import type { FeedState, Secrets } from '../engine/feedTypes.ts';
 import { ALL, ask, LONG_WORK_MS, StoreError, transact, type StoreName } from './db.ts';
 import { itemsIn, PACK_STORES, packsIn, putChecked, putNewer, type ImportResult, type ItemRow } from './packs.ts';
@@ -29,6 +29,11 @@ const REV = 'rev';
  */
 const SECRETS = 'secrets';
 const BACKUP_MAX = 200_000_000;
+/** 답한 수를 적어 두는 줄(settings 저장소. 설정도 백업도 아니다). 기록은 더하기만 하므로 upTo(마지막으로 센 줄의 열쇠) 뒤의 것만 더 센다. since: 말마다 '새로' 시작한 줄의 열쇠 */
+const TALLY = 'tally';
+type Counted = { name: typeof TALLY; upTo: number; since: Record<string, number>; tally: Tally };
+/** 기록을 한 번에 읽는 줄 수 */
+const LOG_BATCH = 5000;
 
 const read = <T>(tx: IDBTransaction, name: StoreName) => ask<T[]>(tx.objectStore(name).getAll());
 /** 설정으로 다뤄도 되는 칸. 열쇠가 섞여 들어와도 여기서 떨어진다 */
@@ -47,12 +52,12 @@ async function readRev(tx: IDBTransaction): Promise<number> {
 
 async function putChanges(tx: IDBTransaction, changes: Changes): Promise<void> {
   const put = (name: StoreName, rows: object[]) => rows.forEach((row) => tx.objectStore(name).put(row));
-  // 복습한 카드는 그 기억을 이어받는 카드가 같은 변경에 있을 때만 지운다(DESIGN 10장). 막힌 것은 남기고 알린다
+  // 복습한 카드는 그 기억을 이어받는 카드가 같은 변경에 있을 때만 지우고, 사용자가 새로 시작한 말(restarted)만 빈 카드로 덮는다(DESIGN 10장). 막힌 것은 남기고 알린다
   const stored = new Map<string, Card | undefined>();
   for (const k of changes.removedCards) stored.set(cardKey(k), await ask<Card | undefined>(tx.objectStore('cards').get([k.itemId, k.dir])));
   for (const k of changes.cards) if (k.s === undefined) stored.set(cardKey(k), await ask<Card | undefined>(tx.objectStore('cards').get([k.itemId, k.dir])));
   for (const k of changes.carried ?? []) if (!stored.has(cardKey(k.to))) stored.set(cardKey(k.to), await ask<Card | undefined>(tx.objectStore('cards').get([k.to.itemId, k.to.dir])));
-  const safe = { cards: changes.cards, removedCards: changes.removedCards, carried: changes.carried, erased: changes.erased, removedItems: changes.removedItems };
+  const safe = { cards: changes.cards, removedCards: changes.removedCards, carried: changes.carried, erased: changes.erased, removedItems: changes.removedItems, restarted: changes.restarted };
   const struck = guardRemovals((key) => stored.get(key), safe);
   if (struck.length) console.error('복습한 카드를 지우려는 변경을 막음', struck);
   put('cards', safe.cards);
@@ -78,6 +83,34 @@ async function putChanges(tx: IDBTransaction, changes: Changes): Promise<void> {
   const log = tx.objectStore('log');
   for (const entry of changes.log) {
     if ((await ask(log.index('id').getKey(entry.id))) === undefined) log.add(entry); // 이미 있는 기록은 고치지 않는다.
+  }
+}
+
+/** 기록에서 답한 수를 센다(Snapshot.tally): 카드를 바꾼 채점만, 되돌린 것은 빼고, '새로'(src 'reset')가 있으면 그 뒤의 것만 */
+async function countOn(tx: IDBTransaction): Promise<Counted> {
+  const log = tx.objectStore('log');
+  const at = (await ask<Counted | undefined>(tx.objectStore('settings').get(TALLY))) ?? { name: TALLY, upTo: 0, since: {}, tally: {} };
+  const add = (e: LogEntry, by: 1 | -1) => {
+    if (!e.changed || e.grade === undefined) return;
+    const t = (at.tally[e.itemId] ??= { n: 0, miss: 0 });
+    t.n += by;
+    if (e.grade === 1) t.miss += by;
+  };
+  for (;;) {
+    const range = IDBKeyRange.lowerBound(at.upTo, true);
+    const [keys, lines] = await Promise.all([ask(log.getAllKeys(range, LOG_BATCH)) as Promise<number[]>, ask<LogEntry[]>(log.getAll(range, LOG_BATCH))]);
+    for (const [i, e] of lines.entries()) {
+      if (e.src === 'reset') {
+        at.since[e.itemId] = keys[i]!;
+        delete at.tally[e.itemId];
+      } else if (e.src === 'undo') {
+        const key = e.undoes === undefined ? undefined : ((await ask(log.index('id').getKey(e.undoes))) as number | undefined);
+        const undone = key !== undefined && key > (at.since[e.itemId] ?? 0) && (await ask<LogEntry>(log.get(key)));
+        if (undone) add(undone, -1);
+      } else add(e, 1);
+    }
+    if (!lines.length) return at;
+    at.upTo = keys.at(-1)!;
   }
 }
 
@@ -205,6 +238,18 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     run('readonly', ['log'], (tx) => ask<LogEntry[]>(tx.objectStore('log').index(index).getAll(range())), LONG_WORK_MS);
   const logSince = (day: number) => logBy('day', () => IDBKeyRange.lowerBound(day));
 
+  /** 말마다의 답한 수. 새 기록이 없으면 쓰지 않는다. 적어 두지 못해도 센 것은 준다. 기록이 하나도 없으면 undefined */
+  async function tally(): Promise<Tally | undefined> {
+    const { last, kept } = await run('readonly', ['log', 'settings'], async (tx) => ({
+      last: (await ask(tx.objectStore('log').openKeyCursor(null, 'prev')))?.primaryKey as number | undefined, kept: await ask<Counted | undefined>(tx.objectStore('settings').get(TALLY)),
+    }));
+    if (last === undefined) return undefined;
+    if (kept?.upTo === last) return kept.tally;
+    let now: Counted | undefined;
+    await run('readwrite', ['log', 'settings'], async (tx) => { now = await countOn(tx); tx.objectStore('settings').put(now); }, LONG_WORK_MS).catch((error) => { if (!now) throw error; });
+    return now!.tally;
+  }
+
   /** 백업 파일의 이름과 내용 */
   async function exportBackup(now = new Date()): Promise<{ name: string; text: string }> {
     await flush().catch(() => {}); // 저장 공간이 없어도 이미 저장된 것은 내보낸다.
@@ -278,8 +323,8 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
         }
         const { rev, ...loaded } = await tidied(all);
         seen = rev;
-        const groups = await library.groups().catch(() => undefined); // 세지 못해도 앱은 연다
-        return groups ? { ...loaded, snapshot: { ...loaded.snapshot, groups } } : loaded;
+        const [groups, count] = [await library.groups().catch(() => undefined), await tally().catch(() => undefined)]; // 세지 못해도 앱은 연다
+        return { ...loaded, snapshot: { ...loaded.snapshot, ...(groups && { groups }), ...(count && { tally: count }) } };
       });
     },
 
@@ -302,6 +347,12 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
       tx.objectStore('settings').put({ ...settings, feed, name: MAIN });
       return feed;
     })),
+
+    /** 말마다의 답한 수(Snapshot.tally). 앱을 연 뒤에 답한 것까지 */
+    async tally(): Promise<Tally | undefined> {
+      await flush().catch(() => {});
+      return tally();
+    },
 
     /** 그 학습일부터의 기록 */
     logSince,

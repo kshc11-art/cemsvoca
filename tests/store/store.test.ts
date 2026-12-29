@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import test, { mock } from 'node:test';
 import { answerFlash, applyToDay, applyToPractice, backFlash, addToReview, cardKey, checkLibFile, dispatch, holdItem, markItem, memoryOf, notebook, practiceDispatch, practiceStep, promote, readOf, startDay, startPractice, stepOf } from '../../src/engine/index.ts';
-import type { Card, Changes, DayEvent, DayState, Filter, FlashState, Item, LibEntry, LibFile, LogEntry, Pack, PracticeEvent, PracticeState } from '../../src/engine/index.ts';
+import type { Card, Changes, DayEvent, DayState, Filter, FlashState, Item, LibEntry, LibFile, LogEntry, Pack, PracticeEvent, PracticeState, Tally } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import { DB_VERSION, type StoreErrorCode } from '../../src/store/db.ts';
 import { applyChanges } from '../../src/ui/changes.ts';
@@ -212,6 +212,56 @@ test('기록은 더하기만 한다: 같은 이름의 기록은 처음 것이 �
   await app.saveChanges({ ...NOTHING, log: [entry('a', { grade: 1 }), entry('a', { grade: 2 })] });
   await app.saveChanges({ ...NOTHING, log: [entry('a', { grade: 3 }), entry('b')] });
   assert.deepEqual((await app.logSince(0)).map((e) => [e.id, e.grade]), [['a', 1], ['b', undefined]]);
+});
+
+test('말마다의 답한 수: 카드를 바꾼 채점만, 되돌린 것은 빼고, 새로 시작한 말은 그 뒤의 것만. 새 기록만 더 세고, 새 기록이 없으면 쓰지 않는다', async () => {
+  const kept = keptRecord('0.10.0');
+  /** 기록 전체를 한 번에 센 것 */
+  const count = (log: LogEntry[]): Tally => {
+    const undone = new Set(log.flatMap((e) => (e.src === 'undo' && e.undoes ? [e.undoes] : [])));
+    const from = new Map(log.flatMap((e, i) => (e.src === 'reset' ? [[e.itemId, i] as const] : [])));
+    const out: Tally = {};
+    log.forEach((e, i) => {
+      if (!e.changed || e.grade === undefined || undone.has(e.id) || i < (from.get(e.itemId) ?? -1)) return;
+      const t = (out[e.itemId] ??= { n: 0, miss: 0 });
+      t.n += 1;
+      if (e.grade === 1) t.miss += 1;
+    });
+    return out;
+  };
+  /** 되돌려져 0이 된 말은 없는 것과 같다 */
+  const real = (t: Tally | undefined) => plain(Object.fromEntries(Object.entries(t ?? {}).filter(([, { n }]) => n > 0)));
+  const idb = newDevice();
+  assert.equal((await openApp(idb).loadSnapshot()).snapshot.tally, undefined, '기록이 없다');
+  // 나누어 저장하고 그때마다 앱을 새로 연다. 되돌린 줄과 되돌려진 줄이 다른 때에 저장되기도 한다. 가운데에서 한 말을 새로 시작한다
+  const some = kept.log.findLast((e) => e.src === 'undo' && kept.log.some((x) => x.id === e.undoes && x.changed))!;
+  const restart = { ...some, id: 'reset:1', src: 'reset' as const, undoes: undefined, changed: true };
+  const list = kept.log.flatMap((e, i): LogEntry[] => (i === 300 ? [restart, { ...some, id: 'late', undoes: kept.log.find((x) => x.itemId === some.itemId && x.changed)!.id }, e] : [e]));
+  for (const size of [1, 40, 7, 120, 90, 500]) {
+    const app = openApp(idb, { builtins: [] });
+    const from = (await app.loadSnapshot(), (await app.logSince(0)).length);
+    await app.saveChanges({ ...NOTHING, log: list.slice(from, from + size) });
+    assert.deepEqual(real(await app.tally()), real(count(list.slice(0, from + size))), `${from + size}줄`);
+  }
+  assert.ok(Object.keys(count(list)).length > 20 && count(kept.log)[some.itemId]!.n > (count(list)[some.itemId]?.n ?? 0));
+  const app = openApp(idb, { builtins: [] });
+  const writes = failAt(0, 'full');
+  assert.deepEqual(real((await app.loadSnapshot()).snapshot.tally), real(count(list)));
+  assert.equal(writes(), 0);
+  // 저장 공간이 없어도 센 것은 준다
+  await app.saveChanges({ ...NOTHING, log: [{ ...kept.log.find((e) => e.changed && e.grade === 1)!, id: 'more' }] });
+  const restore = failAt(1, 'full');
+  assert.equal(Object.values((await app.tally())!).reduce((n, t) => n + t.n, 0), Object.values(count(list)).reduce((n, t) => n + t.n, 0) + 1);
+  restore();
+  // 백업에는 없고, 복원하면 그 기록으로 다시 센다
+  const { text } = await app.exportBackup();
+  assert.ok(!text.includes('"upTo"'));
+  const next = openApp(newDevice(), { builtins: [] });
+  await next.loadSnapshot();
+  await next.saveChanges({ ...NOTHING, log: kept.log.slice(0, 50).map((e) => ({ ...e, id: `다른 ${e.id}` })) });
+  await next.tally();
+  assert.ok((await next.restoreBackup(text)).ok);
+  assert.deepEqual(real((await next.loadSnapshot()).snapshot.tally), real(await app.tally()));
 });
 
 test('기록 찾기: 학습일부터, 최근 며칠, 항목별', async () => {
@@ -555,9 +605,16 @@ function warned<T>(work: () => Promise<T>): Promise<{ value: T; struck: string[]
   return work().then((value) => ({ value, struck })).finally(() => spy.mock.restore());
 }
 
+/** 사용자가 이름으로 청한 '기록 지우고 새로'(0.11.0): 그 말의 카드만 빈 카드가 된다 */
+const RESTARTED: GuardCase[] = [
+  ['새로 시작한 말', [learnt('a', 3)], { cards: [blank('a')], restarted: ['a'] }, { a: '후보' }, []],
+  ['새로 시작한 말이 아닌 말도 함께 덮으려 함', [learnt('a', 3), learnt('b', 5)], { cards: [blank('a'), blank('b')], restarted: ['a'] }, { a: '후보', b: 5 }, ['b|listen']],
+  ['새로 시작한 말이라도 카드를 지우지는 못함', [learnt('a', 3)], { removedCards: [key('a')], restarted: ['a'] }, { a: 3 }, ['a|listen']],
+];
+
 test('복습한 카드는 기억을 이어받는 카드가 있을 때만 지워지고, 기억 없는 카드로 덮이지 않는다', async () => {
   const move = (from: string, to: string) => ({ from: key(from), to: key(to) });
-  const cases: [why: string, had: Changes['cards'], change: Partial<Changes>, left: Kept, struck: string[]][] = [
+  const cases: GuardCase[] = [
     ['후보는 그냥 지워진다', [blank('a')], { removedCards: [key('a')] }, {}, []],
     ['그냥 지우기', [learnt('a', 3)], { removedCards: [key('a')] }, { a: 3 }, ['a|listen']],
     ['빈 후보로 덮기', [learnt('a', 3)], { cards: [blank('a')] }, { a: 3 }, ['a|listen']],
@@ -573,6 +630,14 @@ test('복습한 카드는 기억을 이어받는 카드가 있을 때만 지워�
     ['이어받을 카드를 빈 카드로 덮음', [learnt('a', 3), learnt('b', 5)], { cards: [blank('b')], removedCards: [key('a')], carried: [move('a', 'b')] }, { a: 3, b: 5 }, ['a|listen', 'b|listen']],
     ['다른 방향의 카드는 이어받은 것이 아니다', [learnt('a', 3)], { cards: [{ ...learnt('b', 3), dir: 'produce' }], removedCards: [key('a')], carried: [move('a', 'b')] }, { a: 3, b: 3 }, ['a|listen']],
   ];
+  await guarded(cases);
+});
+
+// 엔진의 검사(guardRemovals)가 restarted를 알게 되면 todo를 뗀다
+test('사용자가 새로 시작한 말의 카드만 빈 카드로 덮인다', { todo: true }, () => guarded(RESTARTED));
+
+type GuardCase = [why: string, had: Changes['cards'], change: Partial<Changes>, left: Kept, struck: string[]];
+async function guarded(cases: GuardCase[]) {
   for (const [why, had, change, left, struck] of cases) {
     const rest: Partial<Changes> = { log: [entry(why)], marks: [{ itemId: 'x', at: 1, star: true }], flags: [{ sentenceRef: 'p/L1', at: 1, kind: 'odd', resolved: false }], settings: { minutes: 10 } };
     const asked = structuredClone({ ...NOTHING, ...rest, ...change });
@@ -591,7 +656,7 @@ test('복습한 카드는 기억을 이어받는 카드가 있을 때만 지워�
     await warned(() => app.saveChanges(whole));
     assert.deepEqual(await now(), left, `${why}: 두 번`);
   }
-});
+}
 
 test('저장하지 못한 변경을 다시 보내도 복습한 카드의 기억은 한 곳에 남는다. 옮김과 지움이 다른 변경에 나뉘어 있어도 같다', async () => {
   const carried = [{ from: key('a'), to: key('b') }];
