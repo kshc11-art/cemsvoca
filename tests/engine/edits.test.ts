@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, Changes, LibEntry, Refused } from '../../src/engine/index.ts';
-import { ORDER, cardKey, duplicates, dropFilter, fixItem, fixRows, hideWord, mergeWords, notebook, prefsOf, refix, renameWord, restartWord, saveFilter, setPrefs, setPreset, tagItems, tagList, tidy, unfix, unhideWord, unmergeWord } from '../../src/engine/index.ts';
+import { ORDER, cardKey, memoryOf, duplicates, dropFilter, fixItem, fixRows, hideWord, mergeWords, notebook, prefsOf, refix, renameWord, restartWord, saveFilter, setPrefs, setPreset, tagItems, tagList, tidy, unfix, unhideWord, unmergeWord } from '../../src/engine/index.ts';
 import { undoMerges } from '../../src/engine/decks.ts';
 import { keptRecord, save, type World } from './helpers.ts';
 
@@ -78,6 +78,9 @@ test('기록 지우고 새로: 이름으로 청한 말 하나의 카드만 후�
   assert.throws(() => save(structuredClone(w), unnamed), /빈 카드로 덮는/);
   save(w, ch);
   assert.deepEqual([sorted(w.s.cards.filter((x) => x.itemId !== 'en:ladder:uw2')), w.log.length, k.log.every((e) => w.log.some((x) => x.id === e.id))], [others, k.log.length + 1, true]);
+  // 기억 곡선은 '새로' 줄 뒤만 읽는다: 지난 복습의 점이 새 카드의 것으로 보이지 않는다
+  assert.ok(memoryOf('en:ladder:uw2', k.s, k.log, c, 'read')!.reviews.length > 0);
+  assert.deepEqual(memoryOf('en:ladder:uw2', w.s, w.log, { ms: c.ms + 1000, tz: 540 }, 'read')?.reviews ?? [], []);
   assert.deepEqual(restartWord(w.s, 'en:ladder:uw2', c).cards, [], '이미 새로 시작한 말');
 });
 
