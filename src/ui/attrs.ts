@@ -1,6 +1,6 @@
 // 속성(급수, 우선순위, 격식 등)의 화면 이름과 값의 순서. 필터, 덱의 조건, 자세히, 답 화면이 함께 쓴다.
 import type { AttrBy, AttrValue, Snapshot, Upload } from '../engine/index.ts';
-import { isSure } from '../engine/index.ts';
+import { FREQ_NAMES, isSure } from '../engine/index.ts';
 import { TOCFL } from './format.ts';
 
 const NAMES: Record<string, string> = {
@@ -31,6 +31,7 @@ export const attrName = (name: string, uploads: Upload[] = []): string => upload
 /** 그룹 이름이 옆에 있을 때의 값 */
 export function valueName(name: string, v: string): string {
   if (name === 'tocfl') return TOCFL[v] ?? v;
+  if (name === 'freq') return FREQ_NAMES[v] ?? v;
   if (name === 'sheet') return SHEETS[v] ?? v;
   if (name === 'kind') return KINDS[v] ?? v;
   return v;

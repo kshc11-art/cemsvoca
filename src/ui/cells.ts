@@ -1,6 +1,6 @@
 // 말 하나의 칸: 무엇을 고칠 수 있고, 어디에 적히고, 어떤 값이 있는지. 고치는 화면은 이 표를 그리기만 한다. 고치는 규칙과 저장은 엔진(fixes.ts)이 정한다.
 import type { AttrValue, Item, Mark, Snapshot, Upload } from '../engine/index.ts';
-import { attrsOf, groupOf } from '../engine/index.ts';
+import { attrsOf, FREQ_NAMES, groupOf } from '../engine/index.ts';
 import { attrName, valueName } from './attrs.ts';
 import { itemLang } from './format.ts';
 
@@ -21,15 +21,16 @@ const TOPICS: Record<string, string> = {
 /** 자료가 값의 목록을 주지 않을 때 */
 const VALUES: Record<string, string[]> = {
   cefr: ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'], priority: ['P1', 'P2', 'P3'], hsk: ['1', '2', '3', '4', '5', '6', '7-9'], tocfl: ['N1', 'N2', 'L1', 'L2', 'L3', 'L4', 'L5'], tbcl: ['1', '2', '3', '4', '5', '6', '7'],
-  list: ['TOEFL 목록', '학술 목록'], topic: ['일반', '일상', '사회', '과학', '예술'], register: ['격식', '중립', '비격식', '속어'], currency: ['지금', '구식', '옛말'], medium: ['말', '글', '둘 다'], category: ['일반', '학술', '일상'],
+  list: ['TOEFL 목록', '학술 목록'], topic: ['일반', '일상', '사회', '과학', '예술'], register: ['격식', '중립', '비격식', '속어'], currency: ['지금', '구식', '옛말'], medium: ['말', '글', '둘 다'], freq: Object.keys(FREQ_NAMES), category: ['일반', '학술', '일상'],
 };
 const POS = { en: ['명사', '동사', '형용사', '부사', '전치사', '접속사', '대명사', '감탄사'], zh: ['명사', '동사', '형용사', '부사', '양사', '조사', '전치사', '접속사', '대명사', '수사', '감탄사', '성어'] };
 
 /** 줄로 보이는 칸(위에서부터)과 표의 칸. 채워진 것만 줄과 표에 서고, 나머지는 이름만 맨 끝에 모인다 */
 export function cellsOf(item: Item, uploads: Upload[]): { lines: Cell[]; table: Cell[] } {
   const attr = (name: string): Cell => {
-    const given = uploads.find((u) => u.attrs?.[name])?.attrs?.[name]?.values ?? VALUES[name] ?? [];
-    return { id: `a.${name}`, name: attrName(name, uploads), kind: name === 'list' ? 'many' : 'one', values: given.map((v) => ({ v, name: valueName(name, v) })) };
+    // 자료의 목록은 그 자료에 있는 값뿐이라 선택할 값이 빠질 수 있다: 정해진 값에 더한다
+    const given = [...new Set([...(VALUES[name] ?? []), ...uploads.flatMap((u) => u.attrs?.[name]?.values ?? [])])];
+    return { id: `a.${name}`, name: attrName(name, uploads), kind: name === 'list' ? 'many' : 'one', values: given.map((v) => ({ v, name: valueName(name, v).replace(/ 목록$/, '') })) };
   };
   const pos = (lang: 'en' | 'zh'): Cell => ({ id: 'pos', name: '품사', kind: 'many', values: plain(...POS[lang]) });
   const note = [text('x.usage', '쓰임'), text('x.koAlt', '다른 번역'), text('x.origin', '유래')];
@@ -41,7 +42,11 @@ export function cellsOf(item: Item, uploads: Upload[]): { lines: Cell[]; table: 
   const own: Cell[] = group === 'phrasal'
     ? [{ id: 'x.separable', name: '분리', kind: 'one', values: plain('가능', '불가', '둘 다') }, { id: 'x.transparency', name: '뜻 짐작', kind: 'one', values: [{ v: '투명', name: '됨' }, { v: '반투명', name: '반쯤' }, { v: '불투명', name: '안 됨' }] }, attr('category')]
     : group === 'word' ? [{ id: 'x.topic2', name: '세부 주제', kind: 'many', values: Object.entries(TOPICS).map(([v, name]) => ({ v, name })) }] : [];
-  const lines = [text('ko', '뜻'), list('x.colloc', '함께 쓰는 말'), list('x.syn', '비슷한 말'), list('x.formal', '격식의 짝'), list('x.ant', '반대말'), { id: 'x.error', name: '흔한 오류', kind: 'error', isWord: true } as Cell, text('x.en', '영어 풀이', true), text('x.literal', '글자 그대로', true), list('x.similar', '비슷한 표현'), text('x.function', '기능'), ...note];
+  const formal = list('x.formal', '격식의 짝');
+  const [error, en, literal, similar] = [{ id: 'x.error', name: '흔한 오류', kind: 'error', isWord: true } as Cell, text('x.en', '영어 풀이', true), text('x.literal', '글자 그대로', true), list('x.similar', '비슷한 표현')];
+  const [colloc, syn, ant] = [list('x.colloc', '함께 쓰는 말'), list('x.syn', '비슷한 말'), list('x.ant', '반대말')];
+  // 빈 칸의 이름도 이 차례다: 그 종류의 말에서 자주 채우는 것부터
+  const lines = [text('ko', '뜻'), ...(group === 'word' ? [colloc, syn, ant, error, en, ...note, formal, similar, literal, text('x.function', '기능')] : group === 'phrasal' ? [formal, colloc, error, en, ...note, syn, ant, similar, literal, text('x.function', '기능')] : [literal, similar, error, en, text('x.function', '기능'), ...note, colloc, syn, ant, formal])];
   return { lines, table: [attr('cefr'), attr('priority'), attr('freq'), ...own.filter((c) => c.id !== 'x.topic2'), pos('en'), attr('register'), attr('topic'), ...own.filter((c) => c.id === 'x.topic2'), attr('list'), attr('currency'), attr('medium')] };
 }
 

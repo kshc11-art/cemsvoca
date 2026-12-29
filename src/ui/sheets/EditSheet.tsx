@@ -106,7 +106,8 @@ export function EditSheet({ itemId, entry, isOpen, onClose }: { itemId: string; 
     const tag = c.isWord ? (c.id === 'x.simp' ? 'zh-Hans' : langTag(lang)) : undefined;
     const isError = c.kind === 'error' && errorIn(value) !== null;
     return (
-      <Line key={c.id} id={c.id} name={c.kind === 'error' && !isError ? '참고' : c.name} old={isChanged ? source : null} tag={tag} isOpen={open === c.id} onUndo={isChanged ? () => undo(c) : undefined}>
+      <Line key={c.id} id={c.id} name={c.kind === 'error' && !isError ? '참고' : c.name} old={isChanged ? (c.kind === 'error' && errorIn(source) ? [errorIn(source)!.wrong, errorIn(source)!.right].filter(Boolean).join(' → ') : source) : null} tag={tag} isOpen={open === c.id} onUndo={isChanged ? () => undo(c) : undefined}
+        value={<>
         {c.kind === 'list' ? (
           <Pieces
             name={c.name} value={value} source={source} tag={tag} word={c.id === 'x.colloc' && lang === 'en' ? item.lemma : undefined} typing={typing?.id === c.id ? typing : null}
@@ -116,6 +117,8 @@ export function EditSheet({ itemId, entry, isOpen, onClose }: { itemId: string; 
           <button type="button" className="ed-read" aria-expanded={open === c.id} aria-label={`읽기 ${value}`} onClick={() => turn(open === c.id ? null : c.id)}><span data-learn>{value}</span><Icon name="next" size={18} /></button>
         ) : isError ? <Wrong value={value} tag={tag} onChange={(v) => put(c.id, v)} />
           : <Line1 name={c.name} value={value} tag={tag} onFocus={() => turn(null)} onChange={(v) => put(c.id, v)} />}
+        </>}
+      >
         {typing?.id === c.id && <Adder name={c.name} lang={lang} typing={typing} hasFinds={c.id !== 'x.colloc' && c.id !== 'x.measure'} onType={(text) => setTyping({ ...typing, text })} onAdd={(text) => { const list = piecesIn(value); change(withCell(s, draft, itemId, c.id, joinPieces(typing.at === null ? [...list.filter((t) => t !== text), text] : list.map((t, i) => (i === typing.at ? text : t))))); type(c.id, null, ''); }} />}
         {c.kind === 'read' && open === c.id && (
           <div className="ed-wide">
@@ -182,13 +185,14 @@ function Stats({ s, itemId, today, isOwn }: { s: Snapshot; itemId: string; today
 }
 
 /** 이름, 줄 위의 값, 되돌리기 */
-function Line({ id, name, old, tag, isOpen, onUndo, children }: { id: CellId; name: string; /** 자료의 값. 다를 때만 */ old: string | null; tag?: string; isOpen: boolean; onUndo?: () => void; children: ReactNode }) {
+function Line({ id, name, old, tag, isOpen, onUndo, value, children }: { id: CellId; name: string; /** 자료의 값. 다를 때만 */ old: string | null; tag?: string; isOpen: boolean; onUndo?: () => void; value: ReactNode; /** 연 줄의 아래에 나오는 것 */ children?: ReactNode }) {
   return (
     <section className="ed-line" data-cell={id} data-changed={onUndo ? '' : undefined} data-open={isOpen || undefined}>
       <h3 className="ed-name">{name}</h3>
-      {children}
+      {value}
       {onUndo && <span className="ed-undo"><IconButton label={`${name} 되돌리기`} icon={<Icon name="undo" size={19} />} variant="ghost" size="sm" onClick={onUndo} /></span>}
       {old && <p className="ed-old">전 <del lang={tag} data-learn>{old}</del></p>}
+      {children}
     </section>
   );
 }
@@ -286,7 +290,7 @@ function Choices({ cell, now, source, onPut }: { cell: Cell; now: string; source
   };
   return (
     <div className="ed-choices" role="group" aria-label={cell.name}>
-      {values.map(({ v, name }) => <button key={v} type="button" aria-pressed={on.includes(v)} onClick={() => press(v)} data-learn>{name}{had.includes(v) && !on.includes(v) && <small>전</small>}</button>)}
+      {values.map(({ v, name }) => <button key={v} type="button" aria-pressed={on.includes(v)} onClick={() => press(v)} data-learn>{name}{had.includes(v) && v !== '' && !on.includes(v) && <small>전</small>}</button>)}
     </div>
   );
 }
