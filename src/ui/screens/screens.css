@@ -416,6 +416,25 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .flash-end > :last-child { margin-inline-start: auto; }
 .flash-set { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 8px; min-block-size: 44px; }
 .flash-open { display: grid; grid-template-columns: 1fr 1.6fr; gap: 12px; }
+/* 밀어서 답하기: 오른쪽으로 밀면 왼쪽에 드러나는 것이 답이다 */
+.swipe { position: relative; flex: 1 1 auto; display: grid; margin-inline: 8px; }
+.swipe > .flash { z-index: 1; min-inline-size: 0; touch-action: pan-y; transition: transform .18s var(--ease-standard); }
+.swipe[data-move] > .flash { transition: none; user-select: none; -webkit-user-select: none; }
+.swipe-edge { position: absolute; inset-block: 26px; inline-size: 44px; display: grid; align-items: center; padding-inline: 6px; border-radius: 14px; }
+.swipe-edge[data-side='no'] { inset-inline-start: -22px; justify-items: start; background: var(--color-error-muted); color: var(--color-text-error); }
+.swipe-edge[data-side='yes'] { inset-inline-end: -22px; justify-items: end; background: var(--color-accent); color: var(--color-on-accent); }
+.swipe[data-move] > .swipe-edge { visibility: hidden; }
+.swipe-say { position: absolute; inset-block: 26px; inline-size: 62%; display: grid; align-content: center; gap: 3px; padding-inline: 16px; border-radius: 16px; font-size: var(--font-size-xl); font-weight: 700; opacity: .75; }
+.swipe-say[data-ready] { opacity: 1; }
+.swipe-say small { font-size: var(--font-size-sm); font-weight: 500; }
+.swipe-say[data-side='yes'] { inset-inline-start: 0; background: var(--color-accent); color: var(--color-on-accent); }
+.swipe-say[data-side='no'] { inset-inline-end: 0; text-align: end; background: var(--color-error-muted); color: var(--color-text-error); }
+.frame-flash:has(.swipe) .frame-main { overflow-x: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .swipe > .flash[data-first] { animation: nudge .9s .35s var(--ease-standard); }
+  @keyframes nudge { 25% { transform: translateX(20px); } 60% { transform: translateX(-20px); } }
+}
+@media (prefers-reduced-motion: reduce) { .swipe > .flash { transition: none; } }
 .flash-days { margin-block-start: 16px; padding-block-start: 12px; border-block-start: 1.5px dashed var(--color-border-emphasized); }
 .flash-days ul { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .flash-days li { display: flex; flex-direction: column; justify-content: flex-end; text-align: center; }
