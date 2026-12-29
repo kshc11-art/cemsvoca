@@ -265,7 +265,8 @@ export type Settings = {
   mix?: { weekday: PartId[]; weekend: PartId[] };
   /** 새 단어에서 낼 구분(언어마다. 없으면 모두)과, 연습이 마지막에 쓴 대상·종류·양 */
   groups?: Partial<Record<Lang, Group[]>>;
-  practice?: { kind: 'recall' | 'flash' | Drill['kind']; select: Select; size: Round; dir?: FlashDir };
+  /** kind에는 0.12.0부터 새 종류와 '섞어서'도 온다. 지금 없는 값이면 화면이 섞어서나 켜 둔 첫 종류로 바꾼다 */
+  practice?: { kind: 'recall' | 'flash' | Drill['kind'] | QuizMode; select: Select; size: Round; dir?: FlashDir };
   /** 0.11.0: 설정의 묶음(없으면 보통, prefsOf)과 이름 붙인 조건 */
   prefs?: Prefs; filters?: NamedFilter[];
   /** 쓰지 않는다: 열쇠는 설정이 아니라 제 줄에 있다. 이 칸이 든 옛 모양이 와도 읽는 쪽이 뗀다 */
@@ -337,3 +338,4 @@ import type { FeedState, Secrets } from './feedTypes.ts';
 import type { Fix, LineFix } from './fixTypes.ts';
 import type { Merged, NamedFilter, Prefs, Sort } from './prefTypes.ts';
 import type { Drill, DrillLog, FlashDir, Group, How, PartId, Round, Select } from './studyTypes.ts';
+import type { QuizMode } from './quizTypes.ts';

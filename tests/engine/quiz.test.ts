@@ -348,3 +348,11 @@ test('화면이 쓰는 것: 보기마다 그 보기가 무엇인지(답한 뒤�
   const t2 = answerQuiz(typed, { form: 'typed', text: '' }, at(DAY, 12));
   assert.deepEqual([t2.results[0]!.ok, t2.changes.log[0]!.drill], [false, { kind: 'spell', ok: false }]);
 });
+
+test('만난 말이 적어도 파일의 행이 보기가 된다: 낼 수 있는 수는 판과 같은 재료로 센다(섞어서도)', () => {
+  const x = quizWorld();
+  x.w.s.items = x.w.s.items.filter((it) => it.id === EN[0]!.id || it.id === EN[1]!.id || it.lang !== 'en');
+  const count = (mode: QuizKind | 'mix', pool: LibEntry[]) => quizCount(x.w.s, [], { lang: 'en' }, mode, at(DAY), pool);
+  assert.deepEqual([count('pickKo', []), count('mix', []), count('pickKo', x.pool.en), count('mix', x.pool.en)], [0, 0, 2, 2]);
+  assert.equal(startQuiz(x.w.s, [], { lang: 'en' }, 'pickKo', { size: 10 }, x.pool.en, at(DAY))!.quiz.length, 2);
+});

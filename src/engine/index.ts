@@ -41,3 +41,5 @@ export { fileTags, tagsAt, tagsFor } from './util.ts';
 export { QUIZ, QUIZ_KINDS, quizCount, quizWant, fitKinds } from './quiz.ts';
 export { markQuiz, typedForm } from './quizmark.ts';
 export { startQuiz, quizOf, isRetry, answerQuiz, backQuiz, flagQuiz, quizEnd, quizAdd } from './quizrun.ts';
+export { STATS, statsOf, goalOf, recordsCsv, flagReport, badgeOf } from './stats.ts';
+export { naturalDir } from './decks.ts';

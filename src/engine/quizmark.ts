@@ -6,7 +6,10 @@ import { isZh } from './libkeys.ts';
 import { plain, tonesOf } from './marks.ts';
 
 /** 같은 글자로 보는 다른 꼴(받아쓰기를 글자로 쳤을 때): 왼쪽을 오른쪽으로 */
-const VARIANTS: Record<string, string> = { 臺: '台', 裏: '裡', 着: '著', 爲: '為', 羣: '群', 綫: '線', 峯: '峰', 牀: '床' };
+// glyphs: off 화면에 나오지 않는 글자다: 앱을 설치할 때 이 글자들의 글꼴을 받지 않는다(tools/serviceWorker.ts). 둘씩 짝이다
+const SAME = '臺台裏裡着著爲為羣群綫線峯峰牀床';
+// glyphs: on
+const VARIANTS: Record<string, string> = Object.fromEntries([...SAME].flatMap((ch, i, all) => (i % 2 ? [] : [[ch, all[i + 1]!]])));
 const HAN = /[\u3400-\u9fff]/;
 const SYLLABLE = /[a-zāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜü]+[0-5]?/g;
 
