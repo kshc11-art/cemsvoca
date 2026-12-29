@@ -32,7 +32,7 @@ export function startQuiz(s: Snapshot, recent: LogEntry[], sel: Select, mode: Qu
   for (const w of inOrder(s, recent, words, seed, day)) {
     if (quiz.length >= o.size) break;
     // 섞어서: 그 말의 상태에 맞는 종류의 차례에서 만들어지는 첫 문제. 둘째로 만들어지는 것은 다시 낼 때 쓴다(같은 말을 같은 종류로 잇달아 묻지 않는다)
-    const made = mode === 'mix' ? fitKinds({ item: w.row.item, status: w.fit, lang: sel.lang }, kinds, quiz.length).flatMap((k) => { const x = makeQuiz(k, w, ctx); return x ? [x] : []; }) : [makeQuiz(mode, w, ctx)].flatMap((x) => (x ? [x] : []));
+    const made = mode === 'mix' ? fitKinds({ item: w.row.item, status: w.fit, lang: sel.lang }, kinds, quiz.length)/* 둘이면 된다 */.reduce<Quiz[]>((got, k) => { const x = got.length < 2 ? makeQuiz(k, w, ctx) : null; return x ? [...got, x] : got; }, []) : [makeQuiz(mode, w, ctx)].flatMap((x) => (x ? [x] : []));
     const q = made[0];
     if (!q) continue;
     if (made[1]) spare[quiz.length] = made[1];

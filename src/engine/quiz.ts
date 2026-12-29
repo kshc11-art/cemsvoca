@@ -20,7 +20,7 @@ export const QUIZ_KINDS: Record<QuizKind, { family: QuizFamily; langs: Lang[] }>
   spell: { family: 'type', langs: ['en'] }, pinyin: { family: 'type', langs: ['zh-TW'] },
   colloc: { family: 'pair', langs: ['en', 'zh-TW'] }, particle: { family: 'pair', langs: ['en'] }, measure: { family: 'pair', langs: ['zh-TW'] }, script: { family: 'pair', langs: ['zh-TW'] },
 };
-export const QUIZ = { mixEvery: 5, options: 5, least: 4, top: 8, pool: 40, particles: ['up', 'down', 'out', 'in', 'on', 'off', 'away', 'back', 'over', 'through', 'around', 'about', 'along', 'apart'] };
+export const QUIZ = { shape: 20, mixEvery: 5, options: 5, least: 4, top: 8, pool: 40, particles: ['up', 'down', 'out', 'in', 'on', 'off', 'away', 'back', 'over', 'through', 'around', 'about', 'along', 'apart'] };
 const CHOICE: QuizKind[] = ['pickKo', 'pickWord', 'pickBlank', 'pickHear', 'colloc', 'particle', 'measure', 'script'];
 
 /** 보기의 재료 하나: 만난 말이거나 낱말 파일의 행 */
@@ -51,11 +51,11 @@ export function alsoRight(a: Cand, b: Cand): boolean {
   return a.extra?.simp !== undefined && a.extra.simp === b.extra?.simp;
 }
 /** 말마다 한 번만 셈해 두는 것(견줄 때마다 가르고 소문자로 바꾸지 않는다) */
-type Prep = { low: string; key: string; ko: string[]; listed: string[]; colloc: string[] };
+type Prep = { low: string; key: string; ko: string[]; listed: string[]; colloc: string[]; tone: string; shape: string };
 const PREP = new WeakMap<Cand, Prep>();
 function prep(c: Cand): Prep {
   let p = PREP.get(c);
-  if (!p) PREP.set(c, (p = { low: c.lemma.toLowerCase(), key: libKey(c.lang, c.lemma), ko: koPieces(c.ko), listed: listed(c), colloc: (c.extra?.colloc ?? '').split(/[,，、;；]/).map((x) => x.trim().toLowerCase()).filter(Boolean) }));
+  if (!p) PREP.set(c, (p = { low: c.lemma.toLowerCase(), key: libKey(c.lang, c.lemma), ko: koPieces(c.ko), listed: listed(c), colloc: (c.extra?.colloc ?? '').split(/[,，、;；]/).map((x) => x.trim().toLowerCase()).filter(Boolean), tone: c.read ? (tonesOf(c.lemma, c.read) ?? []).join('') : '', shape: koShape(c.ko) }));
   return p;
 }
 /** 꼭 같아야 하는 것: 언어, 구분, 품사(둘 다 있으면 하나는 같고, 한쪽만 있으면 안 된다), 중국어는 글자 수 ±1 */
@@ -80,24 +80,27 @@ const edits = (a: string, b: string): number => {
   for (let i = 1; i <= a.length; i++) { const next = [i]; for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1)); row = next; }
   return row[b.length]!;
 };
-const tonePattern = (c: Cand): string => (c.read ? (tonesOf(c.lemma, c.read) ?? []).join('') : '');
+const tonePattern = (c: Cand): string => prep(c).tone;
+/** 뜻의 꼴(첫 조각의 끝): …다는 풀이말, …한·…운·…은·…는·…의·…적은 꾸미는 말, 그 밖은 이름. 꼴이 다르면 문법만으로 답이 좁혀진다 */
+export const koShape = (ko: string): 'pred' | 'attr' | 'noun' => { const p = koPieces(ko)[0] ?? ''; return p.endsWith('다') ? 'pred' : /(한|운|은|는|의|적|적인)$/.test(p) ? 'attr' : 'noun'; };
 
 /**
  * 오답 보기로서의 점수(옛 앱의 점수에서 시작, OLD_CEMS 3.2). 꼭 같아야 하는 것(언어, 구분, 품사가 둘 다 있으면 하나는 같음, 중국어는 글자 수 ±1)이 다르면 -1.
  * 급수 같음 +4, 빈도의 단계 같음 +3(옆 단계 +1). 영어: 닮은 철자(앞의 세 글자가 같거나 두 글자 이하로 다름) +3, 글자 수 차이 2 이하 +1, 주제 같음 +1.
  * 중국어: 같은 글자를 나눠 가짐 +4, 성조의 꼴이 같음 +3
  */
-export function nearness(t: Cand, c: Cand): number {
+export function nearness(t: Cand, c: Cand, byMeaning = false): number {
   if (!canPair(t, c)) return -1;
   const [a, b] = [t.lemma.toLowerCase(), c.lemma.toLowerCase()];
-  let n = 0;
+  // 뜻이 보기일 때는 뜻의 꼴이 같은 것이 급수나 철자보다 먼저다(QUIZ.shape)
+  let n = byMeaning && prep(t).shape === prep(c).shape ? QUIZ.shape : 0;
   if (t.level && t.level === c.level) n += 4;
   if (t.freq && c.freq) n += t.freq === c.freq ? 3 : Math.abs(Number(t.freq) - Number(c.freq)) === 1 ? 1 : 0;
   if (isZh(t.lang)) {
     if ([...a].some((ch) => b.includes(ch))) n += 4;
     if (tonePattern(t) && tonePattern(t) === tonePattern(c)) n += 3;
   } else {
-    if ((a.length >= 4 && a.slice(0, 3) === b.slice(0, 3)) || edits(a, b) <= 2) n += 3;
+    if ((a.length >= 4 && a.slice(0, 3) === b.slice(0, 3)) || (Math.abs(a.length - b.length) <= 2 && edits(a, b) <= 2)) n += 3;
     if (Math.abs(a.length - b.length) <= 2) n += 1;
     if (t.extra?.topic2 && t.extra.topic2 === c.extra?.topic2) n += 1;
   }
@@ -108,9 +111,9 @@ export function nearness(t: Cand, c: Cand): number {
  * 오답 보기 n개: 정답도 될 수 있는 말과 글이 겹치는 것을 빼고, 점수 위쪽 여덟에서 씨앗으로 뽑는다(점수가 같으면 그 말의 씨앗 순서: 자료의 앞쪽만 나오지 않게).
  * text: 보기로 보일 글(뜻, 단어). 서로 정답이 될 수 있는 보기끼리도 함께 쓰지 않는다
  */
-export function distract(target: Cand, cands: Cand[], n: number, seed: number, text: (c: Cand) => string, skip?: (c: Cand) => boolean): Cand[] {
+export function distract(target: Cand, cands: Cand[], n: number, seed: number, text: (c: Cand) => string, skip?: (c: Cand) => boolean, byMeaning = false): Cand[] {
   const fit = (skip ? cands.filter((c) => !skip(c)) : cands)
-    .map((c) => ({ c, score: nearness(target, c), order: seedOf(`${seed}:${c.id}`) }))
+    .map((c) => ({ c, score: nearness(target, c, byMeaning), order: seedOf(`${seed}:${c.id}`) }))
     .filter((x) => x.score >= 0 && !alsoRight(target, x.c) && text(x.c) !== text(target))
     .sort((a, b) => b.score - a.score || a.order - b.order);
   const out: Cand[] = [];
@@ -143,6 +146,8 @@ function around(text: string, word: string, lang: Lang): { before: string; after
   const at = isZh(lang) ? text.indexOf(word) : text.toLowerCase().search(new RegExp(`(?<![a-z])${word.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z])`));
   return at < 0 ? null : { before: text.slice(0, at), after: text.slice(at + word.length) };
 }
+/** 서로 바꿔 써도 되는 양사의 짝: 하나가 적혀 있으면 다른 것을 오답으로 내지 않는다. 보기를 빼기만 한다(정답으로 치지는 않는다). 확실한 것만 둔다 */
+const PAIRED = ['名位', '條根', '台臺輛', '間家'];
 const parts = (v: string | undefined): string[] => (v ?? '').replace(/[（(].*?[）)]/g, '').split(/[、,，;；/／\s]+/).map((t) => t.trim()).filter(Boolean);
 
 /** 문제 하나. 그 말로 그 종류의 문제를 만들 재료가 없으면 null */
@@ -151,7 +156,7 @@ export function makeQuiz(kind: QuizKind, w: Word, ctx: Ctx): Quiz | null {
   const seed = seedOf(`${ctx.seed}:${kind}:${t.id}`);
   const others = (text: (c: Cand) => string, name: string, skip?: (c: Cand) => boolean): Cand[] => {
     const list = ctx.near(t);
-    if (!ctx.count) return distract(t, list, ctx.options - 1, seed, text, skip);
+    if (!ctx.count) return distract(t, list, ctx.options - 1, seed, text, skip, name === 'ko');
     // 세기: 넉넉히 모이면 멈춘다. 모자랄 때만 만들 때와 같은 법으로 본다. 뜻이 보기인 종류끼리, 단어가 보기인 종류끼리 한 번만 센다
     const key = `${t.id}|${name}`;
     const had = skip ? undefined : ctx.memo.get(key);
@@ -206,7 +211,7 @@ export function makeQuiz(kind: QuizKind, w: Word, ctx: Ctx): Quiz | null {
       if (!zh || !ask.length) return null;
       // 個는 대개 맞는 말이라 오답으로 쓰지 않는다. 적힌 양사는 모두 정답이다: 둘까지 보기에 넣고 둘 다 맞는 것으로 한다
       // 셀 때는 차례가 쓸모없다: 재료의 양사를 한 번만 모은다
-      const pool = (ctx.count ? (ctx.measures ??= [...new Set(ctx.cands.flatMap((c) => parts(c.extra?.measure)))]) : [...new Set(shuffled(ctx.cands, seed).flatMap((c) => parts(c.extra?.measure)))]).filter((m) => m !== '個' && !mine.includes(m));
+      const pool = (ctx.count ? (ctx.measures ??= [...new Set(ctx.cands.flatMap((c) => parts(c.extra?.measure)))]) : [...new Set(shuffled(ctx.cands, seed).flatMap((c) => parts(c.extra?.measure)))]).filter((m) => m !== '個' && !mine.includes(m) && !PAIRED.some((g) => g.includes(m) && mine.some((x) => g.includes(x))));
       return choice(kind, w, { word: t.lemma, ...(t.read ? { read: t.read } : {}), ko: t.ko }, shuffled(ask, seed).slice(0, 2).map((text) => ({ text, say: text })), pool.map((text) => ({ text, say: text })), ctx);
     }
     case 'script': {
