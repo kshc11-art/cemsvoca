@@ -12,9 +12,8 @@ import { startGithub } from '../store/github.ts';
 import { DB_VERSION } from '../../src/store/db.ts';
 import { reopen, use, wake } from './lib/day.mjs';
 import { APP, ROOT, rowsIn, setTime, soon, waitForOffline } from './lib/harness.mjs';
-import { finishDay, press, settled, step, where } from './lib/learner.mjs';
+import { answer, finishDay, press, settled, step, where } from './lib/learner.mjs';
 import { toGithub } from './lib/library.mjs';
-import { sheet } from './lib/notebook.mjs';
 
 const LIMIT = { timeout: 90_000 };
 const VERSION = '0.3.0';
@@ -62,48 +61,66 @@ async function phoneWith(version, time = LEFT_AT) {
 
 /**
  * 앞 버전의 기록을 지금 앱으로 이어 하며 새 기능을 쓴다. 이렇게 이어진 것이 다음 버전이 열어야 할 기록이라, 내보내기 직전에 한 번 적어 두고 다시 고치지 않는다.
- * RECORD=0.9.0 node --test --test-name-pattern=이어 tests/ui/upgrade.mjs
- * (0.8.0의 기록을 만든 방법은 788a465의 이 파일에, 0.7.0은 7082e22, 0.6.0은 82405e4, 0.5.0까지는 7a7f020의 이 파일에 있다)
+ * RECORD=0.10.0 node --test --test-name-pattern=이어 tests/ui/upgrade.mjs
+ * (0.9.0의 기록을 만든 방법은 684c0ac의 이 파일에, 0.8.0은 788a465, 0.7.0은 7082e22, 0.6.0은 82405e4, 0.5.0까지는 7a7f020의 이 파일에 있다)
  */
-test('0.8.0의 기록을 이어 하며 부분을 하나씩 열고, 내 조합과 구분을 정하고, 플래시카드를 하다 만다. 기록은 그대로다', LIMIT, async () => {
+test('0.9.0의 기록을 이어 하며 하던 플래시카드를 마치고, 단추 넷과 두 번 누름으로 복습하고, 새 플래시카드를 하다 만다. 기록은 그대로다', LIMIT, async () => {
   kit.site.appDir = APP;
-  const before = recorded('0.8.0');
-  const phone = await phoneWith('0.8.0', '2026-12-29T09:00');
-  const page = await phone.open();
+  const before = recorded('0.9.0');
+  const phone = await phoneWith('0.9.0', '2026-12-29T10:00');
+  let page = await phone.open();
   await home(page);
   await settled(page);
   const stateOf = (name) => soon(async () => { const row = (await rowsIn(page, 'running')).find((r) => r.name === name); assert.ok(row?.state); return row.state; });
   const line = (name) => page.locator('.today-row').filter({ has: page.locator('b', { hasText: new RegExp(`^${name}$`) }) });
-  await press(page, '평일에 할 것');
-  await sheet(page).getByRole('checkbox', { name: '주말 복습' }).tap();
-  await sheet(page).getByRole('button', { name: '닫기' }).tap();
-  await page.waitForFunction(() => !document.querySelector('dialog[open]'));
-  // 복습은 마치고, 대화는 열었다가 그 자리에 둔다
-  await line('복습').tap();
-  for (let i = 0; i < 60; i++) { await settled(page); if ((await where(page)) === 'home') break; await step(page); }
-  await line('중국어 대화').tap();
-  await settled(page);
-  await press(page, '홈으로');
-  await settled(page);
-  // 아직 만나지 않은 표현의 플래시카드: 하나는 알았음, 하나는 몰랐음에서 멈춘다
+  const turn = async (n) => { await settled(page); await press(page, '뜻 보기'); await settled(page); await answer(page, n); };
+  // 0.9.0에서 하다 만 플래시카드: 앞면도 등급도 쓰임도 없는 옛 판을 이어 마친다
+  const old = before.stores.running.rows.find((r) => r.name === 'practice').state;
   await line('연습').tap();
   await settled(page);
-  await page.getByRole('radio', { name: /^영어/ }).tap();
+  if (await page.getByRole('button', { name: /이어 하기/ }).count()) await page.getByRole('button', { name: /이어 하기/ }).tap();
+  await page.locator('.topbar .count', { hasText: new RegExp(`^${old.at + 1} / ${old.flash.length}$`) }).waitFor();
+  for (let i = old.at; i < old.flash.length; i++) { await page.locator('.topbar .count', { hasText: `${i + 1} / ` }).waitFor(); await turn([2, 4, 3][i % 3]); }
+  await page.getByRole('heading', { name: `${old.flash.length}장 완료` }).waitFor();
+  await settled(page);
+  await page.getByRole('button', { name: '닫기' }).first().tap();
+  await settled(page);
+  // 다음 날의 복습은 네 등급을 섞어 마친다
+  await setTime(phone, '2026-12-30T09:00');
+  page = await reopen(phone, page);
+  await home(page);
+  await settled(page);
+  await line('복습').tap();
+  for (let i = 0; i < 80; i++) {
+    await settled(page);
+    const at = await where(page);
+    if (at === 'home') break;
+    if (['review', 'judge'].includes(at)) await answer(page, [3, 2, 4, 3, 1][i % 5]); else await step(page);
+  }
+  // 복습 중인 말의 플래시카드: 한 장은 어려움, 한 장은 거둔 뒤 쉬움, 셋째 장에서 멈춘다
+  await line('연습').tap();
+  await settled(page);
+  await page.getByRole('radio', { name: /^중국어/ }).tap();
+  const fresh = page.getByRole('switch', { name: /^안 배운/ });
+  if (await fresh.count() && await fresh.getAttribute('aria-checked') === 'true') await fresh.tap();
   await page.getByRole('radio', { name: /^플래시카드/ }).tap();
-  await page.getByRole('switch', { name: /^안 배운/ }).tap();
   await page.getByRole('button', { name: /^시작/ }).tap();
-  for (const say of ['알았음', '몰랐음']) { await settled(page); await press(page, '뜻 보기'); await settled(page); await press(page, say); }
+  for (const n of [2, 1]) await turn(n);
+  await settled(page);
+  await press(page, '앞 장 다시');
+  await turn(4);
   await page.locator('.topbar .count', { hasText: /^3 \// }).waitFor();
-  await soon(async () => assert.equal((await stateOf('practice')).at, 2));
+  await soon(async () => assert.deepEqual((await stateOf('practice')).grades, [2, 4]));
   const made = await page.evaluate(dump);
-  const { log, running, days, settings, cards } = Object.fromEntries(Object.entries(made.stores).map(([name, { rows: list }]) => [name, list]));
-  const { state: kept } = running.find((r) => r.name === 'day');
+  const { log, running, days, cards } = Object.fromEntries(Object.entries(made.stores).map(([name, { rows: list }]) => [name, list]));
   const { state: practice } = running.find((r) => r.name === 'practice');
   assert.deepEqual(log.slice(0, before.stores.log.rows.length), before.stores.log.rows);
-  assert.deepEqual([days.at(-1).parts, kept.parts.at ?? kept.parts.begun.at(-1), kept.phase], [['review'], 'text:zh-TW.dialogue', 'lesson'], '복습은 마치고 대화는 하다 만 하루');
-  assert.deepEqual([practice.kind, practice.at, practice.known], ['flash', 2, [true, false]], '하던 플래시카드');
-  const main = settings.find((r) => r.name === 'main');
-  assert.deepEqual([main.mix.weekend.includes('review'), main.mix.weekday.includes('review'), main.practice.kind, main.practice.select.fresh], [false, true, 'flash', true]);
+  assert.deepEqual([practice.kind, practice.at, practice.known, practice.flash.every((x) => x.front && x.uses)], ['flash', 2, [true, true], true], '하던 플래시카드');
+  assert.ok(days.at(-1).parts.includes('review'));
+  const mine = log.slice(before.stores.log.rows.length);
+  assert.deepEqual([...new Set(mine.filter((e) => e.grade).map((e) => e.grade))].sort(), [1, 2, 3, 4], '네 등급이 모두 있는 기록');
+  assert.ok(mine.filter((e) => e.grade).every((e) => e.rule && e.how));
+  assert.ok(mine.some((e) => e.src === 'undo'));
   const had = new Set(before.stores.cards.rows.map((c) => `${c.itemId}|${c.dir}`));
   assert.ok(cards.length >= had.size && [...had].every((k) => cards.some((c) => `${c.itemId}|${c.dir}` === k)), '카드가 줄지 않는다');
   if (process.env.RECORD) await writeFile(path.join(ROOT, `tests/store/fixtures/db-${process.env.RECORD}.json.gz`), gzipSync(JSON.stringify(made), { level: 9 }));
