@@ -1,6 +1,6 @@
 // 자료실(자료실과 덱 계획 3장의 LibraryStore). 행은 library에, 올린 파일은 uploads에 있고 엔진에 넘기는 Snapshot에는 행을 싣지 않는다.
 // 덱의 조건은 tags 색인으로 찾는다. 한 번 읽은 것은 이 창이 들고 있다가 자료실이 바뀌면 버린다.
-import { freqOf, groupOf, isSure, libKey, nextUnseen, promote, refix, seedOf, sumOf, usesOf } from '../engine/index.ts';
+import { freqOf, groupOf, isSure, libKey, nextUnseen, promote, refix, seedOf, sumOf, usesOf, wordsOrder } from '../engine/index.ts';
 import { coveredKeys, sameMeaning } from '../engine/decks.ts';
 import type { Card, Deck, DeckQuery, Group, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Mark, Snapshot, Upload, UploadPlan, Variant } from '../engine/index.ts';
 import { ask, LONG_WORK_MS, type StoreName } from './db.ts';
@@ -172,7 +172,7 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     return (id) => seen.rows.get(id) ?? held.light.get(id)!;
   }
 
-  /** 3장의 순서: 정한 속성들의 값 순서, 빈도, 급수와 가나다, 파일 순 */
+  /** 3장의 순서: 정한 속성들의 값 순서, 빈도, 급수와 가나다, 파일 순. newest는 나중에 올린 파일 먼저(엔진의 wordsOrder) */
   function sorter(deck: Deck, light: (id: string) => Light, uploads: LibUpload[]): (a: string, b: string) => number {
     const place = new Map(uploads.map((u, i) => [u.id, i]));
     const orders = new Map(uploads.flatMap((u) => Object.entries(u.attrs ?? {})).map(([name, a]) => [name, new Map(a.values.map((v, i) => [v, i]))]));
@@ -187,7 +187,7 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     return (idA, idB) => {
       const [a, b] = [light(idA), light(idB)];
       for (const name of sort) {
-        const by = name === 'file' ? file(a, b) : compare(rank(a, name), rank(b, name));
+        const by = name === 'file' ? file(a, b) : name === 'newest' ? compare(place.get(b.upload) ?? 0, place.get(a.upload) ?? 0) : compare(rank(a, name), rank(b, name));
         if (by) return by;
       }
       return compare(b.z ?? -1, a.z ?? -1) || compare(rank(a, 'cefr'), rank(b, 'cefr')) || (a.attrs.cefr ? compareText(a.key, b.key) : 0) || file(a, b);
@@ -374,7 +374,8 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     flashRows: async (s, want) => {
       if (!want) return [];
       const deck = s.decks?.find((d) => d.id === want.deck);
-      const asked = { ...(deck ?? { sort: ['priority'] }), query: want.query } as Deck;
+      const own = deck ?? { id: `fresh:${want.query.lang}`, sort: ['priority'] };
+      const asked = { ...own, ...wordsOrder(own, s.settings), query: want.query } as Deck;
       const m = await members(asked);
       const group = want.group && await reading((tx, held) => groupsIn(tx, held));
       const at = m.ids.map((_, i) => i).filter((i) => !group || want.group!.includes(group.get(m.ids[i]!)!));

@@ -743,8 +743,8 @@ test('덱의 하루 몫과 늦은 날은 한 수다: 덱 시트의 셈이 홈과
   const before = await same();
   assert.ok(before.lateDays > 0);
   app.saveSettings({ minutes: 30 });
-  await app.members(wordsDeck(app.get().snapshot)!);
-  await new Promise((done) => { setTimeout(done, 20); });
+  const late = () => Object.values(app.get().snapshot.status!)[0]!.lateDays;
+  for (let i = 0; i < 200 && late() === before.lateDays; i++) await new Promise((done) => { setTimeout(done, 10); });
   assert.ok((await same()).lateDays < before.lateDays);
 });
 

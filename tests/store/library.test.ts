@@ -3,14 +3,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  adopt, checkOf, deckStatus, dispatch, fixItem, flashWant, freqOf, groupOf, homeSummary, mainlandReads, makeDeck, matchTags, nextUnseen, parseWords, phraseKeysOf, planText, planUpload, promote, readAnswer, recognize, removeDeck, usesOf, removeText, seedOf, startDay, startPractice, tagsOf, WORDS,
+  adopt, checkOf, deckStatus, dispatch, fixItem, flashWant, freqOf, groupOf, hideWord, homeSummary, mainlandReads, makeDeck, matchTags, nextUnseen, parseWords, phraseKeysOf, planText, planUpload, promote, readAnswer, recognize, removeDeck, usesOf, removeText, seedOf, setPrefs, startDay, startPractice, tagsOf, WORDS,
 } from '../../src/engine/index.ts';
-import type { AttrValue, Changes, DayEvent, Deck, DeckQuery, Item, LibEntry, LibFile, Snapshot, Table, Variant } from '../../src/engine/index.ts';
+import type { AttrValue, Changes, DayEvent, Deck, DeckQuery, Item, LibEntry, LibFile, Order, Snapshot, Table, Variant } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import { at, beginner, runDay, world } from '../engine/helpers.ts';
 import type { Store } from '../../src/store/store.ts';
 import { dump, everything, failAt, newDevice, openApp, plain } from './device.ts';
 import { entry, file, manyEntries } from './lib.ts';
+import { createFeeder } from '../../src/ui/feed.ts';
 
 const DAY = 21_000;
 const NOTHING: Changes = { cards: [], removedCards: [], progress: [], day: null, log: [], flags: [], marks: [], settings: null };
@@ -713,6 +714,33 @@ test('무작위 덱: 씨앗이 정한 차례이고 날마다 같다. 행이 빠�
   assert.ok(more.length > all.ids.length);
   assert.deepEqual(more.filter((id) => all.ids.includes(id)), all.ids);
   assert.deepEqual((await app.library.members(fixed)).ids, picked);
+});
+
+test('새 단어의 차례는 설정을 따른다: 덱의 순서, 무작위, 나중에 올린 파일 먼저. 플래시카드도 같다. 말을 지우면 다음 단어에서 바로 빠진다', async () => {
+  const app = openApp(newDevice(), { builtins: [] });
+  await app.loadSnapshot();
+  await put(app, file(manyEntries(60)));
+  await put(app, file(['zeta', 'yarrow'].map((lemma) => entry(lemma, { attrs: { priority: 'P3' }, by: { priority: 'calc' } })), { name: '둘째 자료' }), 2);
+  await app.saveChanges({ ...NOTHING, decks: [words()] });
+  const next = async (order?: Order['words']) => {
+    if (order) await app.saveChanges(setPrefs((await app.loadSnapshot()).snapshot, { order: { words: order } }, at(DAY)));
+    const { snapshot: s } = await app.loadSnapshot();
+    const fed = (await createFeeder(app.library).load(s, at(DAY))).feed![deck.id]!.map((e) => e.id);
+    for (const want of [flashWant(s, { lang: 'en', fresh: true, deck: deck.id }, 10)!]) assert.deepEqual((await app.library.flashRows(s, want)).map((e) => e.id), fed.slice(0, 10));
+    return fed;
+  };
+  const byDeck = (await app.library.members(words())).ids;
+  const first = await next();
+  assert.deepEqual(first, byDeck.slice(0, first.length));
+  const random = await next('random');
+  const place = (id: string) => seedOf(`${seedOf(deck.id)}:${id}`);
+  assert.deepEqual(random, [...byDeck].sort((a, b) => place(a) - place(b)).slice(0, random.length));
+  const newest = await next('newest');
+  assert.deepEqual(newest.slice(0, 2).sort(), ['en:yarrow:uw1', 'en:zeta:uw1']);
+  assert.deepEqual(newest.slice(2), byDeck.filter((id) => !/yarrow|zeta/.test(id)).slice(0, newest.length - 2));
+  const row = (await app.library.entries([newest[2]!]))[0]!;
+  await app.saveChanges(hideWord((await app.loadSnapshot()).snapshot, row.id, at(DAY), row));
+  assert.deepEqual((await next()).slice(0, 5), [...newest.slice(0, 2), ...newest.slice(3, 6)]);
 });
 
 test('덱의 순서: 우선순위, 빈도, 급수, 가나다. 급수순은 값의 순서. 파일 순은 올린 순서', async () => {
