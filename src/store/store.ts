@@ -22,6 +22,8 @@ const NOTHING: Changes = { cards: [], removedCards: [], progress: [], day: null,
 /** 과정이 비어 있으면 처음 실행이다 */
 const FIRST: Settings = { courses: [], minutes: 20, levels: {} };
 const MAIN = 'main';
+/** 낱말 파일의 행의 ID */
+const FROM_FILE = /:u[wpg]\d+$/;
 const REV = 'rev';
 /**
  * 열쇠의 줄. settings 저장소에 'main'과 따로 둔다: 설정은 화면과 하루와 백업으로 돌아다니고, 0.4.0의 백업은 'main'을 그대로 옮긴다.
@@ -290,12 +292,26 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
 
   const library = createLibrary({ run, inOrder });
 
-  /** 고친 것과 제외한 문장의 목록. 만난 적 없는 말의 기본형은 Snapshot에 없어 자료실에서 채운다. 화면의 목록과 내보내는 표가 함께 쓴다 */
+  /**
+   * 고친 것과 제외한 문장의 목록. 만난 적 없는 말의 기본형과 분류의 전의 값은 Snapshot에 없어 자료실에서 채운다. 화면의 목록과 내보내는 표가 함께 쓴다.
+   * 분류, 태그, 지움은 원본에 들어간 뒤에도 표시(Mark)에 남는다: 받은 자료가 이미 그렇게 말하면 목록에서 뺀다
+   */
   async function fixes(): Promise<FixRow[]> {
     await flush().catch(() => {});
-    const rows = fixRows((await readAll()).snapshot);
-    const found = new Map((await library.entries([...new Set(rows.filter((r) => !r.lemma).map((r) => r.id))])).map((e) => [e.id, e.lemma]));
-    return rows.map((r) => (r.lemma || !found.has(r.id) ? r : { ...r, lemma: found.get(r.id)! }));
+    const { snapshot } = await readAll();
+    const rows = fixRows(snapshot);
+    const isMarked = (r: FixRow) => r.field.startsWith('a.') || r.field === 'tags' || r.field === 'removed';
+    const found = new Map((await library.entries([...new Set(rows.filter((r) => !r.lemma || isMarked(r)).map((r) => r.id))])).map((e) => [e.id, e]));
+    const tagsIn = (text: string | undefined) => (text ?? '').split(',').map((t) => t.trim()).filter(Boolean).sort().join();
+    return rows.flatMap((r): FixRow[] => {
+      const e = found.get(r.id);
+      if (r.field === 'removed' && !e && FROM_FILE.test(r.id) && snapshot.uploads?.some((u) => u.lang === r.lang && u.stored)) return [];
+      if (!e) return [r];
+      const name = r.field.slice(2);
+      if (r.field === 'tags' && tagsIn(e.extra?.tags) === tagsIn(r.now)) return [];
+      if (r.field.startsWith('a.') && e.attrs[name] === r.now && e.by?.[name] === 'user') return [];
+      return [{ ...r, lemma: r.lemma || e.lemma, ...(r.field.startsWith('a.') && !r.old && { old: e.attrs[name] ?? '' }) }];
+    });
   }
 
   return {
