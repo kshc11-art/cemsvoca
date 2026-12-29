@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import test, { mock } from 'node:test';
-import { answerDrill, answerFlash, applyToDay, applyToPractice, backFlash, addToReview, cardKey, checkLibFile, dispatch, fixItem, freqOf, hideWord, holdItem, markItem, memoryOf, mergeWords, notebook, restartWord, saveFilter, setPrefs, tagItems, unhideWord, unmergeWord, practiceDispatch, practiceStep, promote, readOf, startDay, startPractice, stepOf } from '../../src/engine/index.ts';
-import type { Card, Changes, DayEvent, DayState, DrillState, Filter, FlashState, Item, LibEntry, LibFile, LogEntry, Pack, PracticeEvent, PracticeState, Snapshot, Tally } from '../../src/engine/index.ts';
+import { answerDrill, answerFlash, applyToDay, applyToPractice, backFlash, addToReview, cardKey, checkLibFile, dispatch, fixItem, freqOf, hideWord, holdItem, markItem, memoryOf, mergeWords, notebook, restartWord, saveFilter, setPrefs, tagItems, unhideWord, unmergeWord, practiceDispatch, practiceStep, promote, readOf, startDay, startPart, startPractice, stepOf } from '../../src/engine/index.ts';
+import type { Card, Changes, DayEvent, DayState, DrillState, Filter, FlashState, Item, LibEntry, LibFile, LogEntry, Mark, Pack, PracticeEvent, PracticeState, Snapshot, Tally } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import { DB_VERSION, type StoreErrorCode } from '../../src/store/db.ts';
 import { applyChanges } from '../../src/ui/changes.ts';
+import { createFeeder } from '../../src/ui/feed.ts';
 import { at, beginner, keptRecord, leftDays, save, world, ZH, type KeptRecord, type Learner } from '../engine/helpers.ts';
 import { asWas, dump, everything, failAt, fill, newDevice, openApp, plain, recorded, sorted, type Dump } from './device.ts';
 import { entry as libEntry, file } from './lib.ts';
@@ -617,6 +618,114 @@ test('0.10.0의 기록에 말을 고치는 일을 하고 저장소, 새 자료, 
   await change((s, c) => unmergeWord(s, 'en:ladder:uw1', c));
   assert.deepEqual(cardsOf(await load(), hidden, 'en:ladder:uw1', 'en:ladder:uw2'), cardsOf(start, hidden, 'en:ladder:uw1', 'en:ladder:uw2'));
   assert.ok((await openApp(idb, { builtins: [] }).library.members(deck)).ids.includes(hidden));
+});
+
+/** 저장소에 든 것(저장 번호와 저장 층이 적어 두는 줄은 빼고) */
+const contents = async (idb: IDBFactory) => Object.fromEntries(Object.entries((await dump(idb)).stores).map(([name, { rows }]) => [name, plain(asWas(rows)).filter((x) => (x as { name?: string }).name !== 'rev')]));
+
+test('모두 지우기: 백업이 먼저 만들어지고, 지우면 설정과 열쇠만 남아 처음처럼 쓸 수 있으며, 그 백업을 되살리면 지우기 전과 같다', async () => {
+  const kept = keptRecord('0.11.0');
+  const idb = await deviceOf(kept);
+  const app = openApp(idb);
+  await app.loadSnapshot();
+  await app.secrets.set('github', '지어낸 열쇠');
+  await app.updateFeed(() => ({ repo: 'a/b', got: { 'words-en.cemslib': { sha: 'x', at: 1 } } as never, keyExpires: '2030-01-01' }));
+  await app.saveSettings({ minutes: 45, asked: [{ lang: 'en', word: '없는말' }] });
+  const before = await contents(idb);
+  const ready = await app.prepareErase('all');
+  assert.deepEqual(await contents(idb), before, '아직 지우지 않았다');
+  assert.match(ready.name, /^cems-backup-\d{8}\.json\.gz$/);
+  // 백업을 저장했다고 적는 일(설정)은 막지 않는다. 배운 것이 더 있으면 백업에 없으므로 지우지 않는다
+  await app.saveSettings({ lastBackupAt: 5 });
+  const early = await app.prepareErase('all');
+  await app.saveChanges({ ...NOTHING, marks: [{ itemId: 'en:hammer:uw1', at: 9, star: true }] });
+  await assert.rejects(early.erase(), { code: 'stale' });
+  await app.saveChanges({ ...NOTHING, marks: [before.marks!.find((m) => (m as { itemId: string }).itemId === 'en:hammer:uw1') as never] });
+  await assert.rejects(ready.erase(), { code: 'stale' });
+  const last = await app.prepareErase('all');
+  const whole = await contents(idb);
+  await last.erase();
+  await assert.rejects(app.saveChanges(NOTHING), { code: 'stale' }, '다시 읽기 전에는 저장하지 못한다');
+  const { snapshot: s, day, practice } = await app.loadSnapshot();
+  assert.deepEqual([s.items, s.cards, s.marks, s.flags, s.days, s.decks, s.uploads, s.variants, s.progress, day, practice, await app.logSince(0), s.tally, s.groups], [[], [], [], [], [], [], [], [], [], null, null, [], undefined, undefined]);
+  assert.deepEqual(s.packs.map((p) => p.id).sort(), builtinPacks.map((p) => p.id).sort());
+  const { prefs, minutes, courses, mix, groups, levels } = kept.s.settings;
+  assert.deepEqual(plain(s.settings), plain({ prefs, courses, mix, groups, levels, minutes: 45, lastBackupAt: 5, feed: { repo: 'a/b', got: {}, keyExpires: '2030-01-01' } }), `${minutes}`);
+  assert.equal(await app.secrets.get('github'), '지어낸 열쇠');
+  const fresh = startDay(s, { ms: kept.views.ms, tz: 540 });
+  await app.saveChanges(fresh.changes, { day: fresh });
+  assert.ok((await app.restoreBackup(last.bytes)).ok);
+  await app.loadSnapshot();
+  assert.deepEqual(await contents(idb), whole);
+  // 다른 창이 먼저 저장했으면 지우지 않는다
+  const mine = await app.prepareErase('all');
+  const other = openApp(idb);
+  await other.loadSnapshot();
+  await other.saveChanges({ ...NOTHING, marks: [{ itemId: 'x', at: 1, star: true }] });
+  await assert.rejects(mine.erase(), { code: 'stale' });
+});
+
+test('학습 기록 지우기: 카드, 기록, 하루, 진행만 없어지고 단어를 처음 만나는 때로 돌아간다. 직접 만든 말, 고침, 태그, 덱, 글, 자료는 남는다. 되살리면 전과 같다', async () => {
+  const kept = keptRecord('0.11.0');
+  const idb = await deviceOf(kept);
+  const app = openApp(idb, { builtins: [] });
+  await app.loadSnapshot();
+  const whole = await contents(idb);
+  const ready = await app.prepareErase('records');
+  await ready.erase();
+  const { snapshot: s, day, practice } = await app.loadSnapshot();
+  const now = await contents(idb);
+  for (const name of ['packs', 'flags', 'decks', 'library', 'uploads', 'settings']) assert.deepEqual(now[name], whole[name], name);
+  assert.deepEqual([day, practice, s.progress, s.days, await app.logSince(0), s.tally], [null, null, [], [], [], undefined]);
+  assert.ok(s.cards.every((k) => k.s === undefined && k.reps === 0));
+  const own = (x: { items: Item[] }) => x.items.filter((it) => it.by !== 'library').map((it) => it.id).sort();
+  assert.deepEqual(own(s), own(kept.s));
+  const said = (list: Mark[]) => plain(list.map(({ lost: _l, off, merged, ...m }) => ({ ...m, off: off?.at, into: merged?.into }))).sort((a, b) => (a.itemId < b.itemId ? -1 : 1));
+  assert.deepEqual(said(s.marks), said(kept.s.marks));
+  // 배우던 낱말 파일의 말이 덱에서 다시 새 단어로 나온다. 숨긴 말은 나오지 않는다
+  const c = { ms: kept.views.ms, tz: 540 };
+  const fed = { ...s, ...(await createFeeder(app.library).load(s, c)) };
+  const next = Object.values(fed.feed!).flat().map((e) => e.id);
+  assert.ok(next.includes('en:hammer:uw1') && next.includes('zh:鑰匙:uw1') && !next.includes('en:pillow:uw1'), next.join(' '));
+  // 이어서 하루를 배울 수 있다
+  assert.ok(startDay(fed, c).screens.every((x) => x.targets.every((k) => s.cards.some((card) => cardKey(card) === k))));
+  let d = startPart(fed, null, 'words:en', c);
+  await app.saveChanges(d.changes, { day: d });
+  for (let n = 1; d.phase === 'check' && n < 40; n += 1) { d = dispatch(d, { type: 'check', known: n % 2 === 0, at: d.seq }, { ...c, ms: c.ms + n * 5000 }); await app.saveChanges(d.changes, { day: d }); }
+  assert.ok((await app.loadSnapshot()).snapshot.cards.length > s.cards.length);
+  assert.ok((await app.restoreBackup(ready.bytes)).ok);
+  await app.loadSnapshot();
+  assert.deepEqual(await contents(idb), whole);
+});
+
+test('글과 단어 자료 지우기: 그 글과 자료만 없어지고 배운 말, 카드, 기록은 남는다', async () => {
+  const kept = keptRecord('0.11.0');
+  for (const what of ['texts', 'words'] as const) {
+    const idb = await deviceOf(kept);
+    const app = openApp(idb, { builtins: [] });
+    const { snapshot: before } = await app.loadSnapshot();
+    await (await app.prepareErase(what)).erase();
+    const { snapshot: s } = await app.loadSnapshot();
+    const key = (list: Card[]) => list.map((k) => [cardKey(k), k.s, k.reps, k.status]).sort();
+    assert.deepEqual([key(s.cards), s.items.map((it) => it.id).sort()], [key(before.cards), before.items.map((it) => it.id).sort()], what);
+    assert.equal((await app.logSince(0)).length, kept.log.length);
+    assert.deepEqual([s.packs.filter((p) => p.source.type === 'pasted').length, s.uploads!.length], what === 'texts' ? [0, 2] : [before.packs.filter((p) => p.source.type === 'pasted').length, 0]);
+  }
+});
+
+test('통계가 드는 기록: 보이는 기간을 먼저, 그 앞을 뒤에 읽어도 한 번에 읽은 것과 같다. 닫으면 새로 읽는다', async () => {
+  const kept = keptRecord('0.11.0');
+  const app = openApp(await deviceOf(kept), { builtins: [] });
+  await app.loadSnapshot();
+  const all = plain(await app.logSince(0));
+  const last = all.at(-1)!.day;
+  const held = app.openLog();
+  const [week, month, whole] = await Promise.all([held.since(last - 6), held.since(last - 29), held.since(0)]);
+  assert.deepEqual([plain(week), plain(month), plain(whole)], [all.filter((e) => e.day >= last - 6), all.filter((e) => e.day >= last - 29), all]);
+  assert.deepEqual(plain(await held.since(last - 6)), plain(week));
+  held.close();
+  await app.saveChanges({ ...NOTHING, log: [{ ...all.at(-1)!, id: '새 줄' }] });
+  assert.equal((await held.since(0)).length, all.length + 1);
 });
 
 test('0.11.0에서 하다 만 성조 연습을 이어 마치면 0.11.0이 마친 것과 같다', async () => {
