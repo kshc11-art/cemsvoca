@@ -150,7 +150,7 @@ export function goalOf(s: Snapshot, c: Clock): GoalRow[] {
 
 const cell = (v: string | number | undefined): string => { const t = String(v ?? ''); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
 
-/** 단어와 학습 기록의 표(CSV). 카드마다 한 줄, 카드가 없는 말은 한 줄. 숨긴 말은 내지 않는다 */
+/** 단어와 학습 기록의 표(CSV). 카드마다 한 줄, 카드가 없는 말은 한 줄. 숨긴 말은 내지 않는다. 태그는 엑셀의 Tags 칸처럼 쉼표로 잇는다(빈칸이 든 태그가 있다) */
 export function recordsCsv(s: Snapshot, c: Clock): string {
   const today = todayOf(s, c);
   const marks = new Map(s.marks.map((m) => [m.itemId, m]));
@@ -158,7 +158,7 @@ export function recordsCsv(s: Snapshot, c: Clock): string {
   const out = ['id,lang,lemma,read,ko,group,tags,status,dir,due,interval,reps,miss,last,met'];
   for (const r of selection(s, [], {}, today).rows) {
     const it = r.item;
-    const head = [it.id, it.lang ?? langOfId(it.id), it.lemma, it.read, it.ko, groupOf(it), tagsFor(marks.get(it.id), it).join(' ')];
+    const head = [it.id, it.lang ?? langOfId(it.id), it.lemma, it.read, it.ko, groupOf(it), tagsFor(marks.get(it.id), it).join(',')];
     const own = cards.filter((k) => k.itemId === it.id);
     if (!own.length) out.push([...head, r.status, '', '', '', '', '', '', ymd(r.metDay)].map(cell).join(','));
     for (const k of own) out.push([...head, r.cards.find((x) => x.dir === k.dir)?.status ?? r.status, k.dir, k.dueDay === undefined ? '' : ymd(k.dueDay), k.dueDay !== undefined && k.lastDay !== undefined ? k.dueDay - k.lastDay : '', k.reps, s.tally?.[it.id]?.miss ?? k.lapses, k.lastDay === undefined ? '' : ymd(k.lastDay), ymd(r.metDay)].map(cell).join(','));
