@@ -59,7 +59,7 @@ export function Day() {
   const next = () => send({ type: 'next' });
   // 새 단어를 다 본 자리: 다음 부분으로 가기 전에 결과가 한 번 나온다. 다시 열었을 때는 없다
   if (step.kind === 'check') isSorting.current = true;
-  else if (isSorting.current && day.check?.at) return <Checked day={day} onNext={() => { isSorting.current = false; if (step.kind === 'done' && day.parts?.only) onLeave(); else app.go(); }} onLeave={onLeave} />;
+  else if (isSorting.current && day.check?.at) return <Checked day={day} onNext={() => { isSorting.current = false; if (step.kind === 'done' && day.parts?.only) onLeave(); else app.go(); }} onBack={() => send({ type: 'checkBack' })} onLeave={onLeave} />;
 
   switch (step.kind) {
     case 'check':

@@ -151,7 +151,8 @@ test('0.12.0의 기록을 이어 하며 하던 섞어서의 판을 마치고, �
   assert.deepEqual(rows.log.slice(0, before.stores.log.rows.length), before.stores.log.rows);
   assert.deepEqual([practice.kind, practice.at, practice.known], ['flash', 2, [true, false]]);
   assert.deepEqual([day.phase, day.check.at, day.record.checkBy], ['check', 3, [1, 1, 1, 0]]);
-  const own = rows.cards.filter((c) => c.itemId.startsWith('zh') && c.evidenceAt.at(-1) === day.day && !before.stores.cards.rows.some((k) => k.itemId === c.itemId && k.dir === c.dir));
+  const met = day.check.feed.slice(0, 3).map((e) => e.id);
+  const own = rows.cards.filter((c) => met.includes(c.itemId));
   assert.deepEqual(own.map((c) => (c.probe !== undefined ? 'probe' : `${c.status} ${c.lastGrade ?? ''}`)).sort(), ['active 2', 'candidate ', 'probe']);
   assert.equal(rows.cards.filter((c) => c.probe !== undefined).length, 3, '새 단어 하나와 전에 넘긴 말 둘');
   assert.equal(rows.items.filter((it) => it.passed !== undefined).length, 1);

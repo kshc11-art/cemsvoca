@@ -49,8 +49,7 @@ export function Check({ day, step, onAnswer, onBack, onFlag, onLeave }: Props) {
   const hasRead = isZh && sentence.read !== undefined && look.pinyin !== 'hidden';
   const lines = useLines(uses, item.id, 'ok');
   const isStar = snapshot.marks.some((m) => m.itemId === item.id && m.star);
-  /** 거둘 것이 문장 제외이면 그 문장이 돌아온다 */
-  const back = day.check?.undo?.flag ? '제외한 문장 다시' : '앞 단어 다시';
+  const back = backName(day);
   const isAi = entry.ex.find((x) => x.text === sentence.text)?.ai === true;
   const { learned, total } = goalOf(day);
   const left = leftIn(state, deck.id);
@@ -116,6 +115,9 @@ export function Check({ day, step, onAnswer, onBack, onFlag, onLeave }: Props) {
   );
 }
 
+/** 거두는 단추의 이름. 거둘 것이 문장 제외이면 그 문장이 돌아온다 */
+const backName = ({ check }: DayState): string => (check?.undo?.flag ? '제외한 문장 다시' : '앞 단어 다시');
+
 /** 이 자리의 일: 오늘 새로 배운 수(몰랐음과 어려움)와, 그 수가 닿으면 오늘의 새 단어가 다 되는 수 */
 function goalOf(day: DayState): { learned: number; total: number } {
   const k = day.check!;
@@ -178,7 +180,7 @@ function sortOf({ check, cards, day }: DayState): Sorted[] {
 const DOTS = 24;
 
 /** 한 자리를 마친 화면: 답마다의 수와 다음에 묻는 날, 덱에 남은 수, 오늘 새로 배운 단어 */
-export function Checked({ day, onNext, onLeave }: { day: DayState; onNext: () => void; onLeave: () => void }) {
+export function Checked({ day, onNext, onBack, onLeave }: { day: DayState; onNext: () => void; onBack: () => void; onLeave: () => void }) {
   const app = useApp();
   const state = useAppState();
   const [item, setItem] = useState<LibEntry | null>(null);
@@ -203,7 +205,10 @@ export function Checked({ day, onNext, onLeave }: { day: DayState; onNext: () =>
         step="checked" className="frame-flash-done" top={<TopBar leave={{ label: '홈으로', onPress: onLeave }} />}
         foot={<div className="foot-stack">{go}{learned.length > 0 && <Button label={`${Math.min(30, learned.length)}장 한 번 더`} size="lg" variant="primary" width="100%" onClick={() => app.flashThese(learned.map((x) => x.entry.id), check.lang)} />}</div>}
       >
-        <Title className="new-n"><b className="num">{learned.length}</b> <span>새로 배움 · {Math.max(1, Math.round(check.secs / 60))}분</span></Title>
+        <div className="new-end">
+          <Title className="new-n"><b className="num">{learned.length}</b> <span>새로 배움 · {Math.max(1, Math.round(check.secs / 60))}분</span></Title>
+          {app.canMove({ type: 'checkBack' }) && <Button label={backName(day)} icon={<Icon name="undo" size={18} />} variant="ghost" size="sm" onClick={onBack} />}
+        </div>
         <div className="flash-days">
           <ul>{([1, 2, 3, 4] as Grade[]).map((g) => {
             const n = rows.filter((x) => x.g === g).length;

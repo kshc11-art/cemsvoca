@@ -146,7 +146,7 @@ for (const [name, size, more] of [['', null, {}], ['어두운 화면과 가장 �
       await page.getByRole('button', { name: /개 시작$/ }).tap();
       await settled(page);
       const word = () => page.locator('.new-word').innerText();
-      const places = () => page.evaluate(() => ['.new-word', '.new-line', '.new-under', '.frame-foot'].map((q) => Math.round(document.querySelector(q).getBoundingClientRect().top)));
+      const places = () => page.evaluate(() => ['.new-word', '.new-line', '.new-says', '.frame-foot'].map((q) => Math.round(document.querySelector(q).getBoundingClientRect().top)));
       const left = async () => Number(await page.locator('.new-far b').innerText());
       const grade = (g) => page.locator(`.grade[data-grade="${g}"]`);
       const [first, before, rest] = [await word(), await places(), await left()];

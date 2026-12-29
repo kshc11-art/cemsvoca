@@ -378,7 +378,7 @@ function LibRow({ entry, added, onAdd, onOpen }: { entry: LibEntry; added: strin
     <li className="nb-row">
       <button type="button" onClick={() => onOpen(entry)}>
         <span className="nb-word" data-learn><span lang={langTag(entry.lang)}>{entry.lemma}</span> <span className="nb-read">{entry.read}</span></span>
-        {!entry.ex.length && <><i className="dots" aria-hidden="true" /><span className="nb-when" data-status="none">예문 없음</span></>}
+        {!entry.ex.some((x) => !x.bad) && <><i className="dots" aria-hidden="true" /><span className="nb-when" data-status="none">예문 없음</span></>}
         <span className="nb-ko" data-learn>{entry.ko}</span>
       </button>
       <Put name={entry.lemma} added={added} onPress={onAdd} />

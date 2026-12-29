@@ -1257,13 +1257,13 @@ li[data-off] { box-shadow: none; outline: 1.5px dashed var(--color-border-emphas
 .new-say { font-size: calc(var(--font-size-xl) * 1.04); line-height: 1.45; text-wrap: pretty; overflow-wrap: anywhere; }
 .new-say b { font-weight: 700; color: var(--color-text-accent); }
 .new-under { margin-block-start: 3px; font-size: var(--font-size-base); line-height: 1.5; color: var(--color-text-secondary); }
-/* 번역은 줄마다 빈 줄 하나: 양 끝의 반원 둘과 그 사이 */
+/* 번역은 줄마다 빈 줄 하나: 양 끝의 반원 둘과 그 사이로 오려 낸다 */
 .new-under[data-hid]::before {
-  --bar: var(--color-border); inset-block: 0; inline-size: 92%; block-size: auto; border-radius: 0;
-  background:
-    radial-gradient(circle 6.5px at 100% 50%, var(--bar) 97%, transparent) 0 0 / 6.5px 1lh repeat-y,
-    radial-gradient(circle 6.5px at 0 50%, var(--bar) 97%, transparent) 100% 0 / 6.5px 1lh repeat-y,
-    linear-gradient(transparent calc(50% - 6.5px), var(--bar) 0 calc(50% + 6.5px), transparent 0) 6.5px 0 / calc(100% - 13px) 1lh repeat-y;
+  inset-block: 0; inline-size: 92%; block-size: auto; border-radius: 0;
+  mask:
+    radial-gradient(circle 6.5px at 6.5px 50%, #000 97%, transparent) 0 0 / 14px 1lh repeat-y,
+    radial-gradient(circle 6.5px at calc(100% - 6.5px) 50%, #000 97%, transparent) 100% 0 / 14px 1lh repeat-y,
+    linear-gradient(transparent calc(50% - 6.5px), #000 0 calc(50% + 6.5px), transparent 0) 6.5px 0 / calc(100% - 13px) 1lh repeat-y;
 }
 .new-says { display: flex; align-items: center; min-block-size: 44px; margin-inline: -10px; color: var(--color-text-secondary); }
 .new-says > :nth-child(n + 3) { margin-inline-start: auto; }
@@ -1299,6 +1299,8 @@ li[data-off] { box-shadow: none; outline: 1.5px dashed var(--color-border-emphas
 .scan-go { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 12px; inline-size: 100%; min-block-size: 64px; padding: 10px 12px 10px 16px; border-radius: 14px; background: var(--color-accent-muted); text-align: start; }
 .scan-go b { font-weight: 700; }
 .scan-go small { display: block; font-size: var(--font-size-sm); color: var(--color-text-secondary); }
+.new-end { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 0 12px; }
+.new-end > button { margin-inline-end: -12px; color: var(--color-text-secondary); }
 .new-n b { font-size: 60px; font-weight: 700; line-height: 1.05; letter-spacing: -.02em; color: var(--color-text-primary); }
 .nb-lib { margin-block-start: 20px; }
 .item-others { display: grid; margin-block-start: 4px; font-size: var(--font-size-base); }
