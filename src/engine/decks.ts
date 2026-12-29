@@ -2,7 +2,7 @@
 import type { AttrValue, Card, CardKey, Changes, Clock, Deck, DeckQuery, DeckStatus, DayRecord, Item, Lang, LibEntry, Mark, Snapshot, Variant, Fixed } from './types.ts';
 import { NEW_CARDS_PER_DAY } from './constants.ts';
 import { cardsOn, emptyChanges, startedPacks, textChoice, todayOf } from './plan.ts';
-import { findForm, isZh, libKey, tonelessRead } from './libkeys.ts';
+import { findForm, freqOf, isZh, libKey, tonelessRead } from './libkeys.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
 import { aliasId, cardKey, ownItems, packItems, deckDay } from './util.ts';
 import { findInflected } from './forms.ts';
@@ -57,6 +57,9 @@ export function deckOfDay(s: Snapshot, course: string | null): Deck | undefined 
 export function promote(e: LibEntry, src: string, day?: number): { item: Item; variants: Variant[] } {
   const attrs: Record<string, AttrValue> = {};
   for (const [name, v] of Object.entries(e.attrs)) attrs[name] = { v, by: e.by?.[name] ?? 'guess', src };
+  // 빈도의 단계(0.11.0): 행의 z에서 계산한다
+  const freq = attrs.freq ? undefined : freqOf(e.lang, e.z);
+  if (freq) attrs.freq = { v: freq, by: 'calc', src };
   const item: Item = { id: e.id, rev: e.rev, kind: e.kind, lemma: e.lemma, ko: e.ko, by: 'library', lang: e.lang, tags: e.tags };
   if (e.read) item.read = e.read;
   if (e.pos) item.pos = e.pos;

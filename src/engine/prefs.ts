@@ -1,18 +1,18 @@
 // 0.11.0 설정의 묶음과 프리셋, 씨앗으로 섞기, 이름 붙인 조건. 형은 prefTypes.ts
-import type { Changes, Clock, Filter, Lang, NamedFilter, Prefs, PrefsPatch, Preset, Snapshot } from './types.ts';
+import type { Changes, Clock, Filter, Lang, NamedFilter, Order, Prefs, PrefsPatch, Preset, Snapshot } from './types.ts';
 import { emptyChanges } from './plan.ts';
 
 const SOUND = { rate: 0.88, en: 'US', zh: 'TW', auto: false } as const;
 const LOOK = { pinyin: 'always', font: 'kai', size: 2, theme: 'auto', accent: 'green' } as const;
 
-/**
- * 프리셋. 간단은 0.10.0의 모습 그대로다. 보통(기본)은 무작위가 켜져 있다: 복습은 섞어서, 연습과 플래시카드는 무작위, 문장은 무작위(바로 전의 것은 빼고).
- * 새 단어는 어느 프리셋에서도 덱의 순서다(급수와 빈도의 순서에 쓸모가 있다. 무작위는 고를 수 있다). 소리와 글자는 프리셋이 건드리지 않는다
- */
-export const PRESETS: Record<Preset, Pick<Prefs, 'newPerDay' | 'order' | 'recentFirst' | 'show'>> = {
-  simple: { newPerDay: 20, recentFirst: false, order: { review: 'urgent', practice: 'urgent', words: 'deck', dir: 'toKo', sentence: 'oldest' }, show: { tags: false, stats: 'off', streak: false, badge: false } },
-  normal: { newPerDay: 20, recentFirst: false, order: { review: 'mixed', practice: 'random', words: 'deck', dir: 'toKo', sentence: 'random' }, show: { tags: true, stats: 'summary', streak: false, badge: false } },
-  all: { newPerDay: 20, recentFirst: false, order: { review: 'mixed', practice: 'random', words: 'deck', dir: 'toKo', sentence: 'random' }, show: { tags: true, stats: 'all', streak: true, badge: true } },
+/** 순서의 기본: 무작위가 켜져 있다. 복습은 섞어서, 연습과 플래시카드는 무작위, 문장은 무작위(바로 전의 것은 빼고). 새 단어만 덱의 순서다(급수와 빈도의 순서에 쓸모가 있다) */
+export const ORDER: Order = { review: 'mixed', practice: 'random', words: 'deck', dir: 'toKo', sentence: 'random' };
+
+/** 프리셋은 보이는 것과 하루의 양만 놓는다. 순서, 소리, 글자는 건드리지 않는다: 순서는 복잡함이 아니다(2026.12.29. 무작위는 간단에서도 기본) */
+export const PRESETS: Record<Preset, Pick<Prefs, 'newPerDay' | 'recentFirst' | 'show'>> = {
+  simple: { newPerDay: 20, recentFirst: false, show: { tags: false, stats: 'off', streak: false, badge: false } },
+  normal: { newPerDay: 20, recentFirst: false, show: { tags: true, stats: 'summary', streak: false, badge: false } },
+  all: { newPerDay: 20, recentFirst: false, show: { tags: true, stats: 'all', streak: true, badge: true } },
 };
 export const PREFS = { newMin: 5, newMax: 40, block: 8, tagLen: 30, tagsPerItem: 12, pickMin: 5, pickMax: 200 };
 /** 미리 정한 태그(옛 앱의 것) */
@@ -25,7 +25,7 @@ export function prefsOf(settings: Snapshot['settings']): Prefs {
   const n = Math.round(p?.newPerDay ?? base.newPerDay);
   return {
     preset: p?.preset ?? 'normal', newPerDay: Math.max(PREFS.newMin, Math.min(PREFS.newMax, Number.isFinite(n) ? n : base.newPerDay)), recentFirst: p?.recentFirst ?? base.recentFirst,
-    order: { ...base.order, ...p?.order }, sound: { ...SOUND, ...p?.sound }, look: { ...LOOK, ...p?.look }, show: { ...base.show, ...p?.show },
+    order: { ...ORDER, ...p?.order }, sound: { ...SOUND, ...p?.sound }, look: { ...LOOK, ...p?.look }, show: { ...base.show, ...p?.show },
   };
 }
 
