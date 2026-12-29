@@ -4,13 +4,19 @@ import { attrsOf, FREQ_NAMES, groupOf } from '../engine/index.ts';
 import { attrName, valueName } from './attrs.ts';
 import { itemLang } from './format.ts';
 
-/** ko 뜻, read 읽기, pos 품사, tw 대만에서 쓰는지, x.<칸> 풀이의 칸(Item.extra), a.<속성> 분류의 칸(Mark.attrs) */
-export type CellId = 'ko' | 'read' | 'pos' | 'tw' | `x.${string}` | `a.${string}`;
+/** lemma 단어(직접 만든 말만), ko 뜻, read 읽기, pos 품사, tw 대만에서 쓰는지, x.<칸> 풀이의 칸(Item.extra), a.<속성> 분류의 칸(Mark.attrs) */
+export type CellId = 'lemma' | 'ko' | 'read' | 'pos' | 'tw' | `x.${string}` | `a.${string}`;
 /** text: 줄 위에 적는 글. list: 조각을 더하고 뺀다. error: 틀린 꼴과 맞는 꼴. one, many: 값을 선택(many는 여럿). read: 성조 */
 export type Cell = { id: CellId; name: string; kind: 'text' | 'list' | 'error' | 'one' | 'many' | 'read'; /** 그 말의 언어로 적는 칸 */ isWord?: boolean; values?: { v: string; name: string }[] };
 
-const list = (id: CellId, name: string): Cell => ({ id, name, kind: 'list', isWord: true });
-const text = (id: CellId, name: string, isWord = false): Cell => ({ id, name, kind: 'text', ...(isWord && { isWord }) });
+/** 풀이의 칸의 이름 */
+const EXTRA_NAMES: Record<string, string> = { usage: '쓰임', koAlt: '다른 번역', origin: '유래', measure: '양사', colloc: '함께 쓰는 말', syn: '비슷한 말', ant: '반대말', tw: '대만에서 쓰는 말', simp: '간체', readCN: '중국 발음', koSuggest: '사전의 뜻', formal: '격식의 짝', en: '영어 풀이', literal: '글자 그대로', similar: '비슷한 표현', function: '기능', separable: '분리', transparency: '뜻 짐작', topic2: '세부 주제', error: '흔한 오류' };
+const list = (id: `x.${string}`): Cell => ({ id, name: EXTRA_NAMES[id.slice(2)]!, kind: 'list', isWord: true });
+const text = (id: `x.${string}`, isWord = false): Cell => ({ id, name: EXTRA_NAMES[id.slice(2)]!, kind: 'text', ...(isWord && { isWord }) });
+const LEMMA: Cell = { id: 'lemma', name: '단어', kind: 'text', isWord: true };
+const KO: Cell = { id: 'ko', name: '뜻', kind: 'text' };
+/** 고친 것의 목록에서 부르는 칸의 이름 */
+export const cellName = (id: string, uploads: Upload[]): string | undefined => (id.startsWith('a.') ? attrName(id.slice(2), uploads) : id.startsWith('x.') ? EXTRA_NAMES[id.slice(2)] : undefined);
 const plain = (...values: string[]) => values.map((v) => ({ v, name: v }));
 
 /** 옛 앱의 세부 분류. 낱말 파일의 값은 영어 이름이다 */
@@ -26,34 +32,37 @@ const VALUES: Record<string, string[]> = {
 const POS = { en: ['명사', '동사', '형용사', '부사', '전치사', '접속사', '대명사', '감탄사'], zh: ['명사', '동사', '형용사', '부사', '양사', '조사', '전치사', '접속사', '대명사', '수사', '감탄사', '성어'] };
 
 /** 줄로 보이는 칸(위에서부터)과 표의 칸. 채워진 것만 줄과 표에 서고, 나머지는 이름만 맨 끝에 모인다 */
-export function cellsOf(item: Item, uploads: Upload[]): { lines: Cell[]; table: Cell[] } {
+export function cellsOf(item: Item, uploads: Upload[], isRenamed = false): { lines: Cell[]; table: Cell[] } {
   const attr = (name: string): Cell => {
     // 자료의 목록은 그 자료에 있는 값뿐이라 선택할 값이 빠질 수 있다: 정해진 값에 더한다
     const given = [...new Set([...(VALUES[name] ?? []), ...uploads.flatMap((u) => u.attrs?.[name]?.values ?? [])])];
     return { id: `a.${name}`, name: attrName(name, uploads), kind: name === 'list' ? 'many' : 'one', values: given.map((v) => ({ v, name: valueName(name, v).replace(/ 목록$/, '') })) };
   };
   const pos = (lang: 'en' | 'zh'): Cell => ({ id: 'pos', name: '품사', kind: 'many', values: plain(...POS[lang]) });
-  const note = [text('x.usage', '쓰임'), text('x.koAlt', '다른 번역'), text('x.origin', '유래')];
+  /** 직접 만든 말만 기본형을 고친다 */
+  const own = isRenamed ? [LEMMA] : [];
+  const note = [text('x.usage'), text('x.koAlt'), text('x.origin')];
   if (itemLang(item) !== 'en') return {
-    lines: [text('ko', '뜻'), { id: 'read', name: '읽기', kind: 'read' }, list('x.measure', '양사'), list('x.colloc', '함께 쓰는 말'), list('x.syn', '비슷한 말'), list('x.ant', '반대말'), text('x.tw', '대만에서 쓰는 말', true), text('x.simp', '간체', true), text('x.readCN', '중국 발음'), ...note],
+    lines: [...own, KO, { id: 'read', name: '읽기', kind: 'read' }, list('x.measure'), list('x.colloc'), list('x.syn'), list('x.ant'), text('x.tw', true), text('x.simp', true), text('x.readCN'), ...note, text('x.koSuggest')],
     table: [attr('tocfl'), attr('hsk'), attr('priority'), attr('freq'), pos('zh'), attr('tbcl'), { id: 'tw', name: '대만', kind: 'one', values: [{ v: '', name: '씀' }, { v: 'other', name: '안 씀' }] }, attr('register'), attr('currency'), attr('medium')],
   };
   const group = groupOf(item);
-  const own: Cell[] = group === 'phrasal'
-    ? [{ id: 'x.separable', name: '분리', kind: 'one', values: plain('가능', '불가', '둘 다') }, { id: 'x.transparency', name: '뜻 짐작', kind: 'one', values: [{ v: '투명', name: '됨' }, { v: '반투명', name: '반쯤' }, { v: '불투명', name: '안 됨' }] }, attr('category')]
-    : group === 'word' ? [{ id: 'x.topic2', name: '세부 주제', kind: 'many', values: Object.entries(TOPICS).map(([v, name]) => ({ v, name })) }] : [];
-  const formal = list('x.formal', '격식의 짝');
-  const [error, en, literal, similar] = [{ id: 'x.error', name: '흔한 오류', kind: 'error', isWord: true } as Cell, text('x.en', '영어 풀이', true), text('x.literal', '글자 그대로', true), list('x.similar', '비슷한 표현')];
-  const [colloc, syn, ant] = [list('x.colloc', '함께 쓰는 말'), list('x.syn', '비슷한 말'), list('x.ant', '반대말')];
+  const kinds: Cell[] = group === 'phrasal'
+    ? [{ id: 'x.separable', name: EXTRA_NAMES.separable!, kind: 'one', values: plain('가능', '불가', '둘 다') }, { id: 'x.transparency', name: EXTRA_NAMES.transparency!, kind: 'one', values: [{ v: '투명', name: '됨' }, { v: '반투명', name: '반쯤' }, { v: '불투명', name: '안 됨' }] }, attr('category')]
+    : group === 'word' ? [{ id: 'x.topic2', name: EXTRA_NAMES.topic2!, kind: 'many', values: Object.entries(TOPICS).map(([v, name]) => ({ v, name })) }] : [];
+  const formal = list('x.formal');
+  const [error, en, literal, similar] = [{ id: 'x.error', name: EXTRA_NAMES.error!, kind: 'error', isWord: true } as Cell, text('x.en', true), text('x.literal', true), list('x.similar')];
+  const [colloc, syn, ant] = [list('x.colloc'), list('x.syn'), list('x.ant')];
   // 빈 칸의 이름도 이 차례다: 그 종류의 말에서 자주 채우는 것부터
-  const lines = [text('ko', '뜻'), ...(group === 'word' ? [colloc, syn, ant, error, en, ...note, formal, similar, literal, text('x.function', '기능')] : group === 'phrasal' ? [formal, colloc, error, en, ...note, syn, ant, similar, literal, text('x.function', '기능')] : [literal, similar, error, en, text('x.function', '기능'), ...note, colloc, syn, ant, formal])];
-  return { lines, table: [attr('cefr'), attr('priority'), attr('freq'), ...own.filter((c) => c.id !== 'x.topic2'), pos('en'), attr('register'), attr('topic'), ...own.filter((c) => c.id === 'x.topic2'), attr('list'), attr('currency'), attr('medium')] };
+  const lines = [...own, KO, ...(group === 'word' ? [colloc, syn, ant, error, en, ...note, formal, similar, literal, text('x.function')] : group === 'phrasal' ? [formal, colloc, error, en, ...note, syn, ant, similar, literal, text('x.function')] : [literal, similar, error, en, text('x.function'), ...note, colloc, syn, ant, formal])];
+  return { lines, table: [attr('cefr'), attr('priority'), attr('freq'), ...kinds.filter((c) => c.id !== 'x.topic2'), pos('en'), attr('register'), attr('topic'), ...kinds.filter((c) => c.id === 'x.topic2'), attr('list'), attr('currency'), attr('medium')] };
 }
 
 const attrIn = (attrs: Record<string, AttrValue> | undefined, name: string): string => attrs?.[name]?.v ?? '';
 
 /** 지금의 값(고친 것을 입힌 것) */
 export function valueOf(item: Item, mark: Mark | undefined, id: CellId): string {
+  if (id === 'lemma') return item.lemma;
   if (id === 'ko') return item.ko;
   if (id === 'read') return item.read ?? '';
   if (id === 'pos') return item.pos ?? '';

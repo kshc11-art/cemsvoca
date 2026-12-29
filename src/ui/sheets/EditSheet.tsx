@@ -7,10 +7,10 @@ import { useAnnounce } from '@astryxdesign/core/hooks';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Switch } from '@astryxdesign/core/Switch';
 import type { Item, Lang, LibEntry, Snapshot } from '../../engine/index.ts';
-import { isSure, markItem } from '../../engine/index.ts';
-import { todayIn, useApp, useAppState } from '../app.ts';
+import { isSure, markItem, prefsOf } from '../../engine/index.ts';
+import { clock, todayIn, useApp, useAppState } from '../app.ts';
 import { attrAt, type Cell, type CellId, cellsOf, errorIn, joinError, joinMany, joinPieces, manyIn, markOf, piecesIn } from '../cells.ts';
-import { cellAt, countFix, type Draft, hasFix, isOut, placesOf, revived, sentencesOf, withCell, wordIn } from '../fix.ts';
+import { canRename, cellAt, countFix, type Draft, hasFix, isOut, placesOf, revived, sentencesOf, withCell, wordIn } from '../fix.ts';
 import { dayText, itemLang, langTag } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { keepSheet, sheetDraft } from '../memory.ts';
@@ -18,6 +18,7 @@ import { Reading } from '../parts/Reading.tsx';
 import { cutAt } from '../parts/Uses.tsx';
 import { FixButton } from './FixSheet.tsx';
 import { Sheet } from './Sheet.tsx';
+import { Tags } from './TagSheet.tsx';
 import { NotSaved, SentenceButton } from './WordSheet.tsx';
 
 /** 빈 칸의 이름을 처음에 이만큼 보인다. 나머지는 '그 밖' */
@@ -25,7 +26,7 @@ const NAMES_FIRST = 6;
 /** 목록의 칸에 적는 중인 조각. at: 고치는 조각의 자리, 없으면 더하는 것 */
 type Typing = { id: CellId; at: number | null; text: string };
 
-export function EditSheet({ itemId, entry, isOpen, onClose }: { itemId: string; entry?: LibEntry; isOpen: boolean; onClose: () => void }) {
+export function EditSheet({ itemId, entry, near, isOpen, onClose }: { itemId: string; entry?: LibEntry; /** 먼저 보일 예문 */ near?: string; isOpen: boolean; onClose: () => void }) {
   const app = useApp();
   const announce = useAnnounce();
   const { snapshot: s, now } = useAppState();
@@ -40,16 +41,18 @@ export function EditSheet({ itemId, entry, isOpen, onClose }: { itemId: string; 
   const [asked, setAsked] = useState<ReadonlySet<CellId>>(new Set());
   const [hasAll, setAll] = useState(false);
   const [isWrong, setWrong] = useState(false);
-  const [isBusy, setBusy] = useState(false);
+  const [refused, setRefused] = useState<Exclude<ReturnType<typeof app.fix>, Promise<boolean>> | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const item = wordIn(s, draft, itemId);
-  const cells = useMemo(() => (item ? cellsOf(item, s.uploads ?? []) : { lines: [], table: [] }), [item, s.uploads]);
+  const cells = useMemo(() => (item ? cellsOf(item, s.uploads ?? [], canRename(s, itemId, clock())) : { lines: [], table: [] }), [item, s, itemId]);
+  useEffect(() => { void app.recount(); }, [app]);
   if (!item) return null;
   const lang = itemLang(item);
+  const hasTags = prefsOf(s.settings).show.tags || (markOf(s, itemId)?.tags?.length ?? 0) > 0;
   const mark = markOf(s, itemId);
 
   const change = (next: Draft) => {
-    setBusy(false);
+    setRefused(null);
     setDraft(next);
     const { entry: _e, ...rest } = next;
     keepSheet(key, hasFix(s, next) ? rest : null);
@@ -81,7 +84,7 @@ export function EditSheet({ itemId, entry, isOpen, onClose }: { itemId: string; 
   };
 
   const at = (id: CellId) => cellAt(s, draft, item, id);
-  const isShown = (c: Cell) => { const { now: value, source } = at(c.id); return c.id === 'ko' || c.id === 'tw' || value !== '' || source !== '' || asked.has(c.id); };
+  const isShown = (c: Cell) => { const { now: value, source } = at(c.id); return c.id === 'ko' || c.id === 'tw' || c.id === 'lemma' || value !== '' || source !== '' || asked.has(c.id); };
   const table = cells.table.filter((c) => (c.id === 'tw' ? !item.extra?.tw && item.attrs?.tw?.v !== 'other' : isShown(c)));
   const lines = cells.lines.filter(isShown);
   const empty = [...cells.lines, ...cells.table].filter((c) => c.id !== 'tw' && !isShown(c));
@@ -93,7 +96,7 @@ export function EditSheet({ itemId, entry, isOpen, onClose }: { itemId: string; 
   const drop = () => { change(blank); setKept(false); setTyping(null); setOpen(null); };
   const save = () => {
     const how = app.fix(typed(draft));
-    if (typeof how === 'string') return setBusy(true);
+    if (typeof how === 'string') return setRefused(how);
     // 저장하지 못했으면 남아 있다가 다시 열 때 나온다
     void how.then((isSaved) => { if (isSaved) keepSheet(key, null); });
     announce('고침');
@@ -130,7 +133,8 @@ export function EditSheet({ itemId, entry, isOpen, onClose }: { itemId: string; 
       </Line>
     );
   };
-  const [first, rest] = [lines.filter((c) => c.id === 'ko' || c.id === 'read'), lines.filter((c) => c.id !== 'ko' && c.id !== 'read')];
+  const isHead = (c: Cell) => c.id === 'lemma' || c.id === 'ko' || c.id === 'read';
+  const [first, rest] = [lines.filter(isHead), lines.filter((c) => !isHead(c))];
   return (
     <Sheet
       isOpen={isOpen} onClose={close} label={`${item.lemma} 고치기`} height="tall"
@@ -138,7 +142,8 @@ export function EditSheet({ itemId, entry, isOpen, onClose }: { itemId: string; 
       headEnd={!entry && <IconButton label="북마크" aria-pressed={mark?.star === true} variant="ghost" size="sm" icon={<Icon name="star" filled={mark?.star === true} />} onClick={() => app.outside((x, c) => markItem(x, itemId, { star: !mark?.star }, c))} />}
       foot={
         <>
-          {isBusy && <NotSaved />}
+          {refused === 'busy' && <NotSaved />}
+          {refused === 'taken' && <p className="fix-wrong" role="alert">같은 단어 있음 · 저장 안 됨</p>}
           <div className="ed-foot">
             {changed.length > 0 && <Button label="모두 되돌리기" variant="ghost" size="md" onClick={undoAll} />}
             <Button label={count ? `저장 ${count}칸` : '저장'} size="lg" variant="primary" width="100%" isDisabled={!count || isWrong} onClick={save} />
@@ -150,7 +155,8 @@ export function EditSheet({ itemId, entry, isOpen, onClose }: { itemId: string; 
         <Stats s={s} itemId={itemId} today={todayIn(s, now)} isOwn={item.by === 'user'} />
         {isKept && count > 0 && <p className="note fix-kept">저장하지 않은 고침 <Button label="버리기" variant="ghost" size="sm" onClick={drop} /></p>}
         {first.map(rowOf)}
-        <Examples s={s} item={item} entry={entry} />
+        <Examples s={s} item={item} entry={entry} near={near} />
+        {!entry && hasTags && <section className="ed-line"><h3 className="ed-name">태그</h3><Tags itemId={itemId} /></section>}
         {table.length > 0 && <Table cells={table} at={at} item={item} s={s} open={open} onOpen={(id) => turn(open === id ? null : id)} onPut={put} />}
         {rest.map(rowOf)}
         {(empty.length > 0 || !entry) && (
@@ -296,9 +302,9 @@ function Choices({ cell, now, source, onPut }: { cell: Cell; now: string; source
 }
 
 /** 예문은 문장의 고치기로 연다: 글, 번역, 조각마다의 읽기 */
-function Examples({ s, item, entry }: { s: Snapshot; item: Item; entry?: LibEntry }) {
+function Examples({ s, item, entry, near }: { s: Snapshot; item: Item; entry?: LibEntry; near?: string }) {
   // 제외한 문장과 셋째부터는 자세히에 있다
-  const list = sentencesOf(s, item, entry).filter((x) => !isOut(s, x.ref)).slice(0, 2);
+  const list = sentencesOf(s, item, entry).filter((x) => !isOut(s, x.ref)).sort((a, b) => Number(b.ref === near) - Number(a.ref === near)).slice(0, 2);
   return (
     <>
       {list.map((x, i) => (

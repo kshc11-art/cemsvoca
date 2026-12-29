@@ -897,7 +897,7 @@ function fixWorld(): Snapshot {
     variants: [example(1, ['路', '上', '很', '危險', '。'], ['lù', 'shàng', 'hěn', 'wéixiǎn', '']), example(2, ['太', '危險', '了', '。'], ['tài', 'wéixiǎn', 'le', '']), { id: 'v:en:give up:up1:1', item: give.id, text: 'We will not give up now.', ko: '우리는 포기하지 않는다.', r: [[12, 19]] }],
   } as unknown as Snapshot;
 }
-const fixedTo = (s: Snapshot, d: Draft) => { const made = fixChanges(s, d, fixClock); assert.ok(made, '고칠 수 있다'); return applyChanges(s, made); };
+const fixedTo = (s: Snapshot, d: Draft) => { const made = fixChanges(s, d, fixClock); assert.ok(typeof made !== 'string', '고칠 수 있다'); return applyChanges(s, made); };
 const lineAt = (s: Snapshot, ref: string) => sentenceAt(s, ref)!;
 
 test('문장의 한 단어를 고치면 같은 읽기의 표현이 따라오고, 같은 말의 다른 문장도 함께 고칠 수 있다', () => {

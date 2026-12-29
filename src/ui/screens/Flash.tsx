@@ -5,7 +5,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Switch } from '@astryxdesign/core/Switch';
 import type { Flash as Card, FlashState, Grade, Use } from '../../engine/index.ts';
-import { flashAgain, flashEnd, flashMissed, flashNext, flashOf, groupOf } from '../../engine/index.ts';
+import { flashAgain, flashEnd, flashMissed, flashNext, flashOf, groupOf, markItem, prefsOf } from '../../engine/index.ts';
 import { keepAwake } from '../../device/index.ts';
 import { clock, FLASH_SOUND, frontOf, isFlash, useApp, useAppState } from '../app.ts';
 import { isAiSentence } from '../attrs.ts';
@@ -19,6 +19,7 @@ import { Slow } from '../parts/Turns.tsx';
 import { useLines, usePartners, Uses } from '../parts/Uses.tsx';
 import { FixButton } from '../sheets/FixSheet.tsx';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
+import { Tags } from '../sheets/TagSheet.tsx';
 import { sound, soundTrouble, useSound } from '../sound.ts';
 
 export function Flash() {
@@ -67,6 +68,8 @@ function Side({ p, card }: { p: FlashState; card: Card }) {
   // 맞혀도 날이 바뀌지 않는 장(간격의 절반이 안 됨, 오늘 이미 답함)은 바뀌는 날만 적고 까닭을 위에 둔다
   const when = (day: number | null) => (day !== null && (next.moves || day !== next[3]) ? dayText(day, p.day) : undefined);
   const note = next.moves ? undefined : next[3] === null ? '복습에 없는 단어' : next[1] === next[3] ? '오늘 이미 답함' : '맞히면 기한 그대로';
+  const isStar = snapshot.marks.some((m) => m.itemId === card.itemId && m.star);
+  const hasTags = prefsOf(snapshot.settings).show.tags;
   const group = groupOf(item ?? row!);
   const split = { ...item?.extra, ...row?.extra }.separable;
   return (
@@ -116,7 +119,9 @@ function Side({ p, card }: { p: FlashState; card: Card }) {
             </div>
             <Uses lines={lines} of={card} />
             <div className="flash-end">
-              <FixButton target={{ ref: card.sentence.ref, itemIds: [card.itemId], ...(row && { entry: row }) }} />
+              <IconButton label="북마크" aria-pressed={isStar} variant="ghost" size="sm" icon={<Icon name="star" size={20} filled={isStar} />} onClick={() => app.outside((s, c) => markItem(s, card.itemId, { star: !isStar }, c))} />
+              {hasTags && <Tags itemId={card.itemId} look="button" />}
+              <FixButton target={{ itemIds: [card.itemId], near: card.sentence.ref, ...(row && { entry: row }) }} />
               <Button label="자세히" variant="ghost" size="sm" onClick={() => setMore(true)} />
             </div>
           </div>

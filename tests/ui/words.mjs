@@ -370,7 +370,7 @@ test('받은 답을 넣은 수는 단추의 수와 같다: 새 단어, 문장만
   assert.deepEqual(await leaders(page), ['문장 없는 단어 대기 · AI에 묻기 2']);
 });
 
-test('다른 뜻으로 온 답은 그 뜻을 보이고 꺼져 있다. 직접 만든 단어는 한 번 묻고 지우며, 자료의 단어에는 지우는 단추가 없다', LIMIT, async () => {
+test('다른 뜻으로 온 답은 그 뜻을 보이고 꺼져 있다. 지우기는 한 번 묻는다: 직접 만든 단어는 지워지고, 자료의 단어는 숨기며, 둘 다 그 자리에서 되돌린다', LIMIT, async () => {
   const phone = await kit.phone();
   const page = await open(phone);
   await find(page, 'qvostik: 작은 꼬리\nladder\n量販店: 대형 마트');
@@ -392,16 +392,29 @@ test('다른 뜻으로 온 답은 그 뜻을 보이고 꺼져 있다. 직접 만
   await settled(page);
   const erase = () => sheet(page).getByRole('button', { name: '단어 지우기' });
   const openRow = async (word) => { await search(page).fill(word); await page.locator('.nb-row', { hasText: word }).locator('button').first().tap(); await sheet(page).getByLabel('메모').waitFor(); };
-  await openRow('ladder');
-  assert.equal(await erase().count(), 0);
-  await closeSheet(page);
+  const undone = () => page.locator('.undone').getByRole('button', { name: '되돌리기' });
+  const sure = () => page.getByRole('alertdialog').getByRole('button', { name: '지우기', exact: true }).tap();
+  // 직접 만든 단어와 자료의 단어 모두, 지웠다가 되돌리면 저장된 것이 전과 같다
+  const stored = async () => Object.fromEntries(await Promise.all(['items', 'variants', 'cards'].map(async (name) => [name, (await rowsIn(page, name)).map((x) => JSON.stringify(x)).sort()])));
+  for (const word of ['ladder', '量販店']) {
+    const before = await stored();
+    await openRow(word);
+    await erase().tap();
+    await sure();
+    await sheetGone(page);
+    assert.equal(await page.locator('.nb-list:not(.nb-lib *) .nb-row', { hasText: word }).count(), 0);
+    await undone().tap();
+    await page.locator('.nb-row', { hasText: word }).first().waitFor();
+    assert.equal(await undone().count(), 0);
+    await soon(async () => assert.deepEqual(await stored(), before, word));
+  }
   for (const word of ['量販店', 'qvostik']) {
     await openRow(word);
     await erase().tap();
     await page.getByRole('alertdialog').getByRole('button', { name: '취소' }).tap();
     await erase().tap();
     await audit(page, '단어 지우기');
-    await page.getByRole('alertdialog').getByRole('button', { name: '지우기', exact: true }).tap();
+    await sure();
     await sheetGone(page);
   }
   await soon(async () => assert.deepEqual([(await rowsIn(page, 'items')).map((it) => it.lemma), await cardsOf(page), (await rowsIn(page, 'variants')).filter((v) => v.id.startsWith('own:'))].map((x) => x.length), [1, 1, 0]));
@@ -551,7 +564,7 @@ test('문장 더하기: 기다리던 단어가 그 문장으로 복습에 들어
     assert.equal(await row(word).locator('.nb-when').textContent(), '대기');
     // 지우면 다시 문장을 기다린다
     await row(word).locator('button').first().tap();
-    await sheet(page).getByRole('button', { name: '지우기', exact: true }).tap();
+    await sheet(page).getByRole('button', { name: '단어 지우기' }).tap();
     await page.getByRole('alertdialog').getByText('남는 문장 없음 · 복습 대기').waitFor();
     await page.getByRole('alertdialog').getByRole('button', { name: '지우기', exact: true }).tap();
     await use.waitFor({ state: 'detached' });
@@ -566,7 +579,7 @@ test('문장 더하기: 기다리던 단어가 그 문장으로 복습에 들어
   assert.equal(await row('散步').count(), 2);
   await row('kettle').locator('button').first().tap();
   await sheet(page).getByText('Please fill the kettle').waitFor();
-  assert.equal(await sheet(page).getByRole('button', { name: '지우기', exact: true }).count(), 0);
+  assert.equal(await sheet(page).getByRole('button', { name: '단어 지우기' }).count(), 0);
 });
 
 const DAY = dayOf('2026-12-24');
@@ -707,9 +720,9 @@ for (const [name, options, prepare] of [
     await topSheet(page).getByLabel('문장', { exact: true }).fill('下雨天我也去散步。');
     await topSheet(page).getByRole('button', { name: '넣기' }).tap();
     await heading(page, '문장 더하기').waitFor({ state: 'detached' });
-    await sheet(page).getByRole('button', { name: '지우기', exact: true }).scrollIntoViewIfNeeded();
+    await sheet(page).getByRole('button', { name: '단어 지우기' }).scrollIntoViewIfNeeded();
     await check('더한 문장');
-    await sheet(page).getByRole('button', { name: '지우기', exact: true }).tap();
+    await sheet(page).getByRole('button', { name: '단어 지우기' }).tap();
     await page.getByRole('alertdialog').waitFor();
     await check('문장 지우기');
     assert.deepEqual(seen.flatMap(copyFaults), []);

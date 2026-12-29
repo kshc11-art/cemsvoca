@@ -5,15 +5,15 @@ import type {
   UploadPlan, WordLine,
 } from '../engine/index.ts';
 import {
-  addToReview, answerDrill, answerFlash, backFlash, flashAdd, flashAgain, flashMissed, flashOf, flashWant, selectFilter, startFlash, startPart, applyFound, applyToDay, applyToPractice, backDrill, checkOf, dispatch, drillOf, findInText, fixItem, fixLine, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, readOf,
-  readSplit, removeText, resumeItem, startDay, startDrill, startPractice, stepOf, studyDay, unfix, unflag, wordKeys,
+  addToReview, answerDrill, answerFlash, backFlash, flashAdd, flashAgain, flashMissed, flashOf, flashWant, selectFilter, startFlash, startPart, applyFound, applyToDay, applyToPractice, backDrill, checkOf, dispatch, drillOf, findInText, fixItem, hideWord, fixLine, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, readOf,
+  readSplit, removeText, resumeItem, startDay, startDrill, startPractice, stepOf, studyDay, tagItems, unfix, unhideWord, unflag, wordKeys,
 } from '../engine/index.ts';
 import { requestPersistence } from '../device/index.ts';
 import type { ImportResult, RestoreResult, StoreErrorCode } from '../store/index.ts';
 import type { Store } from '../store/store.ts';
 import { changedSince, StoreError, type store as wholeStore } from '../store/index.ts';
 import { allowReload } from '../pwa.ts';
-import { addLog, applyChanges, NO_CHANGES } from './changes.ts';
+import { addLog, applyChanges, chain, NO_CHANGES } from './changes.ts';
 import { createFeeder, type Feed } from './feed.ts';
 import { fixChanges, type Draft } from './fix.ts';
 import { backForAnswer } from './words.ts';
@@ -27,6 +27,7 @@ export type View = 'home' | 'day' | 'notebook' | 'words' | 'ask' | 'pick' | 'new
 export const READING = 'en.reading';
 
 /** 고친 것의 줄에서 문장의 칸 */
+const tagsIn = (text: string) => text.split(',').map((t) => t.trim()).filter(Boolean);
 const lineField = (field: FixRow['field']) => field.slice(3) as 'text' | 'ko' | 'read';
 
 export type AppState = {
@@ -46,6 +47,8 @@ export type AppState = {
   receive: ReceiveState;
   /** 저장소의 것이 통째로 바뀌었는데(다른 창의 저장, 복원) 화면은 아직 옛 자료다. 그동안의 누름은 옛 자료로 계산한 것이라 받지 않는다 */
   isOutdated: boolean;
+  /** 방금 지운 것을 되돌리는 길. 화면을 옮기면 없어진다 */
+  undo: { text: string; make: (s: Snapshot, c: Clock) => Changes } | null;
   /** 화면을 다시 보게 된 시각. 날짜가 바뀌면 홈을 다시 그린다 */
   now: Clock;
 };
@@ -131,7 +134,7 @@ function isPracticeOver(practice: Running): boolean {
 }
 
 export function createApp(store: Store) {
-  let state: AppState = { phase: 'loading', trouble: null, view: 'home', snapshot: EMPTY, recent: [], day: null, practice: null, partners: {}, receive: NOT_RECEIVED, isOutdated: false, now: clock() };
+  let state: AppState = { phase: 'loading', trouble: null, view: 'home', snapshot: EMPTY, recent: [], day: null, practice: null, partners: {}, receive: NOT_RECEIVED, isOutdated: false, undo: null, now: clock() };
   /** 하루나 연습의 화면을 마지막으로 누른 시각 */
   let touchedAt = 0;
   /** 연습을 정하는 화면에 온 곳 */
@@ -304,10 +307,17 @@ export function createApp(store: Store) {
     return true;
   }
 
+  async function recount(): Promise<void> {
+    await lastSave;
+    const tally = await store.tally().catch(() => undefined);
+    if (tally) set({ snapshot: { ...state.snapshot, tally } });
+  }
+
   function show(view: View): void {
     sound.reset();
     const now = clock();
-    set({ view, now });
+    set({ view, now, undo: null });
+    if (view === 'notebook') void recount();
     if (view === 'home' || view === 'notebook' || view === 'texts') closeOldDay();
     void freshen();
     if (view === 'home') receiver.clear();
@@ -427,22 +437,26 @@ export function createApp(store: Store) {
       void freshen();
       return saving;
     },
-    /** 고치기: 모아 둔 것을 한 번에 저장한다. word: 고친 글에 그 말이 없음. busy: 다시 읽는 중이라 받지 않음. 받았으면 outside의 약속 */
-    fix(draft: Draft): Promise<boolean> | 'word' | 'busy' {
+    /** 고치기: 모아 둔 것을 한 번에 저장한다. word: 고친 글에 그 말이 없음. taken: 고친 기본형의 말이 이미 있음. busy: 다시 읽는 중이라 받지 않음. 받았으면 outside의 약속 */
+    fix(draft: Draft): Promise<boolean> | 'word' | 'taken' | 'busy' {
       if (state.isOutdated) return 'busy';
       const changes = fixChanges(state.snapshot, draft, clock());
-      if (!changes) return 'word';
+      if (typeof changes === 'string') return changes;
       return changes === NO_CHANGES ? Promise.resolve(true) : this.outside(() => changes) ?? 'busy';
     },
     /** 고친 것과 제외한 문장의 목록, 그것을 엑셀 원본에 넣을 표 */
     fixes: store.fixes,
     exportFixes: store.exportFixes,
-    /** 고친 것 하나를 버린다: 자료의 값으로 돌아간다 */
-    dropFix({ id, ref, field }: FixRow): void {
+    /** 고친 것 하나를 버린다: 자료의 값으로 돌아간다. 지운 말은 되살린다 */
+    dropFix({ id, ref, field, now }: FixRow): void {
       this.outside((s, c) => {
         if (field === 'tw') return fixItem(s, id, { tw: false }, c);
         if (field === 'ex.removed') return unflag(s, ref!);
-        return field === 'ko' || field === 'read' ? unfix(s, { itemId: id, field }, c) : unfix(s, { sentenceRef: ref!, field: lineField(field) }, c);
+        if (field === 'removed') return unhideWord(s, id, c);
+        if (field === 'tags') return tagItems(s, [id], [], tagsIn(now), c);
+        if (field.startsWith('a.')) return fixItem(s, id, { attrs: { [field.slice(2)]: '' } }, c);
+        if (field.startsWith('x.')) return unfix(s, { itemId: id, field: 'extra', key: field.slice(2) }, c);
+        return field === 'ko' || field === 'read' || field === 'pos' ? unfix(s, { itemId: id, field }, c) : unfix(s, { sentenceRef: ref!, field: lineField(field) }, c);
       });
     },
     /** 고친 값을 다시 적는다: 방금 버린 것을 되돌리거나, 원본이 바뀌었어도 내 것을 그대로 둔다. 만나지 않은 단어는 그 행이 있어야 한다 */
@@ -450,10 +464,31 @@ export function createApp(store: Store) {
       const [entry] = await store.library.entries([id]).catch(() => []);
       this.outside((s, c) => {
         if (field === 'tw') return fixItem(s, id, { tw: true }, c, entry);
-        if (field === 'ko' || field === 'read') return fixItem(s, id, { [field]: now }, c, entry);
+        if (field === 'removed') return hideWord(s, id, c, entry);
+        if (field === 'tags') return tagItems(s, [id], tagsIn(now), [], c);
+        if (field.startsWith('a.')) return fixItem(s, id, { attrs: { [field.slice(2)]: now } }, c, entry);
+        if (field.startsWith('x.')) return fixItem(s, id, { extra: { [field.slice(2)]: now } }, c, entry);
+        if (field === 'ko' || field === 'read' || field === 'pos') return fixItem(s, id, { [field]: now }, c, entry);
         return field === 'ex.removed' ? NO_CHANGES : fixLine(s, ref!, field === 'ex.read' ? { read: readSplit(now) } : { [lineField(field)]: now }, c, entry);
       });
     },
+    /** 지우기: 자료의 말은 숨기고 직접 만든 말은 지운다. 다음 화면으로 갈 때까지 되돌릴 수 있다 */
+    erase(ids: string[], name: string, entry?: LibEntry): boolean {
+      const { snapshot: had } = state;
+      const c = clock();
+      const gone = chain(had, ids.map((id) => (s) => hideWord(s, id, c, entry)));
+      if (!this.outside(() => gone)) return false;
+      const own = new Set(gone.erased);
+      const back: Changes = {
+        ...NO_CHANGES, items: had.items.filter((it) => own.has(it.id)), variants: had.variants.filter((v) => gone.removedVariants?.includes(v.id)),
+        cards: had.cards.filter((k) => own.has(k.itemId)), marks: had.marks.filter((m) => own.has(m.itemId)), packs: had.packs.filter((p) => gone.packs?.some((x) => x.id === p.id)),
+      };
+      set({ undo: { text: `${name} 지움`, make: (s, c) => chain(s, [() => back, ...ids.filter((id) => !own.has(id)).map((id) => (x: Snapshot) => unhideWord(x, id, c))]) } });
+      return true;
+    },
+    undo(): void { const { undo } = state; if (undo && this.outside(undo.make)) set({ undo: null }); },
+    /** 말마다의 답한 수를 다시 읽는다: 앱을 연 뒤에 답한 것까지 */
+    recount,
     saveSettings(settings: Partial<Settings>): void {
       commit({ ...NO_CHANGES, settings });
       if (settings.minutes || settings.courses) void freshen();

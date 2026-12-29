@@ -108,7 +108,7 @@ const look = () => {
     const css = getComputedStyle(el);
     if (css.overflowX !== 'visible' && css.textOverflow !== 'ellipsis' && el.scrollWidth > el.clientWidth + 1) say('글자 잘림', el);
     const box = el.getBoundingClientRect();
-    if (box.width && box.right > W + 1 && !el.closest('.scene,.shelf')) say(`화면 밖 ${Math.round(box.right - W)}`, el);
+    if (box.width && box.right > W + 1 && !el.closest('.scene,.shelf,.merge-cards')) say(`화면 밖 ${Math.round(box.right - W)}`, el);
   }
   // 화면의 너비에 드는 단어와 단추의 이름이 좁은 칸 때문에 가운데에서 끊긴 것
   const learned = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);

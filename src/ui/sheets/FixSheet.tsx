@@ -19,7 +19,7 @@ import { Sheet } from './Sheet.tsx';
 import { NotSaved } from './WordSheet.tsx';
 
 /** ref: 고칠 문장. itemIds: 처음부터 보일 표현. entry: 아직 만나지 않은 자료실의 단어 */
-type FixTarget = { ref?: string; itemIds: string[]; entry?: LibEntry };
+type FixTarget = { ref?: string; itemIds: string[]; entry?: LibEntry; /** 말의 고치기에서 먼저 보일 예문 */ near?: string };
 
 /** 고칠 것이 하나라도 있는지. 붙여 넣은 글의 문장은 고치지 않는다 */
 function canFix(s: Snapshot, { ref, itemIds, entry }: FixTarget): boolean {
@@ -31,7 +31,7 @@ function canFix(s: Snapshot, { ref, itemIds, entry }: FixTarget): boolean {
 const CLOSED_MS = 500;
 
 /** 문장 곁의 [고치기]와 그 시트. 열 때마다 새로 시작하고, 닫히는 동안에는 내용이 남아 있다가 닫힌 뒤에 치운다 */
-export function FixButton({ target, children }: { target: FixTarget; /** 단추 대신 누를 줄 */ children?: React.ReactNode }) {
+export function FixButton({ target, label = '고치기', children }: { target: FixTarget; label?: string; /** 단추 대신 누를 줄 */ children?: React.ReactNode }) {
   const { snapshot } = useAppState();
   const [form, setForm] = useState<{ target: FixTarget; n: number; isOpen: boolean } | null>(null);
   useEffect(() => {
@@ -46,8 +46,8 @@ export function FixButton({ target, children }: { target: FixTarget; /** 단추 
   const word = form && form.target.ref === undefined && form.target.itemIds.length === 1 ? form.target.itemIds[0]! : null;
   return (
     <>
-      {children ? <button type="button" className="ed-open" onClick={press}><span>{children}</span><Icon name="next" size={18} /></button> : <Button className="fix-open" label="고치기" variant="ghost" size="sm" onClick={press} />}
-      {form && (word ? <EditSheet key={form.n} itemId={word} entry={form.target.entry} isOpen={form.isOpen} onClose={close} /> : <Form key={form.n} target={form.target} isOpen={form.isOpen} onClose={close} />)}
+      {children ? <button type="button" className="ed-open" onClick={press}><span>{children}</span><Icon name="next" size={18} /></button> : <Button className="fix-open" label={label} variant="ghost" size="sm" onClick={press} />}
+      {form && (word ? <EditSheet key={form.n} itemId={word} entry={form.target.entry} near={form.target.near} isOpen={form.isOpen} onClose={close} /> : <Form key={form.n} target={form.target} isOpen={form.isOpen} onClose={close} />)}
     </>
   );
 }
@@ -69,7 +69,7 @@ function Form({ target, isOpen, onClose }: { target: FixTarget; isOpen: boolean;
   /** 표현이 여럿이면 한 줄씩이고, 누른 것만 칸이 나온다 */
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
   const [isWrong, setWrong] = useState(false);
-  const [refused, setRefused] = useState<'word' | 'busy' | null>(null);
+  const [refused, setRefused] = useState<Exclude<ReturnType<typeof app.fix>, Promise<boolean>> | null>(null);
   const change = (next: Draft) => {
     setRefused(null);
     setDraft(next);
@@ -158,6 +158,7 @@ function Form({ target, isOpen, onClose }: { target: FixTarget; isOpen: boolean;
             )}
             {isShown && <TextArea label="뜻" value={now.ko ?? it.ko} onChange={(ko) => put({ ko })} rows={1} width="100%" data-learn />}
             {isShown && isZh && <Taiwan word={it} mark={s.marks.find((m) => m.itemId === it.id)} value={now.tw} onChange={(tw) => put({ tw })} />}
+            {isShown && base && <FixButton target={{ itemIds: [it.id], entry: target.entry?.id === it.id ? target.entry : undefined, near: base.ref }} label="모든 칸" />}
           </section>
         );
       })}

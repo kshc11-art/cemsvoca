@@ -1,8 +1,10 @@
 // 화면 하나의 틀: 위 줄, 가운데, 아래 단추. 아래 단추의 자리는 화면이 바뀌어도 그대로다.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { setStatusBar } from '../../theme/statusBar.ts';
+import { useApp, useAppState } from '../app.ts';
 import { Icon, type IconName } from '../icons.tsx';
 
 type FrameProps = {
@@ -30,9 +32,18 @@ export function Frame({ tone = 'page', top, foot, children, step, isOpen = false
     <div className={`frame ${className}`} data-tone={tone} data-resting={resting || undefined}>
       {top}
       <main className="frame-main" ref={main}><div className="frame-body" key={step}>{children}</div></main>
+      <Undone />
       {foot && <footer className="frame-foot">{foot}</footer>}
     </div>
   );
+}
+
+/** 방금 지운 것과 [되돌리기]. 아래 단추를 가리지 않게 그 위에 한 줄로 선다 */
+function Undone() {
+  const app = useApp();
+  const { undo } = useAppState();
+  if (!undo) return null;
+  return <div className="undone" role="status"><span data-learn>{undo.text}</span><Button label="되돌리기" variant="ghost" size="sm" onClick={() => app.undo()} /></div>;
 }
 
 /** 단추가 막 바뀌었는지 */

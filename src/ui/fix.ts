@@ -1,14 +1,19 @@
 // 고치기의 화면이 쓰는 셈: 한 화면에서 고친 것을 모아 한 번의 변경으로 만든다. 고치는 규칙과 적는 자리는 엔진(fixes.ts)이 정한다.
-import { fixItem, fixLine, idsOf, lineSentence, packItems, promote, unflag } from '../engine/index.ts';
+import { fixItem, fixLine, idsOf, renameWord, lineSentence, packItems, promote, unflag } from '../engine/index.ts';
 import type { Changes, Clock, FixPatch, Item, Lang, LibEntry, Pack, Sentence, Snapshot, Span, Variant } from '../engine/index.ts';
 import { type CellId, markOf, sourceOf, valueOf } from './cells.ts';
 import { applyChanges, mergeChanges, NO_CHANGES } from './changes.ts';
 import { itemLang } from './format.ts';
 
+/** 기본형을 고칠 수 있는 말인가: 직접 만든 말만. 엔진에 빈 이름을 물어 '같음'이면 그렇다 */
+export const canRename = (s: Snapshot, id: string, c: Clock): boolean => { const x = renameWord(s, id, '', c); return 'refused' in x && x.refused === 'same'; };
+
 /** 고치는 중인 값. 고친 칸만 들어 있다. entry: 아직 만나지 않은 자료실의 단어를 고칠 때 그 행. also: 고친 단어마다 다른 문장도 함께 고칠지(정하지 않았으면 placesOf의 처음 값) */
 export type Draft = {
   ref?: string; entry?: LibEntry; text?: string; ko?: string; read?: string[];
   items: Record<string, FixPatch>;
+  /** 직접 만든 말의 고친 기본형 */
+  lemma?: { id: string; v: string };
   also?: Record<string, boolean>;
 };
 
@@ -138,6 +143,7 @@ export function wordIn(s: Snapshot, d: Pick<Draft, 'entry'>, id: string): Item |
 const spotOf = (id: CellId): ['extra' | 'attrs', string] | null => (id.startsWith('x.') ? ['extra', id.slice(2)] : id.startsWith('a.') ? ['attrs', id.slice(2)] : null);
 /** 고치는 중인 값. 손대지 않은 칸은 undefined */
 export function draftOf(d: Draft, itemId: string, id: CellId): string | undefined {
+  if (id === 'lemma') return d.lemma?.v;
   const patch = d.items[itemId];
   const spot = spotOf(id);
   if (spot) return patch?.[spot[0]]?.[spot[1]];
@@ -147,6 +153,7 @@ export function draftOf(d: Draft, itemId: string, id: CellId): string | undefine
 export function withCell(s: Snapshot, d: Draft, itemId: string, id: CellId, value: string): Draft {
   if (id === 'read') return withItemRead(s, d, itemId, value);
   const item = wordIn(s, d, itemId);
+  if (id === 'lemma') { const { lemma: _l, ...rest } = d; return value === item?.lemma ? rest : { ...rest, lemma: { id: itemId, v: value } }; }
   const isSame = item !== undefined && value === valueOf(item, markOf(s, itemId), id);
   const { ...patch } = d.items[itemId] ?? {};
   const spot = spotOf(id);
@@ -168,7 +175,7 @@ export function cellAt(s: Snapshot, d: Draft, item: Item, id: CellId): { now: st
 }
 
 /** 실제로 달라진 칸만. 처음 값과 같게 되돌린 것과 빈 뜻은 고친 것이 아니다. 자료의 값으로 되돌린 속성은 빈 글로 보낸다: 사용자의 값을 거둔다 */
-function realOf(s: Snapshot, d: Draft): { base: FixSentence | null; line: { text?: string; ko?: string; read?: string[] }; items: [id: string, patch: Draft['items'][string]][] } {
+function realOf(s: Snapshot, d: Draft): { base: FixSentence | null; line: { text?: string; ko?: string; read?: string[] }; items: [id: string, patch: Draft['items'][string]][]; lemma?: { id: string; v: string } } {
   const base = d.ref === undefined ? null : sentenceAt(s, d.ref, d.entry);
   const [text, ko] = [d.text?.trim(), d.ko?.trim()];
   const line = base ? { ...(text !== undefined && text !== base.text && { text }), ...(ko !== undefined && ko !== base.ko && { ko }), ...(d.read && { read: d.read }) } : {};
@@ -186,15 +193,16 @@ function realOf(s: Snapshot, d: Draft): { base: FixSentence | null; line: { text
     const real = { ...(mean && mean !== it?.ko && { ko: mean }), ...(patch.read !== undefined && patch.read !== (it?.read ?? '') && { read: patch.read }), ...(patch.tw !== undefined && patch.tw !== isTw(s, id) && { tw: patch.tw }), ...(pos !== undefined && pos !== (word?.pos ?? '') && { pos }), ...(Object.keys(extra).length && { extra }), ...(Object.keys(attrs).length && { attrs }) };
     return Object.keys(real).length ? [[id, real]] : [];
   });
-  return { base, line, items };
+  const v = d.lemma?.v.trim();
+  return { base, line, items, ...(v && v !== wordIn(s, d, d.lemma!.id)?.lemma && { lemma: { id: d.lemma!.id, v } }) };
 }
 /** 저장하지 않고 닫은 것을 다시 연다. 그 사이에 조각의 수가 달라진 읽기와 없어진 단어는 버린다. 남는 것이 없으면 blank 그대로 */
 export function revived(s: Snapshot, blank: Draft, kept: Partial<Draft> | null): Draft {
   if (!kept || typeof kept !== 'object') return blank;
   const base = blank.ref === undefined ? null : sentenceAt(s, blank.ref, blank.entry);
-  const { text, ko, read, also } = kept;
+  const { text, ko, read, also, lemma } = kept;
   const next: Draft = {
-    ...blank, ...(base && { ...(text !== undefined && { text }), ...(ko !== undefined && { ko }), ...(read && read.length === base.read?.length && { read }) }), ...(also && { also }),
+    ...blank, ...(base && { ...(text !== undefined && { text }), ...(ko !== undefined && { ko }), ...(read && read.length === base.read?.length && { read }) }), ...(also && { also }), ...(lemma && wordIn(s, blank, lemma.id) && { lemma }),
     items: Object.fromEntries(Object.entries(kept.items ?? {}).filter(([id]) => itemIn(s, blank, id))),
   };
   return hasFix(s, next) ? next : blank;
@@ -202,26 +210,26 @@ export function revived(s: Snapshot, blank: Draft, kept: Partial<Draft> | null):
 
 /** 저장할 칸의 수 */
 export function countFix(s: Snapshot, d: Draft): number {
-  const { line, items } = realOf(s, d);
-  return Object.keys(line).length + items.reduce((n, [, { extra, attrs, ...rest }]) => n + Object.keys(rest).length + Object.keys(extra ?? {}).length + Object.keys(attrs ?? {}).length, 0);
+  const { line, items, lemma } = realOf(s, d);
+  return Number(lemma !== undefined) + Object.keys(line).length + items.reduce((n, [, { extra, attrs, ...rest }]) => n + Object.keys(rest).length + Object.keys(extra ?? {}).length + Object.keys(attrs ?? {}).length, 0);
 }
 
 /** 저장할 것이 있는지. 누를 때마다 보므로 변경을 만들지 않고 안다 */
 export function hasFix(s: Snapshot, d: Draft): boolean {
-  const { line, items } = realOf(s, d);
-  return Object.keys(line).length > 0 || items.length > 0;
+  const { line, items, lemma } = realOf(s, d);
+  return lemma !== undefined || Object.keys(line).length > 0 || items.length > 0;
 }
 
-/** 모아 둔 것을 한 번의 변경으로. 고친 것이 없으면 NO_CHANGES, 고친 글에 그 말이 없으면 null(하나도 저장하지 않는다) */
-export function fixChanges(s: Snapshot, d: Draft, c: Clock): Changes | null {
-  const { base, line: { text, ...line }, items } = realOf(s, d);
+/** 모아 둔 것을 한 번의 변경으로. 고친 것이 없으면 NO_CHANGES, 고친 글에 그 말이 없으면 'word', 고친 기본형의 말이 이미 있으면 'taken'(둘 다 하나도 저장하지 않는다) */
+export function fixChanges(s: Snapshot, d: Draft, c: Clock): Changes | 'word' | 'taken' {
+  const { base, line: { text, ...line }, items, lemma } = realOf(s, d);
   const parts: Changes[] = [];
   let now = s;
   const add = (ch: Changes) => { parts.push(ch); now = applyChanges(now, ch); };
   if (base && text !== undefined) {
     const ch = fixLine(now, base.ref, { text }, c, d.entry);
     // 사용자가 더한 문장에는 원본이 없어 표시가 없다. 문장도 표시도 없으면 그 말이 없는 글이다
-    if (!ch.flags.length && !ch.variants?.length) return null;
+    if (!ch.flags.length && !ch.variants?.length) return 'word';
     add(ch);
   }
   if (base && Object.keys(line).length) add(fixLine(now, base.ref, line, c, d.entry));
@@ -231,6 +239,10 @@ export function fixChanges(s: Snapshot, d: Draft, c: Clock): Changes | null {
     const { seg, read: was } = sentenceAt(now, ref)!;
     const read = was!.map((x, i) => places.find((p) => p.text === seg![i] && same(x, p.old))?.now ?? x);
     add(fixLine(now, ref, { read }, c));
+  }
+  if (lemma) {
+    const ch = renameWord(now, lemma.id, lemma.v, c);
+    if (!('refused' in ch)) add(ch); else if (ch.refused !== 'same') return 'taken';
   }
   return parts.length ? mergeChanges(parts) : NO_CHANGES;
 }

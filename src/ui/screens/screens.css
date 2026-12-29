@@ -703,6 +703,45 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .tone-more > button:last-child { margin-inline-start: auto; }
 .item-mean { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .item-mean > button { flex: none; margin-inline-end: -10px; }
+/* 이름표: 누르면 켜진다. 필터에서는 한 번 더 누르면 뺀다 */
+.chip { display: inline-flex; align-items: center; gap: 5px; min-block-size: 44px; min-inline-size: 44px; justify-content: center; padding-inline: 14px; border-radius: 22px; box-shadow: inset 0 0 0 1.5px var(--color-border-emphasized); background: var(--color-background-surface); font-size: var(--font-size-sm); }
+.chip small { font-size: var(--font-size-2xs); color: var(--color-text-secondary); }
+.chip[aria-pressed='true'] { background: var(--color-accent); color: var(--color-on-accent); box-shadow: none; font-weight: 600; }
+.chip[aria-pressed='true'] small { color: inherit; font-weight: 400; }
+.chip[aria-pressed='mixed'] { box-shadow: inset 0 0 0 2px var(--color-accent); }
+.tag-sheet { display: grid; gap: 14px; padding-block: 4px 12px; }
+.tag-sheet > .group-chips + .group-chips { padding-block-start: 14px; border-block-start: 1.5px dashed var(--color-border-emphasized); }
+.tag-sheet > form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.tags-open { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-block-size: 44px; min-inline-size: 44px; padding-block: 6px; }
+.word-tag { padding: 2px 7px; border-radius: 6px; background: var(--color-accent-muted); color: var(--color-on-accent-muted); font-size: var(--font-size-xs); line-height: 1.45; }
+.word-tag[data-empty] { background: none; box-shadow: inset 0 0 0 1px var(--color-border-emphasized); color: var(--color-text-secondary); }
+.word-tag[data-empty]::before { content: '+ '; }
+.acts { margin-block-start: 28px; }
+.act { display: flex; align-items: center; gap: 14px; inline-size: 100%; min-block-size: 50px; padding-block: 8px; border-block-start: 1px solid var(--color-border); font-size: var(--font-size-base); }
+.act > .icon { color: var(--color-text-secondary); }
+.act[data-red], .act[data-red] > .icon { color: var(--color-text-error); }
+/* 같은 단어: 말마다 한 장. 셋부터는 옆으로 민다 */
+.merge { display: grid; }
+.merge .ed-name { padding-block: 12px 8px; }
+.merge-cards { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
+.merge-cards[data-many] { grid-auto-columns: 44%; margin-inline: -20px; padding-inline: 20px; scroll-padding-inline: 20px; overflow-x: auto; scroll-snap-type: x proximity; }
+.merge-cards > li { display: grid; grid-template-rows: 1fr auto; scroll-snap-align: start; border-radius: 14px; box-shadow: inset 0 0 0 1.5px var(--color-border-emphasized); }
+.merge-cards > li[data-kept] { background: var(--color-accent-muted); box-shadow: inset 0 0 0 2.5px var(--color-accent); }
+.merge-card { display: grid; align-content: start; gap: 2px; padding: 12px 12px 8px; }
+.merge-card small, .merge-facts { font-size: var(--font-size-2xs); color: var(--color-text-secondary); }
+.merge-card b { font-size: var(--font-size-base); line-height: 1.35; }
+.merge-read { font-size: var(--font-size-lg); }
+.merge-read[data-other] { color: var(--color-text-error); text-decoration: underline 2px; text-underline-offset: 4px; }
+.merge-facts { display: grid; margin-block-start: 6px; padding-block-start: 6px; border-block-start: 1px dashed var(--color-border-emphasized); }
+.merge-state { display: flex; align-items: center; justify-content: center; gap: 5px; min-block-size: 44px; border-block-start: 1px solid var(--color-border); font-size: var(--font-size-sm); font-weight: 600; color: var(--color-text-secondary); text-align: center; }
+[data-kept] > .merge-state, .merge-state[aria-pressed='true'] { color: var(--color-text-accent); }
+li[data-off] { box-shadow: none; outline: 1.5px dashed var(--color-border-emphasized); outline-offset: -1.5px; }
+[data-off] > .merge-card > b { font-weight: 400; }
+.merge-end { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-block-start: 16px; padding-block-start: 12px; border-block-start: 1.5px dashed var(--color-border-emphasized); }
+.merge-end > b { font-size: var(--font-size-lg); }
+.merge-end > .note { flex: none; }
+[data-text='large'] .merge-cards { grid: auto-flow / minmax(0, 1fr); margin: 0; padding: 0; }
+[data-text='large'] :is(.merge-end, .tag-sheet > form) { display: grid; grid-template-columns: minmax(0, 1fr); }
 /* 말의 고치기: 종이 서식의 줄. 이름은 왼쪽, 값은 줄 위에 */
 .edit { display: grid; margin-block-start: 2px; }
 .ed-stats { display: flex; flex-wrap: wrap; gap: 0 12px; padding-block-end: 8px; font-size: var(--font-size-xs); color: var(--color-text-secondary); }
