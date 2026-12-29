@@ -1,6 +1,6 @@
 // 자료실(자료실과 덱 계획 3장의 LibraryStore). 행은 library에, 올린 파일은 uploads에 있고 엔진에 넘기는 Snapshot에는 행을 싣지 않는다.
 // 덱의 조건은 tags 색인으로 찾는다. 한 번 읽은 것은 이 창이 들고 있다가 자료실이 바뀌면 버린다.
-import { cardKey, fileTags, freqOf, groupOf, guardRemovals, isSure, libKey, mergeWords, nextUnseen, promote, refix, seedOf, sumOf, tagsFor, usesOf, wordsOrder } from '../engine/index.ts';
+import { byFirst, cardKey, fileTags, freqOf, groupOf, guardRemovals, isSure, libKey, mergeWords, nextUnseen, promote, refix, seedOf, sumOf, tagsFor, usesOf, wordsOrder } from '../engine/index.ts';
 import { coveredKeys, sameMeaning } from '../engine/decks.ts';
 import type { Card, Deck, DeckQuery, Group, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Mark, Snapshot, Upload, UploadPlan, Variant } from '../engine/index.ts';
 import { ask, LONG_WORK_MS, type StoreName } from './db.ts';
@@ -447,7 +447,8 @@ export function createLibrary({ run, inOrder }: LibraryOptions): { library: Libr
       const m = await members(asked);
       const group = want.group && await reading((tx, held) => groupsIn(tx, held));
       const at = m.ids.map((_, i) => i).filter((i) => !group || want.group!.includes(group.get(m.ids[i]!)!));
-      return entries(nextUnseen(s, asked, { ids: at.map((i) => m.ids[i]!), keys: at.map((i) => m.keys[i]!) }, want.n));
+      const unseen = nextUnseen(s, asked, { ids: at.map((i) => m.ids[i]!), keys: at.map((i) => m.keys[i]!) }, deck?.first?.length ? Infinity : want.n);
+      return entries(byFirst(unseen.map((id) => ({ id })), deck?.first).slice(0, want.n).map(({ id }) => id)); // 목록에서 모른다고 누른 말이 먼저다
     },
 
     /** 급수의 색인으로 후보를 알고, 씨앗의 차례로 조금씩 읽으며 모자란 품사를 채운다. 한 언어의 행을 모두 읽지 않는다 */

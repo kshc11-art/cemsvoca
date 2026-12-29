@@ -392,7 +392,9 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     const isMarked = (r: FixRow) => r.field.startsWith('a.') || r.field === 'tags' || r.field === 'removed';
     const found = new Map((await library.entries([...new Set(rows.filter((r) => !r.lemma || isMarked(r)).map((r) => r.id))])).map((e) => [e.id, e]));
     const tagsIn = (text: string | undefined) => (text ?? '').split(',').map((t) => t.trim()).filter(Boolean).sort().join();
-    return rows.flatMap((r): FixRow[] => {
+    return rows.flatMap((row): FixRow[] => {
+      // 카드 없는 말의 제외(낱말 확인에서 한 것)에는 저장된 문장이 없다: 자료가 말하던 그 문장을 보인다
+      const r = row.field === 'ex.removed' && !row.old && row.of ? { ...row, old: row.of } : row;
       const e = found.get(r.id);
       if (r.field === 'removed' && !e && FROM_FILE.test(r.id) && snapshot.uploads?.some((u) => u.lang === r.lang && u.stored)) return [];
       if (!e) return [r];

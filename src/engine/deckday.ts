@@ -197,7 +197,7 @@ export function drawProbes(s: Pick<Snapshot, 'items' | 'cards' | 'variants' | 'm
 }
 
 /** 새 단어의 차례: 목록에서 모른다고 누른 말(Deck.first)이 누른 차례로 먼저, 나머지는 덱의 차례 그대로 */
-export function byFirst(rows: LibEntry[], first: string[] | undefined): LibEntry[] {
+export function byFirst<T extends { id: string }>(rows: T[], first: string[] | undefined): T[] {
   if (!first?.length) return rows;
   const at = new Map(first.map((id, i) => [id, i]));
   return [...rows.filter((e) => at.has(e.id)).sort((a, b) => at.get(a.id)! - at.get(b.id)!), ...rows.filter((e) => !at.has(e.id))];
