@@ -106,9 +106,8 @@ export type DayEvent = { at: number } & (
   | { type: 'next' }
   | { type: 'role'; ok: boolean }
   | { type: 'tryout'; result: 'stuck' | 'other' | 'ok' }
-  /** g: 단추 넷(0.13.0). 없으면 옛 뜻 그대로다: known이 참이면 카드 없음, 거짓이면 후보. checkBack: 방금 답한 하나를 거둔다.
-   *  checkList: 지금 자리부터 n개를 한 번에(목록). missed는 그 가운데 모른다고 누른 것의 차례(0부터): 몰랐음. 나머지는 넘김(Item.passed: 카드 없이 적어만 둔다). 누른 말은 한도를 넘어도 후보가 된다(한 쪽의 것까지). 한도에 닿았으면 그 쪽을 끝으로 오늘의 확인이 끝난다 */
-  | { type: 'check'; known: boolean; g?: Grade } | { type: 'checkBack' } | { type: 'checkList'; n: number; missed: number[] }
+  /** g: 단추 넷(0.13.0). 없으면 옛 뜻 그대로다: known이 참이면 카드 없음, 거짓이면 후보. checkBack: 방금 답한 하나를 거둔다. */
+  | { type: 'check'; known: boolean; g?: Grade } | { type: 'checkBack' }
   | { type: 'tones'; tones: number[]; back?: true }
   /** 읽기(0.4.0). pick: 뜻을 선택함(rank는 보인 순서, 0이 첫 뜻). gloss: 뜻을 직접 넣음, ko가 비면 표시만.
    * read: 다 읽음. activeMs는 화면을 떠난 시간과 뜻 풍선이 열린 시간을 뺀 읽은 시간, upTo는 멈춘 문단(그 문단까지 읽음) */

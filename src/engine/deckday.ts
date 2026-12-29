@@ -1,10 +1,10 @@
 // 하루 흐름 안의 낱말 확인(설계서 5.17): 복습 다음, 글·대화 앞. 0.13.0: 단추 넷, 아는 말 확인, 한 낱말 뒤로, 목록
-import type { Card, Changes, CheckStep, Clock, DayEvent, DayState, Grade, Item, LibEntry, Snapshot, Variant } from './types.ts';
+import type { Card, Changes, CheckStep, Clock, DayEvent, DayState, Deck, Grade, Item, LibEntry, Snapshot, Variant } from './types.ts';
 import { FIRST } from './constants.ts';
 import { libCandidate, naturalDir, promote } from './decks.ts';
 import { putCard } from './grading.ts';
 import { firstD } from './memory.ts';
-import { emptyChanges, todayOf } from './plan.ts';
+import { blankRecord, emptyChanges, todayOf } from './plan.ts';
 import { seedOf } from './prefs.ts';
 import { variantSentence } from './sentences.ts';
 import { koByLemma, usesOf } from './uses.ts';
@@ -49,23 +49,15 @@ export function checkOf(d: DayState): CheckStep | null {
   if (d.phase !== 'check' || !d.check) return null;
   return stepOf(d, must(d.check.feed[d.check.at]), d.check.at);
 }
-/** 목록의 한 쪽(0.13.0): 지금 자리부터 n개 */
-export function checkPage(d: DayState, n: number = FIRST.page): CheckStep[] {
-  if (d.phase !== 'check' || !d.check) return [];
-  const k = d.check;
-  return k.feed.slice(k.at, k.at + n).map((e, i) => stepOf(d, e, k.at + i));
-}
-
 /**
  * 낱말 하나의 답. 확인은 기억 상태의 판정이 아니다(뜻을 보고 누른다): 카드의 처음을 정할 뿐이다.
- * 1 몰랐음: 후보가 되어 다음 학습일에 그 예문으로 처음 묻는다. 2 어려움: 3일 뒤의 카드. 3 알았음: 아는 말 확인(pass면 카드 없이 넘김으로 적는다). 4 쉬움: 카드 없음.
+ * 1 몰랐음: 후보가 되어 다음 학습일에 그 예문으로 처음 묻는다. 2 어려움: 3일 뒤의 카드. 3 알았음: 아는 말 확인. 4 쉬움: 카드 없음.
  * 하루의 새 단어로 세는 것은 1과 2다
  */
-function one(d: DayState, g: Grade, pass = false, old = false): void {
+function one(d: DayState, g: Grade, old = false): void {
   const k = must(d.check);
   const entry = must(k.feed[k.at]);
-  const { item: made, variants } = promote(entry, k.src, d.day);
-  const item: Item = pass && g === 3 ? { ...made, passed: d.day } : made;
+  const { item, variants } = promote(entry, k.src, d.day);
   const fresh = d.items[item.id] === undefined;
   d.items[item.id] = item;
   (d.changes.items ??= []).push(item);
@@ -77,7 +69,7 @@ function one(d: DayState, g: Grade, pass = false, old = false): void {
   const key = keyOf(item.id, dir);
   // 이 낱말의 카드가 이미 저장되어 있으면(하루가 싣지 않은 것) 새로 쓰지 않는다
   const free = !d.elsewhere?.includes(key);
-  const card = !free || g === 4 || (g === 3 && pass) ? undefined
+  const card = !free || g === 4 ? undefined
     : g === 1 ? libCandidate(item.id, dir, d.day, firstOf(variants).id)
       : g === 2 ? hardCard(item.id, dir, d.day, firstOf(variants).id)
         : probeCard(item.id, dir, d.day, d.day + probeGap(item.id), firstOf(variants).id);
@@ -113,14 +105,7 @@ export function checkEvent(d: DayState, e: DayEvent, _c: Clock): boolean {
   const k = d.check;
   if (!k) return false;
   // g가 없는 옛 사건은 옛 뜻 그대로다: 알았음은 카드 없음(지금의 쉬움), 몰랐음은 후보
-  if (e.type === 'check') { one(d, e.g ?? (e.known ? 4 : 1), false, e.g === undefined); return true; }
-  if (e.type === 'checkList') {
-    // 목록: 누른 것은 몰랐음, 나머지는 카드 없이 넘김. 몇백 개를 넘겨도 아는 말 확인이 줄을 서지 않는다(drawProbes가 조금씩 뽑는다)
-    const n = Math.min(e.n, k.feed.length - k.at);
-    for (let i = 0; i < n; i++) one(d, e.missed.includes(i) ? 1 : 3, true);
-    delete k.undo;
-    return n > 0;
-  }
+  if (e.type === 'check') { one(d, e.g ?? (e.known ? 4 : 1), e.g === undefined); return true; }
   if (e.type !== 'checkBack' || !k.undo || k.at < 1) return false;
   // 방금 답한 하나를 거둔다: 생긴 항목과 문장과 카드를 지우고 수를 되돌린다. 전부터 있던 것은 건드리지 않는다
   const u = k.undo;
@@ -178,4 +163,54 @@ export function drawProbes(s: Pick<Snapshot, 'items' | 'cards' | 'variants' | 'm
     cards: picked.map((x) => probeCard(x.it.id, naturalDir(itemLang(x.it)), x.it.passed!, day, x.ref)),
     items: picked.map(({ it }) => { const { passed: _p, ...rest } = it; return { ...rest, probed: day }; }),
   };
+}
+
+/** 새 단어의 차례: 목록에서 모른다고 누른 말(Deck.first)이 누른 차례로 먼저, 나머지는 덱의 차례 그대로 */
+export function byFirst(rows: LibEntry[], first: string[] | undefined): LibEntry[] {
+  if (!first?.length) return rows;
+  const at = new Map(first.map((id, i) => [id, i]));
+  return [...rows.filter((e) => at.has(e.id)).sort((a, b) => at.get(a.id)! - at.get(b.id)!), ...rows.filter((e) => !at.has(e.id))];
+}
+const sortable = (s: Snapshot, deck: Deck): LibEntry[] => {
+  const [met, seen] = [new Set(s.items.map((it) => it.id)), new Set(deck.first ?? [])];
+  return (s.feed?.[deck.id] ?? []).filter((e) => !met.has(e.id) && !seen.has(e.id) && e.ex.some((x) => !x.bad));
+};
+/** 아는 단어 먼저 빼기(0.13.0)의 한 쪽: 덱의 차례로 아직 만나지 않았고 목록에서 보지 않은 행 n개. 하루 없이 연다 */
+export const sortPage = (s: Snapshot, deckId: string, n: number = FIRST.page): LibEntry[] => { const deck = (s.decks ?? []).find((x) => x.id === deckId); return deck ? sortable(s, deck).slice(0, n) : []; };
+
+/**
+ * 한 쪽의 답. 가르기만 한다: 배우는 것이 아니다(목록의 한 줄로 본 말은 문장과 함께 배운 것이 아니다).
+ * 누르지 않은 말: 카드 없이 넘김(Item.passed). 뒤에 drawProbes가 조금씩 뽑아 한 번 묻는다.
+ * 누른 말(unknown): 새 단어로 남는다. 항목도 후보도 카드도 생기지 않고 하루의 수에 들지 않는다. 덱에 적어 두어(Deck.first) 새 단어가 가장 먼저 가져온다.
+ * 하루의 수에 한도가 없고 쓴 시간(secs)만 그날의 연습 시간에 더한다
+ */
+export function sortWords(s: Snapshot, deckId: string, page: string[], unknown: string[], c: Clock, secs = 0): Changes {
+  const [ch, day] = [emptyChanges(), todayOf(s, c)];
+  const deck = (s.decks ?? []).find((x) => x.id === deckId);
+  if (!deck) return ch;
+  const rows = sortable(s, deck).filter((e) => page.includes(e.id));
+  const src = (s.uploads ?? []).find((u) => u.id === rows[0]?.upload)?.name ?? deck.name;
+  for (const e of rows) {
+    if (unknown.includes(e.id)) continue;
+    const up = promote(e, src, day);
+    (ch.items ??= []).push({ ...up.item, passed: day });
+    (ch.variants ??= []).push(...up.variants);
+  }
+  const first = [...(deck.first ?? []), ...rows.filter((e) => unknown.includes(e.id)).map((e) => e.id)];
+  if (first.length !== (deck.first ?? []).length) ch.decks = [{ ...deck, first }];
+  if (secs > 0) { const rec = s.days.find((r) => r.day === day) ?? blankRecord(day); ch.day = { ...rec, extra: { secs: (rec.extra?.secs ?? 0) + secs, screens: rec.extra?.screens ?? 0 } }; }
+  return ch;
+}
+
+/** 한 쪽 뒤로: 그 쪽에서 넘긴 말(오늘 넘겼고 카드가 없는 것)의 항목과 문장을 지우고, 누른 말을 덱의 적어 둔 것에서 뺀다 */
+export function sortBack(s: Snapshot, deckId: string, page: string[], unknown: string[], c: Clock): Changes {
+  const [ch, day] = [emptyChanges(), todayOf(s, c)];
+  const deck = (s.decks ?? []).find((x) => x.id === deckId);
+  if (!deck) return ch;
+  const carded = new Set(s.cards.map((k) => k.itemId));
+  const gone = s.items.filter((it) => page.includes(it.id) && !unknown.includes(it.id) && it.passed === day && !carded.has(it.id)).map((it) => it.id);
+  if (gone.length) { ch.removedItems = gone; ch.removedVariants = s.variants.filter((v) => gone.includes(v.item)).map((v) => v.id); }
+  const first = (deck.first ?? []).filter((id) => !(page.includes(id) && unknown.includes(id)));
+  if (first.length !== (deck.first ?? []).length) { const { first: _f, ...rest } = deck; ch.decks = [first.length ? { ...rest, first } : rest]; }
+  return ch;
 }

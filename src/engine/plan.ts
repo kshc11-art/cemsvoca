@@ -9,7 +9,7 @@ import { fixPack, tidy as tidyAll } from './fixes.ts';
 import { WORDS_IN, toSpeak } from './words.ts';
 import { buildIndex, hasSentence, usableSentences } from './sentences.ts';
 import { expired, reviewQueue } from './candidates.ts';
-import { drawProbes } from './deckday.ts';
+import { byFirst, drawProbes } from './deckday.ts';
 import { buildReview, reviewOrder } from './review.ts';
 import { prefsOf, shareOf } from './prefs.ts';
 import { WORDS, deckOfDay, deckReviewSecs, isLib, libTally, mergeAliases, paceOf, undoMerges, promote, quotaOf, twinKey, wordDecks } from './decks.ts';
@@ -227,7 +227,7 @@ export function planDay(s0: Snapshot, c: Clock, o: PlanOpt = {}): DayState {
       const feed: DayCheck['feed'] = [];
       const twins: NonNullable<DayCheck['twins']> = {};
       const firstOf = new Map<string, string>();
-      for (const e of s.feed?.[words.id] ?? []) {
+      for (const e of byFirst(s.feed?.[words.id] ?? [], words.first)) {
         if (allItems[e.id] || !e.ex.some((x) => !x.bad) || o.keep?.(e) === false) continue;
         const sig = twinKey(e);
         const met = metTwin.get(sig);
