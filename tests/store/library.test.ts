@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  adopt, applyToDay, checkOf, deckStatus, dispatch, fixItem, flashWant, freqOf, groupOf, hideWord, homeSummary, mainlandReads, makeDeck, matchTags, mergeWords, nextUnseen, parseWords, phraseKeysOf, planText, planUpload, promote, readAnswer, recognize, removeDeck, usesOf, removeText, seedOf, setPrefs, startDay, startPractice, tagItems, tagList, tagsAt, tagsFor, tagsOf, unmergeWord, WORDS,
+  adopt, applyToDay, checkOf, deckStatus, dispatch, fixItem, fixLine, flashWant, freqOf, groupOf, hideWord, homeSummary, mainlandReads, makeDeck, matchTags, mergeWords, nextUnseen, parseWords, phraseKeysOf, planText, planUpload, promote, readAnswer, recognize, removeDeck, usesOf, removeText, seedOf, setPrefs, startDay, startPractice, tagItems, tagList, tagsAt, tagsFor, tagsOf, unmergeWord, WORDS,
 } from '../../src/engine/index.ts';
-import type { AttrValue, Changes, DayEvent, Deck, DeckQuery, Item, LibEntry, LibFile, Order, Snapshot, Table, Variant } from '../../src/engine/index.ts';
+import type { AttrValue, Card, Changes, DayEvent, Deck, DeckQuery, Item, LibEntry, LibFile, Order, Snapshot, Table, Variant } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import { at, beginner, runDay, world } from '../engine/helpers.ts';
 import type { Store } from '../../src/store/store.ts';
@@ -274,6 +274,46 @@ const table = (...rows: string[][]): Table[] => [{ name: '낱말', rows: [['Word
 async function upload(app: Store, tables: Table[], name = 'a.xlsx', when = 5) {
   return planUpload(recognize(tables), tables, { lang: 'en', name, bytes: 1, sha256: 'bb', at: when, known: await app.library.known('en') });
 }
+
+test('번역과 판정이 붙은 새 파일: 이미 배우는 말의 문장에도 번역이 온다. 카드와 문장의 ID는 그대로이고, 사용자가 고친 번역과 제외는 남으며, 다른 뜻의 예문은 문장에서 빠진다', async () => {
+  const lemmas = ['ladder', 'kettle', 'basket', 'candle'];
+  const ex = (w: string) => [`The ${w} stood by the gate.`, `Nobody saw the ${w} fall.`, `A ${w} of another kind.`].map((text) => ({ text }));
+  const old = file(lemmas.map((w) => entry(w, { ex: ex(w) })));
+  const next = file(lemmas.map((w) => entry(w, { ex: ex(w).map((x, i) => ({ ...x, ko: `${w} 번역 ${i + 1}`, ai: true, ...(i === 0 && { dull: true }), ...(i === 2 && { bad: true, other: true as const, otherKo: '명사: 다른 뜻' }) })) })));
+  const app = openApp(newDevice(), { builtins: [] });
+  await app.loadSnapshot();
+  await put(app, old);
+  const load = async () => (await app.loadSnapshot()).snapshot;
+  for (const w of lemmas.slice(0, 3)) await app.saveChanges(adopt(await load(), (await app.library.entries([`en:${w}:uw1`]))[0]!, at(DAY)));
+  await app.saveChanges({ ...NOTHING, cards: (await load()).cards.map((k): Card => ({ ...k, status: 'active', s: 6, d: 5, reps: 1, lastDay: DAY, dueDay: DAY + 2, lastGrade: 3 })) }); // 처음 두 번은 처음 만난 문장으로 묻는다
+  await app.saveChanges(fixLine(await load(), 'v:en:kettle:uw1:1', { ko: '내가 적은 번역' }, at(DAY)));
+  await app.saveChanges({ ...NOTHING, flags: [{ sentenceRef: 'v:en:basket:uw1:2', at: 1, kind: 'odd', resolved: false }] });
+  // 복습하던 하루가 열려 있는 채로 받는다
+  let day = startDay(await load(), at(DAY + 2));
+  await app.saveChanges(day.changes, { day });
+  const before = await load();
+  assert.ok(before.variants.every((v) => v.ko === '' || v.id === 'v:en:kettle:uw1:1') && day.screens.length === 3);
+  await put(app, next, 2);
+  const s = await load();
+  assert.deepEqual(plain(s.cards), plain(before.cards));
+  const line = (x: Snapshot, id: string) => x.variants.find((v) => v.id === id);
+  assert.deepEqual([line(s, 'v:en:ladder:uw1:1')!.ko, line(s, 'v:en:ladder:uw1:1')!.dull, line(s, 'v:en:ladder:uw1:2')!.ko, line(s, 'v:en:ladder:uw1:3')], ['ladder 번역 1', true, 'ladder 번역 2', undefined]);
+  assert.equal(line(s, 'v:en:kettle:uw1:1')!.ko, '내가 적은 번역');
+  assert.deepEqual(plain(s.flags.map((f) => [f.sentenceRef, f.resolved, f.fix?.ko?.v, f.fix?.ko?.old, f.fix?.ko?.changed]).sort()), [['v:en:basket:uw1:2', false, null, null, null], ['v:en:kettle:uw1:1', true, '내가 적은 번역', 'kettle 번역 1', true]]);
+  assert.equal(line(s, 'v:en:basket:uw1:2')!.ko, 'basket 번역 2');
+  // 열려 있던 하루의 화면에도 번역이 온다
+  day = applyToDay(day, changedSince(before, s));
+  assert.deepEqual(day.screens.map((x) => x.sentence.ko).sort(), ['basket 번역 1', 'ladder 번역 1', '내가 적은 번역']);
+  // 찾기, 이름으로 읽기, 백업에 판정이 함께 온다
+  const [row] = await app.library.search('en', 'candle', 5);
+  assert.deepEqual(row!.ex[2], { text: 'A candle of another kind.', ko: 'candle 번역 3', ai: true, bad: true, other: true, otherKo: '명사: 다른 뜻' });
+  const moved = openApp(newDevice(), { builtins: [] });
+  await moved.loadSnapshot();
+  assert.ok((await moved.restoreBackup((await app.exportBackup()).text)).ok);
+  const there = (await moved.loadSnapshot()).snapshot;
+  assert.deepEqual([plain(there.variants), (await moved.library.entries([row!.id]))[0]!.ex], [plain(s.variants), row!.ex]);
+  assert.deepEqual((await app.library.quizRows(s, { lang: 'en', pos: [''], levels: [], n: 9 }, 1)).find((e) => e.lemma === 'candle')!.ex, row!.ex);
+});
 
 test('원본에서 한 행으로 합친 두 뜻: 없어진 쪽을 배우고 있었으면 합친 행의 말이 카드를 이어받는다. 덱은 그 말을 새 단어로 또 내지 않고, 하던 하루도 이어진다', async () => {
   const row = (lemma: string, sense: number, ko: string) => entry(lemma, { sense, ko, ex: [{ text: `The ${lemma} number ${sense} is old.`, ko: '지어낸 번역' }] });
