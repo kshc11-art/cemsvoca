@@ -92,6 +92,10 @@ test('표와 신고와 숫자: 표에는 숨긴 말이 없고 카드마다 한 �
   const hidden = s.marks.find((m) => m.off)!.itemId;
   assert.equal(rows[0], 'id,lang,lemma,read,ko,group,tags,status,dir,due,interval,reps,miss,last,met');
   assert.deepEqual([rows.some((r) => r.startsWith(`${hidden},`)), rows.some((r) => r.startsWith('en:candle:uw1,')), rows.slice(1).every((r) => /^(en|zh)[^,]*:/.test(r))], [false, true, true]);
+  // 태그는 쉼표로 잇는다: 빈칸이 든 태그가 갈라지지 않고, 칸은 따옴표로 싸인다
+  const tagged = { ...s, marks: [...s.marks.filter((m) => m.itemId !== 'en:kettle:uw1'), { ...s.marks.find((m) => m.itemId === 'en:kettle:uw1')!, tags: ['시험 전', '여행'] }] };
+  const row = recordsCsv(tagged, c).split('\n').find((r) => r.startsWith('en:kettle:uw1,'))!;
+  assert.ok(row.includes(',"시험 전,여행",'), row);
   const report = flagReport({ ...s, flags: [...s.flags, { sentenceRef: 'v:none', at: 5, kind: 'vague', resolved: false }, { sentenceRef: 'v:done', at: 6, kind: 'answer', resolved: true }] });
   assert.deepEqual(report.split('\n').map((l) => l.split('\t')[0]).sort(), [...s.flags.filter((f) => !f.resolved).map((f) => f.kind), 'vague'].sort());
   assert.equal(badgeOf(s, c), statsOf(s, log, 0, c).spread.reduce((n, sp) => n + (sp.status.due ?? 0), 0));
