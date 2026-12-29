@@ -1,6 +1,6 @@
 // 자료실(자료실과 덱 계획 3장의 LibraryStore). 행은 library에, 올린 파일은 uploads에 있고 엔진에 넘기는 Snapshot에는 행을 싣지 않는다.
 // 덱의 조건은 tags 색인으로 찾는다. 한 번 읽은 것은 이 창이 들고 있다가 자료실이 바뀌면 버린다.
-import { cardKey, freqOf, groupOf, guardRemovals, isSure, libKey, mergeWords, nextUnseen, promote, refix, seedOf, sumOf, usesOf, wordsOrder } from '../engine/index.ts';
+import { cardKey, fileTags, freqOf, groupOf, guardRemovals, isSure, libKey, mergeWords, nextUnseen, promote, refix, seedOf, sumOf, tagsFor, usesOf, wordsOrder } from '../engine/index.ts';
 import { coveredKeys, sameMeaning } from '../engine/decks.ts';
 import type { Card, Deck, DeckQuery, Group, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Mark, Snapshot, Upload, UploadPlan, Variant } from '../engine/index.ts';
 import { ask, LONG_WORK_MS, type StoreName } from './db.ts';
@@ -33,9 +33,9 @@ type Light = Pick<LibEntry, 'key' | 'attrs' | 'z' | 'n' | 'upload'>;
 /** 덱에 무엇이 드는지를 정하는 칸 */
 type Playing = Partial<Pick<Deck, 'query' | 'sort' | 'seed' | 'pick' | 'picked'>>;
 type Folded = { id: string; lang: Lang; lemma: string; read: string; ko: string; rest: string; rank: number };
-type Cache = { stamp: string; pool: Map<string, string>; tags: Map<string, Set<string>>; light: Map<string, Light>; names: string[] | null; search: Folded[] | null; groups: Map<string, Group> | null; marked: Map<string, LibEntry | undefined>; bands: Map<Lang, Map<string, Set<string>>> };
+type Cache = { stamp: string; pool: Map<string, string>; tags: Map<string, Set<string>>; light: Map<string, Light>; names: string[] | null; search: Folded[] | null; groups: Map<string, Group> | null; marked: Map<string, LibEntry | undefined>; bands: Map<Lang, Map<string, Set<string>>>; /** 파일이 적어 온 태그 → 행(Upload.tagged) */ tagged: Map<string, Set<string>> | null };
 /**
- * 지금의 표시(Mark)를 입혀 본 자료실. 지운(숨긴) 말은 어느 토막에도 없고, 태그는 `tag:<이름>`, 사용자가 고친 분류의 값은 그 값의 토막이다(엔진의 attrsOf처럼 표시가 이긴다).
+ * 지금의 표시(Mark)를 입혀 본 자료실. 지운(숨긴) 말은 어느 토막에도 없고, 태그는 `tag:<이름>`(표시에 있으면 표시, 없으면 파일의 것: 엔진의 tagsFor), 사용자가 고친 분류의 값은 그 값의 토막이다(엔진의 attrsOf처럼 표시가 이긴다).
  * rows: 분류의 값을 고친 행. names: 자료에는 없고 표시에서만 온 토막
  */
 type Seen = { off: Set<string>; rows: Map<string, LibEntry>; names: string[]; having: (tag: string, lang: Lang) => Promise<Set<string>> };
@@ -52,13 +52,13 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
   async function fresh(tx: IDBTransaction): Promise<{ held: Cache; uploads: LibUpload[] }> {
     const uploads = await uploadsIn(tx);
     const stamp = JSON.stringify(uploads.map((u) => [u.id, u.at, u.sha256]));
-    if (cache?.stamp !== stamp) cache = { stamp, pool: new Map(), tags: new Map(), light: new Map(), names: null, search: null, groups: null, marked: new Map(), bands: new Map() };
+    if (cache?.stamp !== stamp) cache = { stamp, pool: new Map(), tags: new Map(), light: new Map(), names: null, search: null, groups: null, marked: new Map(), bands: new Map(), tagged: null };
     return { held: cache, uploads };
   }
   const reading = <T>(work: (tx: IDBTransaction, held: Cache, seen: Seen, uploads: LibUpload[]) => Promise<T>) =>
     run('readonly', [...FIXED, 'uploads'], async (tx) => {
       const { held, uploads } = await fresh(tx);
-      return work(tx, held, await seenIn(tx, held), uploads);
+      return work(tx, held, await seenIn(tx, held, uploads), uploads);
     }, LONG_WORK_MS);
 
   /** 토막 하나가 붙은 행(자료 그대로). 같은 id의 글자는 하나만 둔다. 빈도의 단계는 행의 토막에 없으므로 z에서 온 것을 더한다 */
@@ -93,9 +93,15 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
   }
 
   /** 표시는 자료실과 따로 바뀌므로 볼 때마다 읽는다. 표시가 있는 말은 자료실의 행에 견주면 몇 되지 않는다 */
-  async function seenIn(tx: IDBTransaction, held: Cache): Promise<Seen> {
+  async function seenIn(tx: IDBTransaction, held: Cache, uploads: LibUpload[]): Promise<Seen> {
+    const tagged = new Map(uploads.flatMap((u) => Object.entries(u.tagged ?? {})));
+    if (!held.tagged) {
+      held.tagged = new Map();
+      for (const [id, tags] of tagged) for (const t of fileTags({ extra: { tags } })) held.tagged.set(`tag:${t}`, (held.tagged.get(`tag:${t}`) ?? new Set<string>()).add(id));
+    }
+    const fromFiles = held.tagged;
     const store = tx.objectStore('library');
-    const marks = (await ask<Mark[]>(tx.objectStore('marks').getAll())).filter((m) => m.off || m.tags?.length || m.attrs);
+    const marks = (await ask<Mark[]>(tx.objectStore('marks').getAll())).filter((m) => m.off || m.tags || m.attrs);
     await Promise.all(marks.filter((m) => !held.marked.has(m.itemId)).map(async (m) => { held.marked.set(m.itemId, await ask(store.get(m.itemId))); }));
     const seen: Omit<Seen, 'names' | 'having'> = { off: new Set(), rows: new Map() };
     const changed = new Map<string, { on: string[]; off: string[] }>();
@@ -112,12 +118,14 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
       if (said.length) seen.rows.set(row.id, { ...row, attrs });
       const kept = data.filter((tag) => !said.some(([name]) => tag.startsWith(`${name}:`) || tag.startsWith(`${name}!:`)));
       const own = said.flatMap(([name, a]) => a.v.split('|').flatMap((v) => [`${name}:${v}`, ...(isSure(a.by) ? [`${name}!:${v}`] : [])]));
-      const [had, now] = [new Set(data), new Set(mark.off ? [] : [...kept, ...own, ...(mark.tags ?? []).map((t) => `tag:${t}`)])];
+      const inFile = { extra: { tags: tagged.get(row.id) ?? '' } };
+      const named = (list: string[]) => list.map((t) => `tag:${t}`);
+      const [had, now] = [new Set([...data, ...named(fileTags(inFile))]), new Set(mark.off ? [] : [...kept, ...own, ...named(tagsFor(mark, inFile))])];
       for (const tag of had) if (!now.has(tag)) note(tag, 'off', row.id);
       for (const tag of now) if (!had.has(tag)) note(tag, 'on', row.id);
     }
     const having = async (tag: string, lang: Lang) => {
-      const [ids, diff] = [await indexed(tx, held, tag, lang), changed.get(tag)];
+      const [ids, diff] = [fromFiles.get(tag) ?? (await indexed(tx, held, tag, lang)), changed.get(tag)];
       if (!diff) return ids;
       const out = new Set([...ids, ...diff.on]);
       for (const id of diff.off) out.delete(id);
@@ -231,6 +239,18 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     for (const entry of rows) settle(entry.id, entry);
   }
 
+  /** 올린 파일의 줄. 그 행들의 태그를 함께 적고, 다른 파일의 줄에서는 이 파일이 가져온 행의 태그를 지운다 */
+  async function putUpload(tx: IDBTransaction, upload: LibUpload, rows: LibEntry[]): Promise<void> {
+    const store = tx.objectStore('uploads');
+    const mine = new Set(rows.map((e) => e.id));
+    for (const other of await ask<LibUpload[]>(store.getAll())) {
+      if (other.id === upload.id || !Object.keys(other.tagged ?? {}).some((id) => mine.has(id))) continue;
+      store.put({ ...other, tagged: Object.fromEntries(Object.entries(other.tagged!).filter(([id]) => !mine.has(id))) });
+    }
+    const tagged = Object.fromEntries(rows.flatMap((e) => (fileTags(e).length ? [[e.id, e.extra!.tags!] as const] : [])));
+    store.put({ ...upload, ...(Object.keys(tagged).length && { tagged }) });
+  }
+
   /**
    * 원본에서 한 행으로 합친 두 뜻(LibFile.merged) 가운데 없어진 쪽을 이미 만났으면, 합친 행의 말이 그 카드의 기억을 이어받는다. 그대로 두면 덱이 합친 행을 새 단어로 또 내어
    * 같은 말의 카드가 둘이 되고, 고친 뜻이 배우던 카드에 오지 않는다. 옮기는 것은 사용자가 손으로 합칠 때와 같은 함수(mergeWords)이고 풀 수 있다.
@@ -341,7 +361,7 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
         const gone = removed.filter((id) => rows.get(id)?.upload === upload.id && !rows.get(id)?.clean);
         for (const id of gone) store.delete(id);
         await follow(tx, { rows: own, before: rows, gone, src: upload.name });
-        tx.objectStore('uploads').put(upload);
+        await putUpload(tx, upload, own);
       }
     }),
 
@@ -367,9 +387,9 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
       await follow(tx, { rows: now, before, gone, src: file.name });
       await join(tx, file, now);
       const cols = Object.fromEntries(Object.entries(file.attrs).map(([name, a]) => [name, { to: `attr:${name}`, by: a.src ? 'source' as const : 'guess' as const, ...(a.src && { src: a.src }) }]));
-      tx.objectStore('uploads').put({
+      await putUpload(tx, {
         id: upload, name: file.name, bytes, sha256, at, lang: file.lang, attrs: file.attrs, sheets: [{ name: file.name, kind: 'clean', rows: file.entries.length, cols }],
-      } satisfies LibUpload);
+      }, now);
       return counts;
     }),
 
@@ -429,7 +449,7 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
       const { stamp, isKept, groups } = await run('readonly', [...FIXED, 'uploads', 'settings'], async (tx) => {
         const { held, uploads } = await fresh(tx);
         if (!uploads.length) return { stamp: '', isKept: true, groups: undefined };
-        const seen = await seenIn(tx, held);
+        const seen = await seenIn(tx, held, uploads);
         const stamp = JSON.stringify([held.stamp, await rulesIn(tx), ...(seen.off.size ? [[...seen.off].sort()] : [])]);
         const old = await ask<{ stamp: string; groups: Snapshot['groups'] } | undefined>(tx.objectStore('settings').get(GROUPS));
         if (old?.stamp === stamp) return { stamp, isKept: true, groups: old.groups };

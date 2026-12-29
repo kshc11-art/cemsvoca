@@ -102,6 +102,8 @@ export type Upload = {
   region?: 'TW' | 'CN';
   /** 정리본이 준 속성의 화면 이름과 값의 순서. 덱의 순서와 필터의 표시에 쓴다 */
   attrs?: AttrLabels;
+  /** 0.11.0: 태그가 적힌 행의 id → 적힌 글(extra.tags). 저장 층이 파일을 받을 때 적는다: 만나지 않은 행의 태그를 엔진이 이것으로 안다(taggedRow) */
+  tagged?: Record<string, string>;
   /** 지금 자료실에 있는 행의 수. 저장하지 않고 Snapshot을 읽을 때 저장 층이 센다. sheets의 rows는 파일의 줄 수다 */
   stored?: number;
   sheets: { name: string; kind: string; rows: number; cols: Record<string, { to: string; by: AttrBy; src?: string }> }[];

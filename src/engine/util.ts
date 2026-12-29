@@ -1,4 +1,4 @@
-import type { Card, CardKey, Changes, DayRecord, Group, Item, Mark, Pack, PackProgress, Stage } from './types.ts';
+import type { Card, CardKey, Changes, DayRecord, Group, Item, Mark, Pack, PackProgress, Stage, Snapshot } from './types.ts';
 
 /** 엔진이 스스로 만든 상태에서 꺼내는 값. 없으면 상태가 깨진 것이다 */
 export function must<T>(v: T | undefined | null): T {
@@ -138,3 +138,10 @@ export const fileTags = (item: Pick<Item, 'extra'> | undefined): string[] => [..
  * 그 뒤로는 표시가 선다: 뗀 태그가 자료를 다시 받아도 돌아오지 않는다. 보이기, 조건, 태그의 수, 덱의 조건, 고친 것의 표가 모두 이것을 쓴다
  */
 export const tagsFor = (mark: Pick<Mark, 'tags'> | undefined, item: Pick<Item, 'extra'> | undefined): string[] => mark?.tags ?? fileTags(item);
+/** 아직 만나지 않은 행이 파일에서 적어 온 태그. 행은 Snapshot에 없으므로 저장 층이 파일을 받을 때 그 파일의 줄에 적어 둔다(Upload.tagged) */
+export const taggedRow = (s: Pick<Snapshot, 'uploads'>, id: string): Pick<Item, 'extra'> | undefined => {
+  const tags = s.uploads?.find((u) => u.tagged && Object.hasOwn(u.tagged, id))?.tagged![id];
+  return tags === undefined ? undefined : { extra: { tags } };
+};
+/** 말이든 만나지 않은 행이든 id로 보는 그 태그 */
+export const tagsAt = (s: Snapshot, id: string): string[] => tagsFor(s.marks.find((m) => m.itemId === id), s.items.find((it) => it.id === id) ?? packItems(s.packs).get(id) ?? taggedRow(s, id));

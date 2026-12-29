@@ -5,7 +5,7 @@ import { groupOf, isSure, isZh, matchTags } from './libkeys.ts';
 import { isDue, nextDay } from './memory.ts';
 import { cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
-import { aliasId, courseOf, lineRef, metIds, ownItems, packItems, sentenceId, fileTags, tagsFor } from './util.ts';
+import { aliasId, courseOf, lineRef, metIds, ownItems, packItems, sentenceId, fileTags, taggedRow, tagsFor } from './util.ts';
 import { studyDay, ymd } from './day.ts';
 
 export const STABLE_DAYS = 21;
@@ -357,7 +357,7 @@ export function fixRows(s: Snapshot): FixRow[] {
     for (const [k, f] of Object.entries(m.fix?.extra ?? {})) rows.push({ ...head, field: `x.${k}`, old: f.old, now: f.v, at: f.at, ...flagsOf(f) });
     for (const [k, v] of Object.entries(m.attrs ?? {})) if (v.by === 'user' && k !== 'tw') rows.push({ ...head, field: `a.${k}`, old: items.get(m.itemId)?.attrs?.[k]?.v ?? '', now: v.v, at: m.at });
     // 태그: 표시의 것이 파일의 것과 다를 때만(차례는 보지 않는다. 비운 것도 나간다)
-    const was = fileTags(items.get(m.itemId));
+    const was = fileTags(items.get(m.itemId) ?? taggedRow(s, m.itemId));
     if (m.tags && [...m.tags].sort().join() !== [...was].sort().join()) rows.push({ ...head, field: 'tags', old: was.join(', '), now: m.tags.join(', '), at: m.at });
     if (m.off) rows.push({ ...head, field: 'removed', old: head.lemma, now: '지움', at: m.off.at });
   }
