@@ -1,4 +1,5 @@
 import type { Card, Flag, Item, Lang, Line, Pack, Sentence, Variant } from './types.ts';
+import { seedOf, shuffled } from './prefs.ts';
 import { lineRef, ownItems, sentenceId } from './util.ts';
 
 export type SentenceIndex = { byItem: Record<string, Sentence[]>; byRef: Record<string, Sentence> };
@@ -80,7 +81,7 @@ export function cueOf(s: Sentence, itemId: string): string | undefined {
  * 한 카드에 낼 문장의 순위(5.6). 오늘 이미 나온 문장을 빼는 것은 부르는 쪽이 한다.
  * 1·2회째와 '몰랐음' 직후는 원래 문장, 3회째부터는 직전 문장을 뺀 가장 오래전 문장.
  */
-export function rankSentences(card: Card, index: SentenceIndex): Sentence[] {
+export function rankSentences(card: Card, index: SentenceIndex, random?: number): Sentence[] {
   let pool = index.byItem[card.itemId] ?? [];
   if (card.dir === 'produce') pool = pool.filter((s) => cueOf(s, card.itemId));
   const age = (s: Sentence) => card.shown[s.ref]?.day ?? -Infinity;
@@ -89,6 +90,7 @@ export function rankSentences(card: Card, index: SentenceIndex): Sentence[] {
   if (card.reps < 2 || card.lastGrade === 1) {
     return origin ? [origin, ...oldest.filter((s) => s !== origin)] : oldest;
   }
-  // 문장이 하나뿐이면 있는 문장을 반복한다
-  return [...oldest.filter((s) => s.ref !== card.lastRef), ...oldest.filter((s) => s.ref === card.lastRef)];
+  // 문장이 하나뿐이면 있는 문장을 반복한다. random(씨앗, 0.11.0): 바로 전의 문장을 뺀 나머지에서 무작위로(그날과 그 카드가 같으면 같은 문장이다)
+  const rest = oldest.filter((s) => s.ref !== card.lastRef);
+  return [...(random === undefined ? rest : shuffled(rest, seedOf(`${random}:${card.itemId}|${card.dir}`))), ...oldest.filter((s) => s.ref === card.lastRef)];
 }

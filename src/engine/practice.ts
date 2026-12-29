@@ -1,6 +1,8 @@
 import type {
   Card, Clock, Filter, Grade, Item, LogEntry, PlannedScreen, PracticeEvent, PracticeState, PracticeStep, ReviewScreen, Snapshot, Status, Round } from './types.ts';
 import { isDue, nextDay, retrievability } from './memory.ts';
+import { prefsOf, seedOf } from './prefs.ts';
+import { ordered } from './sorts.ts';
 import { blankRecord, cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { buildIndex, hasSentence } from './sentences.ts';
 import { buildReview } from './review.ts';
@@ -44,8 +46,17 @@ function plan(s: Snapshot, recent: LogEntry[], f: Filter, c: Clock): Plan {
   }
   const rank = (k: Card) => ORDER.indexOf(outside.includes(cardKey(k)) ? 'none' : statusOf(k, today));
   queue.sort((a, b) => rank(a) - rank(b) || retrievability(a, today) - retrievability(b, today) || (cardKey(a) < cardKey(b) ? -1 : 1));
+  // 한 판의 차례(0.11.0): 설정의 순서. 씨앗은 그날과 오늘 한 연습의 수라 미리 보기와 시작이 같은 차례이고, 판마다 다르다
+  const pr = prefsOf(s.settings);
+  const seed = seedOf(`practice:${today}:${rec?.extra?.screens ?? 0}`);
+  const metDay = new Map(rows.map((r) => [r.item.id, r.metDay]));
+  const lately = new Set(recent.filter((e) => e.src !== 'lookup' && e.src !== 'undo').map((e) => e.itemId));
+  const inOrder = ordered(queue, pr.order.practice, seed, {
+    weak: (k) => Number(statusOf(k, today) === 'weak') + (k.lastGrade === 1 ? 1 : 0), added: (k) => metDay.get(k.itemId) ?? 0, recent: (k) => lately.has(k.itemId),
+    ...(pr.recentFirst ? { first: (k: Card) => today - (metDay.get(k.itemId) ?? -Infinity) < 30 } : {}),
+  });
   const screens = buildReview({
-    cards: [], queue, items: itemMap, index, today,
+    cards: [], queue: inOrder, items: itemMap, index, today, order: { mixed: false, sentence: pr.order.sentence === 'random', seed },
     cap: Infinity, scale: 1, newLeft: Infinity, idPrefix: `p${today}-${c.ms}-`, usedRefs: rec?.usedRefs, maxScreens: PLAN_MAX,
   });
   return { items: rows.length, screens, cards: Object.fromEntries(queue.map((k) => [cardKey(k), k])), outside, itemMap, blocked: false };

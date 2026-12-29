@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import type { Card, Pack, Step } from '../../src/engine/index.ts';
 import { dayOfYmd, homeSummary, memoryOf, startDay, studyDay, ymd } from '../../src/engine/index.ts';
 import { unstarted } from '../../src/engine/plan.ts';
-import { ace, at, beginner, blankProgress, cardOf, dayRec, fixture, open, runDay, TZ, world, ZH, type Learner } from './helpers.ts';
+import { ace, at, beginner, blankProgress, cardOf, dayRec, fixture, open, runDay, TZ, world, ZH, type Learner, steady } from './helpers.ts';
 import { synthPacks } from './synth.ts';
 
 const T = 400;
@@ -174,7 +174,7 @@ test('5.10 묶음이 없는 날에도 하루는 성립: 복습, 종료한 묶음
 
 test('5.3 여기까지: 복습을 마쳤으면 완료한 날, 더 하기는 남은 단계를 잇고 새 카드를 더 넣지 않음', () => {
   const p = pack();
-  const w = world([p]);
+  const w = steady(world([p]));
   w.s.progress = [blankProgress(P, { status: 'active', step: 'D4', startedDay: T - 1, lastDay: T - 1, days: 1 })];
   w.s.days = [dayRec(T - 1)];
   w.s.cards = [

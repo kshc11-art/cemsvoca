@@ -6,7 +6,7 @@ import type { Card, DayState, PartId, Changes, DictEntry, Drill, DrillState, Lib
 import { applyToDay, startPart, checkOf, deckOfDay, dispatch, homeSummary, makeDeck, markItem, promote, notebook, notebookCounts, readOf, removeText, restoreLost, setDeck, startDay, stepOf, tagsOf } from '../../src/engine/index.ts';
 import { TEXT, applyFound, chunkLines, cutsOf, findInText, lookup, lookupKeys, planText, sentencesOf } from '../../src/engine/reading.ts';
 import { countWords, lemmaKeys, phraseKeys, phraseKeysOf } from '../../src/engine/forms.ts';
-import { ZH, ace, at, beginner, builtin, rng, runDay, save, world } from './helpers.ts';
+import { ZH, ace, at, beginner, builtin, rng, runDay, save, world, steady } from './helpers.ts';
 import { answerDrill, applyToPractice, backDrill, drillOf, holdItem, resumeItem, startDrill, adopt, cardKey, checkPack, dueOn, fixCsv, fixEntry, fixItem, fixLine, fixRows, memoryOf, refix, sentenceId, titleOf, unfix } from '../../src/engine/index.ts';
 import { sameMeaning } from '../../src/engine/decks.ts';
 import { emptyChanges } from '../../src/engine/plan.ts';
@@ -230,7 +230,7 @@ const dictSense = (pack: { lines: { text: string }[] }, line: number, word: stri
 };
 
 test('읽는 날: 복습 → 읽기 → 끊어 읽기 → 완료. 선택한 뜻은 항목과 읽기 후보가 되고 다음 날 그 문장으로 묻는다', () => {
-  const w = readingWorld(1);
+  const w = steady(readingWorld(1));
   const id = w.s.packs[0]!.id;
   const r1 = runDay(w, DAY, ace, {
     read: (r) => (r.kind === 'chunk' ? { e: { type: 'next' }, secs: 20 } : {
