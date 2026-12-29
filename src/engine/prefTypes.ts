@@ -50,7 +50,7 @@ export type Tally = Record<string, { n: number; miss: number }>;
 export type Merged = { into: string; at: number; from: Card[]; kept: Card[] };
 /** 못 하는 까닭: file 낱말 파일의 말, pack 대화나 글의 말(기본형은 원본에서 고친다), same 이미 그 기본형, taken 같은 기본형과 뜻의 말이 있다, lang 다른 언어, none 그런 말이 없다 */
 export type Refused = { refused: 'file' | 'pack' | 'same' | 'taken' | 'lang' | 'none' };
-/** 같은 단어의 모둠(합치기 화면): 열쇠가 같고 중국어는 성조 뺀 읽기도 같은 만난 말 둘 이상 */
+/** 같은 단어의 모둠(합치기 화면): 기본형의 열쇠가 같은 만난 말 둘 이상(뜻이 여럿인 말, 읽기가 다른 말도 든다) */
 export type DupGroup = { key: string; lang: Lang; rows: Row[] };
 
 export type EditEngine = {
@@ -70,7 +70,7 @@ export type EditEngine = {
   /** 태그를 달고 뗀다(여러 말에 한 번에). 태그는 앞뒤 빈칸을 떼고 30자까지, 말 하나에 12개까지 */
   tagItems(s: Snapshot, itemIds: string[], add: string[], remove: string[], c: Clock): Changes;
   /** 쓰인 태그와 그 수(미리 정한 것 TAGS가 앞) */
-  tagsOf(s: Snapshot): { tag: string; n: number }[];
+  tagList(s: Snapshot): { tag: string; n: number }[];
   /**
    * 지우기. 직접 만든 말은 removeWord와 같다(항목, 문장, 카드가 지워진다). 낱말 파일과 대화의 말은 숨긴다(Mark.off): 카드는 쉬는 카드로 남고,
    * 표현장, 덱, 연습, 검색에 나오지 않으며 고친 것의 표에 '지움'으로 나간다. 되살리면(unhide) 카드는 전의 간격 그대로 돌아온다. entry: 아직 만나지 않은 행

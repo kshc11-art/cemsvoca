@@ -803,6 +803,23 @@ ID의 규칙: 한 번 쓴 ID는 바꾸거나 다시 쓰지 않는다. 항목은 
 - 직접 만든 말(`by: 'user'`)은 원본이 없어 칸을 그대로 바꾸고 고침을 적지 않는다(전과 같다).
 - 입히는 곳은 전과 같은 함수들이다: `fixEntry`(자료실의 행), `fixPack`(대화), `tidy`(앱을 열 때), `fixItem`(고칠 때), `refix`와 `refixPack`(새 자료). 버리기는 `unfix`에 `{ field: 'extra', key }`.
 
+- 풀이의 칸은 두 낱말 파일의 `extra`에 있는 칸 모두다(영어 en, syn, ant, colloc, topic2, error, usage, similar, function, koAlt, literal, formal, separable, transparency, origin. 중국어 simp, syn, ant, colloc, measure, readCN, tw, koSuggest). 모르는 이름을 받으면 말없이 버리지 않고 던진다.
+
+말을 고치는 일(`src/engine/edits.ts`, 형과 서명은 `prefTypes.ts`의 `EditEngine`)
+
+- 태그(`Mark.tags`, `tagItems`, `tagList`): 여러 말에 한 번에 달고 뗀다. 30자, 말 하나에 12개까지. 미리 정한 것은 `TAGS`.
+- 지우기(`hideWord`, `unhideWord`): 직접 만든 말은 전처럼 지워진다(`removeWord`). 낱말 파일과 대화의 말은 숨긴다: `Mark.off`를 그 말과 그 말이 다른 이름으로 가진 행의 표시에 적고(저장 층은 off가 적힌 id의 행을 덱, 수, 검색에 내지 않는다), 쉬고 있지 않던 카드를 쉬게 한다. 기억은 그대로이고 그 방향을 `off.live`에 적어, 되살리면 그 카드들만 전의 간격 그대로 돌아온다. 숨긴 말은 조건 `off`일 때만 표현장에 나오고 수에 들지 않으며, 고친 것의 표에 `removed`로 나간다.
+- 같은 단어(`duplicates`, 조건 `dup`): 기본형의 열쇠가 같은 만난 말 둘 이상. 뜻이 여럿인 말과 읽기가 다른 말도 모아 보이고, 합칠지는 사용자가 정한다.
+- 합치기(`mergeWords(from, into)`): from이 into의 다른 이름이 된다(`aliasOf`, 8.4와 같은 길: 예문은 다른 이름을 따라 into의 문장이 된다). 방향마다 기억은 더 많이 복습한 쪽이 into의 카드로 남고(기억이 있는 쪽, 횟수, 같으면 into), 북마크·메모·태그가 into로 온다. from은 `items`에 있는 말이어야 한다(대화의 말은 into로만). 그때의 두 말의 카드를 from의 `Mark.merged`에 적는다. 하루를 여는 손질(`undoMerges`)은 이 표시가 있는 말을 풀지 않는다: 사용자가 정한 것이다.
+- 풀기(`unmergeWord`): from의 카드는 합치기 전의 모습으로. into의 카드는 합친 뒤에 더 복습했으면 지금의 것을 두고, 아니면 합치기 전의 모습으로(없던 방향은 없어진다: 그 기억은 from으로 돌아갔다). 기록의 줄은 그때의 ID대로 남는다.
+- 기본형(`renameWord`): 직접 만든 말만. 고친 기본형의 새 말(새 ID)을 만들고 옛 말은 그 다른 이름이 되며 카드의 기억(`Changes.carried`)과 표시가 옮겨 간다. 낱말 파일과 대화의 말은 받지 않는다(`refused: 'file' | 'pack'`): 기본형이 원본의 열쇠여서 원본에서 고친다.
+- 기록 지우고 새로(`restartWord`): 그 말의 카드가 기억 없는, 직접 넣은 후보가 된다(처음 문장은 그대로). 기록에는 방향마다 `src: 'reset'` 한 줄이 더해지고 지난 줄은 남는다. `Changes.restarted`에 든 말만은 '복습한 카드를 빈 카드로 덮지 않는다'는 검사(`guardRemovals`, 저장 층)가 받는다.
+
+조건과 정렬 [0.11.0] (`src/engine/sorts.ts`, 7장의 표현장)
+
+- 새 조건: `tags`(없는 것은 `none`), `added`(오늘, 7일, 30일 안에 만난 것), `dup`, `wrong`(오답노트: 어느 방향이든 마지막 답이 몰랐음), `off`(숨긴 말만), `not`(빼기: 같은 꼴의 조건이고 그 칸 하나에라도 맞는 말을 뺀다). 이름 붙인 조건은 `Settings.filters`(`saveFilter`, `dropFilter`. 검색어는 저장하지 않는다).
+- 정렬 여덟(`Sort`): 기한, 최근, 가나다(중국어는 성조 뺀 병음), 넣은 날, 틀린 비율, 맞힌 비율, 복습 횟수, 무작위(씨앗). 비율과 횟수는 `Snapshot.tally`(저장 층이 기록 전체에서 센 것), 없으면 카드의 횟수로 어림한다. 답한 적이 없는 말은 비율의 정렬에서 뒤에 선다.
+
 | | 영어 | 중국어 |
 |---|---|---|
 | 빈도의 단계(`freqOf`, 속성 `freq`) | Zipf 4.25 이상 1(아주 흔함), 3.75 이상 2(흔함), 3.25 이상 3(보통), 그 아래 4(드묾) | 대만 말뭉치 빈도 40 이상 1, 12 이상 2, 4 이상 3, 그 아래 4 |

@@ -63,7 +63,8 @@ export function save(w: World, ch: Changes): void {
     if (!heir || heir.s === undefined || heir.reps < old.reps || ch.cards.some((c) => cardKey(c) === cardKey(k))) throw new Error(`복습한 카드를 잃는 변경: ${cardKey(k)}`);
   }
   // 기억이 있는 카드를 기억 없는 카드로 덮는 것도 같은 잃음이다
-  for (const c of ch.cards) if (c.s === undefined && cards.get(cardKey(c))?.s !== undefined) throw new Error(`복습한 카드를 빈 카드로 덮는 변경: ${cardKey(c)}`);
+  // 사용자가 기록을 지우고 새로 시작한 말(restartWord)만은 받는다
+  for (const c of ch.cards) if (c.s === undefined && cards.get(cardKey(c))?.s !== undefined && !ch.restarted?.includes(c.itemId)) throw new Error(`복습한 카드를 빈 카드로 덮는 변경: ${cardKey(c)}`);
   for (const c of ch.cards) cards.set(cardKey(c), c);
   for (const k of ch.removedCards) cards.delete(cardKey(k));
   s.cards = [...cards.values()];

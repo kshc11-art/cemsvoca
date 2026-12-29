@@ -36,3 +36,4 @@ export { flashCount, flashWant, startFlash, flashOf, flashNext, flashEnd, answer
 export { USES, usesOf, pickUses, withKo } from './uses.ts';
 export { PRESETS, ORDER, PREFS, TAGS, prefsOf, setPreset, setPrefs, seedOf, shuffled, saveFilter, dropFilter } from './prefs.ts';
 export { CELLS } from './cells.ts';
+export { tagItems, tagList, hideWord, unhideWord, duplicates, mergeWords, unmergeWord, renameWord, restartWord } from './edits.ts';

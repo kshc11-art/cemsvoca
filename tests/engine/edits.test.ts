@@ -1,0 +1,155 @@
+// 0.11.0 고치기, 조건, 설정: ROADMAP 0.11.0의 '기록의 위험과 먼저 쓸 시험'. 내보낸 0.10.0이 만든 기록(지어낸 낱말)으로 한다
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { Card, Changes, LibEntry, Refused } from '../../src/engine/index.ts';
+import { ORDER, cardKey, duplicates, dropFilter, fixItem, fixRows, hideWord, mergeWords, notebook, prefsOf, refix, renameWord, restartWord, saveFilter, setPrefs, setPreset, tagItems, tagList, tidy, unfix, unhideWord, unmergeWord } from '../../src/engine/index.ts';
+import { undoMerges } from '../../src/engine/decks.ts';
+import { keptRecord, save, type World } from './helpers.ts';
+
+const kept = () => { const k = keptRecord('0.10.0'); return { k, w: { s: structuredClone(k.s), log: structuredClone(k.log) } as World, c: { ms: k.views.ms, tz: 540 }, day: k.day.day }; };
+const cardsOf = (w: World, id: string) => w.s.cards.filter((x) => x.itemId === id).sort((a, b) => (a.dir < b.dir ? -1 : 1));
+const ok = (r: Changes | Refused): Changes => { assert.ok(!('refused' in r), JSON.stringify(r)); return r as Changes; };
+const sorted = (cards: Card[]) => [...cards].sort((a, b) => (cardKey(a) < cardKey(b) ? -1 : 1));
+
+test('0.10.0의 기록을 여는 손질은 카드, 표시, 기록을 바꾸지 않는다', () => {
+  const { w } = kept();
+  const ch = tidy(w.s);
+  assert.deepEqual([ch.cards, ch.removedCards, ch.marks, ch.log, ch.items ?? [], ch.packs ?? []], [[], [], [], [], [], []]);
+});
+
+test('합치기: 더 많이 복습한 쪽의 기억이 남고, 풀면 두 카드가 합치기 전과 같다. 기록의 줄은 그대로다. 하루를 여는 손질이 손으로 합친 것을 풀지 않는다', () => {
+  const { w, c, day, k } = kept();
+  const before = sorted(w.s.cards);
+  const [weak, strong] = [cardsOf(w, 'en:ladder:uw1')[0]!, cardsOf(w, 'en:ladder:uw2')[0]!];
+  assert.deepEqual([weak.reps, strong.reps], [4, 6]);
+  // 덜 복습한 쪽을 더 복습한 쪽으로: 남는 카드는 그대로다
+  save(w, ok(mergeWords(w.s, 'en:ladder:uw1', 'en:ladder:uw2', c)));
+  assert.deepEqual([cardsOf(w, 'en:ladder:uw1'), cardsOf(w, 'en:ladder:uw2'), w.s.items.find((it) => it.id === 'en:ladder:uw1')!.aliasOf], [[], [strong], 'en:ladder:uw2']);
+  assert.deepEqual(duplicates(w.s, w.log, c).some((g) => g.rows.some((r) => r.item.id.startsWith('en:ladder'))), false, '합친 뒤에는 같은 단어가 하나다');
+  assert.deepEqual(undoMerges(w.s, day), { items: [], cards: [] });
+  save(w, ok(unmergeWord(w.s, 'en:ladder:uw1', c)));
+  assert.deepEqual(sorted(w.s.cards), before);
+  assert.equal(w.s.items.find((it) => it.id === 'en:ladder:uw1')!.aliasOf, undefined);
+  // 더 복습한 쪽을 덜 복습한 쪽으로: 기억이 옮겨 온다
+  save(w, ok(mergeWords(w.s, 'en:ladder:uw2', 'en:ladder:uw1', c)));
+  assert.deepEqual(cardsOf(w, 'en:ladder:uw1'), [{ ...strong, itemId: 'en:ladder:uw1' }]);
+  save(w, ok(unmergeWord(w.s, 'en:ladder:uw2', c)));
+  assert.deepEqual(sorted(w.s.cards), before);
+  // 낱말 파일의 말을 직접 만든 말로, 그리고 못 하는 것
+  save(w, ok(mergeWords(w.s, 'zh:雨傘:uw1', 'zh-TW:雨傘:mqglpdtpk', c)));
+  assert.deepEqual([cardsOf(w, 'zh:雨傘:uw1').length, cardsOf(w, 'zh-TW:雨傘:mqglpdtpk')[0]!.reps], [0, 8]);
+  assert.deepEqual([mergeWords(w.s, 'en:ladder:uw1', 'zh:雨傘:uw1', c), mergeWords(w.s, 'zh:名片:o1', 'zh:雨傘:uw1', c), mergeWords(w.s, 'en:ladder:uw1', 'en:nothing:x', c)], [{ refused: 'lang' }, { refused: 'pack' }, { refused: 'none' }]);
+  assert.deepEqual(w.log, k.log);
+});
+
+test('지우기: 낱말 파일과 대화의 말은 숨긴다. 카드는 쉬는 카드로 남고 되살리면 전의 간격이다. 다른 이름으로 가진 행의 표시에도 적는다. 직접 만든 말은 지워진다', () => {
+  const { w, c } = kept();
+  const before = sorted(w.s.cards);
+  const card = w.s.cards.find((x) => x.status === 'active' && x.itemId.startsWith('en:') && x.itemId.endsWith(':uw1'))!;
+  const word = card.itemId;
+  save(w, hideWord(w.s, word, c));
+  const hidden = cardsOf(w, word)[0]!;
+  assert.deepEqual([hidden.status, hidden.heldBy, hidden.s, hidden.dueDay, hidden.reps], ['suspended', 'user', card.s, card.dueDay, card.reps]);
+  const names = (f: Parameters<typeof notebook>[2]) => notebook(w.s, w.log, f, 'due', c).rows.map((r) => r.item.id);
+  assert.deepEqual([names({}).includes(word), names({ off: true })], [false, [word]]);
+  assert.ok(fixRows(w.s).some((r) => r.id === word && r.field === 'removed' && r.now === '지움'));
+  save(w, unhideWord(w.s, word, c));
+  assert.deepEqual(sorted(w.s.cards), before);
+  // 쉬고 있던 카드는 되살려도 쉰다
+  save(w, hideWord(w.s, 'en:ladder:uw1', c));
+  save(w, unhideWord(w.s, 'en:ladder:uw1', c));
+  assert.deepEqual(sorted(w.s.cards), before);
+  save(w, hideWord(w.s, 'zh:名片:o1', c));
+  assert.deepEqual(['zh:名片:o1', 'zh:名片:uw1'].map((id) => w.s.marks.find((m) => m.itemId === id)?.off !== undefined), [true, true]);
+  // 아직 만나지 않은 행
+  const row = { id: 'en:anvil:uw1', lang: 'en', lemma: 'anvil', ko: '모루' } as LibEntry;
+  save(w, hideWord(w.s, row.id, c, row));
+  assert.ok(w.s.marks.find((m) => m.itemId === row.id)?.off);
+  save(w, hideWord(w.s, 'en:lantern:mqglpdsxs', c));
+  assert.deepEqual([w.s.items.some((it) => it.id === 'en:lantern:mqglpdsxs'), cardsOf(w, 'en:lantern:mqglpdsxs')], [false, []]);
+});
+
+test('기록 지우고 새로: 이름으로 청한 말 하나의 카드만 후보로 돌아가고 지난 줄은 남는다. 이름이 없는 변경이 복습한 카드를 비우는 것은 막힌다', () => {
+  const { w, c, k } = kept();
+  const ch = restartWord(w.s, 'en:ladder:uw2', c);
+  assert.deepEqual([ch.restarted, ch.cards.map((x) => [x.status, x.s, x.reps, x.pinned]), ch.log.map((e) => [e.src, e.itemId, e.grade])], [['en:ladder:uw2'], [['candidate', undefined, 0, true]], [['reset', 'en:ladder:uw2', undefined]]]);
+  const others = sorted(w.s.cards.filter((x) => x.itemId !== 'en:ladder:uw2'));
+  const { restarted: _r, ...unnamed } = ch;
+  assert.throws(() => save(structuredClone(w), unnamed), /빈 카드로 덮는/);
+  save(w, ch);
+  assert.deepEqual([sorted(w.s.cards.filter((x) => x.itemId !== 'en:ladder:uw2')), w.log.length, k.log.every((e) => w.log.some((x) => x.id === e.id))], [others, k.log.length + 1, true]);
+  assert.deepEqual(restartWord(w.s, 'en:ladder:uw2', c).cards, [], '이미 새로 시작한 말');
+});
+
+test('모든 칸 고치기: 풀이와 분류의 칸이 항목에 서고, 새 자료가 와도 고친 값이 서며, 버리면 자료의 값으로 돌아간다. 모르는 칸은 던진다', () => {
+  const { w, c, k } = kept();
+  const id = 'en:kettle:uw1';
+  const item = () => w.s.items.find((it) => it.id === id)!;
+  const src = k.libs.flatMap((l) => l.entries).find((e) => e.id === id)! as LibEntry;
+  const was = { pos: item().pos, colloc: item().extra?.colloc };
+  save(w, fixItem(w.s, id, { pos: 'noun', extra: { colloc: 'put the kettle on', usage: '물을 끓일 때' }, attrs: { freq: '2', cefr: 'A2' } }, c));
+  const mark = () => w.s.marks.find((m) => m.itemId === id)!;
+  assert.deepEqual([item().pos, item().extra?.colloc, item().extra?.usage, mark().attrs?.freq, mark().fix?.extra?.colloc?.old, mark().fix?.ko?.v !== undefined], ['noun', 'put the kettle on', '물을 끓일 때', { v: '2', by: 'user' }, was.colloc ?? '', true]);
+  assert.deepEqual(fixRows(w.s).filter((r) => r.id === id).map((r) => r.field).sort(), ['a.cefr', 'a.freq', 'ko', 'pos', 'x.colloc', 'x.usage']);
+  // 새 자료: 연어가 사용자의 값과 같아졌으면 그 고침은 없어지고, 다르게 바뀌었으면 사용자의 값이 이긴다
+  const own = { mark: mark(), flags: w.s.flags };
+  const same = refix(id, { ...src, extra: { ...src.extra, colloc: 'put the kettle on' } }, own, w.s.variants.filter((v) => v.item === id), cardsOf(w, id));
+  assert.deepEqual([same.marks[0]!.fix?.extra?.colloc, same.marks[0]!.fix?.extra?.usage?.v, same.entry?.extra?.usage], [undefined, '물을 끓일 때', '물을 끓일 때']);
+  const other = refix(id, { ...src, pos: 'verb' }, own, w.s.variants.filter((v) => v.item === id), cardsOf(w, id));
+  assert.deepEqual([other.marks[0]!.fix?.pos, other.entry?.pos], [{ ...mark().fix!.pos!, old: 'verb', changed: true }, 'noun']);
+  save(w, unfix(w.s, { itemId: id, field: 'extra', key: 'colloc' }, c));
+  save(w, unfix(w.s, { itemId: id, field: 'pos' }, c));
+  save(w, fixItem(w.s, id, { attrs: { freq: '', cefr: '' } }, c));
+  assert.deepEqual([item().pos, item().extra?.colloc, mark().fix?.extra?.colloc, mark().attrs], [was.pos, was.colloc, undefined, undefined]);
+  assert.throws(() => fixItem(w.s, id, { extra: { nonsense: 'x' } }, c), /모르는 칸/);
+  // 직접 만든 말은 그대로 바뀐다
+  save(w, fixItem(w.s, 'en:lantern:mqglpdsxs', { pos: 'noun', extra: { colloc: 'light a lantern' } }, c));
+  const mine = w.s.items.find((it) => it.id === 'en:lantern:mqglpdsxs')!;
+  assert.deepEqual([mine.pos, mine.extra?.colloc, w.s.marks.find((m) => m.itemId === mine.id)?.fix], ['noun', 'light a lantern', undefined]);
+});
+
+test('기본형: 직접 만든 말은 고친 새 말이 기억을 이어받는다. 낱말 파일과 대화의 말은 받지 않는다', () => {
+  const { w, c } = kept();
+  const old = cardsOf(w, 'en:lantern:mqglpdsxs')[0]!;
+  save(w, ok(renameWord(w.s, 'en:lantern:mqglpdsxs', 'lanthorn', c)));
+  const fresh = w.s.items.find((it) => it.lemma === 'lanthorn')!;
+  assert.deepEqual([cardsOf(w, fresh.id), cardsOf(w, 'en:lantern:mqglpdsxs'), w.s.items.find((it) => it.id === 'en:lantern:mqglpdsxs')!.aliasOf, fresh.by], [[{ ...old, itemId: fresh.id }], [], fresh.id, 'user']);
+  assert.deepEqual([renameWord(w.s, 'en:kettle:uw1', 'kettel', c), renameWord(w.s, 'zh:名片:o1', '名牌', c), renameWord(w.s, fresh.id, 'lanthorn', c), renameWord(w.s, 'en:none:m1', 'x', c)], [{ refused: 'file' }, { refused: 'pack' }, { refused: 'same' }, { refused: 'none' }]);
+});
+
+test('조건과 정렬: 태그, 빼기, 같은 단어, 오답노트, 이름 붙인 조건. 정렬 여덟은 같은 말들을 차례만 바꾸고 무작위는 씨앗이 같으면 같다', () => {
+  const { w, c } = kept();
+  const ids = (f: Parameters<typeof notebook>[2], sort: Parameters<typeof notebook>[3] = 'due', seed = 0) => notebook(w.s, w.log, f, sort, c, seed).rows.map((r) => r.item.id);
+  const all = ids({});
+  save(w, tagItems(w.s, ['en:kettle:uw1', 'en:candle:uw1'], [' 시험전 ', '부엌'], [], c));
+  save(w, tagItems(w.s, ['en:candle:uw1'], [], ['부엌'], c));
+  assert.deepEqual([ids({ tags: ['부엌'] }), ids({ tags: ['시험전'] }).sort(), ids({ tags: ['none'] }).length, tagList(w.s).filter((t) => t.n).map((t) => [t.tag, t.n])], [['en:kettle:uw1'], ['en:candle:uw1', 'en:kettle:uw1'], all.length - 2, [['시험전', 2], ['부엌', 1]]]);
+  assert.deepEqual(ids({ not: { tags: ['시험전'] } }).length, all.length - 2);
+  assert.deepEqual(ids({ lang: 'en', not: { star: true, tags: ['부엌'] } }).filter((id) => id === 'en:kettle:uw1' || id === 'en:candle:uw1'), [], '빼기의 칸끼리는 또는');
+  for (const id of ['en:ladder:uw1', 'en:ladder:uw2', 'zh-TW:雨傘:mqglpdtpk', 'zh:雨傘:uw1']) assert.ok(ids({ dup: true }).includes(id), id);
+  assert.ok(duplicates(w.s, w.log, c).every((g) => g.rows.length > 1) && duplicates(w.s, w.log, c).flatMap((g) => g.rows).length === ids({ dup: true }).length);
+  const wrong = new Set(w.s.cards.filter((x) => x.lastGrade === 1).map((x) => x.itemId));
+  assert.ok(wrong.size > 0 && ids({ wrong: true }).every((id) => wrong.has(id)) && ids({ wrong: true }).length > 0);
+  for (const sort of ['due', 'recent', 'alpha', 'added', 'missRate', 'hitRate', 'reps', 'random'] as const) assert.deepEqual(ids({}, sort, 7).sort(), [...all].sort(), sort);
+  assert.deepEqual([ids({}, 'random', 7), ids({}, 'random', 7).join() !== ids({}, 'random', 8).join(), ids({}, 'random', 7).join() !== all.join()], [ids({}, 'random', 7), true, true]);
+  const en = ids({ lang: 'en' }, 'alpha').map((id) => w.s.items.find((it) => it.id === id)?.lemma.toLowerCase()).filter(Boolean);
+  assert.deepEqual(en, [...en].sort());
+  save(w, saveFilter(w.s, ' 부엌 말 ', { tags: ['부엌'], q: '찾는 말' }, c, 'en'));
+  save(w, saveFilter(w.s, '부엌 말', { tags: ['부엌'], star: true }, c, 'en'));
+  const named = w.s.settings.filters!;
+  assert.deepEqual([named.length, named[0]!.name, named[0]!.filter], [1, '부엌 말', { tags: ['부엌'], star: true }]);
+  save(w, dropFilter(w.s, named[0]!.id, c));
+  assert.deepEqual(w.s.settings.filters, []);
+});
+
+test('설정: 없으면 보통이고 무작위가 기본이다. 프리셋은 보이는 것과 하루의 양만 놓고 순서, 소리, 글자는 그대로 둔다', () => {
+  const { w, c } = kept();
+  assert.deepEqual([w.s.settings.prefs, prefsOf(w.s.settings).preset, prefsOf(w.s.settings).order, prefsOf(w.s.settings).show.tags], [undefined, 'normal', ORDER, true]);
+  assert.deepEqual(ORDER, { review: 'mixed', practice: 'random', words: 'deck', dir: 'toKo', sentence: 'random' });
+  save(w, setPrefs(w.s, { order: { review: 'urgent' }, sound: { en: 'GB' }, newPerDay: 99 }, c));
+  save(w, setPreset(w.s, 'simple', c));
+  const p = prefsOf(w.s.settings);
+  assert.deepEqual([p.preset, p.order.review, p.order.practice, p.sound.en, p.show, p.newPerDay], ['simple', 'urgent', 'random', 'GB', { tags: false, stats: 'off', streak: false, badge: false }, 20]);
+  save(w, setPrefs(w.s, { newPerDay: 99 }, c));
+  assert.equal(prefsOf(w.s.settings).newPerDay, 40);
+});
