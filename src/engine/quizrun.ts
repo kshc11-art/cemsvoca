@@ -4,9 +4,10 @@ import { APP, PARAMS, REVIEW_STEP_MAX_SECS } from './constants.ts';
 import { ymd } from './day.ts';
 import { libCandidate, naturalDir } from './decks.ts';
 import { log, putCard, reviewGrade } from './grading.ts';
+import { nextDay } from './memory.ts';
 import { blankRecord, cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { prefsOf } from './prefs.ts';
-import { QUIZ_KINDS, ctxOf, inOrder, makeQuiz, quizSeed, quizWords } from './quiz.ts';
+import { QUIZ_KINDS, ctxOf, fitKinds, inOrder, makeQuiz, quizSeed, quizWords } from './quiz.ts';
 import { markQuiz } from './quizmark.ts';
 import { buildIndex, usableSentences } from './sentences.ts';
 import { usesOf, koByLemma } from './uses.ts';
@@ -17,7 +18,9 @@ import { keyOf, leftIds } from './util.ts';
  * 씨앗은 그날과 그 종류로 답한 수여서, 같은 때에 다시 부르면 같은 판과 같은 보기다. 만들 것이 없으면 null
  */
 export function startQuiz(s: Snapshot, recent: LogEntry[], sel: Select, mode: QuizMode, o: { size: number }, pool: LibEntry[], c: Clock): QuizState | null {
-  if (mode === 'mix' || !QUIZ_KINDS[mode].langs.includes(sel.lang)) return null;
+  const kinds = prefsOf(s.settings).practice.kinds;
+  // 섞어서는 새 종류를 하나라도 켜 두었을 때만 있다(간단에는 없다)
+  if (mode === 'mix' ? !kinds.length : !QUIZ_KINDS[mode].langs.includes(sel.lang)) return null;
   const day = todayOf(s, c);
   const seed = quizSeed(recent, mode, day);
   const { words, cands } = quizWords(s, recent, sel, pool, day);
@@ -25,10 +28,14 @@ export function startQuiz(s: Snapshot, recent: LogEntry[], sel: Select, mode: Qu
   const quiz: Quiz[] = [];
   const items: Record<string, Item> = {};
   const refs: Record<string, string> = {};
+  const spare: Record<number, Quiz> = {};
   for (const w of inOrder(s, recent, words, seed, day)) {
     if (quiz.length >= o.size) break;
-    const q = makeQuiz(mode, w, ctx);
+    // 섞어서: 그 말의 상태에 맞는 종류의 차례에서 만들어지는 첫 문제. 둘째로 만들어지는 것은 다시 낼 때 쓴다(같은 말을 같은 종류로 잇달아 묻지 않는다)
+    const made = mode === 'mix' ? fitKinds({ item: w.row.item, status: w.fit, lang: sel.lang }, kinds, quiz.length).flatMap((k) => { const x = makeQuiz(k, w, ctx); return x ? [x] : []; }) : [makeQuiz(mode, w, ctx)].flatMap((x) => (x ? [x] : []));
+    const q = made[0];
     if (!q) continue;
+    if (made[1]) spare[quiz.length] = made[1];
     quiz.push(q);
     items[w.cand.id] = w.row.item;
     if (w.sentence) refs[w.cand.id] = w.sentence.ref;
@@ -47,7 +54,7 @@ export function startQuiz(s: Snapshot, recent: LogEntry[], sel: Select, mode: Qu
   }
   const koOf = koByLemma(s.items);
   return {
-    v: 1, kind: 'quiz', mode, day, seq: 0, lastMs: c.ms, logBase: c.ms, logN: 0, secs: 0, quiz, at: 0, results: [], first: quiz.length, tries: {}, again: prefsOf(s.settings).practice.again, refs, added: [],
+    v: 1, kind: 'quiz', mode, day, seq: 0, lastMs: c.ms, logBase: c.ms, logN: 0, secs: 0, quiz, at: 0, results: [], first: quiz.length, tries: {}, again: prefsOf(s.settings).practice.again, refs, added: [], ...(mode === 'mix' ? { spare } : {}),
     uses: quiz.map((q) => usesOf(items[q.itemId]!, q.lang, koOf)), cards, items, speak, record: s.days.find((r) => r.day === day) ?? blankRecord(day), changes: emptyChanges(),
   };
 }
@@ -60,7 +67,7 @@ const MISS: Quiz['kind'][] = ['pickKo', 'pickWord', 'pickHear'];
 const lastId = (p: QuizState): string => `${p.day}:${p.logBase}:${p.logN}`;
 
 function drillLine(p: QuizState, c: Clock, q: Quiz, a: QuizAnswer | null, res: QuizResult | null, retry: boolean, undoes?: string): string {
-  const said = a?.form === 'typed' ? { said: a.text.trim() } : a?.form === 'choice' && q.form === 'choice' && q.options[a.pick] ? { pick: q.options[a.pick]!.text } : {};
+  const said = a?.form === 'typed' ? (a.text.trim() ? { said: a.text.trim() } : {}) : a?.form === 'choice' && q.form === 'choice' && q.options[a.pick] ? { pick: q.options[a.pick]!.text } : {};
   p.changes.log.push({
     id: `${p.day}:${p.logBase}:${++p.logN}`, ts: c.ms, day: p.day, ymd: ymd(p.day), tz: c.tz, itemId: q.itemId, dir: q.kind === 'pinyin' ? 'produce' : naturalDir(q.lang), kind: p.items[q.itemId]?.kind ?? 'word',
     ...(res ? { src: 'drill' as const, drill: { kind: q.kind, ok: res.ok, ...said, ...(res.near ? { near: true as const } : {}), ...(a?.form === 'typed' && a.hinted ? { hinted: true as const } : {}) } } : { src: 'undo' as const, undoes }),
@@ -70,13 +77,13 @@ function drillLine(p: QuizState, c: Clock, q: Quiz, a: QuizAnswer | null, res: Q
 }
 
 /** 그 말의 카드 하나에 등급을 적는다(복습과 같은 한 곳). 바뀌었으면 참 */
-function count(p: QuizState, c: Clock, q: Quiz, card: Card, g: 1 | 2 | 3, how: 'tap' | 'typed'): boolean {
+function count(p: QuizState, c: Clock, q: Quiz, card: Card, g: 1 | 2 | 3, how: 'tap' | 'typed'): number | null {
   const key = keyOf(card.itemId, card.dir);
   const due = (card.dueDay ?? Infinity) <= p.day;
   const screen: PlannedScreen = { id: `q${p.day}-${p.logBase}-${p.at}`, dir: card.dir, sentence: { ref: q.show.ref ?? '', lang: q.lang, text: '', ko: '', spans: [], variant: false }, targets: [key], hinted: false, est: 0 };
   const r = reviewGrade(p, c, key, g, screen, 0, { due }, { src: 'practice', countMiss: due && card.dir !== 'produce', show: false, early: 'half', how });
   (p.undo ??= {})[key] = { before: card, after: p.cards[key]!, log: lastId(p) };
-  return r.changed;
+  return r.changed ? nextDay(p.cards[key]!) ?? null : null;
 }
 
 /**
@@ -97,13 +104,14 @@ export function answerQuiz(p0: QuizState, a: QuizAnswer, c: Clock): QuizState {
   const card = (dir: Card['dir']): Card | undefined => { const k = p.cards[keyOf(q.itemId, dir)]; return k?.status === 'active' ? k : undefined; };
   if (!retry) {
     const natural = card(naturalDir(q.lang));
-    if (!res.ok && MISS.includes(q.kind) && natural) { if (count(p, c, q, natural, 1, 'tap')) res.counted = 'miss'; }
+    const mark = (next: number | null, counted: QuizResult['counted']) => { if (next !== null) { res.counted = counted; res.next = next; } };
+    if (!res.ok && MISS.includes(q.kind) && natural) mark(count(p, c, q, natural, 1, 'tap'), 'miss');
     else if (res.ok && q.kind === 'spell' && natural) {
       const hard = res.near || (a.form === 'typed' && a.hinted === true);
-      if (count(p, c, q, natural, hard ? 2 : 3, 'typed')) res.counted = hard ? 'hard' : 'right';
+      mark(count(p, c, q, natural, hard ? 2 : 3, 'typed'), hard ? 'hard' : 'right');
     } else if (!res.ok && q.kind === 'pinyin') {
       const say = card('produce');
-      if (say) { if (count(p, c, q, say, 1, 'typed')) res.counted = 'block'; }
+      if (say) mark(count(p, c, q, say, 1, 'typed'), 'block');
       else if (p.speak[q.itemId] && !p.cards[keyOf(q.itemId, 'produce')]) {
         const made: Card = { itemId: q.itemId, dir: 'produce', status: 'candidate', priority: 1, evidenceAt: [p.day], srcRef: p.speak[q.itemId], reps: 0, lapses: 0, shown: {} };
         putCard(p, made);
@@ -113,7 +121,10 @@ export function answerQuiz(p0: QuizState, a: QuizAnswer, c: Clock): QuizState {
     }
   }
   if (!res.ok && (p.tries[p.at] ?? 0) < p.again) {
-    p.quiz.push(structuredClone(q));
+    // 섞어서의 판은 다른 종류로 다시 묻는다(있을 때). 그 뒤에 또 틀리면 처음의 종류로 돌아온다
+    const other = p.spare?.[p.at];
+    p.quiz.push(structuredClone(other ?? q));
+    if (other && p.spare) p.spare[p.quiz.length - 1] = q;
     p.uses.push(p.uses[p.at] ?? []);
     p.tries[p.quiz.length - 1] = (p.tries[p.at] ?? 0) + 1;
     res.again = true;
@@ -133,7 +144,7 @@ export function backQuiz(p0: QuizState, c: Clock): QuizState {
   p.changes = emptyChanges();
   p.at--;
   const res = p.results.pop();
-  if (res?.again) { p.quiz.pop(); p.uses.pop(); delete p.tries[p.quiz.length]; }
+  if (res?.again) { p.quiz.pop(); p.uses.pop(); delete p.tries[p.quiz.length]; delete p.spare?.[p.quiz.length]; }
   const undone = Object.entries(p.undo ?? {});
   for (const [key, u] of undone) {
     if (JSON.stringify(p.cards[key]) !== JSON.stringify(u.after)) continue;
@@ -154,6 +165,7 @@ function drop(p: QuizState, i: number): void {
   p.quiz.splice(i, 1);
   p.uses.splice(i, 1);
   if (i < p.first) p.first--;
+  if (p.spare) p.spare = Object.fromEntries(Object.entries(p.spare).flatMap(([k, v]) => (Number(k) === i ? [] : [[Number(k) > i ? Number(k) - 1 : Number(k), v]])));
   p.tries = Object.fromEntries(Object.entries(p.tries).flatMap(([k, n]) => (Number(k) === i ? [] : [[Number(k) > i ? Number(k) - 1 : Number(k), n]])));
 }
 

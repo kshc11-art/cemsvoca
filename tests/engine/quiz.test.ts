@@ -15,7 +15,7 @@ function en(i: number): LibEntry {
   const lemma = enName(i);
   return {
     id: `en:${lemma}:uw1`, rev: 1, lang: 'en', kind: 'word', lemma, key: lemma, ko: i % 30 === 7 ? '등불0번' : `등불${i}번`, pos: EN_POS[i % 3], attrs: { cefr: ['A2', 'B1', 'B2'][i % 3]! }, z: 3 + (i % 20) / 10, tags: ['sheet:word'], upload: 'u1', n: i,
-    extra: { ...(i % 10 === 3 ? { syn: enName(i + 3) } : {}), colloc: `light the ${lemma}, ${lemma} oil, bright` },
+    extra: { ...(i % 10 === 3 ? { syn: enName(i + 3) } : {}), colloc: `${['light', 'carry', 'hang', 'trim', 'fill', 'lift', 'hold'][i % 7]} the ${lemma}, ${lemma} ${['oil', 'glass', 'hook', 'wick', 'post'][i % 5]}, bright` },
     ex: [{ text: `They carried the ${lemma} down to the old harbour.`, ko: '번역' }],
   } as LibEntry;
 }
@@ -26,11 +26,11 @@ const SYL = ['jiǎ', 'yǐ', 'bǐng', 'dīng', 'wù', 'jǐ', 'gēng', 'xīn', 'r�
 const PLAIN = ['jia3', 'yi3', 'bing3', 'ding1', 'wu4', 'ji3', 'geng1', 'xin1', 'ren2', 'gui3', 'zi3', 'chou3', 'yin2', 'mao3', 'chen2', 'si4', 'wu3', 'wei4', 'shen1', 'you3'];
 const MEASURE = ['本', '張', '條', '隻', '座', '位'];
 function zh(i: number): LibEntry {
-  const [a, b] = [i % 20, (i * 7 + 3) % 20];
+  const [a, b] = [i % 20, (i * 7 + 3 + Math.floor(i / 20)) % 20];
   const lemma = `${HAN[a]}${HAN[b]}`;
   return {
     id: `zh:${lemma}:uw1`, rev: 1, lang: 'zh-TW', kind: 'word', lemma, key: lemma, read: `${SYL[a]}${SYL[b]}`, ko: `뜻${i}번`, pos: i % 2 ? 'N' : 'V', attrs: { tocfl: ['L1', 'L2'][i % 2]! }, z: 5 + i, tags: ['sheet:hsk'], upload: 'u2', n: i,
-    extra: { ...(i % 2 ? { measure: i % 12 === 1 ? '個' : `${MEASURE[(i >> 1) % 6]}、個` } : {}), simp: `${HAN[(a + 1) % 20]}${HAN[b]}`, colloc: `大${lemma}, ${lemma}很好` },
+    extra: { ...(i % 2 ? { measure: i % 12 === 1 ? '個' : `${MEASURE[(i >> 1) % 6]}、個` } : {}), simp: `${HAN[(a + 1) % 20]}${HAN[b]}`, colloc: `${['大', '小', '新', '舊', '好'][i % 5]}${lemma}, ${lemma}${['很好', '不錯', '太貴', '不見了'][i % 4]}` },
     ex: [{ text: `這個${lemma}很好。`, ko: '번역', seg: ['這個', lemma, '很', '好', '。'], read: ['zhège', `${SYL[a]}${SYL[b]}`, 'hěn', 'hǎo', '。'] }],
   } as LibEntry;
 }
@@ -283,4 +283,68 @@ test('0.11.0에서 하다 만 플래시카드, 성조 연습, 복습을 이어 �
   const t = kept.tone!;
   const b = run(t);
   assert.deepEqual([core(b.s.cards), lines(b.log)], [core(t.end.s.cards), lines(t.end.log)]);
+});
+
+test('섞어서: 말의 상태에 맞는 종류를 고른다. 카드 없는 말은 알아보기, 약한 말은 빈칸, 익히는 말은 단어 고르기와 쳐 넣기를 번갈아, 익은 말은 쳐 넣기와 짝. 다시 낼 때는 다른 종류로 묻는다', () => {
+  const x = quizWorld();
+  const pick = (list: LibEntry[], from: number, o: Partial<Card>, dir: Card['dir']) => list.slice(from, from + 10).map((e) => due(e.id, dir, o));
+  const far = { s: 40, dueDay: DAY + 30, lastDay: DAY - 10 };
+  x.w.s.cards = [
+    ...pick(EN, 10, { lastGrade: 1, lapses: 1 }, 'read'), ...pick(EN, 20, {}, 'read'), ...pick(EN, 30, far, 'read'), ...PVS.map((e) => due(e.id, 'read', far)),
+    ...pick(ZH, 10, { lastGrade: 1, lapses: 1 }, 'listen'), ...pick(ZH, 20, {}, 'listen'), ...pick(ZH, 30, far, 'listen'),
+  ];
+  const kindsOf = (lang: 'en' | 'zh-TW', from: number, list: LibEntry[]) => {
+    const ids = new Set(list.slice(from, from + 10).map((e) => e.id));
+    const rounds = [{}, { filter: { status: ['weak' as const] } }, { filter: { status: ['stable' as const] } }, { filter: { status: ['due' as const, 'learning' as const] } }, { filter: { status: ['none' as const] } }].map((f) => startQuiz(x.w.s, [], { lang, ...f }, 'mix', { size: 30 }, x.pool[lang], at(DAY)));
+    return [...new Set(rounds.flatMap((r) => r?.quiz ?? []).filter((q) => ids.has(q.itemId)).map((q) => q.kind))].sort();
+  };
+  assert.deepEqual([kindsOf('en', 0, EN), kindsOf('en', 10, EN), kindsOf('en', 20, EN), kindsOf('en', 30, EN)], [['pickKo'], ['pickBlank'], ['pickWord', 'spell'], ['spell']]);
+  assert.deepEqual([kindsOf('zh-TW', 0, ZH), kindsOf('zh-TW', 10, ZH), kindsOf('zh-TW', 20, ZH)], [['pickHear'], ['pickBlank'], ['pickWord', 'pinyin']]);
+  assert.deepEqual(kindsOf('zh-TW', 30, ZH).every((k) => k === 'pinyin' || k === 'measure'), true);
+  assert.deepEqual(kindsOf('en', 0, PVS).every((k) => k === 'spell' || k === 'particle'), true);
+  // 다시 낼 때는 다른 종류
+  let p = startQuiz(x.w.s, [], { lang: 'en', filter: { status: ['none'] } }, 'mix', { size: 3 }, x.pool.en, at(DAY))!;
+  const first = quizOf(p)!;
+  p = answerQuiz(p, wrongPick(first as ChoiceQuiz), at(DAY, 5));
+  const again = p.quiz.at(-1)!;
+  assert.deepEqual([first.kind, again.itemId, again.kind !== first.kind, p.mode], ['pickKo', first.itemId, true, 'mix']);
+  // 켜 둔 종류에서만 고른다. 새 종류를 하나도 켜지 않았으면(간단) 섞어서는 없다
+  x.w.s.settings = { ...x.w.s.settings, prefs: { preset: 'all', practice: { kinds: ['pickKo'] } } as never };
+  assert.deepEqual([...new Set(startQuiz(x.w.s, [], { lang: 'en' }, 'mix', { size: 30 }, x.pool.en, at(DAY))!.quiz.map((q) => q.kind))], ['pickKo']);
+  x.w.s.settings = { ...x.w.s.settings, prefs: { preset: 'simple' } as never };
+  assert.deepEqual([startQuiz(x.w.s, [], { lang: 'en' }, 'mix', { size: 30 }, x.pool.en, at(DAY)), quizCount(x.w.s, [], { lang: 'en' }, 'mix', at(DAY))], [null, 0]);
+});
+
+test('화면이 쓰는 것: 보기마다 그 보기가 무엇인지(답한 뒤에 보인다), 연어는 빈칸을 함께 가진 구 셋까지, 양사는 적힌 것 둘까지가 함께 정답, 계산된 답의 다음 날, [모름]은 틀린 답이다', () => {
+  const x = carded();
+  const ko = (round(x, 'en', 'pickKo') as ChoiceQuiz[])[0]!;
+  for (const o of ko.options) { const e = [...all.values()].find((r) => r.lang === 'en' && r.ko === o.text && r.lemma === o.other?.text); assert.ok(e, `${o.text}: ${o.other?.text}`); }
+  const word = (round(x, 'zh-TW', 'pickWord') as ChoiceQuiz[])[0]!;
+  assert.ok(word.options.every((o) => o.read && o.other && [...all.values()].some((r) => r.lemma === o.text && r.ko === o.other!.text)));
+  const script = (round(x, 'zh-TW', 'script') as ChoiceQuiz[])[0]!;
+  assert.ok(script.options.every((o) => o.read && o.other?.text));
+  assert.ok((round(x, 'en', 'particle') as ChoiceQuiz[])[0]!.options.every((o) => o.other === undefined));
+  // 연어: 그 말이 다른 말과 함께 든 구가 둘이므로 줄도 둘이다. 보기의 말을 넣어 자기 연어가 되는 것은 보기가 아니다
+  const col = (round(x, 'en', 'colloc') as ChoiceQuiz[])[0]!;
+  const lemma = all.get(col.itemId)!.lemma;
+  const frames = all.get(col.itemId)!.extra!.colloc!.split(', ').filter((x) => x.includes(lemma)).map((x) => x.replace(lemma, '_')).sort();
+  assert.deepEqual([[...col.show.lines!].map((l) => `${l.before}_${l.after}`).sort(), col.show.before !== undefined, frames.length], [frames, true, 2]);
+  assert.ok(col.options.every((o, i) => col.right.includes(i) || !col.show.lines!.some((l) => (all.get(`en:${o.text}:uw1`)?.extra?.colloc ?? '').includes(`${l.before}${o.text}${l.after}`))), lemma);
+  // 양사: 적힌 것이 둘이면 둘 다 보기에 있고 둘 다 정답이다
+  const two = structuredClone(x);
+  const noun = ZH.slice(0, 60).find((e) => e.extra?.measure?.includes('、個'))!;
+  two.w.s.items = two.w.s.items.map((it) => (it.id === noun.id ? { ...it, extra: { ...it.extra, measure: '把、支、個' } } : it));
+  const m = (startQuiz(two.w.s, [], { lang: 'zh-TW' }, 'measure', { size: 60 }, two.pool['zh-TW'], at(DAY))!.quiz as ChoiceQuiz[]).find((q) => q.itemId === noun.id)!;
+  assert.deepEqual([m.right.map((i) => m.options[i]!.text).sort(), m.options.length, markQuiz(m, { form: 'choice', pick: m.right[0]! }).ok, markQuiz(m, { form: 'choice', pick: m.right[1]! }).ok], [['把', '支'], 5, true, true]);
+  // 계산된 답에는 다음 날이 실린다
+  let p = startQuiz(x.w.s, [], { lang: 'en' }, 'pickKo', { size: 3 }, x.pool.en, at(DAY))!;
+  const q = quizOf(p)!;
+  p = answerQuiz(p, { form: 'choice', pick: -1 }, at(DAY, 5));
+  save(x.w, p.changes);
+  assert.deepEqual([p.results[0]!.ok, p.results[0]!.counted, p.results[0]!.next], [false, 'miss', DAY + 1]);
+  assert.deepEqual(x.w.log.find((e) => e.drill?.kind === 'pickKo')!.drill, { kind: 'pickKo', ok: false });
+  assert.equal(cardOf(x.w, q.itemId, 'read')!.dueDay, DAY + 1);
+  const typed = (startQuiz(x.w.s, [], { lang: 'en', group: ['phrasal'] }, 'spell', { size: 3 }, [], at(DAY, 9))!);
+  const t2 = answerQuiz(typed, { form: 'typed', text: '' }, at(DAY, 12));
+  assert.deepEqual([t2.results[0]!.ok, t2.changes.log[0]!.drill], [false, { kind: 'spell', ok: false }]);
 });
