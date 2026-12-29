@@ -13,7 +13,8 @@ import { DB_VERSION } from '../../src/store/db.ts';
 import { reopen, use, wake } from './lib/day.mjs';
 import { APP, ROOT, rowsIn, setTime, soon, waitForOffline } from './lib/harness.mjs';
 import { answer, finishDay, press, settled, step, where } from './lib/learner.mjs';
-import { toGithub } from './lib/library.mjs';
+import { newDeck, toGithub } from './lib/library.mjs';
+import { closeSheet, notebook } from './lib/notebook.mjs';
 
 const LIMIT = { timeout: 90_000 };
 const VERSION = '0.3.0';
@@ -61,98 +62,101 @@ async function phoneWith(version, time = LEFT_AT) {
 
 /**
  * 앞 버전의 기록을 지금 앱으로 이어 하며 새 기능을 쓴다. 이렇게 이어진 것이 다음 버전이 열어야 할 기록이라, 내보내기 직전에 한 번 적어 두고 다시 고치지 않는다.
- * RECORD=0.12.0 node --test --test-name-pattern=이어 tests/ui/upgrade.mjs
- * (0.11.0의 기록을 만든 방법은 d271e41의 이 파일에, 0.10.0은 87a7ab6, 0.9.0은 684c0ac, 0.8.0은 788a465, 0.7.0은 7082e22, 0.6.0은 82405e4, 0.5.0까지는 7a7f020의 이 파일에 있다)
+ * RECORD=0.13.0 node --test --test-name-pattern=이어 tests/ui/upgrade.mjs
+ * (0.12.0의 기록을 만든 방법은 92c0de0의 이 파일에, 0.11.0은 d271e41, 0.10.0은 87a7ab6, 0.9.0은 684c0ac, 0.8.0은 788a465, 0.7.0은 7082e22, 0.6.0은 82405e4, 0.5.0까지는 7a7f020의 이 파일에 있다)
  */
-test('0.11.0의 기록을 이어 하며 하던 플래시카드를 마치고, 연습의 설정과 목표를 바꾸고, 섞어서 한 판을 마치고, 물음 하나를 빼고, 중국어의 판을 하다 만다. 기록은 그대로다', { timeout: 180_000 }, async () => {
+test('0.12.0의 기록을 이어 하며 하던 섞어서의 판을 마치고, 아는 단어를 먼저 빼고, 새 단어를 보다 말고, 전에 넘긴 말을 확인에 넣고, 플래시카드를 하다 만다. 기록은 그대로다', { timeout: 180_000 }, async () => {
   kit.site.appDir = APP;
-  const before = recorded('0.11.0');
-  const phone = await phoneWith('0.11.0', '2026-12-30T11:00');
+  const before = recorded('0.12.0');
+  const phone = await phoneWith('0.12.0', '2026-12-30T12:00');
   const page = await phone.open();
   await home(page);
   await settled(page);
-  const stateOf = async () => (await rowsIn(page, 'running')).find((r) => r.name === 'practice')?.state;
+  const stateOf = async (name) => (await rowsIn(page, 'running')).find((r) => r.name === name)?.state;
   const go = async (name) => { await page.getByRole('button', { name: new RegExp(`^${name}`) }).first().tap(); await settled(page); };
-  // 0.11.0에서 하다 만 플래시카드(방향을 섞은 판)를 이어 마친다
-  const old = before.stores.running.rows.find((r) => r.name === 'practice').state;
+  // 0.12.0에서 하다 만 섞어서의 판(중국어)을 이어 마친다: 다섯에 하나를 틀린다
   await go('연습');
   await page.getByRole('button', { name: /이어 하기/ }).tap();
-  for (let i = old.at; i < old.flash.length; i++) {
-    await page.locator('.topbar .count', { hasText: `${i + 1} / ${old.flash.length}` }).waitFor();
+  await settled(page);
+  for (let i = 0; await page.getByRole('button', { name: '모름', exact: true }).count(); i++) {
+    const p = await stateOf('practice');
+    const quiz = p.quiz[p.at];
+    const isRight = i % 5 !== 1 || i > 14;
+    if (quiz.form === 'choice') await page.locator('.opt').nth(quiz.options.findIndex((_, k) => quiz.right.includes(k) === isRight)).tap();
+    else { await page.locator('[data-quiz-input]').fill(isRight ? quiz.answer.replace(/^[\u4e00-\u9fff]+ /, '') : 'zzz'); await page.keyboard.press('Enter'); }
+    await press(page, '다음');
     await settled(page);
-    await page.getByRole('button', { name: /^(뜻|단어) 보기$/ }).tap();
-    await settled(page);
-    await answer(page, [3, 2, 4, 1][i % 4]);
   }
   const add = page.getByRole('button', { name: /개 복습에 넣기$/ });
-  await settled(page);
-  if (await add.count()) { await add.tap(); await settled(page); }
-  await page.locator('.frame-foot').getByRole('button', { name: '닫기' }).tap();
-  await home(page);
-  // 연습의 설정, 45분, 목표, 통계
-  await go('설정');
-  await go('연습');
-  for (const name of ['최근 틀린 것 섞기', '플래시카드 밀어서 답하기']) await page.getByRole('switch', { name }).tap();
-  await page.getByRole('radio', { name: '2번' }).tap();
-  await press(page, '설정으로');
-  await go('하루');
-  await page.getByRole('radio', { name: '45분' }).tap();
-  await page.getByRole('group', { name: '단어 목표' }).getByRole('button', { name: '5개 적게' }).tap();
-  await press(page, '설정으로');
-  await press(page, '홈으로');
-  await settled(page);
-  await go('연습');
-  await press(page, '통계');
-  await page.locator('.st[aria-busy="false"] .st-card').first().waitFor();
-  await press(page, '뒤로');
-  await settled(page);
-  // 섞어서 한 판을 마친다: 셋마다 하나를 틀린다
-  const pick = async (lang) => {
-    await page.getByRole('radiogroup', { name: '언어' }).getByRole('radio', { name: new RegExp(`^${lang}`) }).tap();
-    await settled(page);
-    for (const name of ['표현장의 조건 지우기', '전체']) { const b = page.getByRole('button', { name: new RegExp(`^${name}`) }); if (await b.count()) await b.first().tap(); }
-    await page.getByRole('radio', { name: /^섞어서/ }).tap();
-    await page.getByRole('button', { name: /^시작/ }).tap();
-    await page.locator('.topbar .count').waitFor();
-    await settled(page);
-  };
-  const solve = async (isRight) => {
-    const p = await stateOf();
-    const quiz = p.quiz[p.at];
-    if (quiz.form === 'choice') await page.locator('.opt').nth(quiz.options.findIndex((_, i) => quiz.right.includes(i) === isRight)).tap();
-    else { await page.locator('[data-quiz-input]').fill(isRight ? quiz.answer.replace(/^[\u4e00-\u9fff]+ /, '') : 'zzz'); await page.keyboard.press('Enter'); }
-    await page.getByRole('button', { name: '다음', exact: true }).waitFor();
-    await soon(async () => assert.equal((await stateOf()).results.length, p.results.length + 1));
-  };
-  const on = async () => { await press(page, '다음'); await settled(page); };
-  await pick('영어');
-  for (let i = 0; await page.getByRole('button', { name: '모름', exact: true }).count(); i++) { await solve(i % 3 !== 1 || i > 12); await on(); }
   if (await add.count()) { await add.tap(); await settled(page); }
   await press(page, '닫기');
   await settled(page);
   if (!(await page.locator('.home-date').count())) await press(page, '홈으로');
-  // 중국어의 판: 물음 하나를 빼고, 넷째에서 멈춘다
-  await go('연습');
-  await pick('중국어');
-  await solve(true); await on();
-  await solve(false);
-  await press(page, '더 보기');
-  await page.getByRole('menuitem', { name: '모호한 물음' }).tap();
+  // 중국어 덱을 만들고 여섯 가운데 하나를 아는 단어로 뺀다
+  await newDeck(page, { lang: '중국어', preset: '전체' });
+  await closeSheet(page);
+  await go('새 단어');
+  await page.getByRole('radio', { name: /^중국어/ }).tap();
+  await go('아는 단어 먼저 빼기');
+  const cells = page.locator('.scan > button');
+  const n = await cells.count();
+  for (let i = 1; i < n; i++) await cells.nth(i).tap();
+  await press(page, '완료');
+  await page.getByRole('heading', { name: '모두 봄' }).waitFor();
+  await page.locator('.foot-stack').getByRole('button', { name: '닫기' }).tap();
   await settled(page);
-  for (const ok of [false, true]) { await solve(ok); await on(); }
-  await page.locator('.topbar .count', { hasText: /^4 \// }).waitFor();
+  // 새 단어 셋에 세 답. 넷째에서 멈춘다
+  await page.getByRole('button', { name: /개 시작$/ }).tap();
+  await settled(page);
+  for (const g of [1, 2, 3]) {
+    await press(page, '뜻 보기');
+    await settled(page);
+    await page.locator(`.grade[data-grade="${g}"]`).tap();
+    await settled(page);
+  }
+  await press(page, '뜻 보기');
+  await press(page, '홈으로');
+  await settled(page);
+  // 전에 알았음으로 넘긴 말 둘을 나중에 한 번 확인, 뜻 바로 보기
+  await notebook(page);
+  await press(page, '선택');
+  for (const word of ['gravel', 'orchard']) await page.getByRole('checkbox', { name: new RegExp(word) }).first().tap();
+  await press(page, '나중에 한 번 확인');
+  await page.locator('.undone', { hasText: '2개 나중에 한 번 확인' }).waitFor();
+  await press(page, '홈으로');
+  await settled(page);
+  await go('설정');
+  await go('보이는 것');
+  await page.getByRole('switch', { name: '새 단어 뜻 바로 보기' }).tap();
+  await press(page, '설정으로');
+  await press(page, '홈으로');
+  await settled(page);
+  // 영어 플래시카드를 셋째 장에서 멈춘다
+  await go('연습');
+  await page.getByRole('radiogroup', { name: '언어' }).getByRole('radio', { name: /^영어/ }).tap();
+  for (const name of ['표현장의 조건 지우기', '전체']) { const b = page.getByRole('button', { name: new RegExp(`^${name}`) }); if (await b.count()) await b.first().tap(); }
+  await page.getByRole('radio', { name: /^플래시카드/ }).tap();
+  await page.getByRole('button', { name: /^시작/ }).tap();
+  for (const g of [3, 1]) {
+    await settled(page);
+    await page.getByRole('button', { name: /^(뜻|단어) 보기$/ }).tap();
+    await settled(page);
+    await answer(page, g);
+  }
+  await page.locator('.topbar .count', { hasText: /^3 \// }).waitFor();
 
   const made = await page.evaluate(dump);
   const rows = Object.fromEntries(Object.entries(made.stores).map(([name, { rows: list }]) => [name, list]));
-  const { state: practice } = rows.running.find((r) => r.name === 'practice');
+  const [practice, day] = [await stateOf('practice'), await stateOf('day')];
   assert.deepEqual(rows.log.slice(0, before.stores.log.rows.length), before.stores.log.rows);
-  assert.deepEqual([practice.kind, practice.mode, practice.at, practice.results.map((r) => r.ok)], ['quiz', 'mix', 3, [true, false, true]]);
-  const fresh = rows.log.slice(before.stores.log.rows.length);
-  const kinds = new Set(fresh.flatMap((e) => (e.drill ? [e.drill.kind] : [])));
-  assert.ok(['flash', 'pickKo', 'pickWord', 'spell'].filter((k) => kinds.has(k)).length >= 3, [...kinds].join());
-  assert.ok(fresh.some((e) => e.retry) && fresh.some((e) => e.src === 'undo'), '다시 낸 답과 거둔 답');
-  const main = JSON.stringify(rows.settings.find((r) => r.name === 'main'));
-  for (const part of ['"minutes":45', '"again":2', '"mixWrong":true', '"swipe":', '"word":15']) assert.ok(main.includes(part), part);
+  assert.deepEqual([practice.kind, practice.at, practice.known], ['flash', 2, [true, false]]);
+  assert.deepEqual([day.phase, day.check.at, day.record.checkBy], ['check', 3, [1, 1, 1, 0]]);
+  const own = rows.cards.filter((c) => c.itemId.startsWith('zh') && c.evidenceAt.at(-1) === day.day && !before.stores.cards.rows.some((k) => k.itemId === c.itemId && k.dir === c.dir));
+  assert.deepEqual(own.map((c) => (c.probe !== undefined ? 'probe' : `${c.status} ${c.lastGrade ?? ''}`)).sort(), ['active 2', 'candidate ', 'probe']);
+  assert.equal(rows.cards.filter((c) => c.probe !== undefined).length, 3, '새 단어 하나와 전에 넘긴 말 둘');
+  assert.equal(rows.items.filter((it) => it.passed !== undefined).length, 1);
+  assert.equal(rows.decks.find((d) => d.query.lang === 'zh-TW').first.length, n - 1);
+  assert.ok(JSON.stringify(rows.settings.find((r) => r.name === 'main')).includes('"koFirst":true'));
   const has = new Set(rows.cards.map((c) => `${c.itemId}|${c.dir}`));
   assert.ok(before.stores.cards.rows.every((c) => has.has(`${c.itemId}|${c.dir}`)), '카드가 줄지 않는다');
   if (process.env.RECORD) await writeFile(path.join(ROOT, `tests/store/fixtures/db-${process.env.RECORD}.json.gz`), gzipSync(JSON.stringify(made), { level: 9 }));
