@@ -1,7 +1,7 @@
 // 자료실(자료실과 덱 계획 3장의 LibraryStore). 행은 library에, 올린 파일은 uploads에 있고 엔진에 넘기는 Snapshot에는 행을 싣지 않는다.
 // 덱의 조건은 tags 색인으로 찾는다. 한 번 읽은 것은 이 창이 들고 있다가 자료실이 바뀌면 버린다.
-import { groupOf, nextUnseen, promote, refix, sumOf } from '../engine/index.ts';
-import { coveredKeys } from '../engine/decks.ts';
+import { groupOf, libKey, nextUnseen, promote, refix, sumOf, usesOf } from '../engine/index.ts';
+import { coveredKeys, sameMeaning } from '../engine/decks.ts';
 import type { Card, Deck, DeckQuery, Group, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Snapshot, Upload, UploadPlan, Variant } from '../engine/index.ts';
 import { ask, LONG_WORK_MS, type StoreName } from './db.ts';
 import { readLibFile } from './libfile.ts';
@@ -184,6 +184,22 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
     return withFixes(tx, rows.filter((row) => row !== undefined));
   });
 
+  const lookup: LibraryStore['lookup'] = (lang, keys) => run('readonly', FIXED, async (tx) => {
+    const store = tx.objectStore('library');
+    const index = store.index('lang+key');
+    // 글 한 편에서 나올 수 있는 표현의 열쇠는 5천 개쯤이다. 그때는 여러 단어 표현을 한 번에 읽어 고른다(표현은 2천 행 남짓)
+    const phrases = new Set(keys.filter((key) => key.includes(' ')));
+    const isMany = phrases.size > MANY_KEYS;
+    const [exprs, found] = await Promise.all([
+      isMany ? ask<LibEntry[]>(store.index('tags').getAll(IDBKeyRange.only('kind:expr'))) : [],
+      Promise.all([...new Set(keys)].filter((key) => !isMany || !phrases.has(key)).map((key) => ask<LibEntry[]>(index.getAll(IDBKeyRange.only([lang, key]))))),
+    ]);
+    return withFixes(tx, [
+      ...exprs.filter((row) => row.lang === lang && phrases.has(row.key)).sort((a, b) => a.n - b.n),
+      ...found.flatMap((rows) => rows.sort((a, b) => (a.sense ?? 1) - (b.sense ?? 1) || a.n - b.n)),
+    ]);
+  });
+
   /** 조건에 맞는 행 가운데 쓸 예문이 있는 것과, 없어 빠진 수 */
   async function usableOf(tx: IDBTransaction, held: Cache, q: DeckQuery): Promise<{ ids: string[]; noExample: number }> {
     const all = await matching(tx, held, q);
@@ -266,21 +282,7 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
       return counts;
     }),
 
-    lookup: (lang, keys) => run('readonly', FIXED, async (tx) => {
-      const store = tx.objectStore('library');
-      const index = store.index('lang+key');
-      // 글 한 편에서 나올 수 있는 표현의 열쇠는 5천 개쯤이다. 그때는 여러 단어 표현을 한 번에 읽어 고른다(표현은 2천 행 남짓)
-      const phrases = new Set(keys.filter((key) => key.includes(' ')));
-      const isMany = phrases.size > MANY_KEYS;
-      const [exprs, found] = await Promise.all([
-        isMany ? ask<LibEntry[]>(store.index('tags').getAll(IDBKeyRange.only('kind:expr'))) : [],
-        Promise.all([...new Set(keys)].filter((key) => !isMany || !phrases.has(key)).map((key) => ask<LibEntry[]>(index.getAll(IDBKeyRange.only([lang, key]))))),
-      ]);
-      return withFixes(tx, [
-        ...exprs.filter((row) => row.lang === lang && phrases.has(row.key)).sort((a, b) => a.n - b.n),
-        ...found.flatMap((rows) => rows.sort((a, b) => (a.sense ?? 1) - (b.sense ?? 1) || a.n - b.n)),
-      ]);
-    }),
+    lookup,
 
     async search(lang, q, limit) {
       const want = fold(q);
@@ -351,6 +353,19 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
       return groups;
     },
 
+    async partnersOf(items) {
+      const list = items.flatMap((item) => (item.lang ? partners(item, item.lang).map((p) => ({ ...p, item, lang: item.lang!, key: libKey(item.lang!, p.text) })) : []));
+      const langs = [...new Set(list.map((p) => p.lang))];
+      const rows = (await Promise.all(langs.map((lang) => lookup(lang, [...new Set(list.filter((p) => p.lang === lang).map((p) => p.key))])))).flat();
+      const byKey = grouped(rows, (e) => `${e.lang} ${e.key}`);
+      const out: Record<string, Record<string, string>> = {};
+      for (const p of list) {
+        const ko = meant((byKey.get(`${p.lang} ${p.key}`) ?? []).filter((e) => e.id !== p.item.id), p);
+        if (ko !== undefined) (out[p.item.id] ??= {})[p.text] = ko;
+      }
+      return out;
+    },
+
     readingsOf: async (asked) => {
       const chars = new Set(asked.flatMap(({ lang, word }) => (lang === 'en' ? [] : word.match(/\p{Script=Han}/gu) ?? [])));
       if (!chars.size) return [];
@@ -413,6 +428,19 @@ function grouped<T>(list: T[], keyOf: (x: T) => string): Map<string, T[]> {
 function levelOf(q: DeckQuery, rows: Light[]): string {
   const names = q.lang === 'en' ? ['cefr'] : ['tocfl', 'hsk'];
   return names.find((name) => q.attrs?.[name]?.length) ?? names.find((name) => rows.some((e) => e.attrs[name])) ?? names[0]!;
+}
+
+/** 뜻을 함께 보일 짝: 비슷한 말, 반대말, 격식의 짝 */
+const partners = (x: Pick<Item, 'extra' | 'kind' | 'attrs'>, lang: Lang) =>
+  usesOf(x, lang).flatMap((u) => (u.kind === 'near' || u.kind === 'opposite' || u.kind === 'formal' ? u.parts.map((part) => ({ kind: u.kind, text: part.text })) : []));
+
+/** 짝의 행이 여럿일 때 그 항목이 말하는 뜻. 뜻이 하나이거나, 그쪽도 이 항목을 짝으로 적었거나, (반대말이 아니면) 뜻이 겹치는 것이 하나일 때만 안다. 틀린 뜻을 보이느니 뺀다 */
+function meant(rows: LibEntry[], { item, lang, kind }: { item: Pick<Item, 'lemma' | 'ko'>; lang: Lang; kind: string }): string | undefined {
+  const only = (list: LibEntry[]) => { const kos = new Set(list.map((e) => e.ko)); return kos.size === 1 ? list[0]!.ko : undefined; };
+  const mine = libKey(lang, item.lemma);
+  return only(rows)
+    ?? only(rows.filter((e) => partners({ extra: e.extra, kind: e.kind }, lang).some((p) => p.kind === kind && libKey(lang, p.text) === mine)))
+    ?? (kind === 'opposite' ? undefined : only(rows.filter((e) => sameMeaning(e.ko, item.ko))));
 }
 
 /** 찾기에 쓰는 모양 */
