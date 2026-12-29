@@ -139,6 +139,8 @@ export type LibFile = {
   name: string;
   madeAt: string;
   attrs: AttrLabels;
+  /** 0.11.0: 원본에서 다른 행에 합쳐 없앤 행: 없앤 행의 id → 합친 행의 id. 저장 층이 만난 말의 카드를 합친 행의 말로 옮긴다. 0.10.0까지의 앱은 이 칸을 모르고 지나친다 */
+  merged?: Record<string, string>;
   entries: Omit<LibEntry, 'upload' | 'n' | 'clean' | 'sum'>[];
 };
 

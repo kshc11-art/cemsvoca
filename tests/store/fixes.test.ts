@@ -11,7 +11,7 @@ import type { Changes, DayEvent, DayState, FixPatch, LibEntry, LinePatch, Pack, 
 import { createFeed } from '../../src/store/feed.ts';
 import { changedSince, type Store } from '../../src/store/store.ts';
 import { at, rng } from '../engine/helpers.ts';
-import { dump, failAt, fill, newDevice, openApp, plain, recorded } from './device.ts';
+import { asWas, dump, failAt, fill, newDevice, openApp, plain, recorded } from './device.ts';
 import { DIR, KEY, REPO, startGithub } from './github.ts';
 import { entry, file } from './lib.ts';
 
@@ -480,7 +480,7 @@ test('0.4.0과 0.5.0의 기록: 같은 자료를 다시 받아도 아무것도 �
         await app.library.saveLibFile(file(entries, { lang: u.lang, name: u.name, attrs: u.attrs ?? {} }), 1, 'again', 9);
       }
     };
-    const without = (d: typeof old, ...names: string[]) => Object.fromEntries(Object.entries(d.stores).filter(([n]) => !names.includes(n)).map(([n, s]) => [n, n === 'settings' ? (s.rows as { name: string }[]).filter((r) => r.name !== 'groups') : s.rows])); // groups: 자료마다 다시 세는 줄
+    const without = (d: typeof old, ...names: string[]) => Object.fromEntries(Object.entries(d.stores).filter(([n]) => !names.includes(n)).map(([n, s]) => [n, asWas(s.rows)]));
     await again();
     // 글에서 옮겨 온 항목에는 자료의 이름(src)이 비어 있었다. 받을 때 채워진다
     const named = (d: typeof old) => JSON.parse(JSON.stringify(without(d, 'uploads'), (k, v) => (k === 'src' ? undefined : v)));
@@ -535,7 +535,7 @@ test('앱을 열 때 글이 들던 항목의 사본을 옮긴다. 카드와 기�
     const { snapshot, day } = await app.loadSnapshot();
     assert.ok(pasted(snapshot).length === pasted(old.s).length && pasted(snapshot).every((p) => !p.items.length && !p.variants?.length), version);
     const now = await dump(idb);
-    for (const name of ['cards', 'log', 'progress', 'days', 'marks', 'flags', 'decks', 'settings', 'library']) assert.deepEqual(now.stores[name], before.stores[name], `${version} ${name}`);
+    for (const name of ['cards', 'log', 'progress', 'days', 'marks', 'flags', 'decks', 'settings', 'library']) assert.deepEqual(asWas(now.stores[name]!.rows), before.stores[name]!.rows, `${version} ${name}`);
     assert.deepEqual(plain(pasted(snapshot).map((p) => p.lines)), plain(pasted(old.s).map((p) => p.lines)), '줄과 걸린 자리는 그대로다');
     assert.deepEqual(old.s.cards.filter((c) => !snapshot.items.some((it) => it.id === c.itemId)).map((c) => c.itemId), [], '카드가 있는 말은 모두 항목이 있다');
     assert.ok(Object.values(day!.packs).filter((p) => p.source.type === 'pasted').every((p) => !p.items.length), '하던 하루의 사본도 비운다');

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import test, { mock } from 'node:test';
-import { answerFlash, applyToDay, applyToPractice, backFlash, addToReview, cardKey, checkLibFile, dispatch, holdItem, markItem, memoryOf, notebook, practiceDispatch, practiceStep, promote, readOf, startDay, startPractice, stepOf } from '../../src/engine/index.ts';
-import type { Card, Changes, DayEvent, DayState, Filter, FlashState, Item, LibEntry, LibFile, LogEntry, Pack, PracticeEvent, PracticeState } from '../../src/engine/index.ts';
+import { answerFlash, applyToDay, applyToPractice, backFlash, addToReview, cardKey, checkLibFile, dispatch, fixItem, freqOf, hideWord, holdItem, markItem, memoryOf, mergeWords, notebook, restartWord, saveFilter, setPrefs, tagItems, unhideWord, unmergeWord, practiceDispatch, practiceStep, promote, readOf, startDay, startPractice, stepOf } from '../../src/engine/index.ts';
+import type { Card, Changes, DayEvent, DayState, Filter, FlashState, Item, LibEntry, LibFile, LogEntry, Pack, PracticeEvent, PracticeState, Snapshot, Tally } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import { DB_VERSION, type StoreErrorCode } from '../../src/store/db.ts';
 import { applyChanges } from '../../src/ui/changes.ts';
-import { at, beginner, keptRecord, leftDays, save, world, ZH, type Learner } from '../engine/helpers.ts';
-import { dump, everything, failAt, fill, newDevice, openApp, plain, recorded, sorted, type Dump } from './device.ts';
+import { at, beginner, keptRecord, leftDays, save, world, ZH, type KeptRecord, type Learner } from '../engine/helpers.ts';
+import { asWas, dump, everything, failAt, fill, newDevice, openApp, plain, recorded, sorted, type Dump } from './device.ts';
 import { entry as libEntry, file } from './lib.ts';
 
 const DAY = 21_000;
@@ -214,6 +214,56 @@ test('기록은 더하기만 한다: 같은 이름의 기록은 처음 것이 �
   assert.deepEqual((await app.logSince(0)).map((e) => [e.id, e.grade]), [['a', 1], ['b', undefined]]);
 });
 
+test('말마다의 답한 수: 카드를 바꾼 채점만, 되돌린 것은 빼고, 새로 시작한 말은 그 뒤의 것만. 새 기록만 더 세고, 새 기록이 없으면 쓰지 않는다', async () => {
+  const kept = keptRecord('0.10.0');
+  /** 기록 전체를 한 번에 센 것 */
+  const count = (log: LogEntry[]): Tally => {
+    const undone = new Set(log.flatMap((e) => (e.src === 'undo' && e.undoes ? [e.undoes] : [])));
+    const from = new Map(log.flatMap((e, i) => (e.src === 'reset' ? [[e.itemId, i] as const] : [])));
+    const out: Tally = {};
+    log.forEach((e, i) => {
+      if (!e.changed || e.grade === undefined || undone.has(e.id) || i < (from.get(e.itemId) ?? -1)) return;
+      const t = (out[e.itemId] ??= { n: 0, miss: 0 });
+      t.n += 1;
+      if (e.grade === 1) t.miss += 1;
+    });
+    return out;
+  };
+  /** 되돌려져 0이 된 말은 없는 것과 같다 */
+  const real = (t: Tally | undefined) => plain(Object.fromEntries(Object.entries(t ?? {}).filter(([, { n }]) => n > 0)));
+  const idb = newDevice();
+  assert.equal((await openApp(idb).loadSnapshot()).snapshot.tally, undefined, '기록이 없다');
+  // 나누어 저장하고 그때마다 앱을 새로 연다. 되돌린 줄과 되돌려진 줄이 다른 때에 저장되기도 한다. 가운데에서 한 말을 새로 시작한다
+  const some = kept.log.findLast((e) => e.src === 'undo' && kept.log.some((x) => x.id === e.undoes && x.changed))!;
+  const restart = { ...some, id: 'reset:1', src: 'reset' as const, undoes: undefined, changed: true };
+  const list = kept.log.flatMap((e, i): LogEntry[] => (i === 300 ? [restart, { ...some, id: 'late', undoes: kept.log.find((x) => x.itemId === some.itemId && x.changed)!.id }, e] : [e]));
+  for (const size of [1, 40, 7, 120, 90, 500]) {
+    const app = openApp(idb, { builtins: [] });
+    const from = (await app.loadSnapshot(), (await app.logSince(0)).length);
+    await app.saveChanges({ ...NOTHING, log: list.slice(from, from + size) });
+    assert.deepEqual(real(await app.tally()), real(count(list.slice(0, from + size))), `${from + size}줄`);
+  }
+  assert.ok(Object.keys(count(list)).length > 20 && count(kept.log)[some.itemId]!.n > (count(list)[some.itemId]?.n ?? 0));
+  const app = openApp(idb, { builtins: [] });
+  const writes = failAt(0, 'full');
+  assert.deepEqual(real((await app.loadSnapshot()).snapshot.tally), real(count(list)));
+  assert.equal(writes(), 0);
+  // 저장 공간이 없어도 센 것은 준다
+  await app.saveChanges({ ...NOTHING, log: [{ ...kept.log.find((e) => e.changed && e.grade === 1)!, id: 'more' }] });
+  const restore = failAt(1, 'full');
+  assert.equal(Object.values((await app.tally())!).reduce((n, t) => n + t.n, 0), Object.values(count(list)).reduce((n, t) => n + t.n, 0) + 1);
+  restore();
+  // 백업에는 없고, 복원하면 그 기록으로 다시 센다
+  const { text } = await app.exportBackup();
+  assert.ok(!text.includes('"upTo"'));
+  const next = openApp(newDevice(), { builtins: [] });
+  await next.loadSnapshot();
+  await next.saveChanges({ ...NOTHING, log: kept.log.slice(0, 50).map((e) => ({ ...e, id: `다른 ${e.id}` })) });
+  await next.tally();
+  assert.ok((await next.restoreBackup(text)).ok);
+  assert.deepEqual(real((await next.loadSnapshot()).snapshot.tally), real(await app.tally()));
+});
+
 test('기록 찾기: 학습일부터, 최근 며칠, 항목별', async () => {
   const app = openApp(newDevice());
   await app.loadSnapshot();
@@ -351,14 +401,14 @@ test('내보낸 버전의 저장소를 열면 줄은 그대로이고 배치는 �
         if (name === 'packs') assert.deepEqual(now.rows, (rows as Pack[]).map(emptied), name);
         else if (name === 'items' || name === 'variants') {
           const old = new Set((rows as Named[]).map((r) => r.id));
-          assert.deepEqual((now.rows as Named[]).filter((r) => old.has(r.id)), rows, name);
+          assert.deepEqual(asWas(now.rows as Named[]).filter((r) => old.has(r.id)), rows, name);
           assert.ok(isMoved || now.rows.length === rows.length);
         } else if (name === 'running') {
           // 하던 하루에는 옮긴 항목이 접힌다: 만난 날(met)만 더해진다
           const day = (list: unknown[]) => JSON.parse(JSON.stringify((list as Named[]).filter((r) => r.name !== 'rev'), (k, v) => (k === 'met' && typeof v === 'number' ? undefined : v)));
-          assert.deepEqual(day(now.rows), day(rows), name);
+          assert.deepEqual(asWas(day(now.rows)), day(rows), name);
         }
-        else if (name === 'settings') assert.deepEqual(...[now.rows, rows].map((list) => (list as Named[]).filter((r) => r.name !== 'groups')) as [Named[], Named[]], name); // 낱말 파일의 구분마다의 수를 적어 둔 줄(0.9.0)
+        else if (name === 'settings') assert.deepEqual(asWas(now.rows), asWas(rows), name);
         else assert.deepEqual([now.rows, now.keys], [rows, keys], name);
       }
       for (const name of lost) assert.deepEqual(after.stores[name]!.rows, []);
@@ -377,12 +427,12 @@ test('0.5.0까지 items에 넣어 둔 대화의 항목은 저장소에 그대로
     assert.ok(rows.some((it) => !it.by) && rows.some((it) => it.by));
     // 붙여 넣은 글에서 옮겨 온 항목은 더해진다. 있던 줄은 그대로다
     const had = (list: Item[]) => list.filter((it) => rows.some((r) => r.id === it.id));
-    assert.deepEqual(plain(had(snapshot.items)), plain(rows.filter((it) => it.by)), version);
+    assert.deepEqual(plain(asWas(had(snapshot.items))), plain(rows.filter((it) => it.by)), version);
     const next = structuredClone(builtinPacks[0]!);
     next.rev += 1;
     next.items = next.items.map((it) => ({ ...it, rev: it.rev + 1, ko: '새 판의 뜻' }));
     assert.ok((await app.importPacks(JSON.stringify(next))).ok);
-    assert.deepEqual(had((await dump(idb)).stores.items!.rows as Item[]), rows, version);
+    assert.deepEqual(asWas(had((await dump(idb)).stores.items!.rows as Item[])), rows, version);
     assert.equal((await app.loadSnapshot()).snapshot.packs.find((p) => p.id === next.id)!.items[0]!.ko, '새 판의 뜻');
   }
 });
@@ -450,15 +500,127 @@ test('0.8.0에서 하다 만 하루 넷(복습, 대화, 글, 더 하기)을 저�
   }
 });
 
+/** 내보낸 버전이 저장한 것 그대로의 기기. libs: 그 낱말 파일 */
+async function deviceOf(kept: KeptRecord, libs = kept.libs): Promise<IDBFactory> {
+  const { s } = kept;
+  const idb = newDevice();
+  const app = openApp(idb, { builtins: [] });
+  await app.loadSnapshot();
+  for (const [i, lib] of libs.entries()) await app.library.saveLibFile(lib, 1, `s${i}`, i + 1);
+  for (const day of s.days) await app.saveChanges({ ...NOTHING, day });
+  await app.saveChanges({ ...NOTHING, packs: s.packs, items: s.items, variants: s.variants, cards: s.cards, progress: s.progress, flags: s.flags, marks: s.marks, decks: s.decks, log: kept.log, settings: s.settings }, { day: kept.day, practice: kept.flash });
+  return idb;
+}
+
+test('0.10.0의 기록을 처음 열 때 만난 말에 빈도의 단계가 붙는다. 그 밖에는 한 칸도 바뀌지 않고, 다시 열면 쓰지 않는다', async () => {
+  const kept = keptRecord('0.10.0');
+  // 넷에 하나는 빈도 값이 없다
+  const libs = kept.libs.map((lib) => ({ ...lib, entries: lib.entries.map((e, i) => (i % 4 ? { ...e, z: i % 7 } : e)) }));
+  const rows = new Map(libs.flatMap((lib) => lib.entries.map((e) => [e.id, e])));
+  const idb = await deviceOf(kept, libs);
+  const all = async () => (await dump(idb)).stores;
+  const before = await all();
+  const { snapshot, day } = await openApp(idb, { builtins: [] }).loadSnapshot();
+  const after = await all();
+  for (const [name, { rows: was }] of Object.entries(before)) {
+    const noRev = (list: unknown[]) => list.filter((x) => name !== 'running' || (x as { name: string }).name !== 'rev');
+    assert.deepEqual(plain(asWas(noRev(after[name]!.rows))), plain(asWas(noRev(was))), name);
+  }
+  const met = snapshot.items.filter((it) => rows.has(it.id));
+  const wanted = (it: Item) => { const { z, lang } = rows.get(it.id)!; return freqOf(lang, z); };
+  assert.deepEqual(met.map((it) => [it.id, it.attrs?.freq?.v, it.attrs?.freq?.by]), met.map((it) => [it.id, wanted(it), wanted(it) && 'calc']));
+  assert.ok(met.filter(wanted).length > 8 && met.some((it) => !wanted(it)) && snapshot.items.some((it) => !rows.has(it.id)));
+  // 하던 하루가 든 말에도
+  const inDay = Object.values(day!.items).filter((it) => rows.has(it.id) && wanted(it));
+  assert.ok(inDay.length > 3 && inDay.every((it) => it.attrs!.freq!.v === wanted(it)));
+  const writes = failAt(0, 'full');
+  await openApp(idb, { builtins: [] }).loadSnapshot();
+  assert.equal(writes(), 0);
+
+  // 같은 자료를 다시 받아도 그 말의 줄은 그대로다(붙인 것이 promote가 붙이는 것과 같다)
+  const app = openApp(idb, { builtins: [] });
+  await app.loadSnapshot();
+  for (const [i, lib] of libs.entries()) await app.library.saveLibFile(lib, 1, `s${i}`, i + 5);
+  // 글에서 올라온 말에는 자료의 이름(src)이 비어 있었고, 받을 때 채워진다(0.6.0부터)
+  const unnamed = (list: unknown[]) => JSON.parse(JSON.stringify(list, (key, v) => (key === 'src' ? undefined : v)));
+  assert.deepEqual(unnamed((await all()).items!.rows), unnamed(after.items!.rows));
+});
+
+test('0.10.0의 기록에 말을 고치는 일을 하고 저장소, 새 자료, 백업을 지난다: 지우고 되살린 말, 합치고 푼 말, 새로 시작한 말, 새 칸의 고침', async () => {
+  const kept = keptRecord('0.10.0');
+  const idb = await deviceOf(kept);
+  const load = async () => (await openApp(idb, { builtins: [] }).loadSnapshot()).snapshot;
+  let ms = kept.views.ms;
+  /** 앱을 새로 열어 하나를 하고 저장한다 */
+  const change = async (make: (s: Snapshot, c: { ms: number; tz: number }) => Changes | { refused: string }) => {
+    const app = openApp(idb, { builtins: [] });
+    const { snapshot } = await app.loadSnapshot();
+    const ch = make(snapshot, { ms: ms += 1000, tz: 540 });
+    assert.ok('cards' in ch, JSON.stringify(ch));
+    const { struck } = await warned(() => app.saveChanges(ch));
+    assert.deepEqual(struck, []);
+  };
+  const again = async (change: (e: LibFile['entries'][number]) => LibFile['entries'][number]) => { const app = openApp(idb, { builtins: [] }); await app.loadSnapshot(); for (const lib of kept.libs) await app.library.saveLibFile({ ...lib, entries: lib.entries.map(change) }, 1, `x${ms}`, ms += 1000); };
+  const cardsOf = (s: Snapshot, ...ids: string[]) => sorted(s).cards.filter((k) => ids.includes(k.itemId));
+  const start = sorted(await load());
+  const log = async () => plain(await openApp(idb, { builtins: [] }).logSince(0));
+  const lines = await log();
+  const alive = start.cards.filter((k) => k.s !== undefined && k.status === 'active');
+  const [hidden, restarted] = [alive.find((k) => k.itemId.startsWith('en:') && !/ladder/.test(k.itemId))!.itemId, alive.find((k) => k.itemId.startsWith('zh:') && !/雨傘/.test(k.itemId))!.itemId];
+
+  await change((s, c) => hideWord(s, hidden, c));
+  await change((s, c) => mergeWords(s, 'en:ladder:uw1', 'en:ladder:uw2', c));
+  await change((s, c) => restartWord(s, restarted, c));
+  await change((s, c) => tagItems(s, ['en:candle:uw1', 'zh:雨傘:uw1'], ['회화', '시험 전'], [], c));
+  await change((s, c) => fixItem(s, 'en:kettle:uw1', { pos: '동사', extra: { syn: 'boiler', usage: '' }, attrs: { cefr: 'C2', freq: '1' } }, c));
+  await change((s, c) => setPrefs(s, { newPerDay: 7, order: { review: 'urgent' } }, c));
+  await change((s, c) => saveFilter(s, '내 선택', { tags: ['회화'], not: { star: true } }, c, 'en'));
+  const edited = sorted(await load());
+  assert.ok(cardsOf(edited, hidden).every((k) => k.status === 'suspended') && cardsOf(edited, hidden).some((k) => k.s !== undefined));
+  assert.ok(edited.marks.find((m) => m.itemId === hidden)!.off!.live!.length > 0);
+  assert.equal(cardsOf(edited, 'en:ladder:uw1').length, 0);
+  assert.ok(cardsOf(edited, restarted).every((k) => k.s === undefined && k.status === 'candidate'));
+  assert.equal(edited.tally![restarted], undefined);
+  // 손대지 않은 말의 카드와 지난 기록은 한 칸도 바뀌지 않는다
+  const touched = [hidden, restarted, 'en:ladder:uw1', 'en:ladder:uw2'];
+  const others = (s: Snapshot) => s.cards.filter((k) => !touched.includes(k.itemId));
+  assert.deepEqual(others(edited), others(start));
+  assert.deepEqual((await log()).slice(0, lines.length), lines);
+  assert.ok((await log()).slice(lines.length).every((e) => e.src === 'reset' && e.itemId === restarted));
+
+  // 모든 뜻과 칸이 바뀐 새 자료를 받아도 카드와 사용자의 말은 그대로이고, 숨긴 말은 돌아오지 않는다
+  await again((e) => ({ ...e, ko: `${e.ko} 새 판`, pos: '새 품사', extra: { ...e.extra, syn: '새 말' } }));
+  const next = sorted(await load());
+  assert.deepEqual(next.cards, edited.cards);
+  const said = (s: Snapshot) => plain(s.marks.map(({ fix, ...m }) => ({ ...m, fix: fix && { pos: fix.pos?.v, extra: Object.fromEntries(Object.entries(fix.extra ?? {}).map(([k, f]) => [k, f.v])), ko: fix.ko?.v, read: fix.read?.v } })));
+  assert.deepEqual(said(next), said(edited));
+  const kettle = next.items.find((it) => it.id === 'en:kettle:uw1')!;
+  assert.deepEqual([kettle.pos, kettle.extra!.syn, kettle.ko], ['동사', 'boiler', '물 끓이는 주전자']);
+  const app = openApp(idb, { builtins: [] });
+  await app.loadSnapshot();
+  const query = { lang: 'en' as const };
+  const deck = { id: 'x', name: 'x', kind: 'words' as const, on: true, order: 0, createdDay: 1, query };
+  assert.ok(!(await app.library.members(deck)).ids.includes(hidden));
+  assert.deepEqual((await app.library.members({ ...deck, query: { ...query, attrs: { freq: ['1'] } } })).ids, ['en:kettle:uw1']);
+
+  // 백업으로 옮긴 기기도 같다
+  const moved = openApp(newDevice(), { builtins: [] });
+  await moved.loadSnapshot();
+  assert.ok((await moved.restoreBackup((await app.exportBackup()).text)).ok);
+  assert.deepEqual(sorted((await moved.loadSnapshot()).snapshot), next);
+  assert.deepEqual([next.settings.prefs!.newPerDay, next.settings.filters!.map((f) => f.name)], [7, ['내 선택']]);
+
+  // 되살리고 풀면 처음의 카드다
+  await change((s, c) => unhideWord(s, hidden, c));
+  await change((s, c) => unmergeWord(s, 'en:ladder:uw1', c));
+  assert.deepEqual(cardsOf(await load(), hidden, 'en:ladder:uw1', 'en:ladder:uw2'), cardsOf(start, hidden, 'en:ladder:uw1', 'en:ladder:uw2'));
+  assert.ok((await openApp(idb, { builtins: [] }).library.members(deck)).ids.includes(hidden));
+});
+
 for (const version of ['0.9.0', '0.10.0'] as const) test(`${version}의 기록: 열어도 카드, 고침, 기록은 한 칸도 바뀌지 않고 보이는 것이 같으며, 하다 만 것을 이어 마치면 ${version}이 마친 것과 같다`, async () => {
   const kept = keptRecord(version);
   const { s, views } = kept;
-  const idb = newDevice();
-  const before = openApp(idb, { builtins: [] });
-  await before.loadSnapshot();
-  for (const [i, lib] of kept.libs.entries()) await before.library.saveLibFile(lib, 1, `s${i}`, i + 1);
-  for (const day of s.days) await before.saveChanges({ ...NOTHING, day });
-  await before.saveChanges({ ...NOTHING, packs: s.packs, items: s.items, variants: s.variants, cards: s.cards, progress: s.progress, flags: s.flags, marks: s.marks, decks: s.decks, log: kept.log, settings: s.settings }, { day: kept.day, practice: kept.flash });
+  const idb = await deviceOf(kept);
   const app = openApp(idb, { builtins: [] });
   const opened = await app.loadSnapshot();
   assert.deepEqual([sorted(opened.snapshot).cards, plain(opened.day), plain(opened.practice), plain(await app.logSince(0))], [sorted(s).cards, plain(kept.day), plain(kept.flash), plain(kept.log)]);
@@ -555,9 +717,16 @@ function warned<T>(work: () => Promise<T>): Promise<{ value: T; struck: string[]
   return work().then((value) => ({ value, struck })).finally(() => spy.mock.restore());
 }
 
+/** 사용자가 이름으로 청한 '기록 지우고 새로'(0.11.0): 그 말의 카드만 빈 카드가 된다 */
+const RESTARTED: GuardCase[] = [
+  ['새로 시작한 말', [learnt('a', 3)], { cards: [blank('a')], restarted: ['a'] }, { a: '후보' }, []],
+  ['새로 시작한 말이 아닌 말도 함께 덮으려 함', [learnt('a', 3), learnt('b', 5)], { cards: [blank('a'), blank('b')], restarted: ['a'] }, { a: '후보', b: 5 }, ['b|listen']],
+  ['새로 시작한 말이라도 카드를 지우지는 못함', [learnt('a', 3)], { removedCards: [key('a')], restarted: ['a'] }, { a: 3 }, ['a|listen']],
+];
+
 test('복습한 카드는 기억을 이어받는 카드가 있을 때만 지워지고, 기억 없는 카드로 덮이지 않는다', async () => {
   const move = (from: string, to: string) => ({ from: key(from), to: key(to) });
-  const cases: [why: string, had: Changes['cards'], change: Partial<Changes>, left: Kept, struck: string[]][] = [
+  const cases: GuardCase[] = [
     ['후보는 그냥 지워진다', [blank('a')], { removedCards: [key('a')] }, {}, []],
     ['그냥 지우기', [learnt('a', 3)], { removedCards: [key('a')] }, { a: 3 }, ['a|listen']],
     ['빈 후보로 덮기', [learnt('a', 3)], { cards: [blank('a')] }, { a: 3 }, ['a|listen']],
@@ -573,6 +742,13 @@ test('복습한 카드는 기억을 이어받는 카드가 있을 때만 지워�
     ['이어받을 카드를 빈 카드로 덮음', [learnt('a', 3), learnt('b', 5)], { cards: [blank('b')], removedCards: [key('a')], carried: [move('a', 'b')] }, { a: 3, b: 5 }, ['a|listen', 'b|listen']],
     ['다른 방향의 카드는 이어받은 것이 아니다', [learnt('a', 3)], { cards: [{ ...learnt('b', 3), dir: 'produce' }], removedCards: [key('a')], carried: [move('a', 'b')] }, { a: 3, b: 3 }, ['a|listen']],
   ];
+  await guarded(cases);
+});
+
+test('사용자가 새로 시작한 말의 카드만 빈 카드로 덮인다', () => guarded(RESTARTED));
+
+type GuardCase = [why: string, had: Changes['cards'], change: Partial<Changes>, left: Kept, struck: string[]];
+async function guarded(cases: GuardCase[]) {
   for (const [why, had, change, left, struck] of cases) {
     const rest: Partial<Changes> = { log: [entry(why)], marks: [{ itemId: 'x', at: 1, star: true }], flags: [{ sentenceRef: 'p/L1', at: 1, kind: 'odd', resolved: false }], settings: { minutes: 10 } };
     const asked = structuredClone({ ...NOTHING, ...rest, ...change });
@@ -591,7 +767,7 @@ test('복습한 카드는 기억을 이어받는 카드가 있을 때만 지워�
     await warned(() => app.saveChanges(whole));
     assert.deepEqual(await now(), left, `${why}: 두 번`);
   }
-});
+}
 
 test('저장하지 못한 변경을 다시 보내도 복습한 카드의 기억은 한 곳에 남는다. 옮김과 지움이 다른 변경에 나뉘어 있어도 같다', async () => {
   const carried = [{ from: key('a'), to: key('b') }];
