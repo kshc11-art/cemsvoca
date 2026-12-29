@@ -17,6 +17,7 @@ import { Frame, Progress, Title, TopBar } from '../parts/Frame.tsx';
 import { Grades } from '../parts/Results.tsx';
 import { Slow } from '../parts/Turns.tsx';
 import { useLines, usePartners, Uses } from '../parts/Uses.tsx';
+import { Marked } from '../parts/Words.tsx';
 import { FixButton } from '../sheets/FixSheet.tsx';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
 import { Tags } from '../sheets/TagSheet.tsx';
@@ -188,12 +189,6 @@ function Swipe({ isOn, yes, no, onAnswer, children }: { isOn: boolean; yes: [nam
   );
 }
 
-/** 문장 속의 그 단어를 짙게 */
-function Marked({ text, at }: { text: string; at: [number, number][] }) {
-  const cuts = [...at].sort((a, b) => a[0] - b[0]);
-  return <>{cuts.map(([from, to], i) => <span key={from}>{text.slice(cuts[i - 1]?.[1] ?? 0, from)}<b>{text.slice(from, to)}</b></span>)}{text.slice(cuts.at(-1)?.[1] ?? 0)}</>;
-}
-
 /** 다음에 묻는 날의 묶음: 내일, 일주일 안, 한 달 안, 그 뒤 */
 const SPANS: [name: string, to: number][] = [['내일', 1], ['일주일 안', 7], ['한 달 안', 30], ['그 뒤', Infinity]];
 
@@ -228,8 +223,10 @@ function Over({ p }: { p: FlashState }) {
   const again = flashAgain(p, clock());
   const flip = (id: string) => { const next = new Set(off); if (!next.delete(id)) next.add(id); setOff(next); };
   const known = p.known.filter(Boolean).length;
+  const [item, setItem] = useState<string | null>(null);
   const done = <Button label="닫기" size="lg" variant={ids.length ? 'ghost' : 'primary'} width="100%" onClick={app.closePractice} />;
   return (
+    <>
     <Frame
       step="flash-done" className="frame-flash-done" top={<TopBar leave={{ label: '닫기', onPress: app.closePractice }} />}
       foot={
@@ -252,12 +249,15 @@ function Over({ p }: { p: FlashState }) {
               <li key={c.itemId} className="nb-row">
                 {open.has(c.itemId)
                   ? <button type="button" className="ready" aria-pressed={!off.has(c.itemId)} onClick={() => flip(c.itemId)}><span className="tick" aria-hidden="true">{!off.has(c.itemId) && <Icon name="check" size={18} />}</span>{row}</button>
-                  : <div className="flash-in">{row}<span className="note">{added.has(c.itemId) || inReview.some((k) => k.itemId === c.itemId && k.next === p.day + 1) ? '내일' : '복습 중'}</span></div>}
+                  : <button type="button" className="flash-in" onClick={() => setItem(c.itemId)}>{row}<span className="note">{added.has(c.itemId) || inReview.some((k) => k.itemId === c.itemId && k.next === p.day + 1) ? '내일' : '복습 중'}</span></button>}
+                {open.has(c.itemId) && <IconButton label={`${c.word} 자세히`} icon={<Icon name="more" size={20} />} variant="ghost" size="sm" onClick={() => setItem(c.itemId)} data-learn />}
               </li>
             );
           })}</ul>
         </section>
       )}
     </Frame>
+    <ItemSheet itemId={item} entry={item ? p.fresh[item] : null} onClose={() => setItem(null)} />
+    </>
   );
 }

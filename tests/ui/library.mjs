@@ -54,8 +54,8 @@ test('자료를 가져오면 표현장은 그대로이고 검색에 자료실 �
   await detail.locator('.item-word').waitFor();
   await detail.getByRole('heading', { name: '다른 뜻' }).waitFor();
   assert.equal(await detail.locator('.item-others li > span').textContent(), '마음에 품다');
-  assert.equal(await fact(detail, '비슷한 말').textContent(), 'port, dock');
-  assert.equal(await fact(detail, '흔한 오류').textContent(), '*harber (X) = harbour');
+  assert.deepEqual(await detail.locator('.use-line[data-kind="near"] .use-say').allTextContents(), ['port', 'dock']);
+  assert.deepEqual([await detail.locator('.use-line[data-kind="error"] del').textContent(), await detail.locator('.use-line[data-kind="error"] b').textContent()], ['harber', 'harbour']);
   assert.equal(await detail.locator('.ai-mark').count(), 1, 'AI가 쓴 예문에만 표시');
   // 확인된 값에는 물음표가 없고, 누르면 출처가 나온다.
   assert.equal(await detail.locator('.attr', { hasText: 'CEFR' }).textContent(), 'CEFR B1');
@@ -223,7 +223,7 @@ test('속성 필터: 그룹마다 수가 보이고, 확인된 값만 켜면 추�
   await press(page, '오늘 시작');
   await settled(page);
   // 자주 쓰는 단어 일곱을 모두 확인한다.
-  for (; await where(page) === 'front';) { await press(page, '답 보기'); await settled(page); await page.getByRole('button', { name: /^알았음/ }).tap(); await settled(page); }
+  for (; await where(page) === 'front';) { await press(page, '뜻 보기'); await settled(page); await page.getByRole('button', { name: /^알았음/ }).tap(); await settled(page); }
   await press(page, '닫기');
   await notebook(page);
   await page.waitForFunction(() => document.querySelectorAll('.nb-row').length === 7);
@@ -286,10 +286,10 @@ test('자료실 예문의 병음: 있으면 대화의 줄처럼 조각마다 보
   const seen = {};
   for (let i = 0; i < 4; i++) {
     await settled(page);
-    assert.equal(await page.locator('.piece-read').count(), 0, '앞면에는 병음이 없다');
-    await press(page, '답 보기');
+    assert.equal(await page.locator('.piece-read:not([data-later])').count(), 0, '앞면에는 병음이 없다');
+    await press(page, '뜻 보기');
     await settled(page);
-    seen[await page.locator('.check-word .due-lemma').textContent()] = await pieces();
+    seen[await page.locator('.new-word').textContent()] = await pieces();
     await audit(page, '단어 확인의 답');
     await page.getByRole('button', { name: /^몰랐음/ }).tap();
   }

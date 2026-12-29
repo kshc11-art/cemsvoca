@@ -460,7 +460,7 @@ test('좁은 화면(320px): 저장소의 이름과 뜻이 두 줄로 나뉘지 �
   while ((await where(page)) !== 'lines') await step(page);
   await settled(page);
   await page.locator('.turn-now button.word').first().tap();
-  await page.locator('.gloss').getByRole('button', { name: /취소$/ }).waitFor();
+  await page.locator('.slip').getByRole('button', { name: /취소$/ }).waitFor();
   assert.equal(await lines(page.locator('.gloss-ko')), 1);
   await audit(page, '좁은 뜻');
 });

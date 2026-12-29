@@ -10,8 +10,8 @@ type Props = {
   marks?: Mark[];
   /** 병음을 보이지 않으면 자리도 두지 않는다 */
   hasRead?: boolean;
-  /** 답을 보기 전의 화면: '답 뒤'면 누른 조각에만 병음이 있다. fix: 읽기를 고치는 중이라 언제나 보인다 */
-  when?: 'before' | 'answer' | 'fix';
+  /** 답을 보기 전의 화면: '답 뒤'면 누른 조각에만 병음이 있다. front: 새 단어의 앞. 병음은 자리만 있다. fix: 읽기를 고치는 중이라 언제나 보인다 */
+  when?: 'before' | 'front' | 'answer' | 'fix';
   /** 화면에서 가장 큰 문장, 카드 안, 목록 안 */
   size?: 'hero' | 'card' | 'row';
   /** 누를 수 있는 조각의 이름과 할 일. 없으면 글자만 */
@@ -41,7 +41,7 @@ export function Words({ sentence, marks = [], hasRead: canRead = true, when = 'a
       {groups.map((group) => {
         const first = group.pieces[0]!;
         const act = press?.(group) ?? null;
-        const body = <Pieces pieces={group.pieces} lang={lang} hasRead={hasRead} isLater={isLater && !group.mark} />;
+        const body = <Pieces pieces={group.pieces} lang={lang} hasRead={hasRead} isLater={when === 'front' || (isLater && !group.mark)} />;
         const last = group.pieces.at(-1)!;
         return (
           <span className="word-box" key={first.from}>
@@ -77,4 +77,10 @@ function Pieces({ pieces, lang, hasRead, isLater }: { pieces: Piece[]; lang: str
       </span>
     </span>
   ));
+}
+
+/** 문장 속의 그 단어를 짙게 */
+export function Marked({ text, at }: { text: string; at: [number, number][] }) {
+  const cuts = [...at].sort((a, b) => a[0] - b[0]);
+  return <>{cuts.map(([from, to], i) => <span key={from}>{text.slice(cuts[i - 1]?.[1] ?? 0, from)}<b>{text.slice(from, to)}</b></span>)}{text.slice(cuts.at(-1)?.[1] ?? 0)}</>;
 }

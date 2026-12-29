@@ -273,7 +273,7 @@ test('잘못 선택한 뜻은 그 자리에서 거두고, 다른 뜻을 선택�
   const picked = () => page.locator('.mark[data-look="picked"]').allTextContents();
   const cards = async () => (await rowsIn(page, 'cards')).map((c) => c.itemId);
   await tapWord(page, 'ladder');
-  const senses = slip(page).locator('li:not(.slip-more) .sense');
+  const senses = slip(page).locator('li .sense');
   await senses.first().waitFor();
   assert.ok(await senses.count() >= 1);
   await senses.first().tap();
@@ -445,7 +445,7 @@ test('하루 도중에 다음 글이나 읽던 글을 지움: 이어 해도, 앱
   await goOn(page, 'read');
   assert.equal(await page.locator('.read-title').textContent(), spare.title);
   await tapWord(page, 'diesel');
-  await slip(page).locator('.sense, .slip-more').first().waitFor();
+  await slip(page).locator('.sense').first().waitFor();
   page = await reopen(phone, page);
   await page.locator('.home-date').waitFor();
   await erase(page, spare.title);
@@ -552,9 +552,9 @@ test('하루 도중에 넣어 오늘의 글이 된 글에도 전에 찾아본 �
   // harbour를 모른다고 하고, 다음 날 한 번 맞힌다
   await press(page, '오늘 시작');
   await settled(page);
-  await press(page, '답 보기');
+  await press(page, '뜻 보기');
   await settled(page);
-  await page.locator('.results-row button').first().tap();
+  await page.locator('.grade').first().tap();
   await goOn(page);
   await press(page, '닫기');
   page = await nextDay(phone, page, 25);
@@ -611,10 +611,10 @@ test('이미 복습에 있는 말을 잘못 선택하면 [선택 취소]가 표�
   // 첫날: 단어 덱에서 모른다고 해 기다리는 말
   await press(page, '오늘 시작');
   await settled(page);
-  assert.match(await page.locator('.words .vh').textContent(), /harbour/);
-  await press(page, '답 보기');
+  assert.match(await page.locator('.new-say').textContent(), /harbour/);
+  await press(page, '뜻 보기');
   await settled(page);
-  await page.locator('.results-row button').first().tap();
+  await page.locator('.grade').first().tap();
   await goOn(page, 'read');
   const waiting = await harbour();
   assert.equal(waiting.status, 'candidate');
@@ -821,10 +821,10 @@ test('빈칸 없는 긴 주소와 단어: 읽기, 쪽지, 끊어 읽기, 단어 
     const day = ['중국어', '영어'][i];
     assert.equal(await where(page), 'front');
     await audit(page, `${day} 단어`);
-    await press(page, '답 보기');
+    await press(page, '뜻 보기');
     await settled(page);
     await audit(page, `${day} 단어의 답`);
-    await page.locator('.results-row button').first().tap();
+    await page.locator('.grade').first().tap();
     await settled(page);
     if (i) break;
     await press(page, '홈으로');

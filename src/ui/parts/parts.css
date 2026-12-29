@@ -48,24 +48,13 @@ button.word:active { background: var(--color-accent-muted); }
 
 /* ── 뜻 ─────────────────────────────────────────── */
 
-.gloss {
-  position: relative;
-  padding: 12px 16px;
-  border-radius: 12px;
-  background: var(--color-scene);
-  color: var(--color-on-scene);
-  animation: enter var(--duration-fast) var(--ease-standard);
-}
-/* 누른 조각을 가리키는 꼬리. 자리를 모르면 그리지 않는다. */
-.gloss[style]::before { content: ''; position: absolute; inset-block-start: -6px; inset-inline-start: calc(var(--at) - 7px); inline-size: 14px; block-size: 14px; border-radius: 2px; background: inherit; rotate: 45deg; }
-.gloss-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 12px; }
-.gloss-ko { font-size: var(--font-size-lg); font-weight: 700; line-height: 1.4; }
-.gloss-when { flex: none; margin-inline-start: auto; font-size: var(--font-size-xs); color: var(--color-on-scene-secondary); }
-/* 눌러서 없어져도 줄의 높이가 바뀌지 않게 */
-.gloss-head > button { flex: none; margin: -12px -12px -12px -8px; }
-.gloss-word { margin-block-start: 2px; font-size: var(--font-size-sm); color: var(--color-on-scene-secondary); }
-.gloss-word [lang|="zh"], .gloss-parts [lang|="zh"] { font-size: var(--font-size-zh-sm); color: var(--color-on-scene); }
-.gloss-parts { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-block-start: 6px; padding-block-start: 6px; border-block-start: 1px dashed color-mix(in srgb, var(--color-on-scene) 36%, transparent); font-size: var(--font-size-sm); color: var(--color-on-scene-secondary); }
+/* 쪽지(.slip) 안의 뜻. 쪽지의 틀은 아래의 '읽기' 곁에 있다 */
+.slip-mean { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-block-size: 40px; padding: 0 16px 6px; }
+.gloss-ko { flex: 1 1 auto; font-size: var(--font-size-lg); font-weight: 700; line-height: 1.4; }
+.gloss-when { flex: none; font-size: var(--font-size-xs); color: var(--color-text-secondary); }
+.slip-mean > button { flex: none; margin-inline-end: -10px; }
+.gloss-parts { display: flex; flex-wrap: wrap; gap: 2px 16px; padding: 6px 16px 10px; border-block-start: 1px solid var(--color-border); font-size: var(--font-size-sm); color: var(--color-text-secondary); }
+.gloss-parts [lang|="zh"] { font-size: var(--font-size-zh-sm); color: var(--color-text-primary); }
 
 /* ── 다음 기한 ───────────────────────────────────── */
 
@@ -245,7 +234,8 @@ button.use-say:active { opacity: .6; }
 .turn-text { min-block-size: 44px; font-size: calc(var(--font-size-zh-md) * .92); line-height: 1.4; color: var(--color-text-secondary); }
 .turn[data-on] .turn-text, .turn-text:active { color: var(--color-text-accent); }
 
-.turn-now { display: grid; gap: 12px; margin: 6px -8px; padding: 14px 16px 10px; border-radius: 16px; background: var(--color-background-surface); }
+.turn[data-state='past'] { position: relative; }
+.turn-now { position: relative; display: grid; gap: 12px; margin: 6px -8px; padding: 14px 16px 10px; border-radius: 16px; background: var(--color-background-surface); }
 .turn-now .turn-who { font-size: var(--font-size-base); }
 .turn-ko { display: flex; align-items: center; min-block-size: 44px; }
 .turn-ko > button { color: var(--color-text-accent); margin-inline-start: calc(var(--spacing-3) * -1); }
@@ -374,8 +364,21 @@ button.use-say:active { opacity: .6; }
   outline: none;
   animation: fade var(--duration-fast) var(--ease-standard);
 }
-.slip-head { display: flex; justify-content: space-between; align-items: center; min-block-size: 44px; padding-inline: 16px 4px; }
-.slip-word { min-inline-size: 0; padding-block: 8px; font-size: var(--font-size-lg); font-weight: 700; line-height: 1.3; }
+.slip-head { display: flex; align-items: center; min-block-size: 44px; padding-inline: 16px 4px; }
+.slip-word { flex: 1; min-inline-size: 0; padding-block: 8px; font-size: var(--font-size-lg); font-weight: 700; line-height: 1.3; }
+.slip-word [lang|='zh'] { font-size: var(--font-size-zh-lg); font-weight: 500; }
+.slip-word small { margin-inline-start: 10px; font-size: var(--font-size-base); font-weight: 400; color: var(--color-text-secondary); }
+.slip .use-lines { padding-inline: 16px; border-block-start: 1px solid var(--color-border); }
+.slip .use-line { padding-block: 8px 9px; }
+.slip .use-line:first-child { border-block-start: 0; }
+.slip .use-name { margin-block-end: 2px; }
+.slip .use-chips > button.use-say { min-block-size: 46px; }
+.slip .use-line[data-kind='measure'] > button.use-say { font-size: calc(var(--font-size-zh-md) * 1.2); }
+.slip-ko { flex: 1; min-inline-size: 0; padding-block: 10px; font-size: var(--font-size-base); line-height: 1.45; }
+.slip-foot { display: flex; border-block-start: 1px solid var(--color-border); }
+.slip-foot > .sense { justify-content: center; border: 0; font-size: var(--font-size-sm); color: var(--color-text-secondary); white-space: nowrap; }
+.slip-foot > .sense + .sense { border-inline-start: 1px solid var(--color-border); }
+.sense em { flex-basis: 100%; font-size: var(--font-size-sm); font-style: normal; line-height: 1.35; color: var(--color-text-secondary); }
 .slip-head button { color: var(--color-text-secondary); }
 .sense {
   appearance: none;
@@ -400,9 +403,6 @@ button.use-say:active { opacity: .6; }
 .sense .icon { align-self: center; margin-inline: -2px -4px; color: var(--color-icon-accent); }
 .sense [lang='en'] { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
 .sense small { margin-inline-start: auto; font-size: var(--font-size-xs); color: var(--color-text-secondary); }
-.slip-more { display: flex; }
-.slip-more .sense { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
-.slip-more .sense + .sense { border-inline-start: 1px solid var(--color-border); }
 .slip-refused { padding: 0 16px 10px; font-weight: 600; color: var(--color-text-error); }
 .slip-none { padding: 4px 16px 12px; color: var(--color-text-secondary); }
 .slip-write { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 4px 12px 12px 16px; }

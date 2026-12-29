@@ -3,8 +3,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { audit } from './lib/audit.mjs';
 import { LIMIT, use } from './lib/day.mjs';
-import { rowsIn } from './lib/harness.mjs';
+import { overflowX, rowsIn, setTextSize, soon } from './lib/harness.mjs';
 import { answer, finishDay, firstRun, press, settled, step, where } from './lib/learner.mjs';
+import { entry } from '../store/lib.ts';
+import { begin, chinese, english } from './lib/library.mjs';
+import { sheetGone } from './lib/notebook.mjs';
+import { addText, ARTICLE, onlyReading, tapWord } from './lib/reading.mjs';
 import { dayOf, history, restore } from './lib/seed.mjs';
 
 const kit = use();
@@ -127,15 +131,15 @@ test('줄 보기에서 잘못 연 뜻: [취소]하면 복습 대상에서 빠지
   await audit(page, '연 뜻');
   const box = () => page.locator('.turn-now').boundingBox();
   const place = await box();
-  await page.locator('.gloss').getByRole('button', { name: /취소$/ }).tap();
+  await page.locator('.slip').getByRole('button', { name: /취소$/ }).tap();
   await page.locator('.gloss-when').waitFor({ state: 'detached' });
-  assert.ok(await page.locator('.gloss').isVisible(), '뜻은 열린 채로 있다');
+  assert.ok(await page.locator('.slip').isVisible(), '뜻은 열린 채로 있다');
   assert.deepEqual(await box(), place, '자리가 움직이지 않는다');
-  assert.equal(await page.locator('.gloss button').count(), 0);
+  assert.equal(await page.locator('.slip').getByRole('button', { name: /취소$/ }).count(), 0);
   assert.equal(await page.locator('.count').textContent(), at);
   await page.waitForTimeout(60);
   assert.deepEqual(await cards(), []);
-  assert.ok(await page.evaluate(() => document.activeElement.matches('.gloss')), '초점이 뜻에 남는다');
+  assert.ok(await page.evaluate(() => document.activeElement.matches('.slip')), '초점이 뜻에 남는다');
   // [취소]를 잘못 눌렀으면 다시 열어 되돌린다
   const word = page.locator('.turn-now button.word').last();
   await word.tap();
@@ -166,7 +170,7 @@ test('복습의 답에서 잘못 연 뜻: [취소]하면 카드가 전의 것으
       const before = await rowsIn(page, 'cards');
       await word.tap();
       await page.waitForTimeout(60);
-      const undo = page.locator('.gloss').getByRole('button', { name: /취소$/ });
+      const undo = page.locator('.slip').getByRole('button', { name: /취소$/ });
       if (!(await undo.count())) { await word.tap(); continue; }
       const changed = (await rowsIn(page, 'cards')).filter((c) => JSON.stringify(c) !== JSON.stringify(before.find((b) => b.itemId === c.itemId && b.dir === c.dir)));
       moved = changed.length;
@@ -184,4 +188,82 @@ test('복습의 답에서 잘못 연 뜻: [취소]하면 카드가 전의 것으
   }
   assert.equal(done, 1, '되돌린 뜻이 하나 있다');
   assert.equal((await rowsIn(page, 'log')).filter((e) => e.src === 'undo').length <= moved, true);
+});
+
+for (const [look, options, size] of [['', {}, null], ['어두운 화면과 가장 큰 글자에서 ', { colorScheme: 'dark' }, 53]]) test(`${look}대화에서 누른 말의 쪽지: 소리, 읽기, 뜻, 짧은 쓰임, 자세히. 아무것도 밀지 않고, 바깥을 누르면 닫힌다`, { timeout: 120_000 }, async () => {
+  const phone = await kit.phone(options);
+  if (size) await setTextSize(phone, size);
+  const page = await phone.open();
+  const shoot = async (name) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${size ? 'big' : 'base'}-쪽지-${name}.png` }); };
+  const slip = page.locator('.slip');
+  const drink = entry('喝', { lang: 'zh-TW', sheet: 'hsk', read: 'hē', ko: '마시다', attrs: { hsk: '1' }, by: { hsk: 'source' }, ex: [{ text: '你要不要喝一點熱水？', ko: '따뜻한 물 좀 마실래?' }], extra: { colloc: '喝水、喝茶', syn: '飲' } });
+  await begin(page, chinese((l) => [...l, drink]));
+  await press(page, '오늘 시작');
+  while ((await where(page)) !== 'lines') await step(page);
+  await settled(page);
+  const word = page.locator('.turn-now button.word', { hasText: '喝' }).last();
+  const places = () => page.locator('.turn-now, .foot-pair').evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); }));
+  while (!(await word.count())) { await press(page, '다음 줄'); await settled(page); }
+  await word.scrollIntoViewIfNeeded();
+  const stood = await places();
+  await word.tap();
+  await slip.waitFor();
+  await soon(async () => assert.match(await slip.innerText(), /^喝\s*hē[\s\S]*마시다[\s\S]*내일부터 복습[\s\S]*함께 쓰는 말[\s\S]*喝水/));
+  assert.deepEqual(await places(), stood, '줄도 단추도 움직이지 않는다');
+  assert.equal(await overflowX(page), 0);
+  await audit(page, '대화의 쪽지'); await shoot('대화');
+  await slip.getByRole('button', { name: '단어 듣기' }).tap();
+  await page.waitForFunction(() => window.__said.at(-1) === '喝');
+  await slip.getByRole('button', { name: '자세히' }).tap();
+  await page.getByRole('dialog').locator('.item-ko', { hasText: '마시다' }).waitFor();
+  await settled(page);
+  await page.getByRole('dialog').getByRole('button', { name: '닫기' }).tap();
+  await sheetGone(page);
+  assert.ok(await slip.isVisible(), '자세히를 닫으면 쪽지로 돌아온다');
+  await page.locator('.topbar .count').tap();
+  await slip.waitFor({ state: 'detached' });
+  // 지난 줄을 누르면 소리와 함께 번역이 쪽지로 나온다
+  await press(page, '다음 줄'); await settled(page);
+  const past = page.locator('.turn[data-state="past"] .turn-text').first();
+  const was = await places();
+  await past.tap();
+  await slip.waitFor();
+  assert.match(await slip.innerText(), /[가-힣]{2}/);
+  if (!size) assert.deepEqual(await places(), was);
+  await audit(page, '지난 줄의 번역'); await shoot('지난 줄');
+  await slip.getByRole('button', { name: '닫기' }).tap();
+  await slip.waitFor({ state: 'detached' });
+});
+
+for (const [look, options, size] of [['', {}, null], ['어두운 화면과 가장 큰 글자에서 ', { colorScheme: 'dark' }, 53]]) test(`${look}읽는 글의 쪽지: 뜻이 여럿이면 저마다 무엇인지 한 줄, 고른 뜻에는 쓰임과 자세히`, { timeout: 90_000 }, async () => {
+  const phone = await kit.phone(options);
+  if (size) await setTextSize(phone, size);
+  const page = await phone.open();
+  const shoot = async (name) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${size ? 'big' : 'base'}-쪽지-${name}.png` }); };
+  const slip = page.locator('.slip');
+  await begin(page, english());
+  await addText(page, ARTICLE);
+  await onlyReading(page);
+  await press(page, '오늘 시작');
+  await settled(page);
+  await tapWord(page, 'harbour');
+  await slip.waitFor();
+  assert.equal(await slip.locator('.sense b').first().innerText(), '항구');
+  assert.ok((await slip.locator('.sense em').first().innerText()).length > 0);
+  await audit(page, '글의 쪽지'); await shoot('글');
+  await slip.locator('.sense', { hasText: '항구' }).tap();
+  await slip.waitFor({ state: 'detached' });
+  await page.waitForTimeout(600);
+  await tapWord(page, 'harbour');
+  await slip.waitFor();
+  await soon(async () => assert.match(await slip.innerText(), /비슷한 말[\s\S]*port/));
+  await audit(page, '고른 뜻이 있는 쪽지'); await shoot('글-고른 뒤');
+  await slip.getByRole('button', { name: '자세히' }).tap();
+  await page.getByRole('dialog').locator('.item-ko', { hasText: '항구' }).waitFor();
+  await settled(page);
+  await page.getByRole('dialog').getByRole('button', { name: '닫기' }).tap();
+  await sheetGone(page);
+  await slip.getByRole('button', { name: '단어 듣기' }).tap();
+  await page.waitForFunction(() => window.__said.at(-1) === 'harbour');
+  assert.equal(await overflowX(page), 0);
 });

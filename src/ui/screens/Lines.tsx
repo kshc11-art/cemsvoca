@@ -6,8 +6,9 @@ import type { DayState, Pack } from '../../engine/index.ts';
 import { lineSentence } from '../../engine/index.ts';
 import type { DayMove } from '../app.ts';
 import { langName } from '../format.ts';
+import { Icon } from '../icons.tsx';
 import { Frame } from '../parts/Frame.tsx';
-import { Gloss, nextNote, openPiece, type Opened } from '../parts/Gloss.tsx';
+import { Gloss, nextNote, openPiece, type Opened, Slip } from '../parts/Gloss.tsx';
 import { BlankTurn, PastTurn, PlayIcon, Slow, SoundNote, Speaker, Turns } from '../parts/Turns.tsx';
 import { Words } from '../parts/Words.tsx';
 import { isOn, sound, soundTrouble, useSound } from '../sound.ts';
@@ -26,8 +27,11 @@ export function Lines({ day, pack, at, level, send, onUndo, onLeave }: Props) {
   const now = useSound(key);
   const past = useSound(`past:${pack.id}`);
   const [pastLine, setPastLine] = useState<number | null>(null);
+  /** 번역 쪽지가 열린 지난 줄 */
+  const [noteOn, setNoteOn] = useState<number | null>(null);
+  const playPast = (i: number) => { setPastLine(i); sound.play(`past:${pack.id}`, pack.lines[i]!.text, pack.lang); };
   const trouble = soundTrouble(now, langName(pack.lang)) ?? soundTrouble(past, langName(pack.lang));
-  useEffect(() => { void card.current?.scrollIntoView({ block: 'nearest' }); }, [opened, hasKo]);
+  useEffect(() => { void card.current?.scrollIntoView({ block: 'nearest' }); }, [hasKo]);
 
   const isLast = at === pack.lines.length - 1;
   return (
@@ -43,7 +47,8 @@ export function Lines({ day, pack, at, level, send, onUndo, onLeave }: Props) {
     >
       <Turns label="대화">
         {pack.lines.slice(0, at).map((l, i) => (
-          <PastTurn key={l.id} pack={pack} line={l} isOn={isOn(past) && pastLine === i} onPlay={() => { setPastLine(i); sound.play(`past:${pack.id}`, l.text, pack.lang); }} />
+          <PastTurn key={l.id} pack={pack} line={l} isOn={isOn(past) && pastLine === i} onPlay={() => { setNoteOn(noteOn === i ? null : i); playPast(i); }}
+            note={noteOn === i && <Slip label="줄 뜻" rects={(li) => [li.querySelector('.turn-text')!.getBoundingClientRect()]} onClose={() => setNoteOn(null)} head={<><p className="slip-ko" data-learn>{l.ko}</p><IconButton label="줄 듣기" icon={<Icon name="sound" size={20} />} variant="ghost" size="sm" onClick={() => playPast(i)} /></>} />} />
         ))}
         <li className="turn-now" ref={card} aria-current="true">
           <Speaker pack={pack} line={line} isOn />
@@ -62,7 +67,7 @@ export function Lines({ day, pack, at, level, send, onUndo, onLeave }: Props) {
               };
             }}
           />
-          {opened && <Gloss opened={opened} lang={pack.lang} note={(item) => nextNote(item, pack.kind === 'reading' ? 'read' : 'listen', day.cards, day.day)} undo={{ dir: 'listen', run: onUndo }} />}
+          {opened && <Gloss opened={opened} lang={pack.lang} note={(item) => nextNote(item, pack.kind === 'reading' ? 'read' : 'listen', day.cards, day.day)} undo={{ dir: 'listen', run: onUndo }} onClose={() => setOpened(null)} />}
           <div className="turn-ko">
             {hasKo ? <p className="ko ko-soft" data-learn>{line.ko}</p> : <Button label="줄 뜻" variant="ghost" size="sm" onClick={() => setKo(true)} />}
             <FixButton target={{ ref: `${pack.id}/${line.id}`, itemIds: opened ? [opened.itemId] : [] }} />

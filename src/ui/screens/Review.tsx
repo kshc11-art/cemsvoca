@@ -159,7 +159,7 @@ function Recognise({ screen, today, mode, items, cards, isAi, onRecognise, onLoo
             <p className="ko"><span data-learn>{sentence.ko}</span>{isAi && <AiMark />}</p>
             <FixButton target={{ ref: sentence.ref, itemIds: [...(opened ? [opened.itemId] : []), ...targets.map((t) => t.item.id)] }} />
           </div>
-          {opened && <Gloss opened={opened} lang={sentence.lang} note={cards && ((item) => nextNote(item, dir === 'read' ? 'read' : 'listen', cards, today))} undo={onUndo && { dir, run: onUndo }} />}
+          {opened && <Gloss opened={opened} lang={sentence.lang} note={cards && ((item) => nextNote(item, dir === 'read' ? 'read' : 'listen', cards, today))} undo={onUndo && { dir, run: onUndo }} onClose={() => setOpened(null)} />}
         </div>
       </div>
       <div className="pick">

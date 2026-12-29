@@ -1,10 +1,10 @@
-// 표현 자세히: 뜻, 다음 기한과 기억 곡선, 쓰인 문장, 메모, 복습에 넣고 빼기.
+// 표현 자세히: 뜻과 쓰임, 다음 기한과 기억 곡선, 쓰인 문장, 메모, 복습에 넣고 빼기.
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { TextArea } from '@astryxdesign/core/TextArea';
-import type { Card, Dir, Item, LibEntry, LogEntry, Sentence, Snapshot, Status, Variant } from '../../engine/index.ts';
+import type { Card, Dir, Item, Lang, LibEntry, LogEntry, Sentence, Snapshot, Status, Variant } from '../../engine/index.ts';
 import { addToReview, aliasId, attrsOf, fixEntry, holdItem, idsOf, libKey, markItem, memoryOf, prefsOf, promote, removeSentence, removeWord, restartWord, resumeItem, returnDay, sentenceId, tagsAt, unflag, unmergeWord } from '../../engine/index.ts';
 import { clock, todayIn, useApp, useAppState } from '../app.ts';
 import { partsOf } from '../attrs.ts';
@@ -18,6 +18,7 @@ import { Curve, Intervals } from '../parts/Curve.tsx';
 import { Fact, Facts } from '../parts/Facts.tsx';
 import { Put } from '../parts/Put.tsx';
 import { Slow } from '../parts/Turns.tsx';
+import { useAllLines, Uses } from '../parts/Uses.tsx';
 import { Words } from '../parts/Words.tsx';
 import { sound, soundTrouble, useSound } from '../sound.ts';
 import { addedWhen, takeEntry } from '../words.ts';
@@ -29,8 +30,8 @@ import { SentenceButton } from './WordSheet.tsx';
 
 const NOTE_MAX = 200;
 
-/** entry: 아직 만나지 않은 자료실의 단어를 볼 때 */
-export function ItemSheet({ itemId, entry, dir, onClose }: { itemId: string | null; entry?: LibEntry | null; dir?: Dir; onClose: () => void }) {
+/** entry: 아직 만나지 않은 자료실의 단어를 볼 때. isAsking: 새 단어의 답을 하는 중이라 복습에 넣는 것은 그 화면의 단추가 한다 */
+export function ItemSheet({ itemId, entry, dir, isAsking, onClose }: { itemId: string | null; entry?: LibEntry | null; dir?: Dir; isAsking?: boolean; onClose: () => void }) {
   const { snapshot } = useAppState();
   const asked = itemId ?? entry?.id ?? null;
   // 닫히는 동안에도 내용이 남아 있게 마지막 것을 둔다.
@@ -38,7 +39,7 @@ export function ItemSheet({ itemId, entry, dir, onClose }: { itemId: string | nu
   if (asked && asked !== kept?.id) setKept({ id: asked, entry });
   const found = useMemo(() => (kept ? find(snapshot, kept.id) ?? (kept.entry ? unmet(snapshot, kept.entry) : null) : null), [snapshot, kept]);
   if (!found || !kept) return null;
-  return <Body key={kept.id} {...found} isOpen={asked !== null} dir={dir} snapshot={snapshot} onClose={onClose} />;
+  return <Body key={kept.id} {...found} isOpen={asked !== null} dir={dir} isAsking={isAsking} snapshot={snapshot} onClose={onClose} />;
 }
 
 type Found = { item: Item; lang: string; packs: { id: string; title: string }[]; variants: Variant[]; /** 만나지 않은 자료실의 행 */ entry?: LibEntry };
@@ -73,19 +74,11 @@ function useOthers(item: Item, lang: string, isOpen: boolean): LibEntry[] {
   return rows.filter((r) => r.id !== item.id && r.ko !== item.ko);
 }
 
-/** 자료실이 준 풀이. 순서대로 보인다 */
-const EXTRA: [key: string, name: string][] = [
-  ['koAlt', '다른 번역'], ['koSuggest', '사전의 뜻'], ['en', '영어 풀이'], ['syn', '비슷한 말'], ['similar', '비슷한 표현'], ['ant', '반대말'], ['colloc', '함께 쓰는 말'], ['formal', '격식 있는 말'],
-  ['measure', '양사'], ['simp', '간체'], ['readCN', '중국 발음'], ['separable', '목적어 끼우기'], ['literal', '글자 그대로'], ['origin', '유래'],
-];
-function extrasOf({ extra = {} }: Item): [name: string, value: string][] {
-  const out = EXTRA.flatMap(([key, name]): [string, string][] => (extra[key] ? [[name, extra[key]]] : []));
-  // 이 칸에 오류가 아닌 우리말 설명만 적힌 행이 있다.
-  if (extra.error) out.push([/[A-Za-z]/.test(extra.error) ? '흔한 오류' : '참고', extra.error]);
-  return out;
-}
+/** 쓰임 줄에 들지 않는 짧은 풀이 */
+const EXTRA: [key: string, name: string][] = [['koAlt', '다른 번역'], ['koSuggest', '사전의 뜻'], ['simp', '간체'], ['readCN', '중국 발음'], ['separable', '목적어 끼우기'], ['origin', '유래']];
+const extrasOf = ({ extra = {} }: Item): [name: string, value: string][] => EXTRA.flatMap(([key, name]): [string, string][] => (extra[key] ? [[name, extra[key]]] : []));
 
-function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClose }: Found & { isOpen: boolean; dir?: Dir; snapshot: Snapshot; onClose: () => void }) {
+function Body({ item, lang, packs, variants, entry, isOpen, dir, isAsking, snapshot, onClose }: Found & { isOpen: boolean; dir?: Dir; isAsking?: boolean; snapshot: Snapshot; onClose: () => void }) {
   const app = useApp();
   const { now } = useAppState();
   const today = todayIn(snapshot, now);
@@ -133,6 +126,7 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
   const back = held.flatMap((c) => returnDay(c, today) ?? [])[0];
   const others = useOthers(item, lang, isOpen);
   const extras = extrasOf(item);
+  const uses = useAllLines(item, lang as Lang);
   const parts = partsOf(attrsOf(item, mark), snapshot.uploads ?? []);
   const alwaysRight = (memory?.reviews ?? []).every((r) => r.grade !== 1);
 
@@ -151,6 +145,8 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
       <p className="item-from">{posName(item)}{packs.map((p) => <span key={p.id} lang={langTag(lang)} data-learn> · {p.title}</span>)}</p>
       <Cautions item={item} />
       {item.note && <p className="item-note" data-learn>{item.note}</p>}
+      <Uses lines={uses} of={{ word: item.lemma, ko: item.ko, lang: lang as Lang }} isAll />
+      {extras.length > 0 && <div className="item-extra"><Facts>{extras.map(([name, value]) => <Fact key={name} name={name} value={<span lang={name === '간체' ? 'zh-Hans' : langTag(lang)} data-learn>{value}</span>} />)}</Facts></div>}
       <AttrButtons parts={parts} />
       {!entry && (prefsOf(snapshot.settings).show.tags || tagsAt(snapshot, item.id).length > 0) && <Tags itemId={item.id} />}
 
@@ -206,25 +202,18 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
           ))}</ul>
         </section>
       )}
-      {extras.length > 0 && (
-        <section className="item-part">
-          <h3>풀이</h3>
-          <Facts>{extras.map(([name, value]) => <Fact key={name} name={name} value={<span lang={name === '간체' ? 'zh-Hans' : langTag(lang)} data-learn>{value}</span>} />)}</Facts>
-        </section>
-      )}
-
       {!entry && (
         <section className="item-part">
           <TextArea label="메모" value={note} onChange={(v) => setNote([...v].slice(0, NOTE_MAX).join(''))} onBlur={saveNote} rows={2} width="100%" />
         </section>
       )}
 
-      <div className="item-acts">
+      {!isAsking && <div className="item-acts">
         {!cards.length && (sentences.length > 0 || item.by !== 'library' || entry) && <Button label="복습에 넣기" variant={entry ? 'primary' : 'secondary'} size="lg" width="100%" onClick={() => { app.outside((s, c) => (entry ? takeEntry(s, entry, c) : addToReview(s, [item.id], c))); setAdded(true); }} />}
         {!cards.length && !all.length && item.by === 'library' && !entry && <p className="note">예문 없어 복습 제외</p>}
         {isAdded && cards.some((c) => c.status === 'candidate' && c.srcRef !== undefined) && <p className="note" role="status">내일부터 복습</p>}
         {hasActive && <Button label="복습에서 빼기" variant="ghost" size="lg" width="100%" onClick={() => app.outside((s, c) => holdItem(s, item.id, c))} />}
-      </div>
+      </div>}
       <Merged s={snapshot} itemId={item.id} />
       <Acts item={item} entry={entry} sentence={sentences[0]} cards={cards} isOpen={isOpen} onErased={onClose} />
     </Sheet>

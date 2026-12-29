@@ -27,11 +27,13 @@ export function BlankTurn({ pack, line, state, rate = 1 }: { pack: Pack; line: L
 }
 
 /** 지난 줄. 누르면 그 줄을 다시 읽는다 */
-export function PastTurn({ pack, line, isOn, onPlay }: { pack: Pack; line: Line; isOn: boolean; onPlay: () => void }) {
+/** note: 누른 줄의 번역 쪽지 */
+export function PastTurn({ pack, line, isOn, onPlay, note }: { pack: Pack; line: Line; isOn: boolean; onPlay: () => void; note?: ReactNode }) {
   return (
     <li className="turn" data-state="past" data-on={isOn || undefined}>
       <Speaker pack={pack} line={line} isOn={isOn} />
       <button type="button" className="turn-text" lang={langTag(pack.lang)} onClick={onPlay} data-learn>{line.text}</button>
+      {note}
     </li>
   );
 }

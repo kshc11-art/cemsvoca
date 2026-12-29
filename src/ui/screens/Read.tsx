@@ -10,11 +10,13 @@ import { type DayMove, useApp, useAppState } from '../app.ts';
 import { langName, langTag, num, titleTag } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
-import { nextNote } from '../parts/Gloss.tsx';
+import { nextNote, Slip, SlipUses, SlipWord, useFound } from '../parts/Gloss.tsx';
 import { PlayIcon, Slow, SoundNote } from '../parts/Turns.tsx';
 import { lastRead, type LineMark, type Look, markedPieces, savedPlace, savePlace } from '../reading.ts';
+import { ItemSheet } from '../sheets/ItemSheet.tsx';
 import { OtherButton } from '../sheets/OtherSheet.tsx';
 import { sound, soundTrouble, useSound } from '../sound.ts';
+import { hintOf } from '../words.ts';
 import { StepTop } from './StepTop.tsx';
 
 type Send = (e: DayMove) => DayState | null;
@@ -25,7 +27,6 @@ type Send = (e: DayMove) => DayState | null;
 type Row = { key: string; className?: string; /** 아직 열지 않은 덩어리 */ isWaiting?: boolean; para?: number; parts: { line: number; from: number; to: number }[] };
 type Opened = { line: number; at: number; r: Range[]; look: Lookup | null };
 
-const GAP = 10;
 /** 손가락이 글자를 살짝 비껴도 그 단어로 본다(px) */
 const NEAR = 16;
 
@@ -184,8 +185,8 @@ function Passage({ day, pack, rows, send, children, onLook }: PassageProps) {
       ))}
       {children}
       {opened?.look && (
-        <Slip
-          key={`${opened.line}:${opened.at}`} box={box} line={opened.line} r={opened.r} word={wordRange(pack, opened)} look={opened.look} chosen={chosenAt(day, pack, opened)} isRefused={isRefused}
+        <Senses
+          key={`${opened.line}:${opened.at}`} line={opened.line} r={opened.r} word={wordRange(pack, opened)} look={opened.look} chosen={chosenAt(day, pack, opened)} isRefused={isRefused}
           noteOf={(s) => senseNote(s, day, cards, items)} onPick={pick} onUndo={undo} onWrite={write} onClose={close}
         />
       )}
@@ -218,49 +219,35 @@ function senseNote(sense: Sense, day: DayState, cards: DayState['cards'], items:
   return when || (sense.from === 'dict' || sense.from === 'dict-base' ? '사전' : null);
 }
 
-type SlipProps = {
-  box: React.RefObject<HTMLDivElement | null>; line: number; r: Range[]; word: Range; look: Lookup; chosen: Chosen; isRefused: boolean;
+type SensesProps = {
+  line: number; r: Range[]; word: Range; look: Lookup; chosen: Chosen; isRefused: boolean;
   noteOf: (sense: Sense) => string | null; onPick: (sense: Sense, rank: number) => void; onUndo: (word: Range) => void; onWrite: (r: Range, ko: string) => void; onClose: () => void;
 };
 
-/** 뜻 쪽지: 누른 줄의 아래에, 자리가 없으면 위에 놓는다. 어느 쪽이든 그 줄은 가리지 않고 글은 움직이지 않는다 */
-function Slip({ box, line, r, word, look, chosen, isRefused, noteOf, onPick, onUndo, onWrite, onClose }: SlipProps) {
-  const slip = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState<{ isAbove: boolean; y: number; room: number } | null>(null);
+/** 읽는 글의 쪽지: 뜻을 고르고, 고른 뜻(하나뿐이면 그 뜻)의 쓰임을 본다 */
+function Senses({ line, r, word, look, chosen, isRefused, noteOf, onPick, onUndo, onWrite, onClose }: SensesProps) {
   const [isAll, setAll] = useState(false);
   const [isWriting, setWriting] = useState(false);
   const [ko, setKo] = useState('');
-  useLayoutEffect(() => {
-    const art = box.current!;
-    const rects = rectsOf(art, line, r);
-    if (!rects.length) return;
-    const around = art.closest('.frame-main')!.getBoundingClientRect();
-    const own = art.getBoundingClientRect();
-    const [top, bottom] = [Math.min(...rects.map((q) => q.top)), Math.max(...rects.map((q) => q.bottom))];
-    const below = around.bottom - bottom - GAP * 2;
-    const above = top - around.top - GAP * 2;
-    const isAbove = slip.current!.offsetHeight > below && above > below;
-    setPlace({ isAbove, y: isAbove ? own.bottom - top + GAP : bottom - own.top + GAP, room: Math.max(140, isAbove ? above : below) });
-  }, [box, line, r]);
-  // 자리가 정해져 보인 후에야 초점을 받는다. 닫으면 열기 전에 있던 곳으로 돌아간다
-  const isPlaced = place !== null;
-  useLayoutEffect(() => {
-    if (!isPlaced) return;
-    const paper = slip.current!;
-    const from = document.activeElement as HTMLElement | null;
-    paper.focus({ preventScroll: true });
-    return () => { if (paper.contains(document.activeElement)) from?.focus({ preventScroll: true }); };
-  }, [isPlaced]);
-
+  const [isMore, setMore] = useState(false);
   const list = isAll ? [...look.senses, ...look.more] : look.senses;
   const head = list[0]?.lemma ?? look.word;
-  const style = place ? { [place.isAbove ? 'insetBlockEnd' : 'insetBlockStart']: place.y, maxBlockSize: place.room } : { visibility: 'hidden' as const };
+  const idOf = (sense: Sense) => sense.itemId ?? sense.entry?.id ?? '';
+  const one = list.find((x) => chosen.ids.has(idOf(x))) ?? (look.senses.length + look.more.length === 1 ? look.senses[0] : undefined);
+  const own = one && (one.item ?? one.entry ?? null);
+  const found = useFound(own ?? null, 'en');
+  if (own && !found) return null;
+  const acts = (
+    <>
+      {!isAll && look.more.length > 0 ? <button type="button" className="sense" onClick={() => setAll(true)}>더 보기 {look.more.length}</button>
+        : <button type="button" className="sense" onClick={() => setWriting(true)}>뜻 입력</button>}
+      {chosen.undo ? <button type="button" className="sense" onClick={() => onUndo(word)}>{chosen.undo}</button>
+        : !list.length && <button type="button" className="sense" onClick={() => onWrite(word, '')}>표시만</button>}
+    </>
+  );
   return (
-    <div className="slip" ref={slip} style={style} role="group" aria-label={`${look.word} 뜻`} tabIndex={-1}>
-      <div className="slip-head">
-        <span className="slip-word" lang="en" data-learn>{head}</span>
-        <IconButton label="닫기" icon={<Icon name="close" size={18} />} variant="ghost" size="sm" onClick={onClose} />
-      </div>
+    <>
+    <Slip label={`${look.word} 뜻`} head={<SlipWord word={head} lang="en" />} rects={(box) => rectsOf(box, line, r)} onClose={onClose} isKept>
       {isRefused && <p className="slip-refused" role="alert">기록 안 됨</p>}
       {isWriting ? (
         <form className="slip-write" onSubmit={(e) => { e.preventDefault(); if (ko.trim()) onWrite(word, ko.trim()); }}>
@@ -271,25 +258,23 @@ function Slip({ box, line, r, word, look, chosen, isRefused, noteOf, onPick, onU
         <ul>
           {list.map((sense, i) => {
             const note = noteOf(sense);
-            const isChosen = chosen.ids.has(sense.itemId ?? sense.entry?.id ?? '');
+            const isChosen = chosen.ids.has(idOf(sense));
+            const hint = list.length > 1 && hintOf(sense.entry ?? sense.item);
             return (
               <li key={`${sense.lemma}:${sense.ko}`}>
                 <button type="button" className="sense" aria-pressed={isChosen || undefined} onClick={() => (isChosen ? onClose() : onPick(sense, i))}>
-                  {isChosen && <Icon name="check" size={18} />}<b data-learn>{sense.ko}</b>{sense.lemma !== head && <span lang="en" data-learn>{sense.lemma}</span>}{note && <small>{note}</small>}
+                  {isChosen && <Icon name="check" size={18} />}<b data-learn>{sense.ko}</b>{sense.lemma !== head && <span lang="en" data-learn>{sense.lemma}</span>}{note && <small>{note}</small>}{hint && <em lang="en" data-learn>{hint}</em>}
                 </button>
               </li>
             );
           })}
           {!list.length && <li className="slip-none">뜻 없음</li>}
-          <li className="slip-more">
-            {!isAll && look.more.length > 0 ? <button type="button" className="sense" onClick={() => setAll(true)}>더 보기 {look.more.length}</button>
-              : <button type="button" className="sense" onClick={() => setWriting(true)}>뜻 입력</button>}
-            {chosen.undo ? <button type="button" className="sense" onClick={() => onUndo(word)}>{chosen.undo}</button>
-              : !list.length && <button type="button" className="sense" onClick={() => onWrite(word, '')}>표시만</button>}
-          </li>
         </ul>
       )}
-    </div>
+      {!isWriting && (own && found ? <SlipUses item={own} lang="en" found={found} onMore={() => setMore(true)}>{acts}</SlipUses> : <div className="slip-foot">{acts}</div>)}
+    </Slip>
+    <ItemSheet itemId={isMore && one?.item ? one.item.id : null} entry={isMore && !one?.item ? one?.entry : null} onClose={() => setMore(false)} />
+    </>
   );
 }
 

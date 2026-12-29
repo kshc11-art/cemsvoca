@@ -200,7 +200,7 @@ test('영어: 뜻과 예문을 고친다. 그 말이 없는 문장은 저장하�
   await closeSheet(page);
   await press(page, '오늘 시작');
   await settled(page);
-  await press(page, '답 보기');
+  await press(page, '뜻 보기');
   await openFix(page);
   await topSheet(page).getByLabel('문장', { exact: true }).fill('We will keep the garden.');
   await topSheet(page).getByLabel('뜻').fill('그만두다, 포기하다');
@@ -209,9 +209,9 @@ test('영어: 뜻과 예문을 고친다. 그 말이 없는 문장은 저장하�
   await topSheet(page).getByLabel('문장', { exact: true }).fill('She never gave up her garden.');
   await topSheet(page).getByLabel('번역').fill('그는 정원을 포기하지 않았다.');
   await saveFix(page);
-  await page.locator('.check-ko', { hasText: '그만두다, 포기하다' }).waitFor();
-  assert.equal(await page.locator('.answer .words > .vh').textContent(), 'She never gave up her garden.');
-  assert.equal(await page.locator('.answer .word[data-state="key"]').textContent(), 'gaveup');
+  await page.locator('.new-ko', { hasText: '그만두다, 포기하다' }).waitFor();
+  assert.equal(await page.locator('.new-say').textContent(), 'She never gave up her garden.');
+  assert.equal(await page.locator('.new-say b').textContent(), 'gave up');
   await page.getByText('그는 정원을 포기하지 않았다.').waitFor();
 });
 
@@ -435,7 +435,7 @@ test('말의 고치기(영어): 채워진 칸은 줄, 빈 칸은 이름이다. �
     const mark = await markOf(page, 'appointment');
     assert.deepEqual([mark.attrs.cefr, mark.fix.pos.v, mark.fix.extra.syn.v, mark.fix.extra.colloc.v], [{ v: 'C1', by: 'user' }, '명사, 동사', 'promise, meeting, tolerate, booking', 'make an appointment, appointment book']);
   });
-  await sheet(page).getByText('promise, meeting, tolerate, booking').waitFor();
+  await soon(async () => assert.deepEqual(await sheet(page).locator('.use-line[data-kind="near"] .use-say').allTextContents(), ['promise', 'meeting', 'tolerate', 'booking']));
   // 다시 열어도 자료의 값과 다른 칸이 보이고, 하나씩 돌아간다
   form = await openFix(page, sheet(page)).then(() => topSheet(page));
   assert.deepEqual([await form.locator('.ed-line[data-changed] .ed-name').allTextContents(), await form.locator('.ed-tile[data-changed] small').allTextContents()], [['함께 쓰는 말', '비슷한 말'], ['CEFR', '품사']]);

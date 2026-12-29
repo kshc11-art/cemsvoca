@@ -1,12 +1,18 @@
 // 조각을 눌렀을 때의 뜻. 표현이나 문형이 먼저, 그 아래에 낱말.
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useAnnounce } from '@astryxdesign/core/hooks';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
-import type { Card, Dir, Item, Sentence } from '../../engine/index.ts';
-import { cardKey, gloss } from '../../engine/index.ts';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { useAnnounce } from '@astryxdesign/core/hooks';
+import type { Card, Dir, Item, Lang, LibEntry, Sentence, Use } from '../../engine/index.ts';
+import { addToReview, cardKey, gloss, libKey, pickUses, prefsOf, usesOf, withKo } from '../../engine/index.ts';
+import { plainOf } from '../../lang/pinyin.ts';
 import { useApp, useAppState } from '../app.ts';
 import { dayText, langTag } from '../format.ts';
+import { Icon } from '../icons.tsx';
+import { ItemSheet } from '../sheets/ItemSheet.tsx';
+import { sound, useSound } from '../sound.ts';
 import type { Mark, Piece } from './pieces.ts';
+import { Uses } from './Uses.tsx';
 
 export type Opened = { itemId: string; pos: number; entries: { item: Item; candidate: boolean }[]; mark: Mark };
 
@@ -32,41 +38,143 @@ export function nextNote(item: Item, dir: Dir, cards: Record<string, Card>, toda
   return Number.isFinite(next) ? `${dayText(next, today)} 다시` : null;
 }
 
+// ── 쪽지: 글을 밀지 않고 누른 말의 곁에 뜬다. 대화, 복습의 답, 읽기가 함께 쓴다 ──
+
+const GAP = 10;
+type SlipProps = { /** 쪽지 안에서 그 말을 부를 이름 */ label: string; head: ReactNode; /** 누른 말의 자리들 */ rects: (box: HTMLElement) => DOMRect[]; onClose: () => void; /** 바깥을 눌러도 닫지 않는다(그 위에 시트가 열려 있음, 부르는 곳이 스스로 닫음) */ isKept?: boolean; children?: ReactNode };
+
+/** 누른 말의 줄 아래에, 자리가 없으면 위에 놓는다. 어느 쪽이든 그 줄은 가리지 않고 글은 움직이지 않는다 */
+export function Slip({ label, head, rects, onClose, isKept, children }: SlipProps) {
+  const slip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (isKept) return;
+    // 여는 누름과, 위의 시트를 닫은 그 누름은 바깥을 누른 것이 아니다. 다른 말을 누르면 부르는 곳이 그 말의 쪽지로 바꾼다
+    const since = performance.now();
+    const onOut = (e: Event) => { if (e.timeStamp > since && !e.composedPath().some((x) => x instanceof Element && x.matches('.slip, button.word, .turn-text'))) onClose(); };
+    document.addEventListener('click', onOut);
+    return () => document.removeEventListener('click', onOut);
+  }, [isKept, onClose]);
+  const [place, setPlace] = useState<{ isAbove: boolean; y: number; room: number } | null>(null);
+  useLayoutEffect(() => {
+    const box = slip.current!.offsetParent as HTMLElement;
+    const all = rects(box);
+    if (!all.length) return;
+    const around = box.closest('.frame-main')!.getBoundingClientRect();
+    const own = box.getBoundingClientRect();
+    const [top, bottom] = [Math.min(...all.map((q) => q.top)), Math.max(...all.map((q) => q.bottom))];
+    const below = around.bottom - bottom - GAP * 2;
+    const above = top - around.top - GAP * 2;
+    const isAbove = slip.current!.offsetHeight > below && above > below;
+    setPlace({ isAbove, y: isAbove ? own.bottom - top + GAP : bottom - own.top + GAP, room: Math.max(140, isAbove ? above : below) });
+  }, []);
+  // 자리가 정해져 보인 후에야 초점을 받는다. 닫으면 열기 전에 있던 곳으로 돌아간다
+  const isPlaced = place !== null;
+  useLayoutEffect(() => {
+    if (!isPlaced) return;
+    const paper = slip.current!;
+    const from = document.activeElement as HTMLElement | null;
+    paper.focus({ preventScroll: true });
+    return () => { if (paper.contains(document.activeElement)) from?.focus({ preventScroll: true }); };
+  }, [isPlaced]);
+  const style = place ? { [place.isAbove ? 'insetBlockEnd' : 'insetBlockStart']: place.y, maxBlockSize: place.room } : { visibility: 'hidden' as const };
+  return (
+    <div className="slip" ref={slip} style={style} role="group" aria-label={label} tabIndex={-1}>
+      <div className="slip-head">{head}<IconButton label="닫기" icon={<Icon name="close" size={18} />} variant="ghost" size="sm" onClick={onClose} /></div>
+      {children}
+    </div>
+  );
+}
+
+const SLIP_SOUND = 'slip';
+/** 쪽지의 머리: 말, 읽는 소리, 듣기 */
+export function SlipWord({ word, read, lang }: { word: string; read?: string; lang: Lang }) {
+  const { playing } = useSound(SLIP_SOUND);
+  const { pinyin } = prefsOf(useAppState().snapshot.settings).look;
+  return (
+    <>
+      <span className="slip-word" data-learn><span lang={langTag(lang)}>{word}</span>{read && pinyin !== 'hidden' && <small>{read}</small>}</span>
+      <IconButton label={playing ? '멈춤' : '단어 듣기'} icon={<Icon name={playing ? 'stop' : 'sound'} size={20} />} variant="ghost" size="sm" onClick={() => sound.toggle(SLIP_SOUND, word, lang)} />
+    </>
+  );
+}
+
+/** 쪽지에는 쓰임을 두 줄까지. 나머지는 자세히에 있다 */
+const SHORT = 2;
+/** 그 말의 쓰임과 자세히. 대화의 말에는 쓰임이 적혀 있지 않아 자료실의 같은 말에서 가져온다 */
+export function SlipUses({ item, lang, found, onMore, children }: { item: Item | LibEntry; lang: Lang; found: Found; onMore: () => void; /** 자세히 곁의 다른 단추 */ children?: ReactNode }) {
+  return (
+    <>
+      <Uses lines={found.uses} of={{ word: item.lemma, ko: item.ko, lang }} />
+      <div className="slip-foot">{children}<button type="button" className="sense" onClick={onMore}>자세히</button></div>
+    </>
+  );
+}
+
+export type Found = { uses: Use[] };
+const tokens = (ko: string) => ko.split(/[,;·/]/).map((t) => t.replace(/\(.*?\)/g, '').trim()).filter(Boolean);
+const bare = (read = '') => plainOf(read).replace(/[^a-z\u00fc]/gi, '').toLowerCase();
+/** 자료실의 같은 말. 읽기와 뜻이 맞는 것만: 다른 뜻의 쓰임을 보이지 않는다 */
+const sameIn = (rows: LibEntry[], item: Item | LibEntry): LibEntry | undefined => rows.find((r) => (!item.read || bare(r.read) === bare(item.read)) && tokens(r.ko).some((t) => tokens(item.ko).includes(t)));
+
+/** 쪽지에 보일 쓰임을 찾는다. 찾은 뒤에 쪽지를 열어 크기가 바뀌지 않는다. 자료실을 읽지 못하면 쓰임 없이 연다. null이면 찾는 중 */
+export function useFound(item: Item | LibEntry | null, lang: Lang): Found | null {
+  const app = useApp();
+  const [out, setOut] = useState<{ id: string; found: Found } | null>(null);
+  useEffect(() => {
+    if (!item) return;
+    let here = true;
+    const find = async (): Promise<Use[]> => {
+      const own = item.extra ? item : sameIn(await app.library.lookup(lang, [libKey(lang, item.lemma)]), item);
+      if (!own) return [];
+      const { id, lemma, ko, kind, extra } = own;
+      return pickUses(withKo(usesOf(own, lang), (await app.library.partnersOf([{ id, lang, lemma, ko, kind, extra }]))[id]), 'ok').slice(0, SHORT);
+    };
+    void find().catch(() => []).then((uses) => { if (here) setOut({ id: item.id, found: { uses } }); });
+    return () => { here = false; };
+  }, [app, item, lang]);
+  return out && out.id === item?.id ? out.found : null;
+}
+
 type Props = {
-  opened: Opened; lang: string; note?: (item: Item) => string | null;
+  opened: Opened; lang: Lang; note?: (item: Item) => string | null;
   /** 방금 연 것을 되돌림. 되돌릴 수 있는 것이 있을 때만 [취소]가 보인다 */
   undo?: { dir: Dir; run: (itemIds: string[]) => void };
+  onClose: () => void;
 };
 
-export function Gloss({ opened, lang, note, undo }: Props) {
+/** 대화의 줄과 복습의 답에서 누른 말 */
+export function Gloss({ opened, lang, note, undo, onClose }: Props) {
   const app = useApp();
   const announce = useAnnounce();
-  const { day } = useAppState();
+  const { day, snapshot } = useAppState();
   const undoable = useMemo(() => (undo && day ? opened.entries.filter((e) => e.candidate && app.canMove({ type: 'undo', itemId: e.item.id, dir: undo.dir })).map((e) => e.item.id) : []), [app, day, opened, undo?.dir]);
-  const box = useRef<HTMLDivElement>(null);
-  const [at, setAt] = useState<number | null>(null);
-  // 누른 조각이 마지막 줄에 있으면 그 가운데를 가리킨다.
-  useLayoutEffect(() => {
-    const mine = box.current?.getBoundingClientRect();
-    const word = box.current?.closest('.answer, .turn-now')?.querySelector('.word[data-state="open"]')?.getBoundingClientRect();
-    setAt(mine && word && mine.top - word.bottom < 24 ? word.left + word.width / 2 - mine.left : null);
-  }, [opened]);
+  const [isMore, setMore] = useState(false);
   const [head, ...rest] = opened.entries;
-  if (!head) return null;
-  const when = head.candidate ? note?.(head.item) : null;
+  const found = useFound(head?.item ?? null, lang);
+  if (!head || !found) return null;
+  const { item } = head;
+  const when = head.candidate ? note?.(item) : null;
+  const isMine = snapshot.cards.some((k) => k.itemId === item.id);
   return (
-    <div className="gloss" role="status" ref={box} tabIndex={-1} style={at === null ? undefined : { ['--at' as string]: `${at}px` }}>
-      <div className="gloss-head">
-        <span className="gloss-ko" data-learn>{head.item.ko}</span>
-        {when && <span className="gloss-when">{when}</span>}
-        {undoable.length > 0 && <Button label="취소" aria-label={`${head.item.lemma} 복습 취소`} size="sm" variant="on-scene-quiet" onClick={() => { undo!.run(undoable); announce('취소'); box.current?.focus({ preventScroll: true }); }} />}
-      </div>
-      <p className="gloss-word" data-learn><span lang={langTag(lang)}>{head.item.lemma}</span> {head.item.read}</p>
-      {rest.length > 0 && (
-        <ul className="gloss-parts" data-learn>
-          {rest.map(({ item }) => <li key={item.id}><span lang={langTag(lang)}>{item.lemma}</span> {item.ko}</li>)}
-        </ul>
-      )}
-    </div>
+    <>
+      <Slip
+        key={`${opened.itemId}:${opened.pos}`} label={`${item.lemma} 뜻`} onClose={onClose} isKept={isMore} head={<SlipWord word={item.lemma} read={item.read} lang={lang} />}
+        rects={(box) => [...box.querySelectorAll('.word[data-state="open"]')].map((el) => el.getBoundingClientRect())}
+      >
+        <div className="slip-mean">
+          <p className="gloss-ko" data-learn>{item.ko}</p>
+          {when && <span className="gloss-when">{when}</span>}
+          {undoable.length > 0 && <Button label="취소" aria-label={`${item.lemma} 복습 취소`} size="sm" variant="ghost" onClick={(e) => { const paper = (e.currentTarget as HTMLElement).closest<HTMLElement>('.slip'); undo!.run(undoable); announce('취소'); paper?.focus({ preventScroll: true }); }} />}
+          {!undo && !isMine && !item.name && <Button label="복습에 넣기" size="sm" variant="ghost" onClick={() => { app.outside((s, c) => addToReview(s, [item.id], c)); announce('내일부터 복습'); }} />}
+        </div>
+        {rest.length > 0 && (
+          <ul className="gloss-parts" data-learn>
+            {rest.map(({ item: it }) => <li key={it.id}><span lang={langTag(lang)}>{it.lemma}</span> {it.ko}</li>)}
+          </ul>
+        )}
+        {!item.name && <SlipUses item={item} lang={lang} found={found} onMore={() => setMore(true)} />}
+      </Slip>
+      <ItemSheet itemId={isMore ? item.id : null} onClose={() => setMore(false)} />
+    </>
   );
 }
