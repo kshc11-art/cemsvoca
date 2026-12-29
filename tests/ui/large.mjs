@@ -4,7 +4,7 @@ import test from 'node:test';
 import { audit } from './lib/audit.mjs';
 import { LIMIT, use } from './lib/day.mjs';
 import { overflowX, setTextSize } from './lib/harness.mjs';
-import { finishDay, firstRun, press, settled, step, where } from './lib/learner.mjs';
+import { answer, finishDay, firstRun, press, settled, step, where } from './lib/learner.mjs';
 import { history, restore } from './lib/seed.mjs';
 
 const kit = use();
@@ -78,7 +78,7 @@ test('화면이 바뀌면 초점이 새 제목으로 가고, 판정의 결과를
   await page.waitForFunction(() => document.activeElement.tagName === 'H1' && document.activeElement.textContent === '답');
   await page.locator('.due-main').first().tap();
   await page.waitForFunction(() => [...document.querySelectorAll('[aria-live]')].some((el) => /몰랐음 .* 내일 다시 \d+\.\d+\./.test(el.textContent)));
-  await press(page, '다음');
+  await answer(page);
   await page.waitForFunction(() => document.activeElement.tagName === 'H1' && document.activeElement.textContent !== '답');
   await finishDay(page);
   assert.equal(await focused(), 'H1 오늘 완료');

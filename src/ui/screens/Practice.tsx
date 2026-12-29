@@ -9,6 +9,7 @@ import { dateText, itemLang, langTag } from '../format.ts';
 import { Frame, Title } from '../parts/Frame.tsx';
 import { Cut, Entry, HeldEntry, Receipt } from '../parts/Receipt.tsx';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
+import { usePartners } from '../parts/Uses.tsx';
 import { Drills } from './Drills.tsx';
 import { Flash } from './Flash.tsx';
 import { Review } from './Review.tsx';
@@ -20,6 +21,9 @@ export function Practice() {
   useEffect(() => keepAwake(), []);
   const step = useMemo(() => (practice?.kind === 'recall' ? practiceStep(practice) : null), [practice]);
   const items = useMemo(() => Object.fromEntries([...snapshot.packs.flatMap((p) => p.items), ...snapshot.items].map((it) => [it.id, it])), [snapshot.packs, snapshot.items]);
+  const cards = practice?.kind === 'recall' ? practice.cards : null;
+  const ids = cards && [...new Set(Object.values(cards).map((k) => k.itemId))].join(' ');
+  usePartners(useMemo(() => ids?.split(' ').flatMap((id) => items[id] ?? []) ?? [], [ids, items]));
   // 한 번 더: 마지막에 정한 그대로. 낼 것이 없어졌으면 단추가 없다
   const last = snapshot.settings.practice;
   if (practice && isFlash(practice)) return <Flash />;
@@ -32,7 +36,7 @@ export function Practice() {
     <>
       <Review
         key={`${practice.logBase}:${practice.seq}`} mode="practice" screen={step.screen} index={step.index} total={step.total} today={practice.day} items={items} isAi={isAiSentence(snapshot, step.screen.sentence.ref)}
-        onRecognise={(missed, replayed, t) => send({ type: 'review', missed, replayed, ...t })}
+        onRecognise={(said, replayed, t) => send({ type: 'review', ...said, replayed, ...t })}
         onProduce={(result, t) => send({ type: 'produce', result, ...t })}
         onFlag={() => send({ type: 'flag' })} onMore={setMore}
         onLeave={() => (practice.at === 0 ? app.closePractice() : void send({ type: 'stop' }))}

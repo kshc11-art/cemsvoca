@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  adopt, checkOf, deckStatus, dispatch, fixItem, flashWant, groupOf, homeSummary, mainlandReads, makeDeck, matchTags, nextUnseen, parseWords, phraseKeysOf, planText, planUpload, promote, readAnswer, recognize, removeDeck, removeText, startDay, startPractice, WORDS,
+  adopt, checkOf, deckStatus, dispatch, fixItem, flashWant, groupOf, homeSummary, mainlandReads, makeDeck, matchTags, nextUnseen, parseWords, phraseKeysOf, planText, planUpload, promote, readAnswer, recognize, removeDeck, usesOf, removeText, startDay, startPractice, WORDS,
 } from '../../src/engine/index.ts';
 import type { AttrValue, Changes, DayEvent, Deck, DeckQuery, Item, LibEntry, LibFile, Snapshot, Table, Variant } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
@@ -485,6 +485,31 @@ test('안 배운 단어의 수는 플래시카드의 행과 같은 규칙으로 
   const then = await same();
   assert.deepEqual([then[0], then[4]], [first[0]! - 3, 1]);
   assert.equal(await app.library.flashCount(snapshot, null), 0);
+});
+
+test('짝의 뜻(비슷한 말, 반대말, 격식의 짝)을 한 번에: 고친 뜻으로, 뜻이 여럿이면 어느 것인지 아는 때만, 모르면 뺀다', async () => {
+  const app = openApp(newDevice());
+  await app.loadSnapshot();
+  const e = (lemma: string, ko: string, extra: Record<string, string> = {}, o: Parameters<typeof entry>[1] = {}) => entry(lemma, { ko, extra, ...o });
+  await put(app, file([
+    e('workout', '운동', { syn: 'Exercise, jog, unknown word' }), e('exercise', '운동; 훈련', { ant: 'rest' }), e('exercise', '행사하다', { syn: 'exert' }, { sense: 2 }), e('jog', '조깅하다', {}, { ex: [] }),
+    e('exert', '힘을 가하다', { syn: 'exercise' }), e('advanced', '고급의', { ant: 'basic' }), e('basic', '기본적인', { ant: 'advanced' }), e('advanced', '발전된', {}, { sense: 2 }), e('simple', '간단한', { ant: 'advanced, bond' }),
+    e('bond', '유대', {}), e('bond', '채권', {}, { sense: 2 }), e('link', '연결', { similar: 'bond', formal: 'nexus' }), e('nexus', '연계'), e('nexus', '연계', {}, { sense: 2 }), e('put up with', '참다', { syn: 'stand' }, { kind: 'expr' }), e('stand', '참다'), e('stand', '서다', {}, { sense: 2 }),
+  ]));
+  await put(app, file([entry('整', { lang: 'zh-TW', ko: '전체의', extra: { ant: '半' }, ex: [] }), entry('整', { lang: 'zh-TW', ko: '정돈하다', sense: 2, ex: [] }), entry('半', { lang: 'zh-TW', ko: '반', extra: { ant: '整', syn: '一半' } }), entry('一半', { lang: 'zh-TW', ko: '절반' })], { lang: 'zh-TW' }), 2);
+  const items = (await app.library.entries((await shelf(app)).rows.map((r) => r.id))).map((r) => promote(r, '').item);
+  const of = async (...lemmas: string[]) => { const list = items.filter((it) => lemmas.includes(it.lemma)); const got = await app.library.partnersOf(list); return Object.fromEntries(list.filter((it) => got[it.id]).map((it) => [`${it.lemma} ${it.ko}`, got[it.id]])); };
+  assert.deepEqual(await of('workout', 'exert', 'basic', 'simple', 'link', 'put up with'), {
+    'workout 운동': { Exercise: '운동; 훈련', jog: '조깅하다' }, 'exert 힘을 가하다': { exercise: '행사하다' }, 'basic 기본적인': { advanced: '고급의' }, 'link 연결': { nexus: '연계' }, 'put up with 참다': { stand: '참다' },
+  });
+  assert.deepEqual(await of('半'), { '半 반': { 整: '전체의', 一半: '절반' } });
+  // 고친 뜻으로. 답 화면의 줄에 그대로 실린다
+  const [jog] = await app.library.lookup('en', ['jog']);
+  await app.saveChanges(fixItem((await app.loadSnapshot()).snapshot, jog!.id, { ko: '가볍게 뛰다' }, at(DAY), jog));
+  const workout = items.find((it) => it.lemma === 'workout')!;
+  const got = await app.library.partnersOf([workout]);
+  assert.deepEqual(usesOf(workout, 'en', (t) => got[workout.id]?.[t])[0]!.parts, [{ text: 'Exercise', ko: '운동; 훈련' }, { text: 'jog', ko: '가볍게 뛰다' }, { text: 'unknown word' }]);
+  assert.deepEqual([await app.library.partnersOf([]), await app.library.partnersOf([{ ...workout, extra: undefined }, { ...workout, lang: undefined }])], [{}, {}]);
 });
 
 /** 구분이 섞인 낱말 파일 둘. 중국어의 시트 이름은 급수의 것(hsk)이다: 단어와 표현은 종류로 가른다 */

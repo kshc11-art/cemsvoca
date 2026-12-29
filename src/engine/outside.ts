@@ -2,7 +2,7 @@ import type { Card, Changes, DayState, DrillState, FlashState, LibEntry, LineFix
 import { foldDrill, refreshTones } from './drills.ts';
 import { foldFlash } from './flash.ts';
 import { readJoin, readSplit } from './fixes.ts';
-import { settle } from './lesson.ts';
+import { liveTargets, settle } from './lesson.ts';
 import { cardKey, courseOf, keyOf, lineRef, newProgress, notedIn, packItems } from './util.ts';
 import { lineSentence, variantSentence } from './sentences.ts';
 import { usablePack } from './plan.ts';
@@ -88,7 +88,10 @@ function fold<T extends Host>(h0: T, ch: Changes, at: number, ghosts: string[] =
   h.changes.cards = h.changes.cards.filter((c) => !gone.has(cardKey(c))).map((c) => fresh.get(cardKey(c)) ?? c);
   // 제외한 문장과 지운 문장(사용자가 더한 문장을 지움)은 남은 화면에서 뺀다
   const flagged = new Set([...ch.flags.filter((f) => !f.resolved).map((f) => f.sentenceRef), ...(ch.removedVariants ?? [])]);
-  const live = (key: string) => h.cards[key] !== undefined && h.cards[key].status !== 'suspended';
+  // 밖에서(플래시카드, 빈칸) 오늘 답해 계산된 카드는 남은 화면에서 뺀다(0.10.0): 그 답이 오늘의 복습이다. 그대로 두면 같은 말을 또 묻고 둘째 답은 기록만 남는다
+  const today = (h as { day?: number }).day;
+  const answered = new Set(ch.cards.filter((c) => today !== undefined && c.status === 'active' && c.lastDay === today).map(cardKey));
+  const live = (key: string) => h.cards[key] !== undefined && h.cards[key].status !== 'suspended' && !answered.has(key);
   const before = JSON.stringify(h.screens);
   h.screens = h.screens.flatMap((s, i) => {
     if (i <= at) return [s];
@@ -299,7 +302,17 @@ export function applyToDay(d0: DayState, ch: Changes): DayState {
   // 하루 도중에 낱말 덱을 끄거나 지우면 남은 낱말 확인을 내지 않는다. 이미 모른다고 한 낱말은 그대로 복습에 들어온다
   const id = folded.check?.deck.id;
   const off = id !== undefined && ((ch.decks ?? []).some((x) => x.id === id && !x.on) || (ch.removedDecks ?? []).includes(id));
-  if (!off) return folded;
+  if (!off) {
+    // 서 있던 복습 화면의 말을 밖에서 모두 답했으면 다음 화면으로 간다
+    // (사용자가 뺀 말로 빈 화면은 전처럼 그 자리에 둔다: 보던 화면이다)
+    const here = folded.screens[folded.screenAt]?.targets ?? [];
+    const answered = here.some((k) => folded.cards[k]?.status === 'active' && folded.cards[k]!.lastDay === folded.day);
+    if (folded.phase !== 'review' || folded === d0 || !answered || liveTargets(folded, folded.screenAt).length) return folded;
+    const moved = structuredClone(folded);
+    moved.seq++;
+    settle(moved);
+    return moved;
+  }
   const next = structuredClone(folded);
   delete next.check;
   next.record.checkDone = true;

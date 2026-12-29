@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { LIMIT, use, wake } from './lib/day.mjs';
 import { rowsIn, setTime } from './lib/harness.mjs';
-import { finishDay, press, settled, step, where } from './lib/learner.mjs';
+import { answer, finishDay, press, settled, step, where } from './lib/learner.mjs';
 import { dayOf, history, restore } from './lib/seed.mjs';
 import { startRound } from './lib/notebook.mjs';
 
@@ -62,7 +62,7 @@ test('화면이 꺼지지 않은 채 날이 바뀌면 다음 누름이 지난 �
   await toAnswer(page);
   const before = await logIn(page);
   await setTime(phone, '2026-12-25T08:00');
-  await press(page, '다음');
+  await answer(page);
   await atHome(page, '12.25.');
   assert.deepEqual(await logIn(page), before);
 
@@ -87,7 +87,7 @@ test('쉬지 않고 04시를 넘기면 시작한 날로 이어 간다', LIMIT, a
   }
   assert.equal(await where(page), 'review');
   assert.equal(await page.locator('.count').textContent(), at);
-  await press(page, '다음');
+  await answer(page);
   await page.waitForFunction((was) => document.querySelector('.count')?.textContent !== was, at);
   assert.deepEqual(await daysIn(page), [TODAY]);
 

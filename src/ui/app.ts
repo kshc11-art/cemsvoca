@@ -1,7 +1,7 @@
 // 화면이 읽는 상태와 사건. 규칙은 엔진, 저장은 store가 맡고 여기서는 둘을 잇기만 한다.
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import type {
-  Changes, CheckStep, Clock, DayEvent, DayState, DictStore, DrillAnswer, DrillState, Filter, FixRow, FlashDir, FlashState, Group, Lang, PartId, Select, LibEntry, LibFile, LogEntry, Lookup, Pack, PracticeEvent, PracticeState, ReadStep, ReviewScreen, Settings, Snapshot, Step,
+  Changes, CheckStep, Clock, DayEvent, DayState, DictStore, DrillAnswer, DrillState, Filter, FixRow, Flash as FlashCard, FlashDir, FlashState, Front, Grade, Group, Item, Lang, PartId, Select, LibEntry, LibFile, LogEntry, Lookup, Pack, PracticeEvent, PracticeState, ReadStep, ReviewScreen, Settings, Snapshot, Step,
   UploadPlan, WordLine,
 } from '../engine/index.ts';
 import {
@@ -40,6 +40,8 @@ export type AppState = {
   day: DayState | null;
   /** 하던 연습 하나: 스스로 판정하는 것(kind 'recall'), 채점하는 것, 플래시카드(kind 'flash') */
   practice: Running | null;
+  /** 답 화면에 보일 짝(비슷한 말, 반대말, 격식의 짝)의 뜻: 항목의 ID → 짝의 글자 → 뜻. 저장하지 않는다 */
+  partners: Record<string, Record<string, string>>;
   /** 자료 바로 받기 */
   receive: ReceiveState;
   /** 저장소의 것이 통째로 바뀌었는데(다른 창의 저장, 복원) 화면은 아직 옛 자료다. 그동안의 누름은 옛 자료로 계산한 것이라 받지 않는다 */
@@ -120,6 +122,8 @@ export type PracticeChoice = NonNullable<Settings['practice']>;
 /** 채점하는 연습의 소리의 이름. 문제가 바뀌어도 같다: 맞힌 단어와 다음 문제의 소리가 한 재생에 이어진다 */
 export const DRILL_SOUND = 'drill';
 export const FLASH_SOUND = 'flash';
+/** 플래시카드의 앞면. 장에 적힌 것은 단어 → 뜻의 앞면이다 */
+export const frontOf = (p: FlashState, x: FlashCard): Front => (p.dir === 'fromKo' ? 'ko' : x.front ?? 'word');
 /** 마친 연습. 손상된 연습도 더 할 것이 없다 */
 function isPracticeOver(practice: Running): boolean {
   // 플래시카드는 몰랐던 단어를 복습에 넣는 일까지 남아 있다
@@ -127,12 +131,14 @@ function isPracticeOver(practice: Running): boolean {
 }
 
 export function createApp(store: Store) {
-  let state: AppState = { phase: 'loading', trouble: null, view: 'home', snapshot: EMPTY, recent: [], day: null, practice: null, receive: NOT_RECEIVED, isOutdated: false, now: clock() };
+  let state: AppState = { phase: 'loading', trouble: null, view: 'home', snapshot: EMPTY, recent: [], day: null, practice: null, partners: {}, receive: NOT_RECEIVED, isOutdated: false, now: clock() };
   /** 하루나 연습의 화면을 마지막으로 누른 시각 */
   let touchedAt = 0;
   /** 연습을 정하는 화면에 온 곳 */
   let pickedFrom: View = 'home';
   const feeder = createFeeder(store.library);
+  /** 짝의 뜻을 찾아 본 단어 */
+  const asked = new Set<string>();
   const dict = (keys: string[]) => (store as Partial<DictStore>).dict?.(keys) ?? Promise.resolve([]);
   /** 단어 덱의 수와 다음 단어를 읽은 학습일. 그 후에 기록이나 하루 시간이 바뀌었으면 null */
   let feedDay: number | null = null;
@@ -570,7 +576,7 @@ export function createApp(store: Store) {
     /** 잘못 누름: 다음 답을 하기 전까지 마지막 답을 거둔다 */
     backDrill(): void { moveDrill((p) => backDrill(p, clock())); },
     // ── 플래시카드 ──
-    answerFlash(at: number, known: boolean): void { moveFlash((p) => (p.seq === at ? answerFlash(p, known, clock()) : p)); },
+    answerFlash(at: number, grade: Grade, o: { saw?: boolean; revealMs?: number }): void { moveFlash((p) => (p.seq === at ? answerFlash(p, grade, clock(), o) : p)); },
     backFlash(): void { moveFlash((p) => backFlash(p, clock())); },
     /** 몰랐던 단어를 복습에 넣는다 */
     addFlash(ids: string[]): void { moveFlash((p) => flashAdd(p, ids, clock())); },
@@ -580,11 +586,21 @@ export function createApp(store: Store) {
     turnFlash(dir: FlashDir): void {
       const { practice, snapshot: { settings } } = state;
       if (!practice || !isFlash(practice)) return;
-      commit({ ...NO_CHANGES, ...(settings.practice && { settings: { practice: { ...settings.practice, dir } } }) }, { practice: { ...practice, dir } });
+      const next = { ...practice, dir };
+      commit({ ...NO_CHANGES, ...(settings.practice && { settings: { practice: { ...settings.practice, dir } } }) }, { practice: next });
+      playPractice(next);
     },
     closePractice(): void {
       commit(NO_CHANGES, { practice: null });
       show(pickedFrom);
+    },
+
+    /** 하루나 한 판의 단어들의 짝의 뜻을 한 번에 찾는다. 이미 찾은 단어는 다시 찾지 않는다. 찾지 못하면 짝만 보인다 */
+    findPartners(items: (Item | LibEntry)[]): void {
+      const list = items.filter((it) => it.extra && !asked.has(it.id));
+      if (!list.length) return;
+      for (const it of list) asked.add(it.id);
+      store.library.partnersOf(list.map(({ id, lang, lemma, ko, kind, extra }) => ({ id, lang, lemma, ko, kind, extra }))).then((found) => { if (Object.keys(found).length) set({ partners: { ...state.partners, ...found } }); }, () => { for (const it of list) asked.delete(it.id); });
     },
 
     // ── 자료 ──
@@ -626,7 +642,9 @@ export function createApp(store: Store) {
     const { practice, day } = state;
     if (!practice || !isFlash(practice)) return;
     const next = make(practice);
-    if (next !== practice) commit(next.changes, { practice: next, ...(day && { day: applyToDay(day, next.changes) }) });
+    if (next === practice) return;
+    commit(next.changes, { practice: next, ...(day && { day: applyToDay(day, next.changes) }) });
+    if (state.practice === next) playPractice(next);
   }
 
   function moveDrill(make: (p: DrillState) => DrillState): void {
@@ -640,7 +658,12 @@ export function createApp(store: Store) {
 
   function playPractice(practice: Running): void {
     sound.reset();
-    if (isFlash(practice)) return;
+    // 소리가 앞면인 장은 앞 장의 단추를 누른 그 순간에 난다(아이폰은 누른 때에만 소리를 낸다)
+    if (isFlash(practice)) {
+      const card = flashOf(practice);
+      if (card && frontOf(practice, card) === 'sound') sound.play(FLASH_SOUND, card.word, card.lang);
+      return;
+    }
     if (isDrill(practice)) {
       const drill = drillOf(practice);
       if (drill?.kind === 'tone' && drill.mode === 'hear') sound.play(DRILL_SOUND, drill.word, 'zh-TW');
@@ -677,6 +700,7 @@ export function createApp(store: Store) {
   /** 보고 있는 화면은 그대로 두고 자료만 다시 읽는다 */
   async function refresh(): Promise<void> {
     feeder.forget();
+    asked.clear();
     await renew(async () => {
       const next = await read();
       return { next, rows: await newRows(next.day?.check) };

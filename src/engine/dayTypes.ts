@@ -2,7 +2,7 @@
 import type { Card, CardKey, DayRecord, Dir, Flag, Give, Item, Lang, LogEntry, Mark, Pack, PackProgress, Secs, Settings, Span, Tryout, Variant } from './types.ts';
 import type { Deck, DeckStatus, LibEntry, Upload } from './libraryTypes.ts';
 import type { Act, Sense } from './readingTypes.ts';
-import type { DayParts, DayTones, Group, LineFix } from './types.ts';
+import type { DayParts, DayTones, Group, LineFix, Use } from './types.ts';
 
 // ── 엔진 창구 ────────────────────────────────────────────
 
@@ -56,7 +56,7 @@ export type ReviewTarget = {
   ifPartly: number | null;
   ifMissed: number | null;
   /** 지금 '몰랐음'이면 날짜가 정해지지 않고 쉬어 가게 됨(5.9). 이때 ifMissed는 null */
-  heldIfMissed: boolean;
+  heldIfMissed: boolean; /** 0.10.0: '쉬움'의 날. 쉬움을 낼 수 없는 화면(말을 여럿 묻는 화면, 뜻을 함께 보인 화면)과 카드 없는 항목은 null. ifPartly가 '어려움'의 날이다 */ ifEasy: number | null; /** 답 화면에 보일 쓰임 줄의 재료(모두). 화면은 pickUses로 셋까지 고른다 */ uses: Use[];
 };
 
 export type ReviewScreen = {
@@ -90,8 +90,8 @@ export type CheckStep = { kind: 'check'; deck: Pick<Deck, 'id' | 'name' | 'dir'>
 
 /** at: 이 사건을 보낸 화면의 DayState.seq. 다르면 아무 일도 일어나지 않는다 */
 export type DayEvent = { at: number } & (
-  | { type: 'review'; missed: string[]; replayed: boolean; revealMs?: number; plays?: number }
-  | { type: 'produce'; result: 'missed' | 'partly' | 'known' | 'other'; revealMs?: number; plays?: number }
+  | { type: 'review'; missed: string[]; /** 0.10.0: 두 번 누른 말(어려움). easy: 말 하나만 묻는 화면의 '쉬움'. button: 말 하나만 묻는 화면이 단추 넷으로 답함(그 화면만 보낸다. 알았음도 스스로 답한 것이 된다) */ hard?: string[]; easy?: boolean; button?: true; replayed: boolean; revealMs?: number; plays?: number }
+  | { type: 'produce'; result: 'missed' | 'partly' | 'known' | 'easy' | 'other'; revealMs?: number; plays?: number }
   | { type: 'lookup'; itemId: string; line: number; pos?: number }
   | { type: 'suspend'; itemId: string }
   | { type: 'flag' }
@@ -391,8 +391,8 @@ export type PracticeStep =
   | { kind: 'done'; summary: { known: number; missed: number; counted: number; tomorrow: number; held: Item[]; missedNoCard: Item[]; canMore: boolean } };
 
 export type PracticeEvent = { at: number } & (
-  | { type: 'review'; missed: string[]; replayed: boolean; revealMs?: number; plays?: number }
-  | { type: 'produce'; result: 'missed' | 'partly' | 'known' | 'other'; revealMs?: number; plays?: number }
+  | { type: 'review'; missed: string[]; /** 0.10.0: 두 번 누른 말(어려움). easy: 말 하나만 묻는 화면의 '쉬움'. button: 말 하나만 묻는 화면이 단추 넷으로 답함(그 화면만 보낸다. 알았음도 스스로 답한 것이 된다) */ hard?: string[]; easy?: boolean; button?: true; replayed: boolean; revealMs?: number; plays?: number }
+  | { type: 'produce'; result: 'missed' | 'partly' | 'known' | 'easy' | 'other'; revealMs?: number; plays?: number }
   | { type: 'flag' }
   | { type: 'stop' }
   | { type: 'more' }

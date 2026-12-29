@@ -180,6 +180,11 @@ export type LibraryStore = {
   flashRows(s: Snapshot, want: { query: DeckQuery; deck: string | null; n: number; group?: Group[] } | null): Promise<LibEntry[]>;
   /** 위와 같은 조건과 규칙으로 센 수(n과 상관없이 모두). 화면이 열릴 때 구분마다 부른다: 행을 읽지 않는다 */
   flashCount(s: Snapshot, want: { query: DeckQuery; deck: string | null; n: number; group?: Group[] } | null): Promise<number>;
+  /**
+   * 답 화면의 비슷한 말·반대말·격식의 짝의 뜻을, 하루나 한 판의 단어들에 대해 한 번에 찾는다: 항목의 ID → 짝의 글자 → 뜻(고친 것).
+   * usesOf(item, lang, (t) => got[item.id]?.[t])로 넘긴다. 같은 글자의 뜻이 여럿이면 어느 것인지 아는 때만 준다(서로 짝으로 적었거나, 비슷한 말인데 뜻이 겹치는 것이 하나). 모르면 뺀다
+   */
+  partnersOf(items: Pick<Item, 'id' | 'lang' | 'lemma' | 'ko' | 'kind' | 'extra' | 'attrs'>[]): Promise<Record<string, Record<string, string>>>;
   /** 언어와 구분마다, 쓸 예문이 있는 행의 수(Snapshot.groups). 낱말 파일이 없으면 undefined */
   groups(): Promise<Snapshot['groups']>;
   /** 물은 단어 가운데 중국어의 글자가 하나라도 든 행 모두(mainlandReads에 넘긴다: 읽기마다의 수를 세므로 일부만 주면 안 된다). 읽기는 고친 것 */

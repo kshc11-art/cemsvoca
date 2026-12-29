@@ -1,6 +1,6 @@
 // 0.7.0 단어(단어 넣기, 모르는 단어, 말하기로 넘어가기, 보이는 수)와 0.8.0 채점하는 연습·다시 열기의 형. 규칙은 docs/ROADMAP.md 6장.
 // 형만 있다. 함수는 아직 없다
-import type { Card, Changes, Clock, DayRecord, DayState, Deck, DeckQuery, DictEntry, Filter, Item, Lang, LibEntry, LogEntry, Pack, PackStep, Range, Snapshot, Stage } from './types.ts';
+import type { Card, Changes, Clock, DayRecord, DayState, Deck, DeckQuery, DictEntry, Dir, Filter, Grade, Item, Lang, LibEntry, LogEntry, Pack, PackStep, Range, Snapshot, Stage } from './types.ts';
 
 // ── 0.7.0 ① 단어 넣기 ────────────────────────────────────────
 
@@ -143,14 +143,16 @@ export type DrillAnswer = { kind: 'tone'; tones: number[] } | { kind: 'order'; o
 /** wrongAt: 처음 어긋난 자리(음절, 조각). right: 보여 줄 정답 */
 /** spoken: 성조에서, 적힌 것과 소리 나는 것이 다를 때의 소리 나는 읽기(nǐhǎo → ní hǎo) */
 /** broken: 배열에서, 문장부호로 보아 맞을 수 없는 순서. 없으면 다른 순서가 맞는지 기계가 모른다 */
-export type DrillResult = { ok: boolean; wrongAt?: number; right: string; spoken?: string; broken?: true };
+/** near: 빈칸에서, 한두 글자만 다른 답(0.10.0). ok는 참이고 '어려움'으로 계산한다 */
+export type DrillResult = { ok: boolean; wrongAt?: number; right: string; spoken?: string; broken?: true; near?: true };
 
 /**
  * 연습 하나의 기록(LogEntry에 실린다: `src: 'drill'`, `drill`). grade는 적지 않는다: 판정을 읽는 곳(기억 곡선, 최근 틀림의 옛 코드)이 건너뛴다.
  * 성조와 빈칸, 중국어 예문의 배열은 그 단어의 것이다(itemId). 영어 글의 덩어리 배열은 단어가 없어 itemId가 ''이고 sentenceRef로 그 문장을 가리킨다.
  * 틀린 성조가 말하기 카드를 움직였으면 그 판정은 따로 한 줄(지금의 'lookup'과 같은 줄)로 적힌다
  */
-export type DrillLog = { kind: Drill['kind'] | 'flash'; ok: boolean; said?: string };
+/** g: 0.10.0의 플래시카드에서 카드가 없는 단어에 답한 등급(일정에 쓰이지 않는다. 카드가 있는 단어의 답은 복습과 같은 줄로 적힌다) */
+export type DrillLog = { kind: Drill['kind'] | 'flash'; ok: boolean; said?: string; g?: Grade };
 
 /**
  * 진행 중인 연습. 지금의 연습(PracticeState, kind가 'recall')과 같은 자리 하나에 저장한다: 진행 중인 연습은 종류를 가리지 않고 하나다.
@@ -161,7 +163,7 @@ export type DrillState = {
   drills: Drill[]; at: number; results: DrillResult[];
   cards: Record<string, Card>; items: Record<string, Item>; speak: Record<string, string>; record: DayRecord; changes: Changes;
   /** 마지막 답을 거둘 때 쓰는 것(그날의 선택과 되돌릴 모습, 하루의 것과 같다)과 그 답의 기록 */
-  looked: string[]; acts?: DayState['acts']; undo?: DayState['undo']; tally: DayState['tally']; lastLog?: string;
+  looked: string[]; acts?: DayState['acts']; undo?: DayState['undo']; tally: DayState['tally']; lastLog?: string; /** 0.10.0: 마지막에 맞게 쳐 넣은 빈칸이 바꾼 읽기 카드(거둘 때 쓴다) */ typed?: { key: string; before: Card; after: Card; log: string };
   /** 이 판에 쓴 시간(초): 답 하나에 60초까지만 센다. 영수증은 이것을 쓴다(시작과 마지막 답의 시각의 차가 아니다) */
   secs: number;
 };
@@ -207,11 +209,37 @@ export type Quick = 'due' | 'weak' | 'missed' | 'star' | 'today';
 export type Round = 10 | 20 | 30;
 export type FlashDir = 'toKo' | 'fromKo';
 
+// ── 0.10.0 채점 넷과 카드 뒷면 ────────────────────────────────
+
+/** 답한 방법(기록에 남는다): 단추, 한 번 누름(몰랐음), 두 번 누름(어려움), 누르지 않음(알았음), 쳐 넣음 */
+export type How = 'button' | 'tap' | 'twice' | 'untouched' | 'typed';
+/** 문장 화면에서 말 하나의 세 모습: 누르지 않음 → 한 번 누름 → 두 번 누름 → 누르지 않음. 사건에는 missed와 hard로 실린다 */
+export type WordMark = 'known' | 'missed' | 'hard';
+/**
+ * 등급마다 다음에 묻는 날(학습일). null: 그 등급을 낼 수 없거나 날이 정해지지 않는다. held: 지금 몰랐음이면 쉬어 간다(이때 1은 null).
+ * moves: 이 답이 일정을 바꾼다. 거짓이면 기록만 남는다(카드가 없거나 후보다, 오늘 이미 계산했다)
+ */
+export type NextDays = { 1: number | null; 2: number | null; 3: number | null; 4: number | null; held: boolean; moves: boolean };
+/** 플래시카드의 앞면: 글자, 소리(듣기 카드의 단어. 글자는 눌러야 보인다), 뜻 */
+export type Front = 'word' | 'sound' | 'ko';
+/** 쓰임 줄의 종류: 함께 쓰는 말, 비슷한 말, 반대말, 양사, 글자 그대로의 뜻, 격식 있는 말, 흔한 오류, 쓰임, 대만에서 쓰는 말, 영어 풀이 */
+export type UseKind = 'colloc' | 'near' | 'opposite' | 'measure' | 'literal' | 'formal' | 'error' | 'usage' | 'tw' | 'gloss';
+/**
+ * 답 화면과 카드 뒷면의 한 줄. 낱말 파일의 칸(Item.extra)에서 엔진이 고른다. parts: 그 줄의 조각(연어 하나, 비슷한 말 하나)과 아는 뜻.
+ * say: 조각을 그 언어의 소리로 들을 수 있다(그 언어의 말로만 된 조각). note: 설명이 섞인 줄이라 조각으로 나누지 않고 적힌 대로 보인다.
+ * wrong: 흔한 오류에서, 틀린 꼴이라고 확실히 읽힌 줄(`*틀린 꼴 (X)`). 조각의 text가 틀린 꼴(줄을 그어 보인다), right가 적혀 있던 맞는 꼴. 그렇게 읽히지 않는 오류 칸은 note다
+ */
+export type Use = { kind: UseKind; parts: { text: string; ko?: string; right?: string }[]; say: boolean; note?: true; wrong?: true };
+
 /**
  * 플래시카드 한 장: 앞은 단어(dir 'toKo'. 중국어는 번체, 병음은 화면이 켜고 끈다)나 뜻(dir 'fromKo'), 누르면 뒤. 뒤에는 언제나 예문이 있다:
  * 쓸 예문이 없는 단어는 플래시카드에 나오지 않는다(원칙 4). fresh: 아직 만나지 않은 낱말 파일의 단어. 저장소에 없고 [복습에 넣기]를 할 때만 올라온다
  */
-export type Flash = { itemId: string; lang: Lang; word: string; read?: string; ko: string; sentence: { ref: string; text: string; ko: string; read?: string[]; r: Range[] }; fresh?: true };
+export type Flash = {
+  itemId: string; lang: Lang; word: string; read?: string; ko: string; sentence: { ref: string; text: string; ko: string; read?: string[]; r: Range[] }; fresh?: true;
+  /** 0.10.0: 앞면(없는 옛 판은 dir로 정한다)과 뒷면의 쓰임 줄의 재료. card: 이 답이 적힐 카드의 방향(카드가 없으면 없다) */
+  front?: Front; uses?: Use[]; card?: Dir;
+};
 
 /**
  * 진행 중인 플래시카드. 연습과 같은 자리 하나에 저장한다(kind로 가른다: 'recall', 성조·배열·빈칸, 'flash').
@@ -220,7 +248,7 @@ export type Flash = { itemId: string; lang: Lang; word: string; read?: string; k
  */
 export type FlashState = {
   v: 1; kind: 'flash'; dir: FlashDir; day: number; seq: number; lastMs: number; logBase: number; logN: number; secs: number;
-  flash: Flash[]; at: number; known: boolean[];
+  flash: Flash[]; at: number; known: boolean[]; /** 0.10.0: 장마다의 등급. known은 2 이상이면 참으로 함께 적는다(0.9.0이 읽는다). moved: 그 답이 카드를 바꿨는가. cleared: 이 판이 답한 기한 카드의 수 */ grades?: Grade[]; moved?: boolean[]; cleared?: number;
   cards: Record<string, Card>; items: Record<string, Item>; fresh: Record<string, LibEntry>; added: string[];
   record: DayRecord; changes: Changes; undo?: DayState['undo']; lastLog?: string;
 };
@@ -287,7 +315,16 @@ export type PartsEngine = {
   startFlash(s: Snapshot, recent: LogEntry[], sel: Select, o: { size: Round; dir: FlashDir }, rows: LibEntry[], c: Clock): FlashState | null;
   /** 지금 장(다 넘겼으면 null), 답하기, 마지막 답 거두기(다음 답 전까지) */
   flashOf(p: FlashState): Flash | null;
-  answerFlash(p: FlashState, known: boolean, c: Clock): FlashState;
+  /** g: 등급. saw: 소리가 앞면인 장에서 답하기 전에 글자를 봄(3과 4가 2로 적힌다) */
+  answerFlash(p: FlashState, g: Grade, c: Clock, o?: { saw?: boolean; revealMs?: number }): FlashState;
+  /** 지금 장의 단추 넷에 보일 날 */
+  flashNext(p: FlashState): NextDays;
+  /** 판의 끝: 오늘 남은 복습(이 판의 앞과 뒤. s는 이 판의 변경을 저장한 뒤의 것)과 장마다의 등급, 다음에 묻는 날(카드가 없으면 null), 그 답이 일정을 바꿨는가 */
+  flashEnd(s: Snapshot, p: FlashState, c: Clock): { left: { before: number; after: number }; cards: { itemId: string; word: string; grade: Grade; next: number | null; moved: boolean }[] };
+  /** 항목의 칸에서 쓰임 줄의 재료를 모두 뽑는다. koOf: 비슷한 말·반대말의 뜻을 아는 대로 준다(만난 말, 저장 층이 찾은 낱말 파일의 행) */
+  usesOf(item: Pick<Item, 'extra'>, lang: Lang, koOf?: (lemma: string) => string | undefined): Use[];
+  /** 보일 줄 셋까지. 몰랐을 때는 헷갈리는 말과 주의할 것이 먼저, 알았을 때는 함께 쓰는 말이 먼저 */
+  pickUses(uses: Use[], after: 'ok' | 'miss'): Use[];
   backFlash(p: FlashState, c: Clock): FlashState;
   /** 판이 끝난 뒤: 아직 복습에 없는 '몰랐음' 단어(낼 수 있는 것) */
   flashMissed(p: FlashState): { itemId: string; word: string; ko: string }[];

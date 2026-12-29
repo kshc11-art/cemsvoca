@@ -48,7 +48,7 @@ export function piecesOf({ lang, text, seg, read }: Words, cuts: Range[] = []): 
 export type Mark = {
   key: string;
   ranges: Range[];
-  state: 'due' | 'missed' | 'open' | 'key';
+  state: 'due' | 'missed' | 'hard' | 'open' | 'key';
 };
 export type Group = { mark: Mark | null; pieces: Piece[] };
 

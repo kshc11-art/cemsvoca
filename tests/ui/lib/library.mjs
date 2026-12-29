@@ -1,11 +1,12 @@
 // 자료실과 덱의 시험이 함께 쓰는 자료와 손짓. 낱말과 문장은 모두 이 시험을 위해 지은 것이다.
 import { gzipSync } from 'node:zlib';
-import { FEED } from '../../../src/engine/index.ts';
+import { FEED, promote } from '../../../src/engine/index.ts';
 import { REPO } from '../../store/github.ts';
 import { entry, file } from '../../store/lib.ts';
 import { workbook } from '../../store/xlsx.ts';
 import { sheet, viaWords } from './notebook.mjs';
 import { firstRun, press, settled } from './learner.mjs';
+import { dayOf, history, restore } from './seed.mjs';
 
 const EXPR = [
   ['give up', '포기하다', 'We will not give up the garden this year.', 'phrasalverb'],
@@ -88,6 +89,42 @@ export async function bring(page, lib) {
   await page.getByRole('button', { name: /^가져오기 \d/ }).tap();
   await page.getByRole('heading', { name: '가져오기 완료' }).waitFor();
   await page.getByRole('button', { name: '닫기' }).tap();
+  await settled(page);
+}
+
+/** 뒷면에 보일 칸이 든 단어(0.10.0): 함께 쓰는 말, 비슷한 말, 격식의 짝, 쓰임, 흔한 오류, 글자 그대로, 양사, 반대말 */
+export const RICH = {
+  en: [
+    entry('appointment', { ko: '약속, 예약', ex: [{ text: 'She made an appointment with the dentist for Friday.', ko: '그녀는 금요일에 치과를 예약했다.' }], extra: { colloc: 'make an appointment, cancel an appointment, appointment book', syn: 'promise, meeting' } }),
+    entry('promise', { ko: '약속, 다짐', ex: [{ text: 'He kept the promise he made to the twins.' }] }), entry('meeting', { ko: '회의, 모임', ex: [{ text: 'The meeting starts after the second bell.' }] }),
+    entry('put up with', { ko: '참다', kind: 'expr', sheet: 'phrasalverb', ex: [{ text: 'We put up with the noise all summer.', ko: '우리는 여름 내내 소음을 참았다.' }], extra: { formal: 'tolerate', usage: 'put up with + 명사', error: '*put up the noise (X)', separable: '불가', en: 'to accept something annoying' } }),
+    entry('tolerate', { ko: '용인하다', ex: [{ text: 'They tolerate loud music on weekends.' }] }),
+    entry('spill the beans', { ko: '비밀을 털어놓다', kind: 'expr', sheet: 'idiom', ex: [{ text: 'Please do not spill the beans before the party.', ko: '파티 전에 비밀을 말하지 마.' }], extra: { literal: 'drop a jar of beans', en: 'to tell a secret' } }),
+  ],
+  zh: [
+    entry('雨傘', { lang: 'zh-TW', sheet: 'hsk', read: 'yǔsǎn', ko: '우산', ex: [{ text: '外面下雨，你帶雨傘了嗎？', ko: '밖에 비 오는데 우산 가져왔어?' }], extra: { measure: '把, 支', colloc: '帶雨傘、撐雨傘' } }),
+    entry('便宜', { lang: 'zh-TW', sheet: 'hsk', read: 'piányí', ko: '싸다', ex: [{ text: '這家的水果比較便宜。', ko: '이 집 과일이 더 싸다.' }], extra: { colloc: '價格便宜、便宜貨', ant: '貴' } }),
+    entry('貴', { lang: 'zh-TW', sheet: 'hsk', read: 'guì', ko: '비싸다', ex: [{ text: '這把椅子太貴了。', ko: '이 의자는 너무 비싸다.' }] }),
+    entry('地鐵', { lang: 'zh-TW', sheet: 'hsk', read: 'dìtiě', ko: '지하철', extra: { tw: '捷運', colloc: '坐地鐵、地鐵站' }, ex: [{ text: '我每天坐地鐵上班。', ko: '나는 매일 지하철로 출근한다.' }] }),
+  ],
+};
+/** 이미 복습 중인 단어(RICH)와 낱말 파일이 있는 첫 화면. card(단어): 그 카드에 덮어쓸 것 */
+export async function learning(page, card = () => ({}), day = '2026-12-24') {
+  const today = dayOf(day);
+  await restore(page, await history({ days: 1, until: day, edit: (s) => {
+    s.cards = [];
+    for (const e of [...RICH.en, ...RICH.zh]) {
+      const { item, variants } = promote(e, '낱말 파일', today - 20);
+      s.items.push(item);
+      s.variants.push(...variants);
+      s.cards.push({ itemId: e.id, dir: e.lang === 'en' ? 'read' : 'listen', status: 'active', evidenceAt: [today - 20], srcRef: variants[0].id, s: 9, d: 5, lastDay: today - 9, lastGrade: 3, reps: 3, lapses: 0, shown: {}, dueDay: today, ...card(e.lemma, today) });
+    }
+  } }));
+  await press(page, '설정');
+  await settled(page);
+  await bring(page, english((l) => [...l, ...RICH.en]));
+  await bring(page, chinese((l) => [...l.filter((e) => !['雨傘', '地鐵'].includes(e.lemma)), ...RICH.zh]));
+  await press(page, '홈으로');
   await settled(page);
 }
 

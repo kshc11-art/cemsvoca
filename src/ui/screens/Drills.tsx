@@ -264,8 +264,11 @@ function ClozeDrill({ drill, kept, done, auto, top, acts, give }: Shared & { dri
   const [text, setText] = useState(kept);
   const box = useRef<HTMLInputElement>(null);
   const isRight = done?.result.ok === true;
+  // 한두 글자만 다른 것은 맞은 것이지만 멈춘다: 어디가 다른지 볼 틈이 있어야 한다
+  const isNear = done?.result.near === true;
   const isWrong = done !== null && !isRight;
-  useAuto(isRight, 'sound', () => { auto(); setText(''); });
+  const isStopped = isWrong || isNear;
+  useAuto(isRight && !isNear, 'sound', () => { auto(); setText(''); });
   const answer = (said: string) => { give({ kind: 'cloze', text: said }); sound.play(DRILL_SOUND, drill.right[0]!, 'en'); };
   const onSubmit = (e: FormEvent) => { e.preventDefault(); if (text.trim() && !done) answer(text); };
   // 아이폰은 누른 순간에만 자판을 연다. 칸은 틀린 답을 보는 동안 숨어 있으므로 다음 문제를 그린 뒤에 초점을 준다
@@ -275,20 +278,20 @@ function ClozeDrill({ drill, kept, done, auto, top, acts, give }: Shared & { dri
   useEffect(() => { document.querySelector('.frame-main')?.scrollTo(0, 0); }, [drill.ref]);
   return (
     <Frame
-      step="drill:cloze" isOpen={isWrong} className="frame-drill" top={top}
-      foot={isWrong ? <Stopped done={{ ...done, next: onNext }} undo="다시 쓰기" /> : acts}
+      step="drill:cloze" isOpen={isStopped} className="frame-drill" top={top}
+      foot={isStopped ? <Stopped done={{ ...done, next: onNext }} undo="다시 쓰기" /> : acts}
     >
       <Title isHidden>빈칸</Title>
       <p className="cloze" lang="en" data-learn>{drill.before}{done ? <b>{drill.right[0]}</b> : <span className="cloze-blank"><span className="vh">빈칸</span></span>}{drill.after}</p>
       <p className="cloze-ko"><span data-learn>{drill.ko}</span>{!done && words > 1 && ` · 단어 ${words}개`}</p>
-      {isWrong && mine && <p className="cloze-mine">내 답 <del lang="en" data-learn>{mine}</del></p>}
-      <form className="cloze-form" onSubmit={onSubmit} hidden={isWrong}>
+      {isStopped && mine && <p className="cloze-mine">내 답 <del lang="en" data-learn>{mine}</del></p>}
+      <form className="cloze-form" onSubmit={onSubmit} hidden={isStopped}>
         <input ref={box} lang="en" aria-label="답" value={text} onChange={(e) => { if (!done) setText(e.target.value); }} enterKeyHint="done" autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} data-learn />
         <Button label="확인" type="submit" variant="primary" size="lg" isDisabled={!text.trim() || done !== null} />
         <Button label="모름" variant="ghost" size="md" isDisabled={done !== null} onClick={() => answer('')} />
       </form>
-      {isRight && <p className="order-says" role="status"><Icon name="right" size={20} /> 맞음</p>}
-      {isRight && done && <Sooner done={{ ...done, next: onNext }} />}
+      {isRight && <p className="order-says" role="status"><Icon name="right" size={20} /> {isNear ? '맞음 · 글자만 다름' : '맞음'}</p>}
+      {isRight && !isNear && done && <Sooner done={{ ...done, next: onNext }} />}
     </Frame>
   );
 }

@@ -9,11 +9,26 @@ export async function where(page) {
   const names = {
     first: button(page, '시작'), home: page.locator('.home-date'), done: page.getByRole('heading', { name: '오늘 완료' }).and(page.locator('h1')),
     read: page.locator('.frame-read'), chunk: page.locator('.frame-chunk'), front: button(page, '답 보기'), listen: page.locator('.frame-listen'), questions: page.locator('.question'), lines: page.locator('.turn-now'), shadow: page.locator('.hero-line'),
-    tones: page.locator('.tone-keys'), review: page.locator('.pick'), judge: page.locator('.results'),
+    tones: page.locator('.tone-keys'), review: page.locator('.pick'), judge: page.locator('.results, .grades'),
   };
   await page.locator(['.home-date', '.receipt', '.tone-keys', '.frame-foot button', '.frame-read', '.empty'].join(',')).first().waitFor();
   for (const [name, locator] of Object.entries(names)) if (await locator.first().isVisible()) return name;
   return 'other';
+}
+
+/** 복습의 답 화면에서 답한다. n: 등급(1 몰랐음, 2 어려움, 3 알았음, 4 쉬움). 말이 여럿이면 모두 그 등급이다 */
+export async function answer(page, n = 3) {
+  const one = page.locator('.grade');
+  if (await one.count()) return ((await one.count()) >= n ? page.locator(`.grade[data-grade="${n}"]`) : one.last()).tap();
+  if (n < 3) for (const row of await page.locator('.due-main').all()) for (let i = 0; i < n; i++) await row.tap();
+  await press(page, '다음');
+}
+
+/** 답 화면에 적힌, 그 답(기본은 도움 없이 맞힘. 다시 들었으면 어려움)으로 다음에 묻는 날. 말이 여럿이면 첫째의 것 */
+export async function dateOf(page, n = 3) {
+  const one = page.locator('.grade');
+  const text = await (await one.count() ? ((await one.count()) >= n ? one.nth(n - 1) : one.last()) : page.locator('.due-day').first()).textContent();
+  return text.match(/(내일|보류|[\d.]+\.)$/)?.[1] ?? null;
 }
 
 export async function firstRun(page, minutes = 20) {
@@ -25,15 +40,15 @@ export async function firstRun(page, minutes = 20) {
 
 /**
  * 지금 화면에서 한 번 앞으로 간다. 누른 화면의 이름을 돌려준다.
- * plan.look(page): 줄 보기에서 조각을 누름. plan.miss(page): 복습 답 화면에서 몰랐던 표현을 누름. plan.wrong: 질문을 틀림. plan.judge: 판정 단추의 순서(0부터). plan.read(page): 글을 다 읽기 전에 누름.
+ * plan.look(page): 줄 보기에서 조각을 누름. plan.wrong: 질문을 틀림. plan.judge: 0이면 판정이 있는 화면마다 몰랐음. plan.read(page): 글을 다 읽기 전에 누름.
  */
 export async function step(page, plan = {}) {
   await settled(page);
   const at = await where(page);
   switch (at) {
     case 'front': await press(page, '답 보기'); return at;
-    case 'review': await plan.miss?.(page); await press(page, '다음'); return at;
-    case 'judge': await page.locator('.results-row button').nth(plan.judge ?? -1).tap(); return at;
+    case 'review': await answer(page, plan.judge === 0 ? 1 : 3); return at;
+    case 'judge': await (await page.locator('.grades').count() ? answer(page, plan.judge === 0 ? 1 : 3) : page.locator('.results-row button').nth(plan.judge ?? -1).tap()); return at;
     case 'listen': await page.locator('.frame-foot button').filter({ hasNotText: /듣기|멈춤|느리게/ }).or(button(page, '이어 따라 말하기')).first().tap(); return at;
     case 'questions': {
       const answers = { '손님이 주문한 것은 무엇입니까?': 1, '값은 얼마입니까?': 0, '점원이 손님에게 정해 달라고 한 것은 무엇입니까?': 2 };

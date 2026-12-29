@@ -9,7 +9,8 @@
 .due-list[data-dense] .due-date { font-size: var(--font-size-lg); }
 .hero-act { padding-block-end: 12px; }
 
-.answer { flex: 1 1 auto; display: grid; align-content: center; gap: 14px; padding-block: 8px 20px; }
+/* 문장도 목록도 위에서부터 제자리에 있다. 누른 말의 쓰임은 목록 아래의 빈 곳에 나오므로 아무것도 움직이지 않는다 */
+.answer { display: grid; gap: 10px; padding-block: 8px; }
 .answer-ko { position: relative; min-block-size: 56px; }
 .ko-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .ko-row > button { flex: none; margin-block-start: -4px; margin-inline-end: -10px; }
@@ -31,6 +32,7 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 .hint-tag { margin-inline-end: 6px; color: var(--color-text-secondary); }
 
 .spoken { position: relative; flex: 1 1 auto; min-block-size: max-content; display: grid; align-content: center; max-block-size: max(240px, calc(100dvh - 400px)); margin-block-start: 16px; border-radius: 16px; background: var(--color-background-surface); }
+.spoken[data-short] { flex: none; min-block-size: 180px; }
 .spoken:not([data-open]) { background: none; box-shadow: inset 0 0 0 1.5px var(--color-border); }
 .spoken-answer { display: grid; gap: 10px; padding: 16px 8px 16px 20px; }
 .spoken[data-open] .spoken-answer { animation: enter var(--duration-medium) var(--ease-standard); }
@@ -372,20 +374,48 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 /* 플래시카드 */
 .frame-flash .frame-body { padding-block: 8px 4px; }
 .flash { position: relative; flex: 1 1 auto; display: grid; align-content: center; justify-items: center; gap: 6px; padding: 24px 22px; border-radius: 18px; background: var(--color-background-surface); box-shadow: 0 1px 2px var(--color-border), 0 10px 24px var(--color-border); text-align: center; }
-.flash[data-front] { cursor: pointer; }
+.flash[data-front]:not(:has(.flash-sound)) { cursor: pointer; }
 .flash-word { font-size: var(--font-size-3xl); font-weight: 500; line-height: 1.3; }
 .flash-word[lang|='zh'] { font-size: calc(var(--font-size-3xl) * 1.75); line-height: 1.2; }
-.flash-read { display: flex; justify-content: center; align-items: center; gap: 4px; font-size: var(--font-size-xl); color: var(--color-text-secondary); }
+.flash-read { font-size: var(--font-size-xl); color: var(--color-text-secondary); }
 .flash-ko { font-size: var(--font-size-2xl); font-weight: 700; line-height: 1.35; }
-.flash-head { display: grid; justify-items: center; gap: 4px; }
-.flash-line { justify-self: stretch; display: grid; gap: 2px; margin-block-start: 20px; padding-block-start: 16px; border-block-start: 1.5px dashed var(--color-border-emphasized); text-align: start; }
+.flash-sound { display: grid; place-items: center; inline-size: 140px; block-size: 140px; border-radius: 50%; background: var(--color-accent); color: var(--color-on-accent); transition: transform var(--duration-fast) var(--ease-standard); }
+.flash-sound:active { transform: scale(.96); }
+.flash-sound[data-on] { box-shadow: 0 0 0 12px var(--color-accent-muted); }
+.flash-sound + .slow { margin-block-start: 12px; }
+/* 뒷면: 단어와 뜻, 예문, 쓰임 줄. 아래의 두 단추는 카드의 바닥에 있다 */
+.flash[data-back] { display: flex; flex-direction: column; gap: 0; padding: 18px 22px 6px; text-align: start; }
+.flash-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+.flash-top > button { margin-inline: auto -10px; }
+.flash[data-back] .flash-word { font-weight: 700; line-height: 1.2; }
+.flash[data-back] .flash-word[lang|='zh'] { font-size: calc(var(--font-size-3xl) * 1.55); font-weight: 500; }
+.flash[data-back] .flash-ko { font-size: var(--font-size-xl); }
+.flash-ko small { margin-inline-start: 8px; font-size: var(--font-size-sm); font-weight: 400; color: var(--color-text-secondary); white-space: nowrap; }
+.flash-line { margin-block: 12px 14px; }
 .flash-line b { font-weight: 700; color: var(--color-text-accent); }
-.flash-under { display: flex; align-items: center; gap: 4px; }
+.flash-line .use-text[lang='en'] { font-size: var(--font-size-lg); line-height: 1.45; }
+.flash-under { display: flex; align-items: center; gap: 4px; color: var(--color-text-secondary); }
 .flash-under .use-ko { flex: 1; min-inline-size: 0; }
-.flash-note { font-size: var(--font-size-sm); }
-.flash-note > :first-child { color: var(--color-text-secondary); margin-inline-end: 4px; }
+.flash-under > button { margin-inline-end: -10px; }
+.flash-end { display: flex; justify-content: space-between; margin: auto -12px 0; color: var(--color-text-secondary); }
+.flash-end > button { font-weight: 500; color: inherit; }
+.flash-end > :last-child { margin-inline-start: auto; }
 .flash-set { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 8px; min-block-size: 44px; }
-.flash-say { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.flash-open { display: grid; grid-template-columns: 1fr 1.6fr; gap: 12px; }
+.flash-days { margin-block-start: 16px; padding-block-start: 12px; border-block-start: 1.5px dashed var(--color-border-emphasized); }
+.flash-days ul { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.flash-days li { display: flex; flex-direction: column; justify-content: flex-end; text-align: center; }
+.flash-days li > span { display: flex; flex-wrap: wrap-reverse; justify-content: center; align-content: flex-start; align-self: center; gap: 4px; inline-size: 68px; min-block-size: 50px; padding-block-end: 7px; }
+.flash-days li > p { display: grid; padding-block-start: 5px; border-block-start: 2px solid var(--color-border-emphasized); color: var(--color-text-secondary); }
+.flash-days small { font-size: var(--font-size-xs); line-height: 1.35; }
+.flash-days b { font-size: var(--font-size-base); line-height: 1.25; font-weight: 700; color: var(--color-text-primary); }
+.flash-days i { inline-size: 14px; block-size: 14px; border-radius: 50%; background: var(--color-accent); }
+.flash-days i[data-grade='1'] { background: var(--color-error); }
+.flash-days i[data-grade='2'] { background: linear-gradient(0deg, var(--color-accent) 50%, transparent 0); box-shadow: inset 0 0 0 1.5px var(--color-accent); }
+.flash-days i[data-grade='4'] { box-shadow: 0 0 0 1px var(--color-background-body), 0 0 0 2.5px var(--color-accent); scale: .8; }
+.flash-left { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; margin-block-start: 14px; padding-block: 10px; border-block: 1.5px dashed var(--color-border-emphasized); }
+.flash-left > .num { font-size: var(--font-size-xl); color: var(--color-text-secondary); }
+.flash-left b { font-size: var(--font-size-2xl); font-weight: 700; color: var(--color-text-accent); }
 .flash-missed { margin-block-start: 16px; }
 .flash-in { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; min-block-size: 58px; inline-size: 100%; }
 .flash-in .nb-word, .flash-in .nb-ko { grid-column: 2; }
@@ -736,9 +766,9 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 /* ── 큰 글자 ─────────────────────────────────────── */
 
 /* 아래 단추가 여럿이면 화면을 가리지 않게 내용과 함께 움직인다. */
-[data-text='large'] .frame:has(.results, .foot-stack > :nth-child(2)) { overflow-y: auto; }
-[data-text='large'] .frame:has(.results, .foot-stack > :nth-child(2)) .frame-main { flex: 1 0 auto; overflow: visible; }
-[data-text='large'] .frame:has(.results, .foot-stack > :nth-child(2)) .frame-foot { max-block-size: none; overflow: visible; }
+[data-text='large'] .frame:has(.results, .grades, .foot-stack > :nth-child(2)) { overflow-y: auto; }
+[data-text='large'] .frame:has(.results, .grades, .foot-stack > :nth-child(2)) .frame-main { flex: 1 0 auto; overflow: visible; }
+[data-text='large'] .frame:has(.results, .grades, .foot-stack > :nth-child(2)) .frame-foot { max-block-size: none; overflow: visible; }
 /* 이름표가 물건보다 커지므로 물건 아래로 내린다. */
 [data-text='large'] .home-scene:has(+ .today-box) { flex: none; padding-block-end: 20px; }
 [data-text='large'] .home-scene:has(+ .today-box) .scene { margin-block-end: 0; }
@@ -757,7 +787,22 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 [data-text='large'] .home-more .today-name { flex-wrap: wrap; }
 [data-text='large'] .home-more .today-name small { flex: 0 0 100%; }
 [data-text='large'] .today-sum .stamp { inset: -40px 0 auto auto; }
-[data-text='large'] :is(.pick-quick, .flash-say) { grid-template-columns: minmax(0, 1fr); }
+[data-text='large'] :is(.pick-quick, .flash-open, .grades-row, .grades-known, .use-pair) { grid-template-columns: minmax(0, 1fr); }
+[data-text='large'] .grades-row .grade { grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: stretch; padding: 10px 14px; text-align: start; }
+[data-text='large'] .grade small { text-align: end; }
+[data-text='large'] .grades-top { flex-wrap: wrap; }
+[data-text='large'] .flash-end { flex-wrap: wrap; }
+[data-text='large'] .flash-ko small { margin: 0; white-space: normal; }
+[data-text='large'] .flash-days ul { grid-template-columns: minmax(0, 1fr); }
+[data-text='large'] .flash-days li { gap: 4px; padding-block: 8px; border-block-end: 1px solid var(--color-border); text-align: start; }
+[data-text='large'] .flash-days li > span { justify-content: flex-start; align-self: stretch; inline-size: auto; min-block-size: 0; padding: 0; order: 1; }
+[data-text='large'] .flash-days li > p { display: flex; gap: 12px; padding: 0; border: 0; }
+[data-text='large'] .use-register { grid-template-columns: minmax(0, 1fr); }
+[data-text='large'] .use-register p:last-child { justify-items: start; text-align: start; }
+[data-text='large'] .use-register i { display: none; }
+[data-text='large'] :is(.use-around, .use-near) { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+[data-text='large'] :is(.use-around > li, .use-near > div) { display: block; }
+[data-text='large'] .use-pair > .icon { display: none; }
 [data-text='large'] .pick-groups { grid-auto-flow: row; }
 [data-text='large'] .flash-in { grid-template-columns: minmax(0, 1fr); padding-block: 8px; }
 [data-text='large'] .flash-in > * { grid-area: auto; }
@@ -814,7 +859,9 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 [data-text='large'] .leader > i + * { margin-inline-start: auto; }
 /* 복습 답의 줄: 다음 날짜를 뜻의 아래로 */
 [data-text='large'] .due-main { grid-template-columns: minmax(0, 1fr); }
-[data-text='large'] .due-day { grid-column: 1; grid-row: auto; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; margin-block-start: 4px; }
+[data-text='large'] .due { grid-template-columns: minmax(0, 1fr) auto; }
+[data-text='large'] .due-picks { grid-column: 1 / -1; inline-size: auto; margin: 0 12px 12px; }
+[data-text='large'] .due-day { inline-size: auto; grid-column: 1; grid-row: auto; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; margin-block-start: 4px; }
 /* 나란한 세 칸은 줄을 바꿀 수 없어 글자의 크기에 끝을 둔다 */
 [data-text='large'] .astryx-segmented-control-item { padding-inline: 2px; font-size: min(var(--font-size-base), 40px); }
 [data-text='large'] .stamp { inset: auto -4px -10px auto; inline-size: 104px; }

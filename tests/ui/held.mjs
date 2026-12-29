@@ -4,7 +4,7 @@ import test from 'node:test';
 import { audit } from './lib/audit.mjs';
 import { LIMIT, reopen, use } from './lib/day.mjs';
 import { rowsIn, setTime } from './lib/harness.mjs';
-import { finishDay, press, settled, step, where } from './lib/learner.mjs';
+import { answer, finishDay, press, settled, step, where } from './lib/learner.mjs';
 import { begin as beginWith, deckSheet, english, fact, inSheet, newDeck } from './lib/library.mjs';
 import { closeSheet, notebook, quick, sheet, startRound } from './lib/notebook.mjs';
 import { dayOf, history, restore } from './lib/seed.mjs';
@@ -30,11 +30,11 @@ test('네 번째 몰랐음은 날짜 대신 보류로 보이고, 영수증은 �
   await settled(page);
   const row = page.locator('.due').first();
   const lemma = (await row.locator('.due-lemma').textContent()).trim();
-  assert.match(await row.textContent(), /다음 기한/);
+  assert.match(await row.textContent(), /알았음/);
   await row.locator('.due-main').tap();
-  assert.match(await row.locator('.due-day').textContent(), /^보류$/);
+  assert.match(await row.locator('.due-pick').first().textContent(), /^몰랐음보류$/);
   await audit(page, '보류가 될 답');
-  await press(page, '다음');
+  await answer(page);
   await page.waitForFunction(() => document.querySelector('.count'));
   assert.equal((await suspended(page)).length, 1);
 
@@ -76,9 +76,10 @@ test('연습에서도 기한이 된 표현의 네 번째 몰랐음은 보류이�
   await startRound(page);
   await settled(page);
   while ((await where(page)) !== 'review') { await step(page); await settled(page); }
-  await page.locator('.due-main').first().tap();
-  assert.match(await page.locator('.due-day').first().textContent(), /^보류$/);
-  await press(page, '다음');
+  const alone = await page.locator('.grade').count() > 0;
+  if (!alone) await page.locator('.due-main').first().tap();
+  assert.match(await page.locator('.due-pick, .grade').first().textContent(), /^몰랐음보류$/);
+  await answer(page, alone ? 1 : 3);
   await settled(page);
   await press(page, '연습 그만');
   await page.getByRole('heading', { name: '연습 완료' }).waitFor();
@@ -94,7 +95,7 @@ test('말하기의 몰랐음 단추도 보류가 되면 보류로 보인다', LI
   while (!(await page.locator('.spoken:not([data-open])').count())) await step(page);
   await settled(page);
   await press(page, '답 보기');
-  assert.deepEqual(await page.locator('.results-row .result-when').first().allTextContents(), ['보류']);
+  assert.equal(await page.locator('.grade').first().textContent(), '몰랐음보류');
 });
 
 /** 문형과 굳은 표현의 말하기 카드를 가진 날. how: 카드의 상태 */
@@ -115,7 +116,7 @@ async function toLesson(page, name) {
   }
   throw new Error(`${name} 없음`);
 }
-const stuck = (page) => page.locator('.results-row button').first();
+const stuck = (page) => page.locator('.results-row button, .grade').first();
 
 for (const [name, how] of [['보류한', { status: 'suspended', heldBy: 'misses', heldDay: TODAY - 3 }], ['복습 중인', { status: 'active' }]]) {
   test(`${name} 표현에서 막히면 보이는 대로 내일 다시 나온다`, LIMIT, async () => {

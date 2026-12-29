@@ -34,7 +34,9 @@ button.word { position: relative; min-inline-size: 38px; justify-content: center
 button.word::after { content: ''; position: absolute; inset: -2px -3px -5px; }
 button.word:active { background: var(--color-accent-muted); }
 .word[data-state='due'], .word[data-state='key'] { border-block-end-color: var(--color-accent); }
-.word[data-state='missed'] { color: var(--color-text-error); border-block-end-color: var(--color-error); }
+.word[data-state='missed'] { color: var(--color-text-error); border-block-end-color: var(--color-error); background: var(--color-error-muted); }
+/* 어려움: 반만 찬 표시. 색을 몰라도 빈 것, 반 찬 것, 다 찬 것으로 갈린다 */
+.word[data-state='hard'] { border-block-end-color: var(--color-accent); background: linear-gradient(0deg, color-mix(in srgb, var(--color-accent) 34%, transparent) 46%, transparent 0); }
 .word[data-state='open'] { color: var(--color-on-accent-muted); background: var(--color-accent-muted); border-radius: 8px; box-shadow: 0 0 0 4px var(--color-accent-muted); }
 
 .piece { display: inline-flex; flex-direction: column; align-items: center; }
@@ -92,12 +94,26 @@ button.word:active { background: var(--color-accent-muted); }
 .due-ko { grid-column: 1; margin-block-start: 2px; font-size: var(--font-size-sm); line-height: 1.4; }
 .due-day { grid-column: 2; grid-row: 1 / span 2; display: grid; justify-items: end; }
 .due-label { font-size: var(--font-size-2xs); line-height: 1.4; color: var(--color-text-secondary); }
+/* 누른 뒤에 나오는 두 답은 날짜와 '자세히'(36px)가 있던 자리를 그대로 쓴다: 단어와 뜻이 다시 줄바꿈되지 않는다. 남는 163px에 가장 긴 읽기(152px, 자료에서 잼)가 들어간다 */
+.due { --day: calc(var(--font-size-base) * 6.35); }
+.due-day { inline-size: var(--day); }
+.due-picks { display: grid; grid-template-columns: 1fr 1fr; inline-size: calc(var(--day) + 28px); margin-inline: 0 8px; overflow: hidden; border-radius: 12px; background: var(--color-background-surface); box-shadow: inset 0 0 0 1.5px var(--color-border-emphasized); }
+.due-pick { display: grid; align-content: center; justify-items: center; min-block-size: 52px; font-size: var(--font-size-sm); font-weight: 600; line-height: 1.25; text-align: center; color: var(--color-text-secondary); }
+.due-pick small { font-size: var(--font-size-2xs); font-weight: 500; color: inherit; }
+.due-pick[data-grade='1'][aria-pressed='true'] { background: var(--color-error); color: var(--color-on-error); }
+.due-pick[data-grade='2'][aria-pressed='true'] { border-radius: 0 12px 12px 0; color: var(--color-text-accent); background: var(--half); box-shadow: inset 0 0 0 2px var(--color-accent); }
 /* 날짜가 없으면 말이 날짜의 자리를 맡는다. */
 .due-label:only-child { font-size: var(--font-size-base); font-weight: 700; }
 .due-date { font-size: var(--font-size-xl); font-weight: 700; line-height: 1.25; color: var(--color-text-accent); }
 .due-day[data-tone='quiet'] .due-date { color: var(--color-text-secondary); }
-.due[data-missed] { background: var(--color-error-muted); }
-.due[data-missed] :is(.due-label, .due-date) { color: var(--color-text-error); }
+.due[data-mark='missed'] { background: var(--color-error-muted); }
+.about-head { display: flex; justify-content: space-between; align-items: center; min-block-size: 44px; margin-block-start: 8px; }
+.about-head > b { font-weight: 700; font-size: var(--font-size-lg); }
+.about-head > b:lang(zh) { font-size: var(--font-size-zh-md); font-weight: 500; }
+.about-head > button { margin-inline-end: -12px; font-weight: 500; color: var(--color-text-secondary); }
+.about .use-line:first-child { border-block-start: 0; padding-block-start: 0; }
+:is(.pick, .frame-body) > .use-lines { margin-block-start: 6px; }
+:is(.pick, .frame-body) > .use-lines > :first-child { border-block-start: 0; }
 
 /* ── 판정 단추 ───────────────────────────────────── */
 
@@ -107,6 +123,69 @@ button.word:active { background: var(--color-accent-muted); }
 .result { display: grid; justify-items: center; gap: 1px; font-size: var(--font-size-base); line-height: 1.35; white-space: normal; }
 .result-when { font-size: var(--font-size-xs); font-weight: 500; opacity: .86; }
 .result-line { display: inline-flex; align-items: baseline; gap: 8px; }
+
+/* 단추 넷. 몰랐음은 떨어져 있고 떠올린 셋은 한 테두리 안이다. 어려움의 반만 찬 모양은 문장의 표시, 완료의 점과 같다 */
+:root { --half: linear-gradient(0deg, color-mix(in srgb, var(--color-accent) 22%, transparent) 47%, transparent 0); }
+.grades { display: grid; }
+.grades-top { display: flex; justify-content: space-between; align-items: center; min-block-size: 36px; margin-block-start: -8px; }
+.grades-top > button { margin-inline: auto -8px; }
+.grades-row { display: grid; grid-template-columns: 1fr 3.35fr; gap: 12px; }
+.grades-known { display: grid; grid-template-columns: 1fr 1.25fr 1fr; overflow: hidden; border-radius: 14px; box-shadow: inset 0 0 0 1.5px var(--color-accent); background: var(--color-background-surface); }
+.grades-known[data-count='2'] { grid-template-columns: 1fr 1.25fr; }
+.grades-known[data-count='1'] { grid-template-columns: 1fr; }
+.grades-row .grade { display: grid; align-content: center; justify-items: center; min-block-size: 68px; padding: 4px 2px; font-size: var(--font-size-base); font-weight: 600; line-height: 1.3; text-align: center; color: var(--color-text-accent); transition: opacity var(--duration-fast); }
+.grade:active { opacity: .7; }
+.grade small { font-size: var(--font-size-xs); font-weight: 500; color: inherit; }
+.grades-row .grade[data-grade='1'] { border-radius: 14px; color: var(--color-text-error); background: var(--color-error-muted); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--color-error) 45%, transparent); }
+.grades-row .grade[data-grade='2'] { background: var(--half); }
+.grades-row .grade[data-grade='3'] { color: var(--color-on-accent); background: var(--color-accent); }
+.grades-known .grade:focus-visible { outline-offset: -4px; }
+
+/* ── 쓰임 줄 ─────────────────────────────────────── */
+
+.use-lines { display: grid; }
+.use-line { padding-block: 12px 14px; border-block-start: 1.5px dashed var(--color-border-emphasized); }
+.use-name { margin-block-end: 6px; font-size: var(--font-size-xs); font-weight: 500; line-height: 1.4; color: var(--color-text-secondary); }
+.use-line [lang='en'] { font-size: var(--font-size-lg); line-height: 1.35; }
+button.use-say { display: inline-flex; justify-content: space-between; align-items: center; gap: 8px; min-block-size: 44px; font-size: calc(var(--font-size-zh-md) * 1.06); }
+button.use-say > .icon { color: var(--color-icon-accent); }
+button.use-say:active { opacity: .6; }
+.use-list { display: flex; flex-wrap: wrap; gap: 4px 24px; }
+.use-note { font-size: var(--font-size-base); line-height: 1.5; }
+.use-note del { color: var(--color-text-error); text-decoration-thickness: 1.5px; }
+/* 그 단어를 한 줄로 맞춘다 */
+.use-around { display: grid; grid-template-columns: fit-content(46%) auto minmax(0, 1fr); gap: 5px 7px; }
+.use-around > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; }
+.use-around > li > :first-child { text-align: end; }
+.use-around b { font-weight: 700; color: var(--color-text-accent); }
+.use-around + .use-list { margin-block-start: 8px; }
+.use-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+/* 네 글자 둘이 한 줄에 선다. 긴 것은 저 혼자 한 줄을 쓴다 */
+.use-chips > button.use-say { flex: 1 1 auto; gap: 6px; min-block-size: 56px; padding: 6px 10px 6px 12px; border-radius: 12px; font-size: calc(var(--font-size-zh-md) * .92); background: var(--color-accent-muted); color: var(--color-on-accent-muted); }
+.use-line[data-kind='measure'] > button.use-say { inline-size: 100%; font-size: calc(var(--font-size-zh-md) * 1.5); line-height: 1.3; }
+.use-line[data-kind='measure'] b { margin-inline: .12em; padding-inline: .06em; font-weight: 500; color: var(--color-text-accent); border-block-end: 3px solid var(--color-accent); }
+.use-line[data-kind='tw'] .use-say { inline-size: 100%; font-size: calc(var(--font-size-zh-md) * 1.6); line-height: 1.3; color: var(--color-text-accent); }
+.use-near { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 18px; margin: 0; }
+.use-near > div { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
+.use-near dt { font-weight: 700; }
+.use-near dd { font-size: var(--font-size-base); line-height: 1.4; }
+.use-near i { font-style: normal; color: var(--color-text-secondary); }
+.use-near b { font-weight: 700; }
+.use-pair { display: grid; grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr); align-items: center; gap: 14px; }
+.use-pair > .icon { color: var(--color-text-secondary); }
+.use-pair small { display: block; font-size: var(--font-size-sm); color: var(--color-text-secondary); }
+.use-pair p > [lang|='zh'], .use-pair button.use-say { font-size: calc(var(--font-size-zh-md) * 1.28); line-height: 1.3; }
+.use-pair button.use-say { inline-size: 100%; }
+.use-pair p { display: grid; }
+.use-pair p > [lang|='zh'] { display: flex; align-items: center; min-block-size: 44px; }
+.use-register { display: grid; grid-template-columns: auto minmax(28px, 1fr) auto; align-items: end; gap: 12px; }
+.use-register p { display: grid; }
+.use-register p:last-child { justify-items: end; text-align: end; }
+.use-register small { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
+.use-register b { font-size: var(--font-size-xl); font-weight: 700; }
+.use-register i { position: relative; block-size: 2px; margin-block-end: .8em; background: var(--color-accent); }
+.use-register i::before, .use-register i::after { content: ''; position: absolute; inset-block-start: -4px; inline-size: 10px; block-size: 10px; border-radius: 50%; background: var(--color-background-surface); box-shadow: inset 0 0 0 2px var(--color-accent); }
+.use-register i::after { inset-inline-end: 0; background: var(--color-accent); }
 
 /* ── 둥근 단추와 소리 ─────────────────────────────── */
 

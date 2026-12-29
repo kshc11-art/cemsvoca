@@ -2,12 +2,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, DayEvent, DayRecord, DayState, HomeRow, LibEntry, PartId } from '../../src/engine/index.ts';
-import { promote, answerFlash, backFlash, fixItem, flashAdd, flashAgain, flashCount, flashMissed, flashOf, flashWant, holdItem, startFlash, applyToDay, applyToPractice, cardKey, dispatch, makeDeck, groupOf, home, othersOf, partOf, practiceDispatch, selectCounts, selectFilter, startDay, startPart, startPractice, stepOf } from '../../src/engine/index.ts';
+import { promote, answerFlash, backFlash, fixItem, flashAdd, flashAgain, flashCount, flashMissed, flashOf, flashWant, holdItem, startFlash, applyToDay, applyToPractice, cardKey, dispatch, groupOf, home, othersOf, partOf, practiceDispatch, selectCounts, selectFilter, startDay, startPart, startPractice, stepOf } from '../../src/engine/index.ts';
 import { expired } from '../../src/engine/candidates.ts';
 import { deckDay } from '../../src/engine/util.ts';
 import { planText, removeText } from '../../src/engine/reading.ts';
 import { emptyChanges } from '../../src/engine/plan.ts';
-import { ace, at, beginner, builtin, leftDays, runDay, save, world, ZH } from './helpers.ts';
+import { ace, at, leftDays, runDay, save, world, ZH, enRow, zhRow, STORY, bothWorld } from './helpers.ts';
+
+const both = (minutes: 10 | 20 | 30 = 30) => bothWorld(DAY, minutes);
 
 const DAY = 24_200;
 const EN = 'en.reading';
@@ -23,7 +25,7 @@ test('0.8.0에서 하다 만 하루 넷(복습, 대화, 글, 더 하기)을 이�
       if (next !== d) save(w, next.changes);
       d = next;
     }
-    const noApp = (log: typeof w.log) => (JSON.parse(JSON.stringify(log)) as typeof w.log).map(({ app: _a, ...e }) => e).sort((a, b) => (a.id < b.id ? -1 : 1));
+    const noApp = (log: typeof w.log) => (JSON.parse(JSON.stringify(log)) as typeof w.log).map(({ app: _a, rule: _r, how: _h, want: _w, ...e }) => e).sort((a, b) => (a.id < b.id ? -1 : 1));
     assert.deepEqual(d.struck ?? [], [], name);
     assert.deepEqual(JSON.parse(JSON.stringify(core(w.s.cards))), core(x.end.s.cards), `${name}: 카드`);
     assert.deepEqual(JSON.parse(JSON.stringify(w.s.days)), x.end.s.days, `${name}: 하루 기록`);
@@ -33,33 +35,6 @@ test('0.8.0에서 하다 만 하루 넷(복습, 대화, 글, 더 하기)을 이�
   }
 });
 
-const CH = '乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥天地玄黃宇宙洪荒日月盈昃辰宿列張寒來暑往秋收冬藏';
-const enRow = (i: number): LibEntry => ({ id: `en:word${i}:uw1`, rev: 1, lang: 'en', kind: 'word', lemma: `lantern${i}`, key: `lantern${i}`, ko: `등불 ${i}`, attrs: {}, tags: ['sheet:word'], upload: 'u1', n: i, ex: [{ text: `The lantern${i} stood by the gate.`, ko: '번역' }] });
-const zhRow = (i: number): LibEntry => ({ id: `zh:甲${i}:uw1`, rev: 1, lang: 'zh-TW', kind: 'word', lemma: `${CH[i % 40]}${CH[Math.floor(i / 40)]}甲`, key: `${CH[i % 40]}${CH[Math.floor(i / 40)]}甲`, read: 'jiǎ yǐ', ko: `뜻 ${i}`, attrs: {}, tags: ['sheet:word'], upload: 'u1', n: i, ex: [{ text: `這個${CH[i % 40]}${CH[Math.floor(i / 40)]}甲很好。`, ko: '번역', seg: ['這個', `${CH[i % 40]}${CH[Math.floor(i / 40)]}甲`, '很', '好', '。'] }] });
-const STORY = (n: number) => `The old harbour number ${n} was quiet that morning, and nobody on the long grey quay had anything to say about the weather. By noon the harbour was full of boats again.`;
-
-/** 두 과정과 두 덱이 켜진 세계. 며칠 배운 뒤다: 기한인 카드, 하다 만 대화, 읽을 글, 새 단어가 모두 있다 */
-function both(minutes: 10 | 20 | 30 = 30) {
-  const w = world(builtin(), minutes);
-  w.s.settings.courses = [ZH, EN];
-  save(w, makeDeck(w.s, { name: '영어', kind: 'words', on: true, query: { lang: 'en' } }, at(DAY - 9)));
-  save(w, makeDeck(w.s, { name: '중국어', kind: 'words', on: true, query: { lang: 'zh-TW' } }, at(DAY - 9, 1)));
-  const feed = () => {
-    const [en, zh] = w.s.decks!;
-    const unmet = (rows: LibEntry[]) => rows.filter((e) => !w.s.items.some((it) => it.id === e.id));
-    w.s.feed = { [en!.id]: unmet(Array.from({ length: 200 }, (_, i) => enRow(i))), [zh!.id]: unmet(Array.from({ length: 200 }, (_, i) => zhRow(i))) };
-    w.s.counts = { [en!.id]: { total: 200, unseen: w.s.feed[en!.id]!.length }, [zh!.id]: { total: 200, unseen: w.s.feed[zh!.id]!.length } };
-  };
-  const seen = new Set<string>();
-  for (let i = 0; i < 6; i++) {
-    if (i % 2 === 0) w.s.packs.push(...planText(STORY(i), '', w.s, at(DAY - 8 + i, 2)).packs);
-    feed();
-    runDay(w, DAY - 8 + i, beginner(seen), { check: (k) => k.index % 5 !== 0 });
-  }
-  w.s.packs.push(...planText(STORY(9), '', w.s, at(DAY - 1, 2)).packs);
-  feed();
-  return w;
-}
 const recordOf = (r: DayRecord | undefined) => r && { reviewed: r.reviewed, newCards: r.newCards, checked: r.checked ?? 0, deckNew: r.deckNew ?? 0, screens: r.screens, parts: [...(r.parts ?? [])].sort() };
 const permutations = <T>(xs: T[]): T[][] => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map((rest) => [x, ...rest])));
 
@@ -182,7 +157,7 @@ test('구분과 빠른 선택: 새 단어를 한 구분에서만 내고, 대상�
   assert.ok(counts[0]!.all > 0 && counts[0]!.quick.due <= counts[0]!.all && selectCounts(w.s, w.log, 'zh-TW', at(DAY)).length === 2);
 });
 
-test('플래시카드: 뒤에는 언제나 예문이 있다. 알았음은 기록만, 몰랐음은 기한인 카드에만 반영하고, 끝나면 카드 없는 몰랐음을 복습에 넣는다', () => {
+test('플래시카드: 뒤에는 언제나 예문이 있다. 답은 그 카드의 복습이 되고 거두면 전의 모습이며, 끝나면 카드 없는 몰랐음을 복습에 넣는다', () => {
   const w = both();
   const sel = { lang: 'en' as const };
   assert.equal(startFlash(w.s, w.log, sel, { size: 10, dir: 'toKo' }, [], at(DAY))!.flash.length, 10);
@@ -194,13 +169,16 @@ test('플래시카드: 뒤에는 언제나 예문이 있다. 알았음은 기록
   const due = w.s.cards.find((k) => k.itemId === first.itemId && k.status === 'active' && k.dueDay !== undefined && k.dueDay <= DAY);
   assert.ok(due, '첫 장은 기한인 단어');
   const cardsBefore = core(w.s.cards);
-  p = answerFlash(p, true, at(DAY, 5));
+  p = answerFlash(p, 3, at(DAY, 5));
   save(w, p.changes);
-  assert.deepEqual([core(w.s.cards), w.log.at(-1)!.src, w.log.at(-1)!.drill, w.log.at(-1)!.grade], [cardsBefore, 'drill', { kind: 'flash', ok: true }, undefined]);
-  // 거두고 몰랐음: 기한인 카드에 몰랐음이 적힌다. 다시 거두면 카드가 전의 모습이다
+  // 0.10.0: 알았음도 그 카드의 복습이다(참은 3으로 읽는다)
+  const known = w.s.cards.find((k) => k.itemId === first.itemId && k.dir === due!.dir)!;
+  assert.deepEqual([known.lastGrade, known.lastDay, known.reps, w.log.at(-1)!.src, w.log.at(-1)!.grade], [3, DAY, due!.reps + 1, 'practice', 3]);
+  // 거두고 몰랐음: 카드에 몰랐음이 적힌다. 다시 거두면 카드가 전의 모습이다
   p = backFlash(p, at(DAY, 6));
   save(w, p.changes);
-  p = answerFlash(p, false, at(DAY, 9));
+  assert.deepEqual(core(w.s.cards), cardsBefore);
+  p = answerFlash(p, 1, at(DAY, 9));
   save(w, p.changes);
   const moved = w.s.cards.find((k) => k.itemId === first.itemId && k.dir === due!.dir)!;
   assert.ok(moved.lastDay === DAY && moved.lastGrade === 1 && moved.reps === due!.reps + 1, JSON.stringify(moved));
@@ -212,7 +190,7 @@ test('플래시카드: 뒤에는 언제나 예문이 있다. 알았음은 기록
   p = { ...p, dir: 'fromKo' };
   const noCard = new Set(p.flash.filter((x) => !w.s.cards.some((k) => k.itemId === x.itemId)).map((x) => x.itemId));
   assert.ok(noCard.size > 0, '카드 없는 만난 단어가 있어야 한다');
-  for (let t = 20; flashOf(p); t += 4) { p = answerFlash(p, !noCard.has(flashOf(p)!.itemId), at(DAY, t)); save(w, p.changes); }
+  for (let t = 20; flashOf(p); t += 4) { p = answerFlash(p, noCard.has(flashOf(p)!.itemId) ? 1 : 3, at(DAY, t)); save(w, p.changes); }
   assert.deepEqual(flashMissed(p).map((x) => x.itemId).sort(), [...noCard].sort());
   const one = [...noCard][0]!;
   p = flashAdd(p, [one], at(DAY, 200));
@@ -233,17 +211,17 @@ test('플래시카드(아직 만나지 않은 단어): 낱말 파일의 행은 �
   let p = startFlash(w.s, w.log, sel, { size: 10, dir: 'toKo' }, rows, at(DAY))!;
   assert.deepEqual([p.flash.map((x) => [x.itemId, x.fresh]), Object.keys(p.fresh).length], [[[rows[0]!.id, true], [rows[1]!.id, true], [rows[2]!.id, true]], 3]);
   const items0 = w.s.items.length;
-  p = answerFlash(p, false, at(DAY, 4));
+  p = answerFlash(p, 1, at(DAY, 4));
   save(w, p.changes);
   assert.equal(w.s.items.length, items0);
-  p = answerFlash(p, true, at(DAY, 8));
+  p = answerFlash(p, 3, at(DAY, 8));
   save(w, p.changes);
   assert.deepEqual([w.s.items.some((it) => it.id === rows[1]!.id && it.met === DAY), w.s.cards.some((k) => k.itemId === rows[1]!.id), w.s.variants.some((v) => v.item === rows[1]!.id)], [true, false, true]);
   p = backFlash(p, at(DAY, 9));
   save(w, p.changes);
   assert.equal(w.s.items.some((it) => it.id === rows[1]!.id), false);
-  p = answerFlash(p, false, at(DAY, 12));
-  p = answerFlash(p, false, at(DAY, 16));
+  p = answerFlash(p, 1, at(DAY, 12));
+  p = answerFlash(p, 1, at(DAY, 16));
   assert.deepEqual(flashMissed(p).map((x) => x.itemId), rows.slice(0, 3).map((e) => e.id));
   p = flashAdd(p, [rows[0]!.id], at(DAY, 20));
   save(w, p.changes);
@@ -349,7 +327,7 @@ test('플래시카드에서 복습에 넣은 단어를 열려 있는 하루가 �
   let p = startFlash(w.s, w.log, { lang: 'zh-TW', filter: { status: ['none'] } }, { size: 30, dir: 'toKo' }, [], at(DAY, 5))!;
   const held = p.flash.find((x) => d.items[x.itemId] && !Object.keys(d.cards).some((k) => k.startsWith(`${x.itemId}|`)));
   assert.ok(held, '하루가 싣고 있고 카드가 없는 단어');
-  for (let t = 10; flashOf(p); t += 3) { p = answerFlash(p, flashOf(p)!.itemId !== held.itemId, at(DAY, t)); save(w, p.changes); d = applyToDay(d, p.changes); }
+  for (let t = 10; flashOf(p); t += 3) { p = answerFlash(p, flashOf(p)!.itemId !== held.itemId ? 3 : 1, at(DAY, t)); save(w, p.changes); d = applyToDay(d, p.changes); }
   p = flashAdd(p, [held.itemId], at(DAY, 300));
   save(w, p.changes);
   d = applyToDay(d, p.changes);

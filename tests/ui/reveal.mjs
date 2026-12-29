@@ -36,7 +36,7 @@ async function answers(page, check, limit = 60) {
     if (!seen.has(name)) await check(name, await look(page));
     seen.add(name);
     await settled(page);
-    await page.locator('.results-row button').last().tap();
+    await (await page.locator('.grades').count() ? page.locator('.grade[data-grade="3"]') : page.locator('.results-row button').last()).tap();
   }
   return seen;
 }

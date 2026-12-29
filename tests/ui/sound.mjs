@@ -6,7 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import { audit } from './lib/audit.mjs';
 import { LIMIT, reopen, use } from './lib/day.mjs';
 import { rowsIn, setTextSize } from './lib/harness.mjs';
-import { finishDay, firstRun, press, settled, step, where } from './lib/learner.mjs';
+import { answer as grade, dateOf, finishDay, firstRun, press, settled, step, where } from './lib/learner.mjs';
 import { begin, english, newDeck } from './lib/library.mjs';
 import { closeSheet, notebook, sheet } from './lib/notebook.mjs';
 import { history, restore, restoreFile } from './lib/seed.mjs';
@@ -49,7 +49,7 @@ test('중국어 음성이 없으면 그렇다고 알리고 글자로 하루를 �
   assert.equal(await page.locator('.words .piece-read').count(), 0, '병음과 뜻은 답에서');
   await press(page, '답 보기');
   await page.locator('.piece-read').first().waitFor();
-  await press(page, '다음');
+  await grade(page);
   await finishDay(page);
 });
 
@@ -64,7 +64,7 @@ test('종료 신호가 없어도 답을 보고 끝까지 간다', LIMIT, async (
   await finishDay(page, { wrong: true });
 });
 
-test('다시 듣고 알았으면 겨우로 기록하고 날짜도 그에 맞춘다. 소리가 안 나서 다시 누른 것은 세지 않는다', LIMIT, async () => {
+test('다시 듣고 알았으면 어려움으로 기록하고 날짜도 그에 맞춘다. 소리가 안 나서 다시 누른 것은 세지 않는다', LIMIT, async () => {
   const text = await history({ days: 1 });
   const first = async (voice, press2) => {
     const phone = await kit.phone({ voice });
@@ -74,8 +74,8 @@ test('다시 듣고 알았으면 겨우로 기록하고 날짜도 그에 맞춘�
     if (press2) await page.waitForTimeout(500);
     await press(page, '다시 듣기');
     await press(page, '답 보기');
-    const date = await page.locator('.due-date').first().textContent();
-    await press(page, '다음');
+    const date = await dateOf(page);
+    await grade(page);
     await page.waitForFunction(() => document.querySelector('.count')?.textContent.startsWith('2'));
     const log = (await rowsIn(page, 'log')).filter((e) => e.src === 'review');
     return { date, grade: log[0].grade, plays: log[0].plays };
@@ -117,7 +117,7 @@ test('마이크를 막아도 따라 말하기를 이어 간다', LIMIT, async ()
 
 const last = (page) => page.evaluate(() => [window.__said.at(-1), window.__rates.at(-1)]);
 
-test('느리게: 소리를 다시 듣는 곳마다 있고 0.75배로 읽는다. 답을 열기 전에 누르면 겨우가 된다', LIMIT, async () => {
+test('느리게: 소리를 다시 듣는 곳마다 있고 0.75배로 읽는다. 답을 열기 전에 누르면 어려움이 된다', LIMIT, async () => {
   const phone = await kit.phone();
   const page = await phone.open();
   await restore(page, await history({ days: 1 }));
@@ -130,11 +130,11 @@ test('느리게: 소리를 다시 듣는 곳마다 있고 0.75배로 읽는다. 
   await audit(page, '앞면');
   await press(page, '답 보기');
   await settled(page);
-  assert.equal(await page.locator('.due-date').first().textContent(), '12.26.', '알았음이 겨우의 날짜');
+  assert.equal(await dateOf(page), '12.26.', '다시 들었으면 어려움의 날짜');
   await slow();
   assert.deepEqual(await last(page), [text, 0.75]);
   await audit(page, '답');
-  await press(page, '다음');
+  await grade(page);
   const seen = new Set();
   for (let i = 0; i < 80; i++) {
     const at = await where(page);

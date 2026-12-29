@@ -39,7 +39,7 @@ test('약함으로 걸러 연습하고 표현장으로 돌아온다', LIMIT, asy
   assert.equal((await rowsIn(page, 'running')).some((r) => r.name === 'practice'), false);
 });
 
-test('기한 전 표현은 맞혀도 기한이 그대로이고, 틀리면 내일이 된다', LIMIT, async () => {
+test('기한 전 표현은 누르지 않으면 기한이 그대로이고, 단추로 맞히면 간격의 절반이 지난 것만 적힌 날로 바뀐다. 틀리면 내일이 된다', LIMIT, async () => {
   const { page } = await begin(five);
   await notebook(page);
   await press(page, '필터');
@@ -50,12 +50,22 @@ test('기한 전 표현은 맞혀도 기한이 그대로이고, 틀리면 내일
   const before = new Map((await rowsIn(page, 'cards')).map((c) => [`${c.itemId}|${c.dir}`, c]));
   await startRound(page);
   let missed = null;
+  let dated = 0;
   await practise(page, async (p) => {
-    for (const row of await p.locator('.due').all()) assert.match(await row.textContent(), /기한 그대로/);
-    if (missed) return;
+    const alone = await p.locator('.grade').count() > 0;
+    if (alone) {
+      // 넷 다 날이 있거나, 몰랐음에만 날이 있고 까닭이 위에 있다
+      const days = await p.locator('.grade small').count();
+      const why = await p.locator('.grades .note').allTextContents();
+      assert.ok((days === await p.locator('.grade').count() && !why.join('')) || (days === 1 && why[0] === '맞히면 기한 그대로'), `${days} ${why}`);
+      if (days > 1 && missed) dated += 1;
+    }
+    else for (const row of await p.locator('.due').all()) assert.match(await row.textContent(), /기한 그대로/);
+    if (missed) return 3;
     missed = await p.locator('.due').first().locator('.due-lemma').textContent();
-    await p.locator('.due-main').first().tap();
-    assert.match(await p.locator('.due').first().textContent(), /내일 다시12\.25\./);
+    if (!alone) await p.locator('.due-main').first().tap();
+    assert.match(await p.locator('.due-pick, .grade').first().textContent(), /^몰랐음내일$/);
+    return alone ? 1 : 3;
   });
   assert.match(await page.locator('.receipt').textContent(), /내일 다시 볼 표현1/);
   const log = (await rowsIn(page, 'log')).filter((e) => e.src === 'practice');
@@ -64,8 +74,10 @@ test('기한 전 표현은 맞혀도 기한이 그대로이고, 틀리면 내일
     const old = before.get(`${c.itemId}|${c.dir}`);
     const mine = log.find((e) => e.itemId === c.itemId && e.dir === c.dir);
     if (mine?.grade === 1) assert.equal(c.dueDay, TODAY + 1);
+    else if (mine?.changed) { assert.equal(mine.how, 'button'); assert.ok(c.dueDay > old.dueDay, c.itemId); }
     else assert.equal(c.dueDay, old.dueDay, c.itemId);
   }
+  assert.equal(log.filter((e) => e.changed && e.grade > 1).length, dated, '날이 적혀 있던 답만 날을 바꾼다');
 });
 
 test('연습 도중에 닫으면 이어 하고, 그만두면 거기까지의 결과를 보여 준다', LIMIT, async () => {
