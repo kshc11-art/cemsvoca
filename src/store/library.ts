@@ -232,7 +232,7 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
       const next = refix(id, now, { ...own, flags }, stored, learning.get(id) ?? []);
       putOwn(tx, next);
       if (!old || !next.entry) return;
-      const item = { ...promote(next.entry, src, old.met).item, ...(old.aliasOf && { aliasOf: old.aliasOf }) };
+      const item = { ...promote(next.entry, src, old.met).item, ...learnedIn(old) };
       if (!same(item, old)) items.put(item);
       for (const v of next.remove) variants.delete(v);
       for (const v of next.put) if (!stored.some((x) => same(x, v))) variants.put(v);
@@ -269,7 +269,8 @@ export function createLibrary({ run, inOrder }: LibraryOptions): LibraryStore {
       if (!from || from.aliasOf || met?.aliasOf || !row) continue;
       const said = (await Promise.all([fromId, intoId].map((id) => ask<Mark | undefined>(marks.get(id))))).filter((m) => m !== undefined);
       if (said.some((m) => m.off)) continue;
-      const fresh = met ? null : promote((await withFixes(tx, [row]))[0]!.entry, file.name, from.met);
+      const made = met ? null : promote((await withFixes(tx, [row]))[0]!.entry, file.name, from.met);
+      const fresh = made && { ...made, item: { ...made.item, ...learnedIn(from) } };
       const held = (await Promise.all([fromId, intoId].map((id) => ask<Card[]>(cards.getAll(IDBKeyRange.bound([id], [id, []])))))).flat();
       const s: Snapshot = { packs: [], variants: [], items: [from, met ?? fresh!.item], cards: held, progress: [], days: [], flags: [], marks: said, settings: { courses: [], minutes: 20, levels: {} } };
       const ch = mergeWords(s, fromId, intoId, { ms: Date.now(), tz: 0 });
@@ -577,6 +578,9 @@ function scattered(ids: string[], seed: number): string[] {
   const at = new Map(ids.map((id) => [id, seedOf(`${seed}:${id}`)]));
   return [...ids].sort((a, b) => at.get(a)! - at.get(b)! || compareText(a, b));
 }
+
+/** 항목에 적힌 것 가운데 자료가 아니라 배우며 생긴 것: 합쳐진 곳, 낱말 확인의 목록에서 넘긴 날, 아는 말 확인에 뽑힌 날. 새 자료를 받아도 남는다(만난 날은 promote에 준다) */
+const learnedIn = ({ aliasOf, passed, probed }: Item): Partial<Item> => ({ ...(aliasOf && { aliasOf }), ...(passed !== undefined && { passed }), ...(probed !== undefined && { probed }) });
 
 /** 저장한 것과 같은지. 칸의 차례만 다르면 다르다고 보고 한 번 더 쓴다 */
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);

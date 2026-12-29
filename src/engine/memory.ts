@@ -33,6 +33,9 @@ export function nextMemory(card: Mem, g: Grade, today: number): { s: number; d: 
   return { s: out.stability, d: out.difficulty, interval: out.scheduled_days };
 }
 
+/** 첫 등급의 난도(FSRS가 새 카드에 주는 값). 낱말 확인이 안정도를 스스로 정해 카드를 만들 때 쓴다(0.13.0) */
+export const firstD = (g: Grade): number => nextMemory({} as Mem, g, 0).d;
+
 /** 다음에 묻는 날: 예정일과 확인일 가운데 이른 날 */
 export function nextDay(card: Pick<Card, 'dueDay' | 'checkDay'>): number | undefined {
   if (card.checkDay === undefined) return card.dueDay;

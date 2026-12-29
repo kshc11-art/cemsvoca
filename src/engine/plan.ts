@@ -9,6 +9,7 @@ import { fixPack, tidy as tidyAll } from './fixes.ts';
 import { WORDS_IN, toSpeak } from './words.ts';
 import { buildIndex, hasSentence, usableSentences } from './sentences.ts';
 import { expired, reviewQueue } from './candidates.ts';
+import { drawProbes } from './deckday.ts';
 import { buildReview, reviewOrder } from './review.ts';
 import { prefsOf, shareOf } from './prefs.ts';
 import { WORDS, deckOfDay, deckReviewSecs, isLib, libTally, mergeAliases, paceOf, undoMerges, promote, quotaOf, twinKey, wordDecks } from './decks.ts';
@@ -178,6 +179,7 @@ export function planDay(s0: Snapshot, c: Clock, o: PlanOpt = {}): DayState {
   const speak = toSpeak({ ...s, items: known, cards }, day, WORDS_IN.speakPerDay);
   cards.push(...speak);
   changes.cards.push(...speak);
+  for (const x of [drawProbes({ ...s, items: known, cards }, day)]) { cards.push(...x.cards); changes.cards.push(...x.cards); if (x.items.length) (changes.items ??= []).push(...x.items); } // 넘긴 말에서 오늘의 아는 말 확인(0.13.0)
 
   const courseOfCard = (card: Card) => {
     const p = packById.get(card.srcRef?.split('/')[0] ?? '');

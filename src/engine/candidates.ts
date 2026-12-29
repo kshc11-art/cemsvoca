@@ -1,6 +1,7 @@
 import type { Card, DayRecord, Item, Range, Sentence } from './types.ts';
 import { CANDIDATE_DAYS } from './constants.ts';
 import { cardKey } from './util.ts';
+import { FIRST } from './constants.ts';
 import { isDue, retrievability } from './memory.ts';
 
 const overlaps = (a: Range, b: Range) => a[0] < b[1] && b[0] < a[1];
@@ -54,9 +55,10 @@ const byKey = (a: Card, b: Card) => (cardKey(a) < cardKey(b) ? -1 : 1);
 
 /** 5.4의 대상 목록: 예정일이나 확인일이 된 카드(기억 확률이 낮은 순), 이어서 후보(5.9의 순서). 새 항목의 순서를 정하는 곳은 여기 하나다 */
 export function reviewQueue(cards: Card[], items: Record<string, Item>, today: number, deck?: { own: (c: Card) => boolean; ahead: (c: Card) => boolean; quota: number; focus?: Set<string>; wait?: (c: Card) => boolean }): Card[] {
-  const due = cards
-    .filter((c) => isDue(c, today) && items[c.itemId])
-    .sort((a, b) => retrievability(a, today) - retrievability(b, today) || byKey(a, b));
+  const ripe = cards.filter((c) => isDue(c, today) && items[c.itemId]);
+  // 아는 말 확인(0.13.0)은 하루 셋까지, 기한인 카드 뒤에 선다(오래 기다린 것부터). 넘치면 다음 날로 밀린다: 급하지 않다
+  const probes = ripe.filter((c) => c.probe !== undefined).sort((a, b) => (a.dueDay ?? 0) - (b.dueDay ?? 0) || byKey(a, b)).slice(0, FIRST.perDay);
+  const due = [...ripe.filter((c) => c.probe === undefined).sort((a, b) => retrievability(a, today) - retrievability(b, today) || byKey(a, b)), ...probes];
   // 말하기로 넘어가는 자료실의 단어(0.7.0)는 맨 뒤에 선다: 덱의 새 단어 몫을 쓰지 않고 다른 후보를 앞지르지 않는다. 그날 시간이 남을 때만 카드가 된다
   const speak = (c: Card) => c.dir === 'produce' && c.pinned === true && items[c.itemId]?.by === 'library';
   const all = cards
