@@ -40,4 +40,4 @@ export { tagItems, tagList, hideWord, unhideWord, duplicates, mergeWords, unmerg
 export { fileTags, tagsAt, tagsFor } from './util.ts';
 export { QUIZ, QUIZ_KINDS, quizCount, quizWant } from './quiz.ts';
 export { markQuiz, typedForm } from './quizmark.ts';
-export { startQuiz, quizOf, isRetry } from './quizrun.ts';
+export { startQuiz, quizOf, isRetry, answerQuiz, backQuiz, flagQuiz, quizEnd, quizAdd } from './quizrun.ts';

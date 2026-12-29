@@ -1,6 +1,6 @@
 // 0.12.0의 창구: 연습의 새 종류(고르기, 쳐 넣기, 받아쓰기, 연어, 불변화사, 양사, 간체·번체, 섞어서)와 통계.
 // 저장, 화면이 이 형만 보고 서로 기다리지 않고 만든다. 만들어지면 규칙은 DESIGN으로 옮긴다(계획은 ROADMAP 6장 0.12.0)
-import type { Card, Changes, Clock, DayRecord, Dir, Group, Item, Lang, LibEntry, LogEntry, Select, Snapshot, Status, Use } from './types.ts';
+import type { Card, Changes, Clock, DayRecord, Dir, DrillState, FlashState, Group, Item, Lang, LibEntry, LogEntry, PracticeState, Select, Snapshot, Status, Use } from './types.ts';
 
 // ── 문제 ────────────────────────────────────────────────
 
@@ -45,6 +45,8 @@ export type QuizResult = { ok: boolean; near?: true; tone?: true; right: string;
 export type QuizState = {
   v: 1; kind: 'quiz'; mode: QuizMode; day: number; seq: number; lastMs: number; logBase: number; logN: number; secs: number;
   quiz: Quiz[]; at: number; results: QuizResult[]; first: number; tries: Record<number, number>; uses: Use[][];
+  /** again: 틀린 것을 다시 내는 횟수(판을 시작할 때의 설정). refs: 말마다의 첫 문장(복습에 넣을 때의 처음 문장). added: [복습에 넣기]로 넣은 말 */
+  again: number; refs: Record<string, string>; added: string[];
   cards: Record<string, Card>; items: Record<string, Item>; speak: Record<string, string>; record: DayRecord; changes: Changes;
   /** 마지막 답을 거둘 때 쓰는 것 */
   undo?: Record<string, { before: Card | null; after: Card; log?: string }>; lastLog?: string;
@@ -52,6 +54,9 @@ export type QuizState = {
 
 /** 판의 끝: 문제 수(처음 낸 것), 맞힌 수, 다시 낸 수, 쓴 초, 일정에 계산된 답의 수, 카드 없이 틀린 말(복습에 넣기를 권한다) */
 export type QuizEnd = { asked: number; right: number; retried: number; secs: number; counted: number; missedNoCard: { itemId: string; word: string; ko: string }[] };
+
+/** 연습의 자리 하나에 저장되는 것들(진행 중인 연습은 종류를 가리지 않고 하나다) */
+export type AnyPractice = PracticeState | DrillState | FlashState | QuizState;
 
 export type QuizWant = { lang: Lang; pos: string[]; levels: string[]; group?: Group[]; n: number };
 
@@ -78,6 +83,11 @@ export type QuizEngine = {
   /** 채점만(저장하지 않는다. counted는 언제나 none) */
   markQuiz(q: Quiz, a: QuizAnswer): QuizResult;
   quizEnd(p: QuizState): QuizEnd;
+  /**
+   * 신고(문장 제외, 물음이 모호함): 방금 답한 문제면 그 답을 거두고(카드는 전의 모습), 그 문제를 판에서 뺀다. 아직 답하지 않았으면 지금 문제를 뺀다.
+   * 문장이 있는 문제(빈칸)면 그 문장이 제외된다(Flag.kind에 이유)
+   */
+  flagQuiz(p: QuizState, why: FlagWhy, c: Clock): QuizState;
   /** [복습에 넣기]: 카드 없이 틀린 말을 직접 넣은 후보로(플래시카드의 것과 같다) */
   quizAdd(p: QuizState, ids: string[], c: Clock): QuizState;
   /** 섞어서가 그 말에 고르는 종류(상태와 켜 둔 종류로). n: 판 안의 차례(번갈아 낼 때 쓴다) */
