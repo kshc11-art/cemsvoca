@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { brotliDecompressSync } from 'node:zlib';
 import { builtinPacks } from '../../src/content/index.ts';
-import type { Card, Changes, CheckStep, Clock, DayEvent, DayState, LibFile, LogEntry, Pack, ReadStep, Snapshot, Step } from '../../src/engine/index.ts';
+import type { Card, Changes, CheckStep, Clock, DayEvent, DayState, FlashState, HomeRow, LibFile, LogEntry, Pack, ReadStep, Snapshot, Step } from '../../src/engine/index.ts';
 import { applyToDay, cardKey, checkOf, dispatch, readOf, startDay, stepOf } from '../../src/engine/index.ts';
 import { DAY_MS } from '../../src/engine/day.ts';
 
@@ -247,3 +247,16 @@ export type LeftDay = { s: Snapshot; log: LogEntry[]; day: DayState; events: [Ba
 /** 내보낸 0.8.0이 저장한, 하다 만 하루 넷(만드는 법은 fixtures/makedays.ts). 다음 버전이 이어 하면 0.8.0과 같은 카드와 기록이 나와야 한다 */
 export const leftDays = (): { version: string; libs: LibFile[]; days: Record<'복습' | '대화' | '글' | '더 하기', LeftDay> } =>
   JSON.parse(brotliDecompressSync(readFileSync(new URL('./fixtures/days-0.8.0.json.br', import.meta.url))).toString());
+
+/**
+ * 내보낸 0.9.0이 저장한 기기 하나(만드는 법은 fixtures/makedays.ts): 모든 방향의 복습한 카드(기한인 것, 기한 전인 것, 쉬는 것), 복습·연습·플래시카드의 기록,
+ * 복습하다 만 하루(day)와 넘기다 만 플래시카드(flash). events를 차례로 보내면(연습의 변경은 하루에, 하루의 변경은 연습에 접으며) end가 된다.
+ * views는 그때(ms) 0.9.0이 보이던 것: 카드마다의 기억 곡선, 최근 틀림, 단어마다의 상태, 덱의 수, 홈의 줄
+ */
+export type KeptRecord = {
+  version: string; libs: LibFile[]; s: Snapshot; log: LogEntry[]; day: DayState; flash: FlashState;
+  events: (['flash', { known: boolean } | { back: true }, number] | ['day', Bare, number])[];
+  end: { s: Snapshot; log: LogEntry[]; day: DayState; flash: FlashState };
+  views: { ms: number; curves: Record<string, { status: string; dueDay: number | null; s: number | null; intervals: number[]; reviews: { day: number; grade: number }[]; points: number } | null>; missed: string[]; status: Record<string, string>; decks: Snapshot['status']; home: HomeRow[] };
+};
+export const keptRecord = (): KeptRecord => JSON.parse(brotliDecompressSync(readFileSync(new URL('./fixtures/record-0.9.0.json.br', import.meta.url))).toString());

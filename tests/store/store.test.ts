@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import test, { mock } from 'node:test';
-import { addToReview, cardKey, checkLibFile, dispatch, holdItem, markItem, practiceDispatch, practiceStep, promote, readOf, startDay, startPractice, stepOf } from '../../src/engine/index.ts';
-import type { Changes, DayEvent, DayState, Filter, Item, LibEntry, LibFile, LogEntry, Pack, PracticeEvent, PracticeState } from '../../src/engine/index.ts';
+import { addToReview, answerFlash, applyToDay, applyToPractice, backFlash, cardKey, checkLibFile, dispatch, holdItem, markItem, memoryOf, notebook, practiceDispatch, practiceStep, promote, readOf, startDay, startPractice, stepOf } from '../../src/engine/index.ts';
+import type { Changes, DayEvent, DayState, Filter, FlashState, Item, LibEntry, LibFile, LogEntry, Pack, PracticeEvent, PracticeState } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import { DB_VERSION, type StoreErrorCode } from '../../src/store/db.ts';
 import { applyChanges } from '../../src/ui/changes.ts';
-import { at, beginner, leftDays, save, world, ZH, type Learner } from '../engine/helpers.ts';
+import { at, beginner, keptRecord, leftDays, save, world, ZH, type Learner } from '../engine/helpers.ts';
 import { dump, everything, failAt, fill, newDevice, openApp, plain, recorded, sorted, type Dump } from './device.ts';
 import { entry as libEntry, file } from './lib.ts';
 
@@ -448,6 +448,50 @@ test('0.8.0에서 하다 만 하루 넷(복습, 대화, 글, 더 하기)을 저�
     assert.deepEqual(logs(await app.logSince(0)), logs(left.end.log), name);
     assert.deepEqual([day.phase, day.record], ['done', left.end.day.record], name);
   }
+});
+
+test('0.9.0의 기록: 열어도 카드와 기록은 한 칸도 바뀌지 않고 보이는 것이 같으며, 하다 만 플래시카드와 복습을 이어 마치면 0.9.0과 같다', async () => {
+  const kept = keptRecord();
+  const { s, views } = kept;
+  const idb = newDevice();
+  const before = openApp(idb, { builtins: [] });
+  await before.loadSnapshot();
+  for (const [i, lib] of kept.libs.entries()) await before.library.saveLibFile(lib, 1, `s${i}`, i + 1);
+  for (const day of s.days) await before.saveChanges({ ...NOTHING, day });
+  await before.saveChanges({ ...NOTHING, packs: s.packs, items: s.items, variants: s.variants, cards: s.cards, progress: s.progress, flags: s.flags, marks: s.marks, decks: s.decks, log: kept.log, settings: s.settings }, { day: kept.day, practice: kept.flash });
+  const app = openApp(idb, { builtins: [] });
+  const opened = await app.loadSnapshot();
+  assert.deepEqual([sorted(opened.snapshot).cards, plain(opened.day), plain(opened.practice), plain(await app.logSince(0))], [sorted(s).cards, plain(kept.day), plain(kept.flash), plain(kept.log)]);
+
+  const c = { ms: views.ms, tz: 540 };
+  const recent = await app.recentLog(7, c);
+  const curves = Object.fromEntries(opened.snapshot.cards.map((k) => {
+    const m = memoryOf(k.itemId, opened.snapshot, kept.log, c, k.dir);
+    return [`${k.itemId}|${k.dir}`, m && { status: m.status, dueDay: m.dueDay, s: m.s, intervals: m.intervals, reviews: m.reviews, points: m.curve.length }];
+  }));
+  assert.deepEqual(plain(curves), plain(views.curves));
+  assert.deepEqual(notebook(opened.snapshot, recent, { recent: 'missed' }, 'due', c).rows.map((r) => r.item.id).sort(), views.missed);
+  assert.deepEqual(plain(Object.fromEntries(notebook(opened.snapshot, recent, {}, 'due', c).rows.map((r) => [r.item.id, r.status]))), plain(views.status));
+
+  let [day, flash] = [opened.day!, opened.practice as FlashState];
+  for (const [to, event, ms] of kept.events) {
+    const at1 = { ms, tz: 540 };
+    if (to === 'flash') {
+      flash = 'back' in event ? backFlash(flash, at1) : answerFlash(flash, event.known, at1);
+      day = applyToDay(day, flash.changes);
+      await app.saveChanges(flash.changes, { practice: flash, day });
+    } else {
+      const next = dispatch(day, { ...event, at: day.seq } as DayEvent, at1);
+      assert.notEqual(next, day, `${event.type}을 받지 않음`);
+      day = next;
+      flash = applyToPractice(flash, day.changes);
+      await app.saveChanges(day.changes, { day, practice: flash });
+    }
+  }
+  const [now, was] = [sorted((await openApp(idb, { builtins: [] }).loadSnapshot()).snapshot), sorted(kept.end.s)];
+  const logs = (list: LogEntry[]) => plain(list).map(({ app: _app, ...entry }) => entry);
+  assert.deepEqual([now.cards, now.progress, now.days], [was.cards, was.progress, was.days]);
+  assert.deepEqual(logs(await app.logSince(0)), logs(kept.end.log));
 });
 
 test('판을 올리다 실패하면 옛 판 그대로이고, 다음에 열면 된다', async () => {

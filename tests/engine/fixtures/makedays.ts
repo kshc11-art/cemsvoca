@@ -1,11 +1,13 @@
-// 내보낸 0.8.0(aafd043)의 엔진과 저장 층으로 만든, 하다 만 하루 넷과 그 하루를 0.8.0이 이어 마쳤을 때의 결과. 단어, 예문, 글은 모두 지어낸 것이다(대화는 앱에 든 것).
-// 쓰는 법: git archive aafd043 | tar -x -C <폴더>, 그 폴더에서 npm ci --ignore-scripts, node <이 파일> <나갈 파일.json.br>. 다시 만들지 않는다: 지금 코드가 이 기록을 이어 하는지를 본다
+// 내보낸 버전의 엔진과 저장 층으로 만든 기록과, 그 버전이 이어 마쳤을 때의 결과. 단어, 예문, 글은 모두 지어낸 것이다(대화는 앱에 든 것).
+// 0.8.0(aafd043): 하다 만 하루 넷. 0.9.0(a747c0c): 모든 방향의 카드와 연습의 기록이 있고, 복습하다 만 하루와 넘기다 만 플래시카드가 함께 있는 기기 하나
+// 쓰는 법: git archive <커밋> | tar -x -C <폴더>, 그 폴더에서 npm ci --ignore-scripts, node <이 파일> <나갈 파일.json.br>. 다시 만들지 않는다: 지금 코드가 이 기록을 이어 하는지를 본다
 import { writeFileSync } from 'node:fs';
 import { brotliCompressSync, constants } from 'node:zlib';
 const here = (file: string) => import(`${process.cwd()}/${file}`);
 const [E, { newDevice, openApp, plain }, { entry, file }, { at }, { createFeeder }, { builtinPacks }] = await Promise.all(
   ['src/engine/index.ts', 'tests/store/device.ts', 'tests/store/lib.ts', 'tests/engine/helpers.ts', 'src/ui/feed.ts', 'src/content/index.ts'].map(here));
 const NOTHING = { cards: [], removedCards: [], progress: [], day: null, log: [], flags: [], marks: [], settings: null };
+const { APP } = await here('src/engine/constants.ts');
 const DAY = 24_000;
 
 // ── 지어낸 자료 ──
@@ -56,6 +58,8 @@ async function open(app: Any, day: number): Promise<Any> {
   await app.saveChanges(d.changes, { day: d });
   return d;
 }
+/** 언제나 모르는 단어: 이어서 네 번 틀려 쉬게 된다 */
+const BAD = APP === '0.8.0' ? [] : ['en:put off:up1', 'zh:鑰匙:uw1'];
 /** 그 화면에서 할 일들(사건과 걸린 초). 셋에 하나는 모르고, 줄 보기에서는 둘째 줄마다 한 단어의 뜻을 연다. 글에서는 사전과 자료실의 뜻을 선택한다 */
 async function moves(app: Any, d: Any, n: number, done: Set<string>): Promise<[Any, number][]> {
   const tone = E.toneOf(d);
@@ -68,7 +72,11 @@ async function moves(app: Any, d: Any, n: number, done: Set<string>): Promise<[A
   if (step.kind === 'done') return [];
   if (step.kind === 'review') {
     const ids = step.screen.targets.map((t: Any) => t.item.id);
-    return [[step.screen.dir === 'produce' ? { type: 'produce', result: n % 3 ? 'known' : 'missed' } : { type: 'review', missed: n % 3 ? [] : ids.slice(0, 1), replayed: false }, 26]];
+    const bad = ids.filter((id: string) => BAD.includes(id));
+    // 0.9.0의 기록에는 '겨우'(다시 듣기)와 '다른 말로 함'도 넣는다
+    const rich = APP !== '0.8.0' && !bad.length;
+    const said = rich && n % 7 === 5 ? 'other' : rich && n % 5 === 4 ? 'partly' : n % 3 && !bad.length ? 'known' : 'missed';
+    return [[step.screen.dir === 'produce' ? { type: 'produce', result: said } : { type: 'review', missed: bad.length ? bad : n % 3 ? [] : ids.slice(0, 1), replayed: rich && n % 5 === 4 }, 26]];
   }
   if (step.kind === 'questions') return [[{ type: 'answers', picked: (step.pack.questions ?? []).map((q: Any) => q.answer) }, 20]];
   if (step.kind === 'role') return [[{ type: 'role', ok: n % 4 !== 0 }, 9]];
@@ -140,41 +148,155 @@ const STOPS: Record<string, (d: Any, sent: Sent) => boolean> = {
   '더 하기': (d, sent) => d.more && d.phase === 'review' && d.acts?.length > 0 && sent.at(-1)![0].type === 'review',
 };
 const out: Record<string, Any> = {};
-// 엿새 이어서, 그 뒤로는 나흘을 쉬고 다시: 기한이 밀려 복습의 한도를 넘는 날에 '더 하기'가 있다
-for (const day of [0, 1, 2, 3, 4, 5, 6, 11, 16].map((n) => DAY + n)) {
-  const { text } = await base.exportBackup();
-  for (const [name, stop] of Object.entries(STOPS)) {
-    if (out[name] || day < DAY + (name === '글' ? 5 : 3)) continue; // 복습한 카드와 되돌린 기록이 생긴 뒤
-    const idb = newDevice();
-    const app = openApp(idb, { builtins: [] });
-    await app.restoreBackup(text);
-    await load(app);
-    let d = await open(app, day);
-    const [sent, queue, done]: [Sent, Sent, Set<string>] = [[], [], new Set()];
-    const until = (x: Any) => {
-      if ((name === '복습' || name === '더 하기') && x.phase === 'review' && !x.acts?.length && !queue.length) queue.push(...tap(x));
-      return stop(x, sent) || dayOf(x);
-    };
-    d = await go(app, d, until, sent, queue, done);
-    if (name === '더 하기' && dayOf(d) && E.stepOf(d).summary.canMore) {
-      d = await go(app, d, (x) => x.more && until(x), sent, [[{ type: 'more' }, 5]], done);
+if (APP === '0.8.0') await fourDays();
+else await oneRecord();
+
+/** 0.8.0: 하다 만 하루 넷 */
+async function fourDays(): Promise<void> {
+  // 엿새 이어서, 그 뒤로는 나흘을 쉬고 다시: 기한이 밀려 복습의 한도를 넘는 날에 '더 하기'가 있다
+  for (const day of [0, 1, 2, 3, 4, 5, 6, 11, 16].map((n) => DAY + n)) {
+    const { text } = await base.exportBackup();
+    for (const [name, stop] of Object.entries(STOPS)) {
+      if (out[name] || day < DAY + (name === '글' ? 5 : 3)) continue; // 복습한 카드와 되돌린 기록이 생긴 뒤
+      const idb = newDevice();
+      const app = openApp(idb, { builtins: [] });
+      await app.restoreBackup(text);
+      await load(app);
+      let d = await open(app, day);
+      const [sent, queue, done]: [Sent, Sent, Set<string>] = [[], [], new Set()];
+      const until = (x: Any) => {
+        if ((name === '복습' || name === '더 하기') && x.phase === 'review' && !x.acts?.length && !queue.length) queue.push(...tap(x));
+        return stop(x, sent) || dayOf(x);
+      };
+      d = await go(app, d, until, sent, queue, done);
+      if (name === '더 하기' && dayOf(d) && E.stepOf(d).summary.canMore) {
+        d = await go(app, d, (x) => x.more && until(x), sent, [[{ type: 'more' }, 5]], done);
+      }
+      if (!stop(d, sent)) continue;
+      // 앱을 닫았다 다시 연 모습. 그대로 이어 한다
+      const left = await load(openApp(idb, { builtins: [] }));
+      const log = await app.logSince(0);
+      const events: Sent = [];
+      await go(app, left.day, dayOf, events, [], done);
+      const end = await load(openApp(idb, { builtins: [] }));
+      out[name] = plain({ s: left.snapshot, log, day: left.day, events, end: { s: end.snapshot, log: await app.logSince(0), day: end.day } });
+      console.log(name, day - DAY, left.day.phase, left.day.course, '화면', left.day.screenAt, '/', left.day.screens.length, '되돌릴 것', Object.keys(left.day.undo ?? {}).length, '선택', left.day.acts?.length ?? 0,
+        '복습한 카드', left.snapshot.cards.filter((c: Any) => c.reps).length, '/', left.snapshot.cards.length, '되돌린 기록', log.filter((e: Any) => e.src === 'undo').length, '이어 한 사건', events.length, '기록', log.length, '→', out[name].end.log.length);
     }
-    if (!stop(d, sent)) continue;
-    // 앱을 닫았다 다시 연 모습. 그대로 이어 한다
-    const left = await load(openApp(idb, { builtins: [] }));
-    const log = await app.logSince(0);
-    const events: Sent = [];
-    await go(app, left.day, dayOf, events, [], done);
-    const end = await load(openApp(idb, { builtins: [] }));
-    out[name] = plain({ s: left.snapshot, log, day: left.day, events, end: { s: end.snapshot, log: await app.logSince(0), day: end.day } });
-    console.log(name, day - DAY, left.day.phase, left.day.course, '화면', left.day.screenAt, '/', left.day.screens.length, '되돌릴 것', Object.keys(left.day.undo ?? {}).length, '선택', left.day.acts?.length ?? 0,
-      '복습한 카드', left.snapshot.cards.filter((c: Any) => c.reps).length, '/', left.snapshot.cards.length, '되돌린 기록', log.filter((e: Any) => e.src === 'undo').length, '이어 한 사건', events.length, '기록', log.length, '→', out[name].end.log.length);
+    await go(base, await open(base, day), dayOf);
   }
-  await go(base, await open(base, day), dayOf);
+  const missing = Object.keys(STOPS).filter((name) => !out[name]);
+  if (missing.length) throw new Error(`닿지 못함: ${missing}`);
+  write({ note: '내보낸 0.8.0으로 만든, 하다 만 하루 넷. s와 log는 그때 저장되어 있던 것 모두, day는 하던 하루. events(사건과 그 때)를 차례로 보내면 end가 된다. libs는 낱말 파일 둘. 만드는 법은 makedays.ts', version: '0.8.0', libs: LIBS, days: out });
 }
-const missing = Object.keys(STOPS).filter((name) => !out[name]);
-if (missing.length) throw new Error(`닿지 못함: ${missing}`);
-const json = JSON.stringify({ note: '내보낸 0.8.0으로 만든, 하다 만 하루 넷. s와 log는 그때 저장되어 있던 것 모두, day는 하던 하루. events(사건과 그 때)를 차례로 보내면 end가 된다. libs는 낱말 파일 둘. 만드는 법은 makedays.ts', version: '0.8.0', libs: LIBS, days: out });
-const packed = brotliCompressSync(json, { params: { [constants.BROTLI_PARAM_LGWIN]: 24 } }); // 넷이 같은 것을 많이 담고 있어 gzip의 절반이다
-writeFileSync(process.argv[2]!, packed);
-console.log('크기', json.length, '→', packed.length);
+
+/** 0.9.0: 기기 하나. 날마다 하루를 마치고 연습의 종류를 돌아가며 한 판씩 한 뒤, 밀린 날에 복습을 넷만 하고 플래시카드를 셋만 넘긴다 */
+async function oneRecord(): Promise<void> {
+  const clock = (day: number, ms: number) => ({ ms: at(day, 7200).ms + ms, tz: 540 });
+  const now = async () => { const { snapshot } = await load(base); return { ...snapshot, ...(await createFeeder(base.library).load(snapshot, at(DAY))) }; };
+  /** 한 판을 시작해 끝까지. answer는 답한 뒤의 판(그대로이면 끝) */
+  const round = async (p: Any, answer: (p: Any, n: number) => Any): Promise<Any> => {
+    if (!p) return null;
+    await base.saveChanges(p.changes, { practice: p });
+    for (let n = 0; n < 60; n += 1) {
+      const next = answer(p, n);
+      if (next === p) break;
+      p = next;
+      await base.saveChanges(p.changes, { practice: p });
+    }
+    await base.saveChanges(NOTHING, { practice: null });
+    return p;
+  };
+  const practise = async (day: number): Promise<string> => {
+    const [s, recent, c] = [await now(), await base.recentLog(7, clock(day, 0)), (n: number) => clock(day, (n + 1) * 7000)];
+    const kind = ['tone', 'flash:en', 'order', 'recall', 'cloze', 'flash:zh-TW', 'fresh'][(day - DAY) % 7]!;
+    if (kind.startsWith('flash:')) {
+      const p = await round(E.startFlash(s, recent, { lang: kind.slice(6) }, { size: 10, dir: kind === 'flash:en' ? 'toKo' : 'fromKo' }, [], c(0)), (x, n) => (n === 4 ? E.backFlash(x, c(n)) : E.answerFlash(x, n % 3 !== 0, c(n))));
+      return `${kind} ${p?.known.length ?? 0}`;
+    }
+    if (kind === 'fresh') {
+      const sel = { lang: 'en', fresh: true };
+      const p = await round(E.startFlash(s, recent, sel, { size: 10, dir: 'toKo' }, await base.library.flashRows(s, E.flashWant(s, sel, 10)), c(0)), (x, n) => (E.flashOf(x) ? E.answerFlash(x, n % 2 === 0, c(n)) : E.flashAdd(x, E.flashMissed(x).slice(0, 1).map((m: Any) => m.itemId), c(n))));
+      return `${kind} ${p?.known.length ?? 0}, 넣음 ${p?.added.length ?? 0}`;
+    }
+    if (kind === 'recall') {
+      const p = await round(E.startPractice(s, recent, {}, c(0)), (x, n) => {
+        const step = E.practiceStep(x);
+        if (step.kind === 'done') return x;
+        return E.practiceDispatch(x, step.screen.dir === 'produce' ? { type: 'produce', result: n % 2 ? 'known' : 'missed', at: x.seq } : { type: 'review', missed: n % 2 ? [] : [step.screen.targets[0].item.id], replayed: false, at: x.seq }, c(n));
+      });
+      return `${kind} ${p?.at ?? 0}`;
+    }
+    const p = await round(E.startDrill(s, recent, {}, kind, c(0)), (x, n) => {
+      const d = E.drillOf(x);
+      if (!d) return x;
+      const isRight = n % 3 !== 0;
+      return E.answerDrill(x, d.kind === 'tone' ? { kind: 'tone', tones: isRight ? d.tones : d.tones.map((t: number) => (t % 4) + 1) } : d.kind === 'order' ? { kind: 'order', order: d.pieces.map((_: string, i: number) => i) } : { kind: 'cloze', text: isRight ? d.right[0] : 'x' }, c(n));
+    });
+    return `${kind} ${p?.results.length ?? 0}`;
+  };
+  const LAST = DAY + 19;
+  for (const day of [...Array(14).keys()].map((n) => DAY + n)) {
+    await go(base, await open(base, day), dayOf);
+    console.log(day - DAY, await practise(day));
+    if (day === DAY + 9) await base.saveChanges(E.holdItem((await load(base)).snapshot, 'en:ladder:uw1', clock(day, 3e6)));
+  }
+  // 닷새를 쉰 날: 복습만 열어 넷을 답하고, 영어 플래시카드를 셋 넘긴다. 둘 다 하다 만 채로 앱을 닫는다
+  await base.saveChanges(NOTHING, { day: null });
+  let day = E.startPart({ ...(await now()), ...(await createFeeder(base.library).load((await load(base)).snapshot, at(LAST))) }, null, 'review', at(LAST));
+  await base.saveChanges(day.changes, { day });
+  let left4 = 4;
+  day = await go(base, day, () => left4-- === 0);
+  let ms = day.lastMs + 20_000;
+  let flash = E.startFlash((await load(base)).snapshot, await base.recentLog(7, { ms, tz: 540 }), { lang: 'en' }, { size: 20, dir: 'toKo' }, [], { ms, tz: 540 });
+  await base.saveChanges(flash.changes, { practice: flash });
+  type Event = ['flash', { known: boolean } | { back: true }, number] | ['day', Any, number];
+  /** 앱이 하는 대로: 연습의 변경은 하루에, 하루의 변경은 연습에 접어 함께 저장한다 */
+  const send = async ([to, e, when]: Event): Promise<void> => {
+    const c = { ms: when, tz: 540 };
+    if (to === 'flash') {
+      flash = 'back' in e ? E.backFlash(flash, c) : E.answerFlash(flash, e.known, c);
+      day = E.applyToDay(day, flash.changes);
+      await base.saveChanges(flash.changes, { practice: flash, day });
+    } else {
+      day = E.dispatch(day, { ...e, at: day.seq }, c);
+      flash = E.applyToPractice(flash, day.changes);
+      await base.saveChanges(day.changes, { day, practice: flash });
+    }
+  };
+  for (const known of [true, false, true]) await send(['flash', { known }, ms += 6000]);
+  const left = await load(base);
+  const log = await base.logSince(0);
+  ({ day, practice: flash } = left);
+  // 그때 0.9.0이 보이던 것
+  const c = { ms: ms + 60_000, tz: 540 };
+  const recent = await base.recentLog(7, c);
+  const s = { ...left.snapshot, ...(await createFeeder(base.library).load(left.snapshot, c)) };
+  const views = {
+    ms: c.ms,
+    curves: Object.fromEntries(s.cards.map((k: Any) => { const m = E.memoryOf(k.itemId, s, log, c, k.dir); return [`${k.itemId}|${k.dir}`, m && { status: m.status, dueDay: m.dueDay, s: m.s, intervals: m.intervals, reviews: m.reviews, points: m.curve.length }]; })),
+    missed: E.notebook(s, recent, { recent: 'missed' }, 'due', c).rows.map((r: Any) => r.item.id).sort(),
+    status: Object.fromEntries(E.notebook(s, recent, {}, 'due', c).rows.map((r: Any) => [r.item.id, r.status])),
+    decks: s.status, home: E.home(s, day, recent, c).rows,
+  };
+  // 플래시카드를 마저 넘기고(하나는 거두고 다시 답한다), 그다음 복습을 마친다
+  const events: Event[] = [];
+  const next = async (e: Event) => { events.push(e); await send(e); };
+  for (let n = 0; E.flashOf(flash); n += 1) await next(['flash', n === 3 ? { back: true } : { known: n % 3 !== 1 }, ms += 6000]);
+  for (let n = 0; !dayOf(day); n += 1) for (const [e, secs] of await moves(base, day, n, new Set())) await next(['day', e, ms += secs * 1000]);
+  const end = await load(base);
+  const all = await base.logSince(0);
+  const record = plain({ s: left.snapshot, log, day: left.day, flash: left.practice, views, events, end: { s: end.snapshot, log: all, day: end.day, flash: end.practice } });
+  const count = <T>(list: T[], of: (x: T) => string) => JSON.stringify(list.reduce<Record<string, number>>((o, x) => ({ ...o, [of(x)]: (o[of(x)] ?? 0) + 1 }), {}));
+  console.log('카드', count(left.snapshot.cards, (k: Any) => `${k.dir} ${k.status}${k.heldBy ? `(${k.heldBy})` : ''}`), '기한', left.snapshot.cards.filter((k: Any) => k.status === 'active' && k.dueDay <= LAST).length, '기한 전', left.snapshot.cards.filter((k: Any) => k.status === 'active' && k.dueDay > LAST).length);
+  console.log('기록', count(log, (e: Any) => `${e.src}${e.drill ? `:${e.drill.kind}` : ''}`), '하루', left.day.phase, `${left.day.screenAt}/${left.day.screens.length}`, '플래시카드', `${left.practice.at}/${left.practice.flash.length}`, '사건', events.length, '→', all.length);
+  write({ note: '내보낸 0.9.0으로 만든 기기 하나. s와 log는 그때 저장되어 있던 것 모두, day는 복습하다 만 하루, flash는 넘기다 만 플래시카드, views는 그때 0.9.0이 보이던 것. events를 차례로 보내면(연습의 변경은 하루에, 하루의 변경은 연습에 접으며) end가 된다. libs는 낱말 파일 둘. 만드는 법은 makedays.ts', version: APP, libs: LIBS, ...record });
+}
+
+/** 같은 것을 많이 담고 있어 gzip의 절반이다 */
+function write(value: object): void {
+  const json = JSON.stringify(value);
+  const packed = brotliCompressSync(json, { params: { [constants.BROTLI_PARAM_LGWIN]: 24 } });
+  writeFileSync(process.argv[2]!, packed);
+  console.log('크기', json.length, '→', packed.length);
+}
