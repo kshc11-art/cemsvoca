@@ -111,6 +111,17 @@ test('엑셀의 칸 고치기: 그 칸만 바뀌고 서식, 다른 칸, 다른 �
   // 자리가 적히지 않은 파일(다른 프로그램이 만든 것)도 된다
   const bare = editWorkbook(workbook({ 가: [['a', 'b'], ['c', 'd']], 나: [['e']] }), [{ sheet: '가', row: 2, column: 1, value: 'D' }, { sheet: '나', row: 1, column: 2, value: 'g' }], '2027-01-03');
   assert.deepEqual((await readTable(new Uint8Array(bare), 'y.xlsx')).map((t) => t.rows), [[['a', 'b'], ['c', 'D']], [['e', '', 'g']]]);
+  // 줄 지우기와 맨 아래에 더하기: 아래의 줄이 자리와 서식을 든 채 올라온다. 자리를 가리키는 수식이 있는 파일에서는 올리지 않고 비운다
+  const rowsAfter = async (xml: string) => {
+    const next = editWorkbook(Buffer.from(book(xml, { name: 'S', strings: ['말', '뜻', 'badoki', '옛 뜻'].map((t) => `<si><t>${t}</t></si>`).join('') })), [{ sheet: 'S', row: 5, column: 1, value: '새 줄' }, { sheet: 'S', row: 4, column: 1, value: '고침' }], '2027-01-03', [{ sheet: 'S', row: 2 }]);
+    return { rows: (await readTable(new Uint8Array(next), 'x.xlsx'))[0]!.rows, xml: unzipped(next)['xl/worksheets/sheet1.xml']! };
+  };
+  const moved = await rowsAfter(cells);
+  assert.deepEqual(moved.rows, [['말', '뜻'], [], ['7', '고침', '끝'], ['', '새 줄']]);
+  assert.match(moved.xml, /<row r="3"><c r="A3"><v>7<\/v><\/c><c r="B3"/);
+  const still = await rowsAfter(cells.replace('<v>7</v>', '<f>A2</f><v>7</v>'));
+  assert.deepEqual(still.rows, [['말', '뜻'], [], [], ['7', '고침', '끝'], ['', '새 줄']]);
+  assert.match(still.xml, /<c r="B2" s="5"\/>/);
   assert.throws(() => editWorkbook(workbook({ 가: [['a']] }), [{ sheet: '없음', row: 1, column: 0, value: 'x' }], '2027-01-03'), /없음/);
   assert.throws(() => editWorkbook(workbook({ 가: [['a']] }), [{ sheet: '가', row: 9, column: 0, value: 'x' }], '2027-01-03'), /9/);
 });
@@ -195,6 +206,88 @@ test('앱에서 고친 것(CSV)을 엑셀에 넣는다: 고친 칸, 전의 값, 
   assert.doesNotMatch(refused.said, /entries\[/);
   assert.deepEqual(files(), first);
   assert.match(runIn(dir, 'library', path.join(dir, 'library/설정.json')).said, /고친 것의 표가 아님/);
+  rmSync(dir, { recursive: true });
+});
+
+test('모든 칸의 고침을 엑셀에: 풀이, 품사, 분류, 태그. 열이 없는 시트에서는 More에 적는다. 지움은 목록을 먼저 보이고 허락한 때에만 지운 줄의 시트로 옮긴다', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cems-cells-'));
+  const save = (name: string, data: string | Buffer) => { mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); writeFileSync(path.join(dir, name), data); };
+  save('library/설정.json', JSON.stringify({ ...SETTINGS, attrOrder: ['level', 'tone', 'zone'],
+    attrs: { en: { ...SETTINGS.attrs.en, tone: { column: 'Tone', label: '말투', values: ['높임', '보통'], by: 'guess' } }, 'zh-TW': { zone: { column: 'Zone', label: '급', values: ['1', '2'], src: '지어낸 목록', by: 'source' } } },
+    extra: { en: { syn: 'Same', usage: 'Usage', separable: 'Split' }, 'zh-TW': { measure: 'Measure', simp: 'Simple' } } }));
+  save('library/a.xlsx', workbook({
+    One: [['Head', 'POS', 'Meaning', 'Level', 'Level_By', 'Tone', 'Example1', 'Same', 'Source', 'ID', 'Changed', 'Old_Same'],
+      ['ladder', '동사', '사다리', 'A', '추정', '보통', 'The ladder is old.', 'steps', '1행', 'en:ladder:uw1', '', ''],
+      ['kettle', '명사', '주전자', 'B', '목록', '보통', 'The kettle is hot.', 'pot', '2행', 'en:kettle:uw1', '', '앞의 값'],
+      ['basket', '명사', '바구니', 'A', '추정', '', 'The basket is full.', '', '3행', 'en:basket:uw1', '', ''],
+      ['candle', '명사', '양초', 'A', '추정', '높임', 'A candle burns.', '', '4행', 'en:candle:uw1', '', '']],
+    Many: [['Head', 'Meaning', 'Example1', 'Split', 'More', 'ID', 'Changed'], ['put off', '미루다', 'They put off the trip.', '가능', 'syn: delay', 'en:put off:up1', ''], ['get by', '그럭저럭 지내다', 'We get by.', '', '', 'en:get by:up1', '']],
+    Gone: [['Removed_Word', 'Removed_Meaning', 'Into_ID', 'Reason', 'Removed_ID', 'Source', 'Original'], ['pan', '냄비', 'en:kettle:uw1', '겹침', 'en:pan:uw1', '', '']],
+  }));
+  save('library/b.xlsx', workbook({ Zh: [['Zi', 'Pinyin', 'Meaning_KO', 'POS', 'Zone', 'Measure', 'Simple', 'ID', 'Changed'], ['雨傘', 'yǔsǎn', '우산', 'N', '1', '', '雨伞', 'zh:雨傘:uw1', ''], ['帽子', 'màozi', '모자', 'N', '2', '頂', '帽子', 'zh:帽子:uw1', '']], Gone: [['Removed_ID']] }));
+  assert.equal(runIn(dir, 'library').status, 0);
+  const words = async () => Object.fromEntries((await Promise.all(['en', 'zh'].map(async (n) => (await readLibFile(new Uint8Array(readFileSync(path.join(dir, DIR, `words-${n}.cemslib`))))).entries))).flat().map((e) => [e.id, e]));
+  const before = await words();
+  type Line = [id: string, field: FixRow['field'], old: string, now: string];
+  const csv = (...lines: Line[]) => `\ufeff${fixCsv(lines.map(([id, field, old, now]): FixRow => ({ id, lang: id.startsWith('zh') ? 'zh-TW' : 'en', lemma: '', field, old, now, at: Date.UTC(2027, 0, 5, 3) })), 540)}`;
+  const lines: Line[] = [
+    ['en:ladder:uw1', 'pos', '동사', '명사'], ['en:ladder:uw1', 'x.syn', 'steps', 'steps, stepladder'], ['en:ladder:uw1', 'a.level', 'A', 'B'], ['en:ladder:uw1', 'a.tone', '보통', '높임'], ['en:ladder:uw1', 'tags', '', '회화, 시험 전'], ['en:ladder:uw1', 'a.freq', '2', '1'],
+    ['en:kettle:uw1', 'x.syn', 'pot', ''], ['en:kettle:uw1', 'x.usage', '', '물을 끓일 때만'], ['en:kettle:uw1', 'a.level', '', 'B'], ['en:kettle:uw1', 'a.formality', '', '격식'],
+    // 추정한 값을 사람이 그대로 정한 것
+    ['en:basket:uw1', 'a.level', 'A', 'A'], ['en:basket:uw1', 'a.tone', '', '보통'],
+    ['en:put off:up1', 'x.syn', 'delay', 'delay, postpone'], ['en:put off:up1', 'pos', '', '동사'], ['en:put off:up1', 'x.usage', '', '첫 줄\n둘째 줄'], ['en:put off:up1', 'a.separable', '가능', '불가'],
+    ['zh:雨傘:uw1', 'x.measure', '', '把'], ['zh:雨傘:uw1', 'a.zone', '1', '2'], ['zh:帽子:uw1', 'x.simp', '', '帽'], ['zh:帽子:uw1', 'tags', '', '회화'],
+    // 넣지 않는 것: 엑셀이 다름, 정해 둔 값이 아님, 자리가 없음
+    ['en:candle:uw1', 'x.syn', 'taper', 'wick'], ['en:candle:uw1', 'a.level', 'B', 'B'], ['en:candle:uw1', 'a.tone', '높임', '반말'], ['en:candle:uw1', 'a.freq', '', '5'], ['zh:雨傘:uw1', 'x.usage', '', '비 올 때'], ['en:candle:uw1', 'a.color', '', '빨강'],
+    ['zh:喝:o1', 'tags', '', '회화'], ['zh:喝:o1', 'x.measure', '', '口'], ['zh:喝:o1', 'removed', '喝', '지움'],
+    ['en:kettle:uw1', 'removed', 'kettle', '지움'], ['en:get by:up1', 'removed', 'get by', '지움'], ['en:pan:uw1', 'removed', 'pan', '지움'],
+  ];
+  save('고침.csv', csv(...lines));
+  const [table, allow] = [path.join(dir, '고침.csv'), '지움'];
+  const raw = async (book: string) => Object.fromEntries((await readTable(new Uint8Array(readFileSync(path.join(dir, 'library', book))), book)).map((t) => [t.name, t.rows]));
+  const cells = async (book: string, sheet: string) => { const [head, ...rest] = (await raw(book))[sheet]!; return Object.fromEntries(rest.map((r) => { const o = Object.fromEntries(head!.map((n, i) => [n.split('\n')[0]!, r[i] ?? '']).filter(([, v]) => v)); return [o.Head ?? o.Zi ?? o.Removed_Word, o]; })); };
+
+  const first = runIn(dir, 'library', table);
+  assert.equal(first.status, 0, first.said);
+  assert.match(first.said, /엑셀에 넣음 19, 이미 있음 2, 넣지 않음 6/);
+  for (const why of [/en:candle:uw1 syn: 엑셀은 '', 앱이 본 것은 'taper'/, /en:candle:uw1 level: 엑셀은 'A', 앱이 본 것은 'B'/, /en:candle:uw1 tone: 정해 둔 값이 아님 '반말' \(높임, 보통\)/, /en:candle:uw1 freq: 정해 둔 값이 아님 '5'/, /zh:雨傘:uw1 usage: 엑셀에 적을 자리가 없음/, /en:candle:uw1 color: 엑셀에 적을 자리가 없음/]) assert.match(first.said, why);
+  assert.match(first.said, /앱에서 지운 말\(엑셀에는 아직 있음.*\) 2\n- One 3행 kettle: 주전자 \(en:kettle:uw1\)\n- Many 3행 get by: 그럭저럭 지내다/);
+  assert.match(first.said, /낱말 파일에 없는 말의 태그, 풀이, 분류, 지움 3: 앱과 백업에만 있음/);
+  const [one, many, zh1] = [await cells('a.xlsx', 'One'), await cells('a.xlsx', 'Many'), await cells('b.xlsx', 'Zh')];
+  const day = '직접 고침 2027-01-05:';
+  assert.deepEqual(one.ladder, { Head: 'ladder', POS: '명사', Meaning: '사다리', Level: 'B', Level_By: '직접', Tone: '높임', Example1: 'The ladder is old.', Same: 'steps, stepladder', Source: '1행', ID: 'en:ladder:uw1', Old_Same: 'steps', Tags: '회화, 시험 전', More: '직접: Tone\nfreq: 1',
+    Changed: `${day} 품사('동사' 에서); ${day} Same; ${day} Level('A' 에서); ${day} Tone('보통' 에서); ${day} 태그 더함; ${day} freq 더함` });
+  assert.deepEqual([one.kettle!.Same, one.kettle!.More, one.kettle!.Level_By], [undefined, 'usage: 물을 끓일 때만\nformality: 격식', '목록']);
+  assert.match(one.kettle!.Changed!, /Same\('pot' 에서\)/);
+  assert.deepEqual([one.basket!.Level, one.basket!.Level_By, one.basket!.Tone, one.basket!.More, one.candle!.Changed], ['A', '직접', '보통', '직접: Tone', undefined]);
+  assert.deepEqual([many['put off']!.More, many['put off']!.POS, many['put off']!.Usage, many['put off']!.Split], ['syn: delay, postpone', '동사', '첫 줄\n둘째 줄', '불가']);
+  assert.deepEqual([zh1['雨傘']!.Measure, zh1['雨傘']!.Zone, zh1['雨傘']!.More, zh1['帽子']!.Simple, zh1['帽子']!.Tags], ['把', '2', '직접: Zone', '帽', '회화']);
+  const now = await words();
+  const seen = (id: string) => { const { attrs, by, extra, pos } = now[id]!; return { attrs, by, extra, pos }; };
+  assert.deepEqual(seen('en:ladder:uw1'), { attrs: { level: 'B', tone: '높임', freq: '1' }, by: { level: 'user', tone: 'user', freq: 'user' }, extra: { syn: 'steps, stepladder' }, pos: '명사' });
+  assert.deepEqual(seen('en:kettle:uw1'), { attrs: { level: 'B', tone: '보통', formality: '격식' }, by: { level: 'source', tone: 'guess', formality: 'user' }, extra: { usage: '물을 끓일 때만' }, pos: '명사' });
+  assert.deepEqual(seen('en:put off:up1'), { attrs: {}, by: undefined, extra: { syn: 'delay, postpone', usage: '첫 줄\n둘째 줄', separable: '불가' }, pos: '동사' });
+  assert.deepEqual(now['en:candle:uw1'], before['en:candle:uw1']);
+
+  // 같은 표를 다시 넣어도 그대로다
+  const files = () => ['library/a.xlsx', 'library/b.xlsx', `${DIR}/words-en.cemslib`, `${DIR}/words-zh.cemslib`].map((name) => readFileSync(path.join(dir, name)));
+  const kept = files();
+  assert.match(runIn(dir, 'library', table).said, /엑셀에 넣음 0, 이미 있음 21, 넣지 않음 6/);
+  assert.deepEqual(files(), kept);
+
+  // 허락하면 줄을 옮긴다. 아래의 줄은 올라오고, 다른 줄의 칸은 그대로다
+  const removed = runIn(dir, 'library', table, allow);
+  assert.equal(removed.status, 0, removed.said);
+  assert.match(removed.said, /엑셀에 넣음 2, 이미 있음 21, 넣지 않음 6/);
+  assert.match(removed.said, /없어진 줄\(이미 배운 카드는 앱에 남음\) 2: en:kettle:uw1 {2}en:get by:up1/);
+  const [was, is] = [one, await cells('a.xlsx', 'One')];
+  assert.deepEqual(is, Object.fromEntries(Object.entries(was).filter(([name]) => name !== 'kettle')));
+  assert.deepEqual((await raw('a.xlsx')).One!.map((r) => r[0]), ['Head', 'ladder', 'basket', 'candle']);
+  const gone = await cells('a.xlsx', 'Gone');
+  assert.deepEqual([Object.keys(gone), gone.pan!.Into_ID], [['pan', 'kettle', 'get by'], 'en:kettle:uw1']);
+  assert.deepEqual({ ...gone.kettle, Original: '' }, { Removed_Word: 'kettle', Removed_Meaning: '주전자', Reason: '앱에서 지움 2027-01-05', Removed_ID: 'en:kettle:uw1', Source: '2행', Original: '' });
+  assert.match(gone.kettle!.Original!, /^Head: kettle ¦ POS: 명사 ¦ Meaning: 주전자 ¦ Level: B ¦ .*ID: en:kettle:uw1/);
+  assert.match(runIn(dir, 'library', table, allow).said, /엑셀에 넣음 0, 이미 있음 19, 넣지 않음 10/);
   rmSync(dir, { recursive: true });
 });
 
