@@ -161,7 +161,7 @@ for (const [name, dir, version] of [['지금 앱', () => APP, DB_VERSION], ['판
   await renewed(page);
   const after = await page.evaluate(dump);
   assert.equal(after.version, version);
-  for (const [name, { rows: kept }] of Object.entries(before.stores)) if (name !== 'packs' && name !== 'items') assert.deepEqual(after.stores[name].rows.filter((r) => r.name !== 'groups'), kept, name); // groups: 0.9.0이 세어 적어 두는 단어 자료의 수
+  for (const [name, { rows: kept }] of Object.entries(before.stores)) if (name !== 'packs' && name !== 'items') assert.deepEqual(after.stores[name].rows.filter((r) => !['groups', 'tally', 'freq'].includes(r.name)), kept, name); // groups(0.9.0), tally와 freq(0.11.0): 저장 층이 스스로 적어 두는 단어 자료의 수
 
   await press(page, '이어 하기');
   assert.equal(await where(page), 'lines');
