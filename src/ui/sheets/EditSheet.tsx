@@ -7,7 +7,7 @@ import { useAnnounce } from '@astryxdesign/core/hooks';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Switch } from '@astryxdesign/core/Switch';
 import type { Item, Lang, LibEntry, Snapshot } from '../../engine/index.ts';
-import { isSure, markItem, prefsOf } from '../../engine/index.ts';
+import { isSure, markItem, prefsOf, tagsAt } from '../../engine/index.ts';
 import { clock, todayIn, useApp, useAppState } from '../app.ts';
 import { attrAt, type Cell, type CellId, cellsOf, errorIn, joinError, joinMany, joinPieces, manyIn, markOf, piecesIn } from '../cells.ts';
 import { canRename, cellAt, countFix, type Draft, hasFix, isOut, placesOf, revived, sentencesOf, withCell, wordIn } from '../fix.ts';
@@ -48,7 +48,7 @@ export function EditSheet({ itemId, entry, near, isOpen, onClose }: { itemId: st
   useEffect(() => { void app.recount(); }, [app]);
   if (!item) return null;
   const lang = itemLang(item);
-  const hasTags = prefsOf(s.settings).show.tags || (markOf(s, itemId)?.tags?.length ?? 0) > 0;
+  const hasTags = prefsOf(s.settings).show.tags || tagsAt(s, itemId).length > 0;
   const mark = markOf(s, itemId);
 
   const change = (next: Draft) => {

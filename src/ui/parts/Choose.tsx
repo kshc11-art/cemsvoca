@@ -2,7 +2,7 @@
 import { DropdownMenu, DropdownMenuRadioGroup, DropdownMenuRadioItem } from '@astryxdesign/core/DropdownMenu';
 import { Icon, type IconName } from '../icons.tsx';
 
-type Props<T extends string> = { label: string; value: T; options: [value: T, name: string][]; onChange: (value: T) => void; /** 단추 앞의 그림 */ icon?: IconName; alignment?: 'start' | 'end' };
+type Props<T extends string> = { label: string; value: T; options: [value: T, name: string, isOff?: boolean][]; onChange: (value: T) => void; /** 단추 앞의 그림 */ icon?: IconName; alignment?: 'start' | 'end' };
 
 export function Choose<T extends string>({ label, value, options, onChange, icon, alignment = 'start' }: Props<T>) {
   const name = options.find(([v]) => v === value)?.[1] ?? value;
@@ -13,7 +13,7 @@ export function Choose<T extends string>({ label, value, options, onChange, icon
     >
       <DropdownMenuRadioGroup value={value} label={label} onChange={() => {}}>
         {/* 켜진 것을 다시 눌러도 받는다: 무작위는 누를 때마다 다시 섞는다 */}
-        {options.map(([v, text]) => <DropdownMenuRadioItem key={v} value={v} label={text} onClick={() => onChange(v)} />)}
+        {options.map(([v, text, isOff]) => <DropdownMenuRadioItem key={v} value={v} label={text} isDisabled={isOff} onClick={() => onChange(v)} />)}
       </DropdownMenuRadioGroup>
     </DropdownMenu>
   );

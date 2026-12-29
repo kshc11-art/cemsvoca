@@ -9,7 +9,9 @@ export const COPY_RULES = [
   [/고르[다는세기]|고른|골라|골랐|끝나|끝난|끝내|끝낸|바로|꼭|따로|보통/, '쓰지 않는 말'],
   [/[가-힣]\.($|\s)/, '마침표'],
 ];
-export const copyFaults = (text) => COPY_RULES.filter(([rule]) => rule.test(text)).map(([, name]) => `${name}: ${text}`);
+/** 이름으로 쓴 '보통'(설정의 간단·보통·모두, 빈도의 단계)은 문장 속의 말이 아니다 */
+const NAMES = /^보통( [\d,]+)?( 뺌)?$/;
+export const copyFaults = (text) => COPY_RULES.filter(([rule]) => rule.test(text) && !NAMES.test(text)).map(([, name]) => `${name}: ${text}`);
 
 const look = () => {
   const faults = [];

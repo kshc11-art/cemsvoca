@@ -147,10 +147,12 @@ test('틀린 묶음은 까닭을 보여 주고 넣지 않는다. 옳은 묶음�
   delete fresh.scene;
   await importFile(page, fresh);
   await page.locator('.packs').getByText('추가').waitFor();
+  await page.getByRole('button', { name: /^하루/ }).tap();
   await page.getByRole('button', { name: /^덱/ }).tap();
   await page.getByText('대화 5편').waitFor();
   await page.getByRole('dialog').getByRole('button', { name: '닫기' }).tap();
   await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+  await press(page, '설정으로');
   await press(page, '홈으로');
   // 그림이 없는 상황은 종이 한 장으로 보인다.
   assert.match(await page.locator('.page').textContent(), /買早餐아침 사기/);

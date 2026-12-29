@@ -4,7 +4,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { useAnnounce } from '@astryxdesign/core/hooks';
 import type { Deck, Snapshot } from '../../engine/index.ts';
-import { makeDeck, PREFS, TAGS, tagItems, tagList } from '../../engine/index.ts';
+import { makeDeck, PREFS, TAGS, tagItems, tagList, tagsAt } from '../../engine/index.ts';
 import { useApp, useAppState } from '../app.ts';
 import { chain } from '../changes.ts';
 import { itemsOf } from '../fix.ts';
@@ -16,8 +16,8 @@ export function TagSheet({ itemIds, isOpen, onClose }: { itemIds: string[]; isOp
   const announce = useAnnounce();
   const { snapshot: s } = useAppState();
   const [text, setText] = useState('');
-  const own = s.marks.filter((m) => itemIds.includes(m.itemId));
-  const on = (tag: string) => own.filter((m) => m.tags?.includes(tag)).length;
+  const own = useMemo(() => itemIds.map((id) => tagsAt(s, id)), [s, itemIds]);
+  const on = (tag: string) => own.filter((tags) => tags.includes(tag)).length;
   const list = tagList(s);
   const put = (tag: string, isAdding: boolean) => { if (app.outside((x, c) => tagItems(x, itemIds, isAdding ? [tag] : [], isAdding ? [] : [tag], c))) announce(`${tag} ${isAdding ? '달기' : '떼기'}`); };
   const add = (e: FormEvent) => { e.preventDefault(); if (!text.trim()) return; put(text.trim(), true); setText(''); };
@@ -52,7 +52,7 @@ export function TagSheet({ itemIds, isOpen, onClose }: { itemIds: string[]; isOp
 export function Tags({ itemId, look = 'row' }: { itemId: string; look?: 'row' | 'button' }) {
   const { snapshot } = useAppState();
   const [isOpen, setOpen] = useState(false);
-  const tags = snapshot.marks.find((m) => m.itemId === itemId)?.tags ?? [];
+  const tags = tagsAt(snapshot, itemId);
   return (
     <>
       {look === 'button' ? <Button label="태그" variant="ghost" size="sm" onClick={() => setOpen(true)}>태그{tags.length > 0 && <small className="num"> {tags.length}</small>}</Button> : (

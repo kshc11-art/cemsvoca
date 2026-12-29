@@ -586,6 +586,26 @@ h2.cue, .title.cue { margin-block-start: 12px; }
 
 .set { display: grid; gap: 8px; padding-block: 12px; }
 .set h2 { font-size: var(--font-size-sm); font-weight: 600; color: var(--color-text-secondary); }
+.set-changed { margin-inline-start: 8px; font-size: var(--font-size-xs); font-weight: 600; color: var(--color-text-accent); }
+/* 설정의 갈래: 이름과 값의 줄 */
+.prefs { border-radius: 16px; background: var(--color-background-surface); }
+.pref { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 12px; inline-size: 100%; min-block-size: 56px; padding: 6px 16px; font-size: var(--font-size-base); }
+.pref + .pref { border-block-start: 1px solid var(--color-border); }
+.pref > .choose, .pref > :has(> .choose) { flex: none; margin-inline-end: -10px; color: var(--color-text-accent); }
+.pref[data-changed]::before { content: ''; position: absolute; inset-block: 8px; inset-inline-start: 0; inline-size: 4px; border-radius: 0 3px 3px 0; background: var(--color-accent); }
+.pref-wide { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding-block: 10px 14px; }
+.pref-go > .note { margin-inline-start: auto; }
+.pref-go > .icon { flex: none; color: var(--color-text-secondary); }
+.pref-sample { padding: 0 16px 10px; font-size: var(--font-size-zh-lg); }
+.stepper { display: flex; align-items: center; gap: 4px; margin-inline-end: -8px; }
+.stepper > button { display: grid; place-items: center; inline-size: 44px; block-size: 44px; border-radius: 12px; color: var(--color-text-accent); }
+.stepper > button:disabled { color: var(--color-text-disabled); }
+.stepper > b { min-inline-size: 2ch; text-align: center; font-size: var(--font-size-xl); }
+.accents { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.accents > button { inline-size: 100%; display: grid; justify-items: center; gap: 4px; min-block-size: 64px; align-content: center; font-size: var(--font-size-sm); text-align: center; }
+.accents i { display: grid; place-items: center; inline-size: 34px; block-size: 34px; border-radius: 50%; background: var(--swatch); color: var(--color-background-surface); }
+.accents > [aria-checked='true'] { font-weight: 600; }
+.pick-order { display: flex; justify-content: space-between; margin-inline: -10px; min-block-size: 44px; }
 .set-list { border-radius: 16px; background: var(--color-background-surface); overflow: hidden; }
 .set-report:empty { display: none; }
 .packs { display: grid; gap: 8px; }
@@ -762,7 +782,11 @@ li[data-off] { box-shadow: none; outline: 1.5px dashed var(--color-border-emphas
 .merge-end > b { font-size: var(--font-size-lg); }
 .merge-end > .note { flex: none; }
 [data-text='large'] .merge-cards { grid: auto-flow / minmax(0, 1fr); margin: 0; padding: 0; }
-[data-text='large'] .nb-bar { flex-wrap: wrap; }
+[data-text='large'] :is(.nb-bar, .pref, .pick-order) { flex-wrap: wrap; }
+[data-text='large'] :is(.pref-wide, .set) .astryx-segmented-control { display: grid; grid-template-columns: minmax(0, 1fr); block-size: auto; }
+[data-text='large'] .kinds .kind { grid-template-columns: 22px minmax(0, 1fr); }
+[data-text='large'] .kinds .kind > .num { grid-column: 2; justify-self: start; }
+[data-text='large'] .accents { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 [data-text='large'] .pick-acts > button { grid-auto-flow: column; justify-content: start; align-items: center; gap: 12px; padding-inline: 16px; }
 [data-text='large'] :is(.merge-end, .tag-sheet > form, .filter-name, .pick-acts) { display: grid; grid-template-columns: minmax(0, 1fr); }
 /* 말의 고치기: 종이 서식의 줄. 이름은 왼쪽, 값은 줄 위에 */

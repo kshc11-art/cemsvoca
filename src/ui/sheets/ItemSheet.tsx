@@ -5,7 +5,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import type { Card, Dir, Item, LibEntry, LogEntry, Sentence, Snapshot, Status, Variant } from '../../engine/index.ts';
-import { addToReview, aliasId, attrsOf, fixEntry, holdItem, idsOf, libKey, markItem, memoryOf, prefsOf, promote, removeSentence, removeWord, restartWord, resumeItem, returnDay, sentenceId, unflag, unmergeWord } from '../../engine/index.ts';
+import { addToReview, aliasId, attrsOf, fixEntry, holdItem, idsOf, libKey, markItem, memoryOf, prefsOf, promote, removeSentence, removeWord, restartWord, resumeItem, returnDay, sentenceId, tagsAt, unflag, unmergeWord } from '../../engine/index.ts';
 import { clock, todayIn, useApp, useAppState } from '../app.ts';
 import { partsOf } from '../attrs.ts';
 import { isOut, sentencesOf } from '../fix.ts';
@@ -152,7 +152,7 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, snapshot, onClo
       <Cautions item={item} />
       {item.note && <p className="item-note" data-learn>{item.note}</p>}
       <AttrButtons parts={parts} />
-      {!entry && (prefsOf(snapshot.settings).show.tags || mark?.tags?.length) && <Tags itemId={item.id} />}
+      {!entry && (prefsOf(snapshot.settings).show.tags || tagsAt(snapshot, item.id).length > 0) && <Tags itemId={item.id} />}
 
       {!entry && <h3 className="item-when">{headline(shown?.status ?? 'none', shown?.dueDay, today)}</h3>}
       {held.length > 0 && (

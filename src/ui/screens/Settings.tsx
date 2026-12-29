@@ -2,23 +2,25 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { List, ListItem } from '@astryxdesign/core/List';
-import type { Lang, Upload } from '../../engine/index.ts';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import type { Lang, Preset, Upload } from '../../engine/index.ts';
 import type { BackupError, ImportResult } from '../../store/index.ts';
 import { fileKind, StoreError } from '../../store/index.ts';
 import { pickFile, saveFile, soundCheck } from '../../device/index.ts';
 import { APP_VERSION } from '../../version.ts';
 import { clock, useApp, useAppState } from '../app.ts';
 import { useBackup, usePrepared } from '../backup.ts';
-import { courseName, dateText, langName, num } from '../format.ts';
+import { dateText, langName, num } from '../format.ts';
+import { Icon } from '../icons.tsx';
 import type { Opened } from '../imports.ts';
-import { fixRows, studyDay, wordDecks } from '../../engine/index.ts';
+import { fixRows, prefsOf, studyDay, wordDecks } from '../../engine/index.ts';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
 import { DeckSheet } from '../sheets/DeckSheet.tsx';
-import { MinutesControl } from './FirstRun.tsx';
 import { Fixes } from './Fixes.tsx';
 import { Import, PackReports } from './Import.tsx';
 import { FeedList, KeyRow } from './Receive.tsx';
 import { SoundCheck } from './SoundCheck.tsx';
+import { changedIn, PART_NAME, type Part, PRESET_NAME, PrefsPart, useSummary } from './Prefs.tsx';
 import { rowsOf } from '../receive.ts';
 import { sound, wayName } from '../sound.ts';
 
@@ -32,7 +34,10 @@ type Report = { of: Row; text: string; packs?: Extract<ImportResult, { ok: true 
 export function Settings() {
   const app = useApp();
   const { snapshot, receive: { hint } } = useAppState();
-  const { minutes, courses, lastBackupAt } = snapshot.settings;
+  const { lastBackupAt } = snapshot.settings;
+  const prefs = prefsOf(snapshot.settings);
+  const summary = useSummary();
+  const [part, setPart] = useState<Part | null>(null);
   const uploads = snapshot.uploads ?? [];
   const [report, setReport] = useState<Report | null>(null);
   /** 복원 확인. bytes: [가져오기]로 받은 파일이 백업일 때 */
@@ -98,7 +103,6 @@ export function Settings() {
     void app.removeUpload(upload.id).then(() => { setBusy(null); setReport({ of: 'upload', text: `${upload.name} 삭제` }); }).catch(failed('upload'));
   };
   const said = (of: Row) => (busy === of || (of === 'backup' && backup.isWaiting) || (of === 'fixes' && table.isWaiting) ? '준비 중' : report?.of === of ? report.text : null);
-  const decks = [...courses.map(courseName), ...wordDecks(snapshot).map((d) => d.name)];
 
   const closeDecks = () => {
     setDeckSheet(null);
@@ -109,21 +113,17 @@ export function Settings() {
   if (opened) return <><Import key={opened.n} file={opened.file} onClose={() => setOpened(null)} onPick={onImport} onNewDeck={(newIn) => setDeckSheet({ newIn })} />{sheet}</>;
   if (isFixes) return <Fixes onClose={() => setFixes(false)} />;
   if (isSound) return <SoundCheck onClose={() => setSound(false)} />;
+  if (part) return <PrefsPart part={part} onClose={() => setPart(null)} soundCheck={<button type="button" className="pref pref-go" onClick={() => { sound.reset(); setSound(true); }}><span>소리 확인</span><span className="note">{soundText()}</span><Icon name="next" size={18} /></button>} />;
   return (
     <>
       <Frame step="settings" className="frame-settings" top={<TopBar leave={{ label: '홈으로', icon: 'back', onPress: () => app.show('home') }}><Title className="step-title">설정</Title></TopBar>}>
         <section className="set">
-          <h2>학습</h2>
-          <List className="set-list"><ListItem label="덱" description={<span data-learn>{decks.join(', ') || '켠 덱 없음'}</span>} onClick={() => setDeckSheet({})} /></List>
-        </section>
-        <section className="set">
-          <h2>하루 시간</h2>
-          <MinutesControl value={minutes} onChange={(m) => app.saveSettings({ minutes: m })} />
-        </section>
-        <section className="set">
-          <h2>소리</h2>
-          <List className="set-list"><ListItem label="소리 확인" description={soundText()} onClick={() => { sound.reset(); setSound(true); }} /></List>
-          <p className="note">무음 모드에서는 읽는 소리 없음</p>
+          <SegmentedControl label="보이는 만큼" value={prefs.preset} onChange={(v) => app.preset(v as Preset)} layout="fill" size="md">
+            {(Object.keys(PRESET_NAME) as Preset[]).map((v) => <SegmentedControlItem key={v} value={v} label={PRESET_NAME[v]} />)}
+          </SegmentedControl>
+          <List hasDividers className="set-list">
+            {(Object.keys(PART_NAME) as Part[]).map((p) => { const n = changedIn(prefs, p).length; return <ListItem key={p} label={<>{PART_NAME[p]}{n > 0 && <span className="set-changed">바꿈 {n}</span>}</>} description={summary[p]} endContent={<Icon name="next" size={18} />} onClick={() => setPart(p)} />; })}
+          </List>
         </section>
         <section className="set">
           <h2 className="set-head">자료{fresh > 0 && <b>새 자료 {fresh}</b>}</h2>

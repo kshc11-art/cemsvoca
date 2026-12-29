@@ -5,15 +5,17 @@ import { Button } from '@astryxdesign/core/Button';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Switch } from '@astryxdesign/core/Switch';
 import type { Drill, Group, HomeRow, Lang, Quick, Round, Select } from '../../engine/index.ts';
-import { drillCount, flashCount, home, notebook, practicePreview, selectCounts, selectFilter } from '../../engine/index.ts';
+import { drillCount, flashCount, home, notebook, practicePreview, prefsOf, selectCounts, selectFilter } from '../../engine/index.ts';
 import { isOpen, type PracticeChoice, roundOf, useApp, useAppState } from '../app.ts';
 import { queryText } from '../decks.ts';
 import { chipsOf } from '../filters.ts';
 import { GROUP, langName, num, QUICK } from '../format.ts';
 import { Icon } from '../icons.tsx';
+import { Choose } from '../parts/Choose.tsx';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
 import { Leader } from '../parts/Leader.tsx';
 import { DeckSheet } from '../sheets/DeckSheet.tsx';
+import { DIRS, PRACTICE_ORDER } from './Prefs.tsx';
 
 const LANGS: Lang[] = ['en', 'zh-TW'];
 /** 중국어에는 구동사가 없다 */
@@ -39,6 +41,7 @@ export function PickPractice() {
   const last = snapshot.settings.practice;
   const [choice, setChoice] = useState<PracticeChoice>(() => last ?? { kind: 'flash', size: 20, select: { lang: snapshot.settings.courses[0]?.startsWith('zh') ? 'zh-TW' : 'en' } });
   const { select, size } = choice;
+  const { order } = prefsOf(snapshot.settings);
   const { lang } = select;
   const [group] = select.group ?? [];
   const change = (patch: Partial<Select>) => setChoice({ ...choice, select: { ...select, ...patch } });
@@ -72,6 +75,10 @@ export function PickPractice() {
       foot={
         <div className="foot-stack">
           {going && <Button label={`이어 하기 ${going}`} size="md" variant="secondary" width="100%" onClick={() => app.openPractice()} />}
+          <div className="pick-order">
+            <Choose label="순서" value={order.practice} options={PRACTICE_ORDER} icon={order.practice === 'random' ? 'shuffle' : undefined} onChange={(practice) => app.prefer({ order: { practice } })} />
+            {kind.kind === 'flash' && <Choose label="방향" value={order.dir} options={DIRS} icon="swap" alignment="end" onChange={(dir) => app.prefer({ order: { dir } })} />}
+          </div>
           <div className="pick-start">
             <SegmentedControl label="한 판의 양" value={String(size)} onChange={(v) => setChoice({ ...choice, size: Number(v) as Round })} layout="fill" size="md">
               {ROUNDS.map((r) => <SegmentedControlItem key={r} value={String(r)} label={String(r)} />)}

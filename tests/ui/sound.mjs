@@ -310,7 +310,7 @@ test('시작 신호가 없으면 2초에 알리고, 그 재생은 듣기 횟수�
 
 // ── 소리 확인 ──────────────────────────────────────
 
-const openCheck = async (page) => { await press(page, '설정'); await settled(page); await page.getByRole('button', { name: /^소리 확인/ }).tap(); await page.getByRole('heading', { name: '문장 듣기' }).waitFor(); await settled(page); };
+const openCheck = async (page) => { await press(page, '설정'); await settled(page); await page.getByRole('button', { name: /^소리와 글자/ }).tap(); await settled(page); await page.getByRole('button', { name: /^소리 확인/ }).tap(); await page.getByRole('heading', { name: '문장 듣기' }).waitFor(); await settled(page); };
 /** 한 물음: 들어 보고 답한다 */
 const answer = async (page, title, isHeard) => {
   await page.getByRole('heading', { name: title }).waitFor();

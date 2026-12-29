@@ -173,7 +173,7 @@ function Pieces({ base, read, open, onOpen }: { base: FixSentence; read: string[
   const marks = list.flatMap((p): WordMark[] => (p.i === open ? [{ key: 'open', ranges: [[p.from, p.to]], state: 'open' }] : read[p.i] !== base.read![p.i] ? [{ key: `${p.i}`, ranges: [[p.from, p.to]], state: 'key' }] : []));
   return (
     <Words
-      sentence={sentence} size="card" marks={marks}
+      sentence={sentence} size="card" when="fix" marks={marks}
       press={({ pieces }) => { const p = pieces[0]!; return p.read ? { label: `${p.text} 읽기 ${p.read}`, expanded: at(p.from) === open, onPress: () => onOpen(at(p.from)) } : null; }}
     />
   );

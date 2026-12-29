@@ -2,10 +2,10 @@
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import type {
   Changes, CheckStep, Clock, DayEvent, DayState, DictStore, DrillAnswer, DrillState, Filter, FixRow, Flash as FlashCard, FlashDir, FlashState, Front, Grade, Group, Item, Lang, PartId, Select, LibEntry, LibFile, LogEntry, Lookup, Pack, PracticeEvent, PracticeState, ReadStep, ReviewScreen, Settings, Snapshot, Step,
-  UploadPlan, WordLine,
+  Preset, PrefsPatch, UploadPlan, WordLine,
 } from '../engine/index.ts';
 import {
-  addToReview, answerDrill, answerFlash, backFlash, flashAdd, flashAgain, flashMissed, flashOf, flashWant, selectFilter, startFlash, startPart, applyFound, applyToDay, applyToPractice, backDrill, checkOf, dispatch, drillOf, findInText, fixItem, hideWord, fixLine, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, readOf,
+  addToReview, answerDrill, answerFlash, backFlash, flashAdd, flashAgain, flashMissed, flashOf, flashWant, selectFilter, startFlash, startPart, applyFound, applyToDay, applyToPractice, backDrill, checkOf, dispatch, drillOf, findInText, fixItem, hideWord, fixLine, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, prefsOf, setPrefs, setPreset, readOf,
   readSplit, removeText, resumeItem, startDay, startDrill, startPractice, stepOf, studyDay, tagItems, unfix, unhideWord, unflag, wordKeys,
 } from '../engine/index.ts';
 import { requestPersistence } from '../device/index.ts';
@@ -126,7 +126,8 @@ export type PracticeChoice = NonNullable<Settings['practice']>;
 export const DRILL_SOUND = 'drill';
 export const FLASH_SOUND = 'flash';
 /** 플래시카드의 앞면. 장에 적힌 것은 단어 → 뜻의 앞면이다 */
-export const frontOf = (p: FlashState, x: FlashCard): Front => (p.dir === 'fromKo' ? 'ko' : x.front ?? 'word');
+export const dirOf = (p: FlashState, x: FlashCard): FlashDir => x.dir ?? p.dir;
+export const frontOf = (p: FlashState, x: FlashCard): Front => (dirOf(p, x) === 'fromKo' ? 'ko' : x.front ?? 'word');
 /** 마친 연습. 손상된 연습도 더 할 것이 없다 */
 function isPracticeOver(practice: Running): boolean {
   // 플래시카드는 몰랐던 단어를 복습에 넣는 일까지 남아 있다
@@ -489,6 +490,9 @@ export function createApp(store: Store) {
     undo(): void { const { undo } = state; if (undo && this.outside(undo.make)) set({ undo: null }); },
     /** 말마다의 답한 수를 다시 읽는다: 앱을 연 뒤에 답한 것까지 */
     recount,
+    /** 설정의 갈래를 바꾸고, 프리셋을 누른다 */
+    prefer(patch: PrefsPatch): void { commit(setPrefs(state.snapshot, patch, clock())); if (patch.newPerDay !== undefined || patch.order?.words) void freshen(); },
+    preset(preset: Preset): void { commit(setPreset(state.snapshot, preset, clock())); },
     saveSettings(settings: Partial<Settings>): void {
       commit({ ...NO_CHANGES, settings });
       if (settings.minutes || settings.courses) void freshen();
@@ -568,12 +572,12 @@ export function createApp(store: Store) {
     leavePick(): void { show(pickedFrom); },
     /** 정한 대로 시작한다. 낼 것이 없거나 다시 읽는 중이면 false. 안 배운 단어는 저장 층이 그때 읽는다 */
     async startRound(choice: PracticeChoice): Promise<boolean> {
-      const { kind, select, size, dir = 'toKo' } = choice;
+      const { kind, select, size } = choice;
       const rows = select.fresh ? await freshRows(select, size) : [];
       if (state.isOutdated) return false;
       const { snapshot, recent } = state;
       const c = clock();
-      const practice = kind === 'flash' ? startFlash(snapshot, recent, select, { size, dir }, rows, c)
+      const practice = kind === 'flash' ? startFlash(snapshot, recent, select, { size, dir: prefsOf(snapshot.settings).order.dir }, rows, c)
         : kind === 'recall' ? startPractice(snapshot, recent, selectFilter(select), c, { size }) : startDrill(snapshot, recent, selectFilter(select), kind, c, { size });
       if (!practice) return false;
       commit({ ...practice.changes, settings: { ...practice.changes.settings, practice: choice } }, { practice });
@@ -619,10 +623,11 @@ export function createApp(store: Store) {
     againFlash(): void { moveFlash((p) => flashAgain(p, clock()) ?? p); },
     /** 보고 있는 장부터 방향을 바꾼다. 다음에도 그 방향으로 시작한다 */
     turnFlash(dir: FlashDir): void {
-      const { practice, snapshot: { settings } } = state;
+      const { practice } = state;
       if (!practice || !isFlash(practice)) return;
-      const next = { ...practice, dir };
-      commit({ ...NO_CHANGES, ...(settings.practice && { settings: { practice: { ...settings.practice, dir } } }) }, { practice: next });
+      // 섞은 판에서 바꾸면 보고 있는 장부터 모두 그 방향이다
+      const next: FlashState = { ...practice, dir, flash: practice.flash.map((x, i) => { if (i < practice.at) return x; const { dir: _d, ...rest } = x; return rest; }) };
+      commit(setPrefs(state.snapshot, { order: { dir } }, clock()), { practice: next });
       playPractice(next);
     },
     closePractice(): void {
@@ -696,7 +701,8 @@ export function createApp(store: Store) {
     // 소리가 앞면인 장은 앞 장의 단추를 누른 그 순간에 난다(아이폰은 누른 때에만 소리를 낸다)
     if (isFlash(practice)) {
       const card = flashOf(practice);
-      if (card && frontOf(practice, card) === 'sound') sound.play(FLASH_SOUND, card.word, card.lang);
+      const front = card && frontOf(practice, card);
+      if (card && (front === 'sound' || (front === 'word' && prefsOf(state.snapshot.settings).sound.auto))) sound.play(FLASH_SOUND, card.word, card.lang);
       return;
     }
     if (isDrill(practice)) {

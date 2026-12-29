@@ -1,5 +1,7 @@
 // 배우는 문장. 조각마다 위에 읽는 소리, 아래에 표시(밑줄).
 import type { ReactNode } from 'react';
+import { prefsOf } from '../../engine/index.ts';
+import { useAppState } from '../app.ts';
 import { langTag } from '../format.ts';
 import { groupsOf, piecesOf, type Group, type Mark, type Piece, type Words as Sentence } from './pieces.ts';
 
@@ -8,6 +10,8 @@ type Props = {
   marks?: Mark[];
   /** 병음을 보이지 않으면 자리도 두지 않는다 */
   hasRead?: boolean;
+  /** 답을 보기 전의 화면: '답 뒤'면 누른 조각에만 병음이 있다. fix: 읽기를 고치는 중이라 언제나 보인다 */
+  when?: 'before' | 'answer' | 'fix';
   /** 화면에서 가장 큰 문장, 카드 안, 목록 안 */
   size?: 'hero' | 'card' | 'row';
   /** 누를 수 있는 조각의 이름과 할 일. 없으면 글자만 */
@@ -24,7 +28,10 @@ function spread(groups: Group[]): { cells: number; gaps: number } {
   };
 }
 
-export function Words({ sentence, marks = [], hasRead = true, size = 'hero', press }: Props) {
+export function Words({ sentence, marks = [], hasRead: canRead = true, when = 'answer', size = 'hero', press }: Props) {
+  const { pinyin } = prefsOf(useAppState().snapshot.settings).look;
+  const hasRead = canRead && (when === 'fix' || pinyin !== 'hidden');
+  const isLater = when === 'before' && pinyin === 'after';
   const lang = langTag(sentence.lang);
   const groups = groupsOf(piecesOf(sentence, marks.flatMap((m) => m.ranges)), marks);
   const { cells, gaps } = spread(groups);
@@ -34,7 +41,7 @@ export function Words({ sentence, marks = [], hasRead = true, size = 'hero', pre
       {groups.map((group) => {
         const first = group.pieces[0]!;
         const act = press?.(group) ?? null;
-        const body = <Pieces pieces={group.pieces} lang={lang} hasRead={hasRead} />;
+        const body = <Pieces pieces={group.pieces} lang={lang} hasRead={hasRead} isLater={isLater && !group.mark} />;
         const last = group.pieces.at(-1)!;
         return (
           <span className="word-box" key={first.from}>
@@ -61,10 +68,10 @@ const Mute = ({ lang, children }: { lang: string; children: ReactNode }) => (
   <span className="word-tail" lang={lang} aria-hidden="true">{children}</span>
 );
 
-function Pieces({ pieces, lang, hasRead }: { pieces: Piece[]; lang: string; hasRead: boolean }) {
+function Pieces({ pieces, lang, hasRead, isLater }: { pieces: Piece[]; lang: string; hasRead: boolean; isLater: boolean }) {
   return pieces.map((piece, i) => (
     <span className="piece" key={piece.from}>
-      {hasRead && <span className="piece-read">{piece.read || '\u00a0'}</span>}
+      {hasRead && <span className="piece-read" data-later={isLater || undefined}>{piece.read || '\u00a0'}</span>}
       <span className="piece-text" lang={lang}>
         {i > 0 && piece.head}{piece.text}{i < pieces.length - 1 && piece.tail}
       </span>
