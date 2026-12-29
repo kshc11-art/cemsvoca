@@ -35,6 +35,8 @@ export type Filter = {
    * off: 지운(숨긴) 말만 보인다(없으면 숨긴 말은 어디에도 나오지 않는다). not: 빼기. 같은 꼴의 조건이고, 그 조건에 맞는 말을 결과에서 뺀다(그 안의 칸끼리는 '또는')
    */
   tags?: string[]; added?: 'today' | '7' | '30'; dup?: boolean; wrong?: boolean; off?: boolean; not?: Omit<Filter, 'not' | 'q' | 'off'>;
+  /** 0.12.0. 이 말들만(통계의 숫자를 눌러 연 말들의 연습). 다른 그룹과 달리 빈 목록이면 아무것도 맞지 않는다 */
+  ids?: string[];
 };
 
 export type Row = {

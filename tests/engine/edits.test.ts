@@ -120,6 +120,15 @@ test('기본형: 직접 만든 말은 고친 새 말이 기억을 이어받는�
   assert.deepEqual([renameWord(w.s, 'en:kettle:uw1', 'kettel', c), renameWord(w.s, 'zh:名片:o1', '名牌', c), renameWord(w.s, fresh.id, 'lanthorn', c), renameWord(w.s, 'en:none:m1', 'x', c)], [{ refused: 'file' }, { refused: 'pack' }, { refused: 'same' }, { refused: 'none' }]);
 });
 
+test('조건 ids: 고른 말만 보인다. 다른 조건과 함께 걸리고, 빈 목록이면 아무것도 없고, 모르는 ID는 무시한다', () => {
+  const { w, c } = kept();
+  const ids = (f: Parameters<typeof notebook>[2]) => notebook(w.s, w.log, f, 'recent', c).rows.map((r) => r.item.id).sort();
+  const all = ids({}); const some = all.slice(0, 3);
+  assert.ok(all.length > 3);
+  assert.deepEqual([ids({ ids: some }), ids({ ids: [...some, 'en:없음:uw1'] }), ids({ ids: [] })], [some, some, []]);
+  assert.deepEqual(ids({ ids: some, lang: 'en' }), some.filter((id) => id.startsWith('en')));
+});
+
 test('조건과 정렬: 태그, 빼기, 같은 단어, 오답노트, 이름 붙인 조건. 정렬 여덟은 같은 말들을 차례만 바꾸고 무작위는 씨앗이 같으면 같다', () => {
   const { w, c } = kept();
   const ids = (f: Parameters<typeof notebook>[2], sort: Parameters<typeof notebook>[3] = 'due', seed = 0) => notebook(w.s, w.log, f, sort, c, seed).rows.map((r) => r.item.id);
