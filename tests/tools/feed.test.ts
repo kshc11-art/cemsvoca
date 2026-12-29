@@ -7,7 +7,7 @@ import path from 'node:path';
 import test, { after, before } from 'node:test';
 import { githubFeed } from '../../src/device/feed.ts';
 import type { FeedIndex } from '../../src/engine/feedTypes.ts';
-import { adopt, fixCsv, fixItem, fixLine } from '../../src/engine/index.ts';
+import { adopt, fixCsv, fixItem, fixLine, hideWord, tagItems } from '../../src/engine/index.ts';
 import type { Changes, FixRow, Snapshot } from '../../src/engine/index.ts';
 import { createFeed } from '../../src/store/feed.ts';
 import { readLibFile } from '../../src/store/libfile.ts';
@@ -264,7 +264,7 @@ test('모든 칸의 고침을 엑셀에: 풀이, 품사, 분류, 태그. 열이 
   assert.deepEqual([zh1['雨傘']!.Measure, zh1['雨傘']!.Zone, zh1['雨傘']!.More, zh1['帽子']!.Simple, zh1['帽子']!.Tags], ['把', '2', '직접: Zone', '帽', '회화']);
   const now = await words();
   const seen = (id: string) => { const { attrs, by, extra, pos } = now[id]!; return { attrs, by, extra, pos }; };
-  assert.deepEqual(seen('en:ladder:uw1'), { attrs: { level: 'B', tone: '높임', freq: '1' }, by: { level: 'user', tone: 'user', freq: 'user' }, extra: { syn: 'steps, stepladder' }, pos: '명사' });
+  assert.deepEqual(seen('en:ladder:uw1'), { attrs: { level: 'B', tone: '높임', freq: '1' }, by: { level: 'user', tone: 'user', freq: 'user' }, extra: { syn: 'steps, stepladder', tags: '회화, 시험 전' }, pos: '명사' });
   assert.deepEqual(seen('en:kettle:uw1'), { attrs: { level: 'B', tone: '보통', formality: '격식' }, by: { level: 'source', tone: 'guess', formality: 'user' }, extra: { usage: '물을 끓일 때만' }, pos: '명사' });
   assert.deepEqual(seen('en:put off:up1'), { attrs: {}, by: undefined, extra: { syn: 'delay, postpone', usage: '첫 줄\n둘째 줄', separable: '불가' }, pos: '동사' });
   assert.deepEqual(now['en:candle:uw1'], before['en:candle:uw1']);
@@ -296,7 +296,8 @@ test('고리 한 바퀴: 앱에서 고친 것을 내보내 도구에 넣고, 만
   const save = (name: string, data: string | Buffer) => { mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); writeFileSync(path.join(dir, name), data); };
   save('library/설정.json', JSON.stringify(SETTINGS));
   save('library/a.xlsx', workbook({
-    One: [['Head', 'Meaning', 'Example1', 'Example1_KO', 'Example2', 'Example2_KO', 'ID', 'Changed'], ['ladder', '사다리차', 'The ladder is old.', '사다리가 낡았다.', 'She held the ladder.', '그녀는 사다리를 잡았다.', 'en:ladder:uw1', ''], ['kettle', '주전자', 'The kettle is hot.', '', 'Fill the kettle, please.', '', 'en:kettle:uw1', '']],
+    One: [['Head', 'Meaning', 'Example1', 'Example1_KO', 'Example2', 'Example2_KO', 'ID', 'Changed', 'Level', 'Level_By', 'Same'], ['ladder', '사다리차', 'The ladder is old.', '사다리가 낡았다.', 'She held the ladder.', '그녀는 사다리를 잡았다.', 'en:ladder:uw1', '', 'A', '추정', 'steps'], ['kettle', '주전자', 'The kettle is hot.', '', 'Fill the kettle, please.', '', 'en:kettle:uw1', '', 'A', '목록'],
+      ['basket', '바구니', 'The basket is full.', '', '', '', 'en:basket:uw1', ''], ['pillow', '베개', 'A pillow fell.', '', '', '', 'en:pillow:uw1', '']],
     Gone: [['Removed_ID']],
   }));
   save('library/b.xlsx', workbook({ Zh: [['Zi', 'Pinyin', 'Meaning_KO', 'Example_CHT', 'Example_KO', 'Example_Read', 'Taiwan_Other', 'ID', 'Changed'], ['垃圾', 'lājī', '쓰레기', '這是一百五十個垃圾嗎？', '번역', '這/zhè 是/shì 一百五十/yìbǎi_wǔshí 個/ge 垃圾/lājī 嗎/ma ？', '', 'zh:垃圾:uw1', ''], ['打的', 'dǎdī', '택시를 타다', '我們打的去吧。', '', '', '', 'zh:打的:uw1', '']], Gone: [['Removed_ID']] }));
@@ -316,17 +317,29 @@ test('고리 한 바퀴: 앱에서 고친 것을 내보내 도구에 넣고, 만
   await change((s) => fixLine(s, 'v:zh:垃圾:uw1:1', { read: ['zhè', 'shì', 'yìbǎi wǔshí', 'ge', 'lèsè', 'ma', ''] }, c));
   await change((s) => fixItem(s, kettle.id, { ko: '물 끓이는 주전자' }, c, kettle));
   await change((s) => fixItem(s, taxi.id, { tw: true }, c, taxi));
-  const seen = async () => { const { snapshot: s } = await app.loadSnapshot(); const out = new Set(s.flags.filter((x) => !x.resolved).map((x) => x.sentenceRef)); return [s.items.map((i) => [i.id, i.ko, i.read]).sort(), s.variants.filter((v) => !out.has(v.id)).map((v) => [v.text, v.ko, v.read?.join(' ')]).sort(), (await app.library.entries([kettle.id]))[0]!.ko]; };
+  // 0.11.0: 품사, 풀이, 분류, 태그, 지움. 만난 말과 만나지 않은 말
+  const [basket, pillow] = await app.library.entries(['en:basket:uw1', 'en:pillow:uw1']);
+  await change((s) => fixItem(s, 'en:ladder:uw1', { pos: '명사', extra: { syn: 'stepladder' }, attrs: { level: 'B', freq: '2' } }, c));
+  await change((s) => fixItem(s, kettle.id, { attrs: { level: 'B' } }, c, kettle));
+  await change((s) => adopt(s, basket!, c));
+  for (const [id, e] of [[basket!.id, undefined], [pillow!.id, pillow]] as const) await change((s) => hideWord(s, id, c, e));
+  await change((s) => tagItems(s, ['en:ladder:uw1', 'zh:垃圾:uw1'], ['회화', '시험 전'], [], c));
+  const seen = async () => { const { snapshot: s } = await app.loadSnapshot(); const out = new Set(s.flags.filter((x) => !x.resolved).map((x) => x.sentenceRef)); return [s.items.map((i) => [i.id, i.ko, i.read, i.pos, i.extra?.syn]).sort(), s.variants.filter((v) => !out.has(v.id)).map((v) => [v.text, v.ko, v.read?.join(' ')]).sort(), (await app.library.entries([kettle.id]))[0]!.ko]; };
   const before = await seen();
-  assert.equal((await app.fixes()).length, 8);
+  const listed = await app.fixes();
+  assert.equal(listed.length, 17);
+  assert.deepEqual(listed.filter((r) => /^a\./.test(r.field) || r.field === 'removed').map((r) => [r.lemma, r.field, r.old, r.now]).sort(), [['basket', 'removed', 'basket', '지움'], ['kettle', 'a.level', 'A', 'B'], ['ladder', 'a.freq', '', '2'], ['ladder', 'a.level', 'A', 'B'], ['pillow', 'removed', '', '지움']]);
   const { name, text } = await app.exportFixes();
   save(name, text);
-  const done = runIn(dir, 'library', path.join(dir, name));
-  assert.match(done.said, /엑셀에 넣음 8, 이미 있음 0, 넣지 않음 0/, done.said);
+  const done = runIn(dir, 'library', path.join(dir, name), '지움');
+  assert.match(done.said, /엑셀에 넣음 17, 이미 있음 0, 넣지 않음 0/, done.said);
   await bring();
   assert.deepEqual(await seen(), before);
   const { snapshot } = await app.loadSnapshot();
-  assert.deepEqual([snapshot.marks, snapshot.flags.filter((x) => x.fix)], [[], []]);
+  assert.deepEqual([snapshot.marks.filter((m) => m.fix), snapshot.flags.filter((x) => x.fix)], [[], []]);
+  // 분류, 태그, 숨김은 표시에 남고(참은 앱에 있다) 목록에서만 빠진다. 지운 말의 카드는 쉬는 카드로 남는다
+  assert.deepEqual(snapshot.marks.map((m) => [m.itemId, Object.keys(m).filter((k) => ['attrs', 'tags', 'off'].includes(k)).sort().join()]).sort(), [['en:basket:uw1', 'off'], ['en:kettle:uw1', 'attrs'], ['en:ladder:uw1', 'attrs,tags'], ['en:pillow:uw1', 'off'], ['zh:垃圾:uw1', 'tags']]);
+  assert.deepEqual(snapshot.cards.filter((k) => k.itemId === 'en:basket:uw1').map((k) => k.status), ['suspended']);
   assert.deepEqual(await app.fixes(), [], '원본에서 뺀 문장의 제외도 다시 내보내지 않는다');
   assert.ok((await app.library.entries([taxi.id]))[0]!.tags.includes('tw:other'));
   rmSync(dir, { recursive: true });

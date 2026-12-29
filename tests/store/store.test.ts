@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import test, { mock } from 'node:test';
-import { answerFlash, applyToDay, applyToPractice, backFlash, addToReview, cardKey, checkLibFile, dispatch, freqOf, holdItem, markItem, memoryOf, notebook, practiceDispatch, practiceStep, promote, readOf, startDay, startPractice, stepOf } from '../../src/engine/index.ts';
-import type { Card, Changes, DayEvent, DayState, Filter, FlashState, Item, LibEntry, LibFile, LogEntry, Pack, PracticeEvent, PracticeState, Tally } from '../../src/engine/index.ts';
+import { answerFlash, applyToDay, applyToPractice, backFlash, addToReview, cardKey, checkLibFile, dispatch, fixItem, freqOf, hideWord, holdItem, markItem, memoryOf, mergeWords, notebook, restartWord, saveFilter, setPrefs, tagItems, unhideWord, unmergeWord, practiceDispatch, practiceStep, promote, readOf, startDay, startPractice, stepOf } from '../../src/engine/index.ts';
+import type { Card, Changes, DayEvent, DayState, Filter, FlashState, Item, LibEntry, LibFile, LogEntry, Pack, PracticeEvent, PracticeState, Snapshot, Tally } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import { DB_VERSION, type StoreErrorCode } from '../../src/store/db.ts';
 import { applyChanges } from '../../src/ui/changes.ts';
@@ -544,6 +544,77 @@ test('0.10.0의 기록을 처음 열 때 만난 말에 빈도의 단계가 붙�
   // 글에서 올라온 말에는 자료의 이름(src)이 비어 있었고, 받을 때 채워진다(0.6.0부터)
   const unnamed = (list: unknown[]) => JSON.parse(JSON.stringify(list, (key, v) => (key === 'src' ? undefined : v)));
   assert.deepEqual(unnamed((await all()).items!.rows), unnamed(after.items!.rows));
+});
+
+test('0.10.0의 기록에 말을 고치는 일을 하고 저장소, 새 자료, 백업을 지난다: 지우고 되살린 말, 합치고 푼 말, 새로 시작한 말, 새 칸의 고침', async () => {
+  const kept = keptRecord('0.10.0');
+  const idb = await deviceOf(kept);
+  const load = async () => (await openApp(idb, { builtins: [] }).loadSnapshot()).snapshot;
+  let ms = kept.views.ms;
+  /** 앱을 새로 열어 하나를 하고 저장한다 */
+  const change = async (make: (s: Snapshot, c: { ms: number; tz: number }) => Changes | { refused: string }) => {
+    const app = openApp(idb, { builtins: [] });
+    const { snapshot } = await app.loadSnapshot();
+    const ch = make(snapshot, { ms: ms += 1000, tz: 540 });
+    assert.ok('cards' in ch, JSON.stringify(ch));
+    const { struck } = await warned(() => app.saveChanges(ch));
+    assert.deepEqual(struck, []);
+  };
+  const again = async (change: (e: LibFile['entries'][number]) => LibFile['entries'][number]) => { const app = openApp(idb, { builtins: [] }); await app.loadSnapshot(); for (const lib of kept.libs) await app.library.saveLibFile({ ...lib, entries: lib.entries.map(change) }, 1, `x${ms}`, ms += 1000); };
+  const cardsOf = (s: Snapshot, ...ids: string[]) => sorted(s).cards.filter((k) => ids.includes(k.itemId));
+  const start = sorted(await load());
+  const log = async () => plain(await openApp(idb, { builtins: [] }).logSince(0));
+  const lines = await log();
+  const alive = start.cards.filter((k) => k.s !== undefined && k.status === 'active');
+  const [hidden, restarted] = [alive.find((k) => k.itemId.startsWith('en:') && !/ladder/.test(k.itemId))!.itemId, alive.find((k) => k.itemId.startsWith('zh:') && !/雨傘/.test(k.itemId))!.itemId];
+
+  await change((s, c) => hideWord(s, hidden, c));
+  await change((s, c) => mergeWords(s, 'en:ladder:uw1', 'en:ladder:uw2', c));
+  await change((s, c) => restartWord(s, restarted, c));
+  await change((s, c) => tagItems(s, ['en:candle:uw1', 'zh:雨傘:uw1'], ['회화', '시험 전'], [], c));
+  await change((s, c) => fixItem(s, 'en:kettle:uw1', { pos: '동사', extra: { syn: 'boiler', usage: '' }, attrs: { cefr: 'C2', freq: '1' } }, c));
+  await change((s, c) => setPrefs(s, { newPerDay: 7, order: { review: 'urgent' } }, c));
+  await change((s, c) => saveFilter(s, '내 선택', { tags: ['회화'], not: { star: true } }, c, 'en'));
+  const edited = sorted(await load());
+  assert.ok(cardsOf(edited, hidden).every((k) => k.status === 'suspended') && cardsOf(edited, hidden).some((k) => k.s !== undefined));
+  assert.ok(edited.marks.find((m) => m.itemId === hidden)!.off!.live!.length > 0);
+  assert.equal(cardsOf(edited, 'en:ladder:uw1').length, 0);
+  assert.ok(cardsOf(edited, restarted).every((k) => k.s === undefined && k.status === 'candidate'));
+  assert.equal(edited.tally![restarted], undefined);
+  // 손대지 않은 말의 카드와 지난 기록은 한 칸도 바뀌지 않는다
+  const touched = [hidden, restarted, 'en:ladder:uw1', 'en:ladder:uw2'];
+  const others = (s: Snapshot) => s.cards.filter((k) => !touched.includes(k.itemId));
+  assert.deepEqual(others(edited), others(start));
+  assert.deepEqual((await log()).slice(0, lines.length), lines);
+  assert.ok((await log()).slice(lines.length).every((e) => e.src === 'reset' && e.itemId === restarted));
+
+  // 모든 뜻과 칸이 바뀐 새 자료를 받아도 카드와 사용자의 말은 그대로이고, 숨긴 말은 돌아오지 않는다
+  await again((e) => ({ ...e, ko: `${e.ko} 새 판`, pos: '새 품사', extra: { ...e.extra, syn: '새 말' } }));
+  const next = sorted(await load());
+  assert.deepEqual(next.cards, edited.cards);
+  const said = (s: Snapshot) => plain(s.marks.map(({ fix, ...m }) => ({ ...m, fix: fix && { pos: fix.pos?.v, extra: Object.fromEntries(Object.entries(fix.extra ?? {}).map(([k, f]) => [k, f.v])), ko: fix.ko?.v, read: fix.read?.v } })));
+  assert.deepEqual(said(next), said(edited));
+  const kettle = next.items.find((it) => it.id === 'en:kettle:uw1')!;
+  assert.deepEqual([kettle.pos, kettle.extra!.syn, kettle.ko], ['동사', 'boiler', '물 끓이는 주전자']);
+  const app = openApp(idb, { builtins: [] });
+  await app.loadSnapshot();
+  const query = { lang: 'en' as const };
+  const deck = { id: 'x', name: 'x', kind: 'words' as const, on: true, order: 0, createdDay: 1, query };
+  assert.ok(!(await app.library.members(deck)).ids.includes(hidden));
+  assert.deepEqual((await app.library.members({ ...deck, query: { ...query, attrs: { freq: ['1'] } } })).ids, ['en:kettle:uw1']);
+
+  // 백업으로 옮긴 기기도 같다
+  const moved = openApp(newDevice(), { builtins: [] });
+  await moved.loadSnapshot();
+  assert.ok((await moved.restoreBackup((await app.exportBackup()).text)).ok);
+  assert.deepEqual(sorted((await moved.loadSnapshot()).snapshot), next);
+  assert.deepEqual([next.settings.prefs!.newPerDay, next.settings.filters!.map((f) => f.name)], [7, ['내 선택']]);
+
+  // 되살리고 풀면 처음의 카드다
+  await change((s, c) => unhideWord(s, hidden, c));
+  await change((s, c) => unmergeWord(s, 'en:ladder:uw1', c));
+  assert.deepEqual(cardsOf(await load(), hidden, 'en:ladder:uw1', 'en:ladder:uw2'), cardsOf(start, hidden, 'en:ladder:uw1', 'en:ladder:uw2'));
+  assert.ok((await openApp(idb, { builtins: [] }).library.members(deck)).ids.includes(hidden));
 });
 
 for (const version of ['0.9.0', '0.10.0'] as const) test(`${version}의 기록: 열어도 카드, 고침, 기록은 한 칸도 바뀌지 않고 보이는 것이 같으며, 하다 만 것을 이어 마치면 ${version}이 마친 것과 같다`, async () => {

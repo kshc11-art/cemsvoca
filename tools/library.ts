@@ -151,6 +151,8 @@ function entryOf(row: Row, lang: Lang): Entry {
     if (value && !(name === 'simp' && value === lemma)) extra[name] = value;
   }
 
+  if (listOf(c.Tags).length) extra.tags = listOf(c.Tags).join(', ');
+
   const ex: Entry[] = [];
   for (const { text, ko: translation, ai, form, read } of columns.examples) {
     const sentence = c[text];
