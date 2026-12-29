@@ -41,7 +41,7 @@ export type World = { s: Snapshot; log: LogEntry[] };
  * 저장소에서 읽은 것과 같은 모양의 처음 상태(loadSnapshot). 대화의 항목은 묶음에만 있고, items는 자료실과 사전에서 올라온 것과 직접 넣은 뜻의 자리다.
  * tests/store/store.test.ts가 실제 저장소의 것과 칸마다 같은지 본다
  */
-export function world(packs: Pack[], minutes: 10 | 20 | 30 = 20): World {
+export function world(packs: Pack[], minutes: 10 | 20 | 30 | 45 | 60 = 20): World {
   return {
     s: { packs, variants: [], items: [], cards: [], progress: [], days: [], flags: [], marks: [], decks: [], uploads: [], settings: { courses: [ZH], minutes, levels: {} } },
     log: [],
@@ -273,7 +273,7 @@ export const zhRow = (i: number): LibEntry => ({ id: `zh:甲${i}:uw1`, rev: 1, l
 export const STORY = (n: number) => `The old harbour number ${n} was quiet that morning, and nobody on the long grey quay had anything to say about the weather. By noon the harbour was full of boats again.`;
 
 /** 두 과정(중국어 대화, 영어 글)과 두 덱이 켜진 세계. 낱말은 지어낸 것이다. 며칠 배운 뒤다: 기한인 카드, 하다 만 대화, 읽을 글, 새 단어가 모두 있다 */
-export function bothWorld(DAY: number, minutes: 10 | 20 | 30 = 30): World {
+export function bothWorld(DAY: number, minutes: 10 | 20 | 30 | 45 | 60 = 30): World {
   const w = world(builtin(), minutes);
   w.s.settings.courses = [ZH, 'en.reading'];
   save(w, makeDeck(w.s, { name: '영어', kind: 'words', on: true, query: { lang: 'en' } }, at(DAY - 9)));

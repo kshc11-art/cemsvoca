@@ -356,3 +356,32 @@ test('만난 말이 적어도 파일의 행이 보기가 된다: 낼 수 있는 
   assert.deepEqual([count('pickKo', []), count('mix', []), count('pickKo', x.pool.en), count('mix', x.pool.en)], [0, 0, 2, 2]);
   assert.equal(startQuiz(x.w.s, [], { lang: 'en' }, 'pickKo', { size: 10 }, x.pool.en, at(DAY))!.quiz.length, 2);
 });
+
+test('드문 말 빼기: 빈도가 드묾인 말은 쳐 넣기와 받아쓰기에 나오지 않는다(사용자가 고친 값이 먼저). 섞어서에서는 다른 종류로 묻는다. 고르기에는 그대로 나온다', () => {
+  const x = carded();
+  const rare = (id: string) => x.w.s.items.find((it) => it.id === id)!.attrs?.freq?.v === '4';
+  const ids = (kind: QuizKind | 'mix', lang: 'en' | 'zh-TW' = 'en') => startQuiz(x.w.s, [], { lang }, kind, { size: 200 }, x.pool[lang], at(DAY))!.quiz;
+  assert.ok(ids('spell').some((q) => rare(q.itemId)) && ids('dictate').some((q) => rare(q.itemId)));
+  x.w.s.settings = { ...x.w.s.settings, prefs: { preset: 'all', practice: { skipLow: true } } as never };
+  const n = quizCount(x.w.s, [], { lang: 'en' }, 'pickKo', at(DAY), x.pool.en);
+  assert.deepEqual([ids('spell').some((q) => rare(q.itemId)), ids('dictate').some((q) => rare(q.itemId)), ids('pickKo').some((q) => rare(q.itemId)), ids('pickKo').length], [false, false, true, n]);
+  const mix = ids('mix');
+  assert.deepEqual([mix.some((q) => rare(q.itemId)), mix.some((q) => rare(q.itemId) && (q.kind === 'spell' || q.kind === 'dictate')), mix.some((q) => q.kind === 'spell')], [true, false, true]);
+  // 사용자가 드묾이 아니라고 고친 말은 다시 나온다
+  const one = x.w.s.items.find((it) => it.lang === 'en' && it.attrs?.freq?.v === '4' && it.tags?.includes('sheet:word'))!;
+  x.w.s.items = x.w.s.items.map((it) => (it.id === one.id ? { ...it, attrs: { ...it.attrs, freq: { v: '2', by: 'user' as const } } } : it));
+  assert.equal(ids('spell').some((q) => q.itemId === one.id), true);
+});
+
+test('최근 틀린 것 섞기: 켜면 최근에 틀린 말이 다섯마다 하나씩 판에 선다(순서의 설정과 따로). 끄면 설정의 순서 그대로다', () => {
+  const x = carded();
+  const size = 20;
+  const plain = startQuiz(x.w.s, [], { lang: 'en' }, 'pickKo', { size: 60 }, x.pool.en, at(DAY))!.quiz.map((q) => q.itemId);
+  // 순서의 끝 쪽 넷을 최근에 틀렸다
+  const missed = plain.slice(-4);
+  const recent = missed.map((itemId, i): LogEntry => ({ id: `${DAY - 1}:1:${i}`, ts: at(DAY - 1, i).ms, day: DAY - 1, ymd: 0, tz: 540, itemId, dir: 'read', kind: 'word', src: 'review', grade: 1, changed: true, first: false } as never));
+  const seedSame = (o: boolean) => { x.w.s.settings = { ...x.w.s.settings, prefs: { preset: 'all', order: { practice: 'added' }, practice: { mixWrong: o } } as never }; return startQuiz(x.w.s, recent, { lang: 'en' }, 'pickKo', { size }, x.pool.en, at(DAY))!.quiz.map((q) => q.itemId); };
+  const [off, on] = [seedSame(false), seedSame(true)];
+  assert.deepEqual([off.some((id) => missed.includes(id)), [4, 9, 14, 19].map((i) => missed.includes(on[i]!)), on.filter((id) => missed.includes(id)).length, new Set(on).size], [false, [true, true, true, true], 4, size]);
+  assert.deepEqual(on.filter((id) => !missed.includes(id)), off.slice(0, size - 4));
+});

@@ -20,7 +20,7 @@ export const QUIZ_KINDS: Record<QuizKind, { family: QuizFamily; langs: Lang[] }>
   spell: { family: 'type', langs: ['en'] }, pinyin: { family: 'type', langs: ['zh-TW'] },
   colloc: { family: 'pair', langs: ['en', 'zh-TW'] }, particle: { family: 'pair', langs: ['en'] }, measure: { family: 'pair', langs: ['zh-TW'] }, script: { family: 'pair', langs: ['zh-TW'] },
 };
-export const QUIZ = { options: 5, least: 4, top: 8, pool: 40, particles: ['up', 'down', 'out', 'in', 'on', 'off', 'away', 'back', 'over', 'through', 'around', 'about', 'along', 'apart'] };
+export const QUIZ = { mixEvery: 5, options: 5, least: 4, top: 8, pool: 40, particles: ['up', 'down', 'out', 'in', 'on', 'off', 'away', 'back', 'over', 'through', 'around', 'about', 'along', 'apart'] };
 const CHOICE: QuizKind[] = ['pickKo', 'pickWord', 'pickBlank', 'pickHear', 'colloc', 'particle', 'measure', 'script'];
 
 /** 보기의 재료 하나: 만난 말이거나 낱말 파일의 행 */
@@ -100,7 +100,7 @@ export function distract(target: Cand, cands: Cand[], n: number, seed: number, t
 
 /** fit: 섞어서가 보는 그 말의 자리(카드에서 읽는다. 기한인지는 보지 않는다): none 카드가 없거나 기다림, weak 마지막 답이 몰랐음이거나 이어서 두 번 틀림, stable 간격 21일 이상, learning 그 밖 */
 type Word = { cand: Cand; row: Row; sentence?: Sentence; fit: 'none' | 'weak' | 'learning' | 'stable' };
-type Ctx = { s: Snapshot; lang: Lang; cands: Cand[]; seed: number; options: number; tones: boolean };
+type Ctx = { s: Snapshot; lang: Lang; cands: Cand[]; seed: number; options: number; tones: boolean; skipLow: boolean };
 
 /** 보기를 섞어 문제로. 보기가 넷이 안 되면 null */
 function choice(kind: QuizKind, w: Word, show: QuizShow, right: QuizOption | QuizOption[], wrong: QuizOption[], ctx: Ctx): ChoiceQuiz | null {
@@ -125,6 +125,8 @@ export function makeQuiz(kind: QuizKind, w: Word, ctx: Ctx): Quiz | null {
   const seed = seedOf(`${ctx.seed}:${kind}:${t.id}`);
   const others = (text: (c: Cand) => string) => distract(t, ctx.cands, ctx.options - 1, seed, text);
   const zh = isZh(ctx.lang);
+  // 드문 말 빼기: 빈도가 드묾('4', 사용자가 고친 값이 먼저)인 말은 쳐 넣지 않는다. 고르기에는 그대로 나온다
+  if (ctx.skipLow && t.freq === '4' && (QUIZ_KINDS[kind].family === 'type' || kind === 'dictate')) return null;
   switch (kind) {
     case 'pickKo': return choice(kind, w, { word: t.lemma, ...(t.read ? { read: t.read } : {}) }, koOption(t), others((c) => c.ko).map(koOption), ctx);
     case 'pickHear': return choice(kind, w, { say: t.lemma }, koOption(t), others((c) => c.ko).map(koOption), ctx);
@@ -220,10 +222,18 @@ export const quizSeed = (recent: LogEntry[], mode: QuizMode, day: number): numbe
 export function inOrder(s: Snapshot, recent: LogEntry[], words: Word[], seed: number, day: number): Word[] {
   const pr = prefsOf(s.settings);
   const lately = new Set(recent.filter((e) => e.src !== 'lookup' && e.src !== 'undo').map((e) => e.itemId));
-  return ordered(words, pr.order.practice, seed, { weak: (w) => Number(w.row.status === 'weak') + (w.row.reps ? (w.row.miss ?? 0) / w.row.reps : 0), added: (w) => w.row.metDay, recent: (w) => lately.has(w.cand.id), ...(pr.recentFirst ? { first: (w: Word) => day - w.row.metDay < 30 } : {}) });
+  const list = ordered(words, pr.order.practice, seed, { weak: (w) => Number(w.row.status === 'weak') + (w.row.reps ? (w.row.miss ?? 0) / w.row.reps : 0), added: (w) => w.row.metDay, recent: (w) => lately.has(w.cand.id), ...(pr.recentFirst ? { first: (w: Word) => day - w.row.metDay < 30 } : {}) });  if (!pr.practice.mixWrong) return list;
+  // 최근 틀린 것 섞기: 최근 기록에서 마지막 답이 틀림인 말을 다섯마다 하나씩 세운다. 그 밖의 말은 설정의 순서 그대로다
+  const last = new Map<string, boolean>();
+  for (const e of [...recent].sort((a, b) => a.ts - b.ts)) if (e.src !== 'undo' && e.src !== 'lookup' && (e.grade !== undefined || e.drill)) last.set(e.itemId, e.drill ? !e.drill.ok : e.grade === 1);
+  const missed = list.filter((w) => last.get(w.cand.id));
+  const rest = list.filter((w) => !last.get(w.cand.id));
+  const out: Word[] = [];
+  while (rest.length || missed.length) out.push(...(out.length % QUIZ.mixEvery === QUIZ.mixEvery - 1 && missed.length ? [missed.shift()!] : rest.length ? [rest.shift()!] : [missed.shift()!]));
+  return out;
 }
 
-export const ctxOf = (s: Snapshot, lang: Lang, cands: Cand[], seed: number): Ctx => ({ s, lang, cands, seed, options: prefsOf(s.settings).practice.options, tones: prefsOf(s.settings).practice.tones });
+export const ctxOf = (s: Snapshot, lang: Lang, cands: Cand[], seed: number): Ctx => ({ s, lang, cands, seed, options: prefsOf(s.settings).practice.options, tones: prefsOf(s.settings).practice.tones, skipLow: prefsOf(s.settings).practice.skipLow });
 
 /** 그 대상으로 만들 수 있는 문제의 수(보기의 재료는 만난 말뿐이라 저장 층의 행이 더해지면 늘 수 있다) */
 export function quizCount(s: Snapshot, recent: LogEntry[], sel: Select, mode: QuizMode, c: Clock, pool: LibEntry[] = []): number {
