@@ -1,6 +1,6 @@
 import type { Card, Clock, DayCheck, DayRecord, DayState, Deck, Item, LibEntry, Mark, Pack, PackProgress, Snapshot, Stage } from './types.ts';
 import {
-  BACK_AFTER_DAYS, HELD_REST_DAYS, EST_SAMPLE, EST_SCALE, FORECAST_DAYS, HOLD_CANDIDATES, HOLD_DAYS, HOLD_REVIEW_SHARE, NEW_CARDS_PER_DAY, SHARE,
+  BACK_AFTER_DAYS, HELD_REST_DAYS, EST_SAMPLE, EST_SCALE, FORECAST_DAYS, HOLD_CANDIDATES, HOLD_DAYS, HOLD_REVIEW_SHARE, SHARE,
 } from './constants.ts';
 import { studyDay } from './day.ts';
 import { nextDay } from './memory.ts';
@@ -9,7 +9,8 @@ import { fixPack, tidy as tidyAll } from './fixes.ts';
 import { WORDS_IN, toSpeak } from './words.ts';
 import { buildIndex, hasSentence, usableSentences } from './sentences.ts';
 import { expired, reviewQueue } from './candidates.ts';
-import { buildReview } from './review.ts';
+import { buildReview, reviewOrder } from './review.ts';
+import { prefsOf } from './prefs.ts';
 import { WORDS, deckOfDay, deckReviewSecs, isLib, libTally, mergeAliases, paceOf, undoMerges, promote, quotaOf, twinKey, wordDecks } from './decks.ts';
 import { isZh } from './libkeys.ts';
 import { selection } from './notebook.ts';
@@ -261,7 +262,7 @@ export function planDay(s0: Snapshot, c: Clock, o: PlanOpt = {}): DayState {
   }
   const screens = buildReview({
     cards, items: allItems, index, today: day, cap: (o.cap ?? ((x: number) => x))(Math.max(0, cap - (existing?.secs.review ?? 0))), scale,
-    newLeft: o.noNew ? 0 : NEW_CARDS_PER_DAY - (existing?.newCards ?? 0), idPrefix: `${day}-${existing?.screens ?? 0}-`, usedRefs: record0?.usedRefs,
+    newLeft: o.noNew ? 0 : prefsOf(s.settings).newPerDay - (existing?.newCards ?? 0), order: reviewOrder(s.settings, day), idPrefix: `${day}-${existing?.screens ?? 0}-`, usedRefs: record0?.usedRefs,
     queue, group: words && course !== null ? { has: lib, cap: cap * WORDS.deckPart } : undefined,
   });
 

@@ -1,0 +1,87 @@
+// 0.11.0 순서와 무작위: 섞어도 그날 내는 말은 같고, 씨앗이 같으면 차례가 같다
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { Card } from '../../src/engine/index.ts';
+import { flashOf, seedOf, setPrefs, shuffled, startFlash, startPart, wordsOrder } from '../../src/engine/index.ts';
+import { mixed, ordered } from '../../src/engine/sorts.ts';
+import { buildIndex, rankSentences } from '../../src/engine/sentences.ts';
+import { startedPacks } from '../../src/engine/plan.ts';
+import { at, bothWorld, save, steady } from './helpers.ts';
+
+const DAY = 24_200;
+
+test('씨앗으로 섞기: 같은 씨앗이면 같은 차례, 다른 씨앗이면 다른 차례, 들어 있는 것은 같다', () => {
+  const list = Array.from({ length: 40 }, (_, i) => i);
+  assert.deepEqual(shuffled(list, 7), shuffled(list, 7));
+  assert.notDeepEqual(shuffled(list, 7), shuffled(list, 8));
+  assert.notDeepEqual(shuffled(list, 7), list);
+  assert.deepEqual([...shuffled(list, 7)].sort((a, b) => a - b), list);
+  assert.equal(seedOf('dk:abc:en:word1'), seedOf('dk:abc:en:word1'));
+  assert.notEqual(seedOf('dk:abc:en:word1'), seedOf('dk:abc:en:word2'));
+});
+
+test('섞어서: 여덟씩의 칸 안에서만 섞여 급한 것이 뒤로 밀리지 않고, 헷갈리는 짝은 붙어 나오지 않는다', () => {
+  const list = Array.from({ length: 30 }, (_, i) => i);
+  const never = () => false;
+  const out = mixed(list, 5, never);
+  for (let i = 0; i < 30; i += 8) assert.deepEqual([...out.slice(i, i + 8)].sort((a, b) => a - b), list.slice(i, i + 8), `칸 ${i}`);
+  assert.notDeepEqual(out, list);
+  // 짝: 2와 3, 10과 11
+  const near = (a: number, b: number) => Math.min(a, b) % 8 === 2 && Math.abs(a - b) === 1;
+  for (let seed = 0; seed < 60; seed++) {
+    const m = mixed(list, seed, near);
+    assert.ok(m.every((x, i) => i === 0 || !near(m[i - 1]!, x)), `씨앗 ${seed}: ${m}`);
+    assert.deepEqual([...m].sort((a, b) => a - b), list);
+  }
+});
+
+test('한 판의 차례: 급한 것부터는 그대로, 약한 것부터, 넣은 차례, 무작위는 최근에 낸 것을 뒤로, 새로 넣은 말 먼저', () => {
+  const list = [1, 2, 3, 4, 5, 6, 7, 8];
+  const o = { weak: (x: number) => (x % 4 === 0 ? 1 : 0), added: (x: number) => -x, recent: (x: number) => x <= 2 };
+  assert.deepEqual([ordered(list, 'urgent', 1, o), ordered(list, 'weak', 1, o), ordered(list, 'added', 1, o)], [list, [4, 8, 1, 2, 3, 5, 6, 7], [8, 7, 6, 5, 4, 3, 2, 1]]);
+  const r = ordered(list, 'random', 3, o);
+  assert.deepEqual([[...r.slice(6)].sort(), [...r].sort(), r.join() !== list.join()], [[1, 2], list, true]);
+  assert.deepEqual(ordered(list, 'urgent', 1, { ...o, first: (x) => x > 6 }), [7, 8, 1, 2, 3, 4, 5, 6]);
+});
+
+test('복습: 섞어도 그날 내는 말은 급한 것부터와 같고, 닫았다 다시 열어도 차례가 같다. 다른 날은 다른 차례다', () => {
+  const keys = (w: ReturnType<typeof bothWorld>, day = DAY) => startPart(w.s, null, 'review', at(day))!.screens.map((sc) => sc.targets.join('+'));
+  const [urgent, mix, again] = [keys(steady(bothWorld(DAY))), keys(bothWorld(DAY)), keys(bothWorld(DAY))];
+  const targets = (list: string[]) => list.flatMap((x) => x.split('+')).sort();
+  assert.deepEqual([targets(mix), mix, mix.join() !== urgent.join()], [targets(urgent), again, true]);
+  assert.ok(urgent.length > 12, `${urgent.length}`);
+});
+
+test('문장: 무작위는 바로 전의 문장을 빼고 고르고 그날과 그 카드가 같으면 같은 문장이다. 처음 두 번과 몰랐음 뒤는 처음 문장 그대로다', () => {
+  const w = bothWorld(DAY);
+  const index = buildIndex(w.s.packs, w.s.variants, startedPacks(w.s), w.s.flags, w.s.items);
+  const many = w.s.cards.find((k) => (index.byItem[k.itemId]?.length ?? 0) >= 2 && k.status === 'active')!;
+  assert.ok(many, '문장이 둘 이상인 카드');
+  const refs = index.byItem[many.itemId]!.map((x) => x.ref);
+  const card: Card = { ...many, reps: 3, lastGrade: 3, lastRef: refs[0]!, srcRef: refs[0]! };
+  const pick = (seed: number) => rankSentences(card, index, seed)[0]!.ref;
+  assert.deepEqual([pick(1) !== refs[0], pick(1), rankSentences(card, index, 1).at(-1)!.ref], [true, pick(1), refs[0]]);
+  assert.equal(rankSentences({ ...card, reps: 1 }, index, 1)[0]!.ref, refs[0]);
+  assert.equal(rankSentences({ ...card, lastGrade: 1 }, index, 1)[0]!.ref, refs[0]);
+});
+
+test('플래시카드: 무작위가 기본이고 급한 것부터를 고를 수 있다. 방향을 섞으면 장마다 방향이 적힌다. 새 단어의 차례는 덱의 순서가 기본이다', () => {
+  const w = bothWorld(DAY);
+  const ids = (ms: number) => startFlash(w.s, w.log, { lang: 'en' }, { size: 30, dir: 'toKo' }, [], { ms, tz: 540 })!.flash.map((x) => x.itemId);
+  const c = at(DAY, 1);
+  const met = new Set(w.s.items.filter((it) => it.lang === 'en').map((it) => it.id));
+  assert.deepEqual([ids(c.ms), ids(c.ms).join() !== ids(c.ms + 5000).join(), ids(c.ms).every((id) => met.has(id)), new Set(ids(c.ms)).size], [ids(c.ms), true, true, 30]);
+  const p = startFlash(w.s, w.log, { lang: 'en' }, { size: 30, dir: 'mixed' }, [], c)!;
+  const sides = p.flash.map((x) => x.dir);
+  assert.ok(sides.filter((d) => d === 'fromKo').length === Math.floor(sides.length / 2) && sides.every((d) => d !== undefined) && p.dir === 'toKo', sides.join());
+  save(w, setPrefs(w.s, { order: { practice: 'urgent' } }, c));
+  const first = flashOf(startFlash(w.s, w.log, { lang: 'en' }, { size: 30, dir: 'toKo' }, [], c)!)!;
+  assert.ok(w.s.cards.some((k) => k.itemId === first.itemId && k.status === 'active' && k.dueDay! <= DAY), '급한 것부터면 기한인 단어가 첫 장');
+  const deck = w.s.decks![0]!;
+  assert.deepEqual(wordsOrder(deck, w.s.settings), { sort: deck.sort ?? ['file'] });
+  save(w, setPrefs(w.s, { order: { words: 'random' } }, c));
+  assert.deepEqual(wordsOrder(deck, w.s.settings), { sort: ['random'], seed: seedOf(deck.id) });
+  assert.deepEqual(wordsOrder({ ...deck, picked: ['a', 'b'], seed: 3 }, w.s.settings), { sort: deck.sort ?? ['file'], picked: ['a', 'b'], seed: 3 });
+  save(w, setPrefs(w.s, { order: { words: 'newest' } }, c));
+  assert.deepEqual(wordsOrder(deck, w.s.settings).sort[0], 'newest');
+});

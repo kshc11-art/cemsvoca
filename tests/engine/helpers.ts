@@ -291,3 +291,12 @@ export function bothWorld(DAY: number, minutes: 10 | 20 | 30 = 30): World {
   feed();
   return w;
 }
+
+/**
+ * 순서의 설정을 0.10.0까지의 모습으로(급한 것부터, 가장 오래 안 낸 문장). 차례나 낼 문장을 값으로 고정해 둔 시험이 쓴다.
+ * 설정이 없는 세계는 0.11.0부터 섞어서 복습하고 문장을 무작위로 낸다
+ */
+export function steady<T extends { s: Snapshot }>(w: T): T {
+  w.s.settings = { ...w.s.settings, prefs: { order: { review: 'urgent', practice: 'urgent', words: 'deck', dir: 'toKo', sentence: 'oldest' } } as Snapshot['settings']['prefs'] };
+  return w;
+}

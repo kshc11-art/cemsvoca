@@ -239,6 +239,8 @@ export type Flash = {
   itemId: string; lang: Lang; word: string; read?: string; ko: string; sentence: { ref: string; text: string; ko: string; read?: string[]; r: Range[] }; fresh?: true;
   /** 0.10.0: 앞면(없는 옛 판은 dir로 정한다)과 뒷면의 쓰임 줄의 재료. card: 이 답이 적힐 카드의 방향(카드가 없으면 없다) */
   front?: Front; uses?: Use[]; card?: Dir;
+  /** 0.11.0: 방향을 섞은 판에서 이 장의 방향. 있으면 판의 방향(FlashState.dir)보다 먼저다 */
+  dir?: FlashDir;
 };
 
 /**
@@ -312,7 +314,7 @@ export type PartsEngine = {
   /** 끝난 판에서 몰랐음이라 한 장만으로 새 판. 없거나 판이 끝나지 않았으면 null */
   flashAgain(p: FlashState, c: Clock): FlashState | null;
   /** 플래시카드 한 판. 만난 단어는 sel의 조건으로 고르고, sel.fresh면 rows(flashWant로 읽은 행)에서 만든다. 만들 것이 없으면 null */
-  startFlash(s: Snapshot, recent: LogEntry[], sel: Select, o: { size: Round; dir: FlashDir }, rows: LibEntry[], c: Clock): FlashState | null;
+  startFlash(s: Snapshot, recent: LogEntry[], sel: Select, o: { size: Round; dir: FlashDir | 'mixed' }, rows: LibEntry[], c: Clock): FlashState | null;
   /** 지금 장(다 넘겼으면 null), 답하기, 마지막 답 거두기(다음 답 전까지) */
   flashOf(p: FlashState): Flash | null;
   /** g: 등급. saw: 소리가 앞면인 장에서 답하기 전에 글자를 봄(3과 4가 2로 적힌다) */

@@ -4,7 +4,7 @@ import type { Card, Deck, LibEntry } from '../../src/engine/index.ts';
 import { adopt, cardKey, checkOf, deckQuery, deckStatus, dispatch, homeSummary, makeDeck, nextUnseen, notebook, promote, removeDeck, setDeck, startDay, tagsOf, unflag } from '../../src/engine/index.ts';
 import { expired } from '../../src/engine/candidates.ts';
 import { WORDS, quotaOf } from '../../src/engine/decks.ts';
-import { ace, at, beginner, builtin, cardOf, rng, runDay, save, world, type World } from './helpers.ts';
+import { ace, at, beginner, builtin, cardOf, rng, runDay, save, world, type World, steady } from './helpers.ts';
 import { synthPacks } from './synth.ts';
 
 const DAY = 22_000;
@@ -389,7 +389,7 @@ test('표현장: 속성 필터, 확인된 값만, 덱으로 좁히기, 값이 �
 });
 
 test('켜 둔 필터 덱의 조건에 맞는 후보가 같은 우선순위 안에서 먼저 카드가 된다', () => {
-  const w = world([]);
+  const w = steady(world([]));
   for (const i of [0, 1, 2, 3, 4, 5]) save(w, adopt(w.s, entry(i), at(DAY)));
   const order = () => startDay(w.s, at(DAY + 1)).screens.map((sc) => sc.targets[0]!.split('|')[0]);
   assert.deepEqual(order(), [0, 1, 2, 3, 4, 5].map((i) => id(i)));
