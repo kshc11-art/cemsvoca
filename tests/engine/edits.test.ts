@@ -172,7 +172,7 @@ test('설정: 없으면 보통이고 무작위가 기본이다. 프리셋은 보
   save(w, setPrefs(w.s, { order: { review: 'urgent' }, sound: { en: 'GB' }, newPerDay: 99 }, c));
   save(w, setPreset(w.s, 'simple', c));
   const p = prefsOf(w.s.settings);
-  assert.deepEqual([p.preset, p.order.review, p.order.practice, p.sound.en, p.show, p.newPerDay], ['simple', 'urgent', 'random', 'GB', { tags: false, stats: 'off', streak: false, badge: false }, 20]);
+  assert.deepEqual([p.preset, p.order.review, p.order.practice, p.sound.en, p.show, p.newPerDay], ['simple', 'urgent', 'random', 'GB', { tags: false, stats: 'off', streak: false, badge: false, koFirst: false }, 20]);
   save(w, setPrefs(w.s, { newPerDay: 99 }, c));
   assert.equal(prefsOf(w.s.settings).newPerDay, 40);
 });

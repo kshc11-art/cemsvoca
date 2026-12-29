@@ -2,8 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { DayState, LibEntry } from '../../src/engine/index.ts';
-import { FIRST, checkLibFile, checkOf, checkPage, dispatch, libTally, notebook, probeWords, promote, reviewQueue, startPart, statsOf } from '../../src/engine/index.ts';
-import { ace, at, bothWorld, enRow, runDay, save, steady, type World } from './helpers.ts';
+import { FIRST, checkLibFile, checkOf, moveFirst, checkPage, dispatch, libTally, notebook, probeWords, promote, reviewQueue, startPart, statsOf } from '../../src/engine/index.ts';
+import { ace, at, bothWorld, enRow, keptRecord, runDay, save, steady, type World } from './helpers.ts';
 
 const DAY = 24_500;
 const cardOf = (w: World, id: string) => w.s.cards.find((k) => k.itemId === id);
@@ -39,7 +39,7 @@ test('옛 사건(g 없음)은 옛 뜻 그대로다: 알았음은 카드 없음, 
   d = dispatch(d, { type: 'check', known: true, at: d.seq }, at(DAY, 900)); save(w, d.changes);
   ids.push(checkOf(d)!.item.id);
   d = dispatch(d, { type: 'check', known: false, at: d.seq }, at(DAY, 906)); save(w, d.changes);
-  assert.deepEqual([cardOf(w, ids[0]!), cardOf(w, ids[1]!)!.status, recOf(w).checkBy], [undefined, 'candidate', [1, 0, 0, 1]]);
+  assert.deepEqual([cardOf(w, ids[0]!), cardOf(w, ids[1]!)!.status, recOf(w).checkBy], [undefined, 'candidate', undefined]);
 });
 
 test('아는 말 확인: 맞히면 카드가 없어지고 기록의 줄은 남는다. 틀리면 내일 기한의 새 카드이고 잊음으로 세지 않는다. 실제 기억률에는 넣지 않는다', () => {
@@ -138,4 +138,30 @@ test('파일 검사: 다른 뜻으로 쓰인 예문은 bad와 함께 와야 한�
   const errors = (x: unknown) => { const r = checkLibFile(x); return r.ok ? [] : r.errors; };
   const base = errors(file([]));
   assert.deepEqual([errors(file([{ text: 'A lantern3 of hope.', bad: true, other: true, otherKo: '희망' }])).length, errors(file([{ text: 'A lantern3 of hope.', other: true }])).length], [base.length, base.length + 1]);
+});
+
+test('0.12.0에서 하다 만 낱말 확인(영어, 중국어)을 옛 단추로 이어 마치면 0.12.0이 마친 것과 카드, 항목, 기록이 같다. 전에 알았음으로 넘긴 말은 건드리지 않는다', () => {
+  const kept = keptRecord('0.12.0');
+  for (const lang of ['en', 'zh-TW'] as const) {
+    const from = kept.words![lang];
+    const w: World = { s: structuredClone(from.s), log: structuredClone(from.log) };
+    let day = structuredClone(from.day);
+    for (const [, event, ms] of from.events) { day = dispatch(day, { ...event, at: day.seq } as never, { ms, tz: 540 }); save(w, day.changes); }
+    const cards = (x: typeof w.s) => JSON.parse(JSON.stringify([...x.cards].sort((a, b) => (`${a.itemId}|${a.dir}` < `${b.itemId}|${b.dir}` ? -1 : 1))));
+    const items = (x: typeof w.s) => JSON.parse(JSON.stringify([...x.items].sort((a, b) => (a.id < b.id ? -1 : 1))));
+    const rec = (x: typeof w.s) => JSON.parse(JSON.stringify(x.days));
+    assert.deepEqual([cards(w.s), items(w.s), rec(w.s), w.log.length], [cards(from.end.s), items(from.end.s), rec(from.end.s), from.end.log.length], lang);
+    assert.equal(w.s.cards.some((k) => k.probe !== undefined) || w.s.items.some((it) => it.passed !== undefined || it.probed !== undefined), false);
+  }
+});
+
+test('이미 카드인 말: 처음 문장이 다른 뜻으로 판정되었거나 빠졌으면 좋은 문장으로 옮긴다. 밋밋한 것, 사용자가 고친 것은 그대로다. 기억과 보인 기록은 바뀌지 않는다', () => {
+  const v = (n: number, dull = false) => ({ id: `v:en:word7:uw1:${n}`, item: 'en:word7:uw1', text: `t${n}`, ko: '', r: [[0, 1]] as [number, number][], origin: 'user' as const, ...(dull ? { dull: true as const } : {}) });
+  const card = { itemId: 'en:word7:uw1', dir: 'read' as const, status: 'active' as const, evidenceAt: [1], srcRef: v(1).id, s: 9, d: 5, dueDay: 30, lastDay: 20, reps: 3, lapses: 0, shown: { [v(1).id]: { day: 20, n: 3 } } };
+  const all = [v(1), v(2, true), v(3)];
+  assert.deepEqual(moveFirst(card, all, new Set([v(1).id]), new Set()), { ...card, srcRef: v(3).id });
+  assert.equal(moveFirst(card, all, new Set(), new Set()), card);
+  assert.equal(moveFirst(card, all, new Set([v(1).id]), new Set([v(1).id])), card);
+  assert.equal(moveFirst(card, [v(1)], new Set([v(1).id]), new Set()), card);
+  assert.equal(moveFirst(card, [v(1), v(2, true)], new Set([v(1).id]), new Set()).srcRef, v(2).id);
 });

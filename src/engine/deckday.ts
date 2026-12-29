@@ -61,7 +61,7 @@ export function checkPage(d: DayState, n: number = FIRST.page): CheckStep[] {
  * 1 몰랐음: 후보가 되어 다음 학습일에 그 예문으로 처음 묻는다. 2 어려움: 3일 뒤의 카드. 3 알았음: 아는 말 확인(pass면 카드 없이 넘김으로 적는다). 4 쉬움: 카드 없음.
  * 하루의 새 단어로 세는 것은 1과 2다
  */
-function one(d: DayState, g: Grade, pass = false): void {
+function one(d: DayState, g: Grade, pass = false, old = false): void {
   const k = must(d.check);
   const entry = must(k.feed[k.at]);
   const { item: made, variants } = promote(entry, k.src, d.day);
@@ -85,8 +85,9 @@ function one(d: DayState, g: Grade, pass = false): void {
   if (card && g <= 2) { d.tally.added++; k.pending++; }
   if (card && g === 2) newCard(d, 1);
   k.at++;
-  count(d, g, groupOf(entry), 1);
-  k.undo = { items: fresh ? [item.id, ...twins.map((t) => t.id)] : [], variants: fresh ? variants.map((v) => v.id) : [], ...(card ? { card: key } : {}), g, group: groupOf(entry) };
+  count(d, g, groupOf(entry), 1, old);
+  if (old) delete k.undo;
+  else k.undo = { items: fresh ? [item.id, ...twins.map((t) => t.id)] : [], variants: fresh ? variants.map((v) => v.id) : [], ...(card ? { card: key } : {}), g, group: groupOf(entry) };
   if (!d.doneLabels.includes('낱말 확인')) d.doneLabels.push('낱말 확인');
 }
 /** 어려움은 그 자리에서 카드가 된다: 그날의 새 카드로 센다(복습에서 카드가 된 후보와 같은 자리에) */
@@ -95,11 +96,11 @@ function newCard(d: DayState, n: 1 | -1): void {
   d.record.deckNew = (d.record.deckNew ?? 0) + n;
   if (d.parts && d.record.words) ((d.record.byDeck ??= {})[d.record.words] ??= { checked: 0, deckNew: 0 }).deckNew += n;
 }
-function count(d: DayState, g: Grade, group: ReturnType<typeof groupOf>, n: 1 | -1): void {
+function count(d: DayState, g: Grade, group: ReturnType<typeof groupOf>, n: 1 | -1, old = false): void {
   const k = must(d.check);
   d.record.checked = (d.record.checked ?? 0) + n;
-  const by = d.record.checkBy ?? [0, 0, 0, 0];
-  d.record.checkBy = by.map((x, i) => (i === g - 1 ? x + n : x)) as [number, number, number, number];
+  // 옛 사건은 단추마다의 수를 적지 않는다(전의 버전과 같은 기록을 남긴다)
+  if (!old) d.record.checkBy = (d.record.checkBy ?? [0, 0, 0, 0]).map((x, i) => (i === g - 1 ? x + n : x)) as [number, number, number, number];
   // 덱마다, 구분마다(0.9.0). 0.8.0에서 하다 만 하루는 적지 않는다(그 하루는 0.8.0과 같은 기록을 남긴다)
   if (d.parts) {
     const mine = ((d.record.byDeck ??= {})[k.deck.id] ??= { checked: 0, deckNew: 0 });
@@ -112,7 +113,7 @@ export function checkEvent(d: DayState, e: DayEvent, _c: Clock): boolean {
   const k = d.check;
   if (!k) return false;
   // g가 없는 옛 사건은 옛 뜻 그대로다: 알았음은 카드 없음(지금의 쉬움), 몰랐음은 후보
-  if (e.type === 'check') { one(d, e.g ?? (e.known ? 4 : 1)); return true; }
+  if (e.type === 'check') { one(d, e.g ?? (e.known ? 4 : 1), false, e.g === undefined); return true; }
   if (e.type === 'checkList') {
     // 목록: 누른 것은 몰랐음, 나머지는 카드 없이 넘김. 몇백 개를 넘겨도 아는 말 확인이 줄을 서지 않는다(drawProbes가 조금씩 뽑는다)
     const n = Math.min(e.n, k.feed.length - k.at);
@@ -177,4 +178,14 @@ export function drawProbes(s: Pick<Snapshot, 'items' | 'cards' | 'variants' | 'm
     cards: picked.map((x) => probeCard(x.it.id, naturalDir(itemLang(x.it)), x.it.passed!, day, x.ref)),
     items: picked.map(({ it }) => { const { passed: _p, ...rest } = it; return { ...rest, probed: day }; }),
   };
+}
+
+/**
+ * 이미 카드인 말의 처음 문장이 자료에서 '다른 뜻으로 쓰임'으로 판정되었거나 깨진 문장으로 빠졌을 때(gone): 그 말의 좋은 문장으로 옮긴다(없으면 밋밋한 것, 그것도 없으면 그대로).
+ * 기억은 말의 것이고 그 문장은 말을 잘못 보여 주었다. 밋밋한 문장은 옮기지 않는다. 사용자가 고쳤거나 직접 쓴 문장(kept)도 옮기지 않는다. 보인 문장의 기록(shown)은 그대로 둔다
+ */
+export function moveFirst(card: Card, variants: Variant[], gone: Set<string>, kept: Set<string>): Card {
+  if (!card.srcRef || !gone.has(card.srcRef) || kept.has(card.srcRef)) return card;
+  const own = variants.filter((v) => v.item === card.itemId && !gone.has(v.id));
+  return own.length ? { ...card, srcRef: firstOf(own).id } : card;
 }

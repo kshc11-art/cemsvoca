@@ -223,7 +223,7 @@ export type DayRecord = {
   words?: string;
   deckNew?: number;
   checked?: number;
-  /** 낱말 확인의 단추마다의 수(0.13.0): 몰랐음, 어려움, 알았음, 쉬움. 옛 사건(known)은 몰랐음과 쉬움에 센다 */
+  /** 낱말 확인의 단추마다의 수(0.13.0): 몰랐음, 어려움, 알았음, 쉬움. 옛 사건(g 없음)은 적지 않는다 */
   checkBy?: [number, number, number, number];
   /** 그날의 낱말 확인을 마침(멈출 조건에 닿았거나 덱을 끔). 다시 시작해도 확인을 내지 않는다 */
   checkDone?: boolean;

@@ -177,8 +177,7 @@ export function planDay(s0: Snapshot, c: Clock, o: PlanOpt = {}): DayState {
 
   // 익은 듣기 카드의 단어는 말하기 후보가 된다(중국어, 하루 2개까지. 후보이므로 그날의 새 카드 몫 안에서 카드가 된다)
   const speak = toSpeak({ ...s, items: known, cards }, day, WORDS_IN.speakPerDay);
-  cards.push(...speak);
-  changes.cards.push(...speak);
+  cards.push(...speak); changes.cards.push(...speak);
   for (const x of [drawProbes({ ...s, items: known, cards }, day)]) { cards.push(...x.cards); changes.cards.push(...x.cards); if (x.items.length) (changes.items ??= []).push(...x.items); } // 넘긴 말에서 오늘의 아는 말 확인(0.13.0)
 
   const courseOfCard = (card: Card) => {

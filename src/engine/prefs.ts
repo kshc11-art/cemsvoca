@@ -17,9 +17,9 @@ const KINDS: Record<Preset, QuizKind[]> = {
   all: ['pickKo', 'pickWord', 'pickBlank', 'pickHear', 'spell', 'pinyin', 'dictate', 'colloc', 'particle', 'measure', 'script'],
 };
 export const PRESETS: Record<Preset, Pick<Prefs, 'newPerDay' | 'recentFirst' | 'show' | 'practice' | 'goal'>> = {
-  simple: { newPerDay: 20, recentFirst: false, show: { tags: false, stats: 'off', streak: false, badge: false }, practice: { ...PRACTICE, kinds: KINDS.simple }, goal: { on: false, n: {} } },
-  normal: { newPerDay: 20, recentFirst: false, show: { tags: true, stats: 'summary', streak: false, badge: false }, practice: { ...PRACTICE, kinds: KINDS.normal }, goal: { on: false, n: {} } },
-  all: { newPerDay: 20, recentFirst: false, show: { tags: true, stats: 'all', streak: true, badge: true }, practice: { ...PRACTICE, kinds: KINDS.all, swipe: true }, goal: { on: true, n: { word: 20, phrasal: 10, expr: 10 } } },
+  simple: { newPerDay: 20, recentFirst: false, show: { tags: false, stats: 'off', streak: false, badge: false, koFirst: false }, practice: { ...PRACTICE, kinds: KINDS.simple }, goal: { on: false, n: {} } },
+  normal: { newPerDay: 20, recentFirst: false, show: { tags: true, stats: 'summary', streak: false, badge: false, koFirst: false }, practice: { ...PRACTICE, kinds: KINDS.normal }, goal: { on: false, n: {} } },
+  all: { newPerDay: 20, recentFirst: false, show: { tags: true, stats: 'all', streak: true, badge: true, koFirst: false }, practice: { ...PRACTICE, kinds: KINDS.all, swipe: true }, goal: { on: true, n: { word: 20, phrasal: 10, expr: 10 } } },
 };
 export const PREFS = { newMin: 5, newMax: 40, block: 8, tagLen: 30, tagsPerItem: 12, pickMin: 5, pickMax: 200 };
 /** 미리 정한 태그(옛 앱의 것) */
