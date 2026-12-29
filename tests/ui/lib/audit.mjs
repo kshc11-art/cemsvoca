@@ -10,7 +10,7 @@ export const COPY_RULES = [
   [/[가-힣]\.($|\s)/, '마침표'],
 ];
 /** 이름으로 쓴 '보통'(설정의 간단·보통·모두, 빈도의 단계)과 '고르기'(연습의 종류)는 문장 속의 말이 아니다 */
-const NAMES = /^보통( [\d,]+)?( 뺌)?$|^((뜻|단어|빈칸|듣고) )?고르기( ·.*)?$/;
+const NAMES = /^보통( [\d,]+)?( 뺌)?$|^((뜻|단어|빈칸|듣고) )?고르기( (·|맞힘|연습|\d).*)?$/;
 export const copyFaults = (text) => COPY_RULES.filter(([rule]) => rule.test(text) && !NAMES.test(text)).map(([, name]) => `${name}: ${text}`);
 
 const look = () => {

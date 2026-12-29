@@ -295,7 +295,7 @@ const DONE = { miss: ['1', '몰랐음'], block: ['1', '말하기에서 막힘'],
 
 function QuizOver({ p }: { p: QuizState }) {
   const app = useApp();
-  const { snapshot, recent, now } = useAppState();
+  const { snapshot, recent, now, pick } = useAppState();
   const end = quizEnd(p);
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const ids = end.missedNoCard.map((x) => x.itemId).filter((id) => !off.has(id));
@@ -306,7 +306,7 @@ function QuizOver({ p }: { p: QuizState }) {
   const fixed = new Set(p.quiz.slice(p.first).flatMap((q, i) => (p.results[p.first + i]?.ok ? [q.itemId] : [])));
   const isFixed = ({ quiz, result }: (typeof rows)[number]) => !result.ok && fixed.has(quiz.itemId);
   const again = rows.filter(isFixed).length;
-  const last = snapshot.settings.practice;
+  const last = pick ?? snapshot.settings.practice;
   const pool = usePool(last?.select ?? null);
   const more = last && pool && quizCount(snapshot, recent, last.select, p.mode, now, pool) > 0 ? () => { flushSync(() => { void app.startRound({ ...last, kind: p.mode }, pool); }); focusField(); } : null;
   const flip = (id: string) => { const next = new Set(off); if (!next.delete(id)) next.add(id); setOff(next); };

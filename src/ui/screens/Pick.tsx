@@ -30,8 +30,8 @@ const on0 = (settings: Settings) => prefsOf(settings).practice.kinds.length > 0;
 
 export function PickPractice() {
   const app = useApp();
-  const { snapshot, recent, now, practice } = useAppState();
-  const last = snapshot.settings.practice;
+  const { snapshot, recent, now, practice, pick } = useAppState();
+  const last = pick ?? snapshot.settings.practice;
   const [choice, setChoice] = useState<PracticeChoice>(() => last ?? { kind: on0(snapshot.settings) ? 'mix' : 'flash', size: 20, select: { lang: snapshot.settings.courses[0]?.startsWith('zh') ? 'zh-TW' : 'en' } });
   const { select, size } = choice;
   const { lang } = select;
@@ -44,7 +44,7 @@ export function PickPractice() {
   const quickOf = (q: Quick) => of(group).reduce((n, c) => n + c.quick[q], 0);
   const met: Select = { ...select, fresh: undefined };
   const filter = useMemo(() => selectFilter(met), [JSON.stringify(met)]);
-  const { order, practice: { kinds: on } } = prefsOf(snapshot.settings);
+  const { order, show, practice: { kinds: on } } = prefsOf(snapshot.settings);
   const families = FAMILIES.map((f) => ({ ...f, kinds: f.kinds.filter((k) => k.langs.includes(lang) && (!isQuizMode(k.kind) || on.includes(k.kind as QuizKind))) }));
   const quizzes = families.flatMap((f) => f.kinds).map((k) => k.kind).filter(isQuizMode);
   const pool = usePool(quizzes.length ? met : null);
@@ -74,12 +74,12 @@ export function PickPractice() {
     focusField();
     if (!await going!) setBusy(false);
   };
-  const chips = select.filter ? chipsOf(select.filter, notebook(snapshot, recent, {}, 'due', now).facets, snapshot.uploads, snapshot.decks) : [];
+  const chips = select.filter?.ids ? [{ label: `통계의 ${num(select.filter.ids.length)}개` }] : select.filter ? chipsOf(select.filter, notebook(snapshot, recent, {}, 'due', now).facets, snapshot.uploads, snapshot.decks) : [];
   const going = practice && `${Math.min(practice.at + 1, roundOf(practice))} / ${roundOf(practice)}`;
 
   return (
     <Frame
-      step="pick" className="frame-pick" top={<TopBar leave={{ label: '뒤로', icon: 'back', onPress: app.leavePick }}><Title className="step-title">연습</Title></TopBar>}
+      step="pick" className="frame-pick" top={<TopBar leave={{ label: '뒤로', icon: 'back', onPress: app.leavePick }} end={show.stats !== 'off' && <Button label="통계" size="sm" variant="ghost" onClick={app.openStats} />}><Title className="step-title">연습</Title></TopBar>}
       foot={
         <div className="foot-stack">
           {going && <Button label={`이어 하기 ${going}`} size="md" variant="secondary" width="100%" onClick={() => app.openPractice()} />}
@@ -106,7 +106,7 @@ export function PickPractice() {
           ))}
         </div>
         {select.filter ? (
-          <div className="nb-chips"><Button label="표현장의 조건 지우기" size="sm" variant="filter-on" endContent={<Icon name="close" size={16} />} onClick={() => change({ filter: undefined })}>{chips.map((c) => c.label).join(' · ') || '표현장'}</Button></div>
+          <div className="nb-chips"><Button label={select.filter.ids ? '통계의 단어 지우기' : '표현장의 조건 지우기'} size="sm" variant="filter-on" endContent={<Icon name="close" size={16} />} onClick={() => change({ filter: undefined })}>{chips.map((c) => c.label).join(' · ') || '표현장'}</Button></div>
         ) : (
           <div className="pick-quick" role="group" aria-label="빠른 선택">
             <button type="button" className="chip" aria-pressed={!select.quick} onClick={() => change({ quick: undefined })}>전체<small className="num">{num(all(group))}</small></button>

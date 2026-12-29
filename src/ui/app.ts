@@ -21,7 +21,7 @@ import { backForKey, createReceiver, NOT_RECEIVED, type ReceiveState } from './r
 import { sound } from './sound.ts';
 
 /** words: 단어 넣기. ask: 모르는 단어를 AI에 묻기. pick: 무엇을 연습할지. new: 어떤 새 단어를 할지 */
-export type View = 'home' | 'day' | 'notebook' | 'words' | 'ask' | 'pick' | 'new' | 'practice' | 'settings' | 'texts' | 'key';
+export type View = 'home' | 'day' | 'notebook' | 'words' | 'ask' | 'pick' | 'new' | 'practice' | 'stats' | 'settings' | 'texts' | 'key';
 
 /** 영어 글 읽기의 과정. 묶음이 없어도 켤 수 있는 과정은 이것뿐이다 */
 export const READING = 'en.reading';
@@ -41,6 +41,8 @@ export type AppState = {
   day: DayState | null;
   /** 하던 연습 하나: 스스로 판정하는 것(kind 'recall'), 채점하는 것, 플래시카드(kind 'flash') */
   practice: Running | null;
+  /** 연습 화면에 펼쳐진 것이나 지금 판의 선택. 통계에서 온 단어들(filter.ids)은 설정에 적지 않고 여기에만 있다: 다음에 옛 목록으로 열리지 않게 */
+  pick: PracticeChoice | null;
   /** 답 화면에 보일 짝(비슷한 말, 반대말, 격식의 짝)의 뜻: 항목의 ID → 짝의 글자 → 뜻. 저장하지 않는다 */
   partners: Record<string, Record<string, string>>;
   /** 자료 바로 받기 */
@@ -139,11 +141,12 @@ function isPracticeOver(practice: Running): boolean {
 }
 
 export function createApp(store: Store) {
-  let state: AppState = { phase: 'loading', trouble: null, view: 'home', snapshot: EMPTY, recent: [], day: null, practice: null, partners: {}, receive: NOT_RECEIVED, isOutdated: false, undo: null, now: clock() };
+  let state: AppState = { phase: 'loading', trouble: null, view: 'home', snapshot: EMPTY, recent: [], day: null, practice: null, pick: null, partners: {}, receive: NOT_RECEIVED, isOutdated: false, undo: null, now: clock() };
   /** 하루나 연습의 화면을 마지막으로 누른 시각 */
   let touchedAt = 0;
   /** 연습을 정하는 화면에 온 곳 */
   let pickedFrom: View = 'home';
+  let statsFrom: View = 'home';
   const feeder = createFeeder(store.library);
   /** 짝의 뜻을 찾아 본 단어 */
   const asked = new Set<string>();
@@ -567,15 +570,22 @@ export function createApp(store: Store) {
     },
 
     // ── 연습 ──
-    /** 무엇을 연습할지 정하는 화면. from: 표현장에서 보던 조건과 그 언어. 뒤로 가거나 연습을 닫으면 온 곳이다 */
-    openPick(from?: { filter: Filter; lang: Lang }): void {
-      pickedFrom = state.view === 'notebook' ? 'notebook' : 'home';
+    /** 무엇을 연습할지 정하는 화면. from: 표현장에서 보던 조건이나 통계의 단어들, 그 언어와 종류. 뒤로 가거나 연습을 닫으면 온 곳이다 */
+    openPick(from?: { filter?: Filter; lang: Lang; kind?: PracticeChoice['kind'] }): void {
+      pickedFrom = state.view === 'notebook' || state.view === 'stats' ? state.view : 'home';
       if (from) {
-        const last = state.snapshot.settings.practice;
-        commit({ ...NO_CHANGES, settings: { practice: { kind: 'flash', size: 20, ...last, select: from } } });
-      }
+        const { lang, filter, kind } = from;
+        const pick: PracticeChoice = { kind: 'flash', size: 20, ...state.snapshot.settings.practice, ...(kind && { kind }), select: { lang, ...(filter && { filter }) } };
+        set({ pick });
+        remember(pick);
+      } else set({ pick: null });
       show('pick');
     },
+    openStats(): void {
+      statsFrom = state.view === 'pick' ? 'pick' : 'home';
+      show('stats');
+    },
+    leaveStats(): void { show(statsFrom); },
     leavePick(): void { show(pickedFrom); },
     /** 정한 대로 시작한다. 낼 것이 없거나 다시 읽는 중이면 false. 안 배운 단어는 저장 층이 그때 읽는다 */
     async startRound(choice: PracticeChoice, ready?: LibEntry[]): Promise<boolean> {
@@ -590,7 +600,8 @@ export function createApp(store: Store) {
         : isQuizMode(kind) ? startQuiz(snapshot, recent, select, kind, { size }, pool, c)
         : kind === 'recall' ? startPractice(snapshot, recent, selectFilter(select), c, { size }) : startDrill(snapshot, recent, selectFilter(select), kind, c, { size });
       if (!practice) return false;
-      commit({ ...practice.changes, settings: { ...practice.changes.settings, practice: choice } }, { practice });
+      set({ pick: choice });
+      commit(select.filter?.ids ? practice.changes : { ...practice.changes, settings: { ...practice.changes.settings, practice: choice } }, { practice });
       this.openPractice();
       return true;
     },
@@ -602,7 +613,7 @@ export function createApp(store: Store) {
     quizPool(select: Select): Promise<LibEntry[]> { return quizRows(select, 'pickKo', 100); },
     openPractice(): void {
       if (!state.practice) return;
-      if (state.view === 'notebook' || state.view === 'home') pickedFrom = state.view;
+      if (state.view === 'notebook' || state.view === 'home' || state.view === 'stats') pickedFrom = state.view;
       set({ view: 'practice', now: clock() });
       touchedAt = state.now.ms;
       allowReload(false);
@@ -718,6 +729,11 @@ export function createApp(store: Store) {
     if (next === practice) return;
     commit(next.changes, { practice: next, ...(day && { day: applyToDay(day, next.changes) }) });
     if (state.practice === next) playPractice(next);
+  }
+
+  /** 마지막에 한 선택을 설정에 적는다. 단어를 하나씩 가리킨 것은 적지 않는다 */
+  function remember(practice: PracticeChoice): void {
+    if (!practice.select.filter?.ids) commit({ ...NO_CHANGES, settings: { practice } });
   }
 
   /** 오답 보기의 재료. 읽지 못하면 만난 말만으로 만든다 */
