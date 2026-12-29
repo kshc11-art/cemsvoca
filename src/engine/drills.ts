@@ -10,7 +10,7 @@ import { selection } from './notebook.ts';
 import { blankRecord, cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
 import { cutsOf } from './reading.ts';
 import { buildIndex, usableSentences } from './sentences.ts';
-import { keyOf, lineRef, sentenceId } from './util.ts';
+import { keyOf, leftIds, lineRef, sentenceId } from './util.ts';
 import { syllables } from './answers.ts';
 import { markDrill, norm, plain, tonesOf } from './marks.ts';
 import { prefsOf, seedOf, shuffled } from './prefs.ts';
@@ -323,9 +323,10 @@ export function foldDrill(p0: DrillState, ch: Changes): DrillState {
   for (const [id, it] of items) if (p.items[id] && JSON.stringify(p.items[id]) !== JSON.stringify(it)) { p.items[id] = it; touched = true; }
   // 열린 문제에서 뺄 것: 사용자가 뺀 단어, 제외한 문장, 지워진 문장과 글
   const erased = ch.erased ?? [];
-  const held = new Set([...ch.cards.filter((k) => k.status === 'suspended' && k.heldBy === 'user').map((k) => k.itemId), ...erased]);
-  // 사용자가 지운 단어: 틀린 답이 그 단어의 카드를 새로 만들지 않게 항목과 말해 볼 문장도 뺀다
-  for (const id of erased) if (p.items[id]) { delete p.items[id]; delete p.speak[id]; touched = true; }
+  const left = [...leftIds(ch)];
+  const held = new Set([...ch.cards.filter((k) => k.status === 'suspended' && k.heldBy === 'user').map((k) => k.itemId), ...erased, ...left]);
+  // 사용자가 지운 단어, 합쳐지거나 기본형을 고쳐 다른 이름이 된 말, 숨긴 말: 틀린 답이 그 단어의 카드를 새로 만들지 않게 항목과 말해 볼 문장도 뺀다
+  for (const id of [...erased, ...left]) if (p.items[id]) { delete p.items[id]; delete p.speak[id]; touched = true; }
   const offRefs = new Set([...ch.flags.filter((f) => !f.resolved).map((f) => f.sentenceRef), ...(ch.removedVariants ?? [])]);
   const texts = ch.removedPacks ?? [];
   const variants = new Map((ch.variants ?? []).map((v) => [v.id, v]));

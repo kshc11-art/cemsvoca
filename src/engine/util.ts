@@ -122,3 +122,11 @@ export function lastByKey<T>(list: T[], key: (x: T) => string): T[] {
 /** 그날 그 덱이 한 것(0.9.0). 덱마다 적지 않은 기록(0.8.0까지)은 그날의 덱 하나로 읽는다. 그 덱을 하지 않은 날이면 undefined */
 export const deckDay = (r: DayRecord, deckId: string): { checked: number; deckNew: number; by?: Partial<Record<Group, number>> } | undefined =>
   r.byDeck ? r.byDeck[deckId] : r.words === deckId ? { checked: r.checked ?? 0, deckNew: r.deckNew ?? 0 } : undefined;
+
+/**
+ * 그 변경으로 스스로는 더 묻지 않게 된 말(0.11.0): 다른 말로 합쳐졌거나 기본형을 고쳐 새 말이 된 것(다른 이름이 됨, 카드가 옮겨 감), 숨긴 것.
+ * 열려 있는 하루, 연습, 플래시카드가 접을 때 이 말의 남은 화면과 장을 뺀다: 뒤의 답이 옛 ID의 카드나 기록을 만들지 않는다
+ */
+export function leftIds(ch: Pick<Changes, 'items' | 'carried' | 'marks'>): Set<string> {
+  return new Set([...(ch.items ?? []).filter((it) => aliasId(it)).map((it) => it.id), ...(ch.carried ?? []).map((x) => x.from.itemId), ...ch.marks.filter((m) => m.off).map((m) => m.itemId)]);
+}

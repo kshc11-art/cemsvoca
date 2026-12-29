@@ -30,7 +30,7 @@ export function Notebook() {
   const today = todayIn(snapshot, now);
   const kept = snapshot.settings.notebook;
   const filter = kept?.filter ?? {};
-  const sort: Sort = kept?.sort ?? 'due';
+  const sort: Sort = kept?.sort === 'recent' ? 'recent' : 'due';
   const [q, setQ] = useState('');
   const typed = useDeferredValue(q.trim());
   const [sheet, setSheet] = useState<'filter' | 'practice' | null>(null);
