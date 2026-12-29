@@ -701,7 +701,10 @@ export function createApp(store: Store) {
   }
 
   /** 오답 보기의 재료. 읽지 못하면 만난 말만으로 만든다 */
-  const quizRows = (select: Select, mode: QuizMode, size: number): Promise<LibEntry[]> => store.library.quizRows(state.snapshot, quizWant(state.snapshot, state.recent, select, mode, size, clock()), seedOf(`${mode}:${clock().ms}`)).catch(() => []);
+  function quizRows(select: Select, mode: QuizMode, size: number): Promise<LibEntry[]> {
+    const c = clock();
+    return store.library.quizRows(state.snapshot, quizWant(state.snapshot, state.recent, select, mode, size, c), seedOf(`${mode}:${c.ms}`)).catch(() => []);
+  }
 
   function moveQuiz(make: (p: QuizState) => QuizState): QuizState | null {
     if (leaveOldDay()) return null;
