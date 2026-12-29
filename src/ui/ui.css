@@ -37,9 +37,9 @@ button.word, .due-main, .option, .leader, .round, .turn-text, .nb-row > button:f
 }
 
 /* 고치기의 칸과 단추: 모양은 저마다 정하므로 여기서는 지기만 한다 */
-:where(.edit button:not([class*='astryx']), .edit :is(input, .ed-text), .chip, .tags-open, .act, .merge button, .pickrow) { appearance: none; border: 0; background: none; padding: 0; margin: 0; font: inherit; color: inherit; text-align: start; touch-action: manipulation; }
+:where(.edit button:not([class*='astryx']), .edit :is(input, .ed-text), .chip, .tags-open, .act, .merge button, .pick-acts > button) { appearance: none; border: 0; background: none; padding: 0; margin: 0; font: inherit; color: inherit; text-align: start; touch-action: manipulation; }
 
-:is(button.word, .due-main, .option, .leader, .round, .turn-text, .nb-row > button:first-child, .item-dirs button, .attr, .tone, .fix-read, .fix-word, .tone-key, .tone-slot, .order-piece, .kind, .pick-groups button, .pick-quick button, .part-row, .today-row, .mix-tick, .grade, button.use-say, .flash-sound, .due-pick, .edit button:not([class*='astryx']), .chip, .tags-open, .act, .merge button, .pickrow):focus-visible {
+:is(button.word, .due-main, .option, .leader, .round, .turn-text, .nb-row > button:first-child, .item-dirs button, .attr, .tone, .fix-read, .fix-word, .tone-key, .tone-slot, .order-piece, .kind, .pick-groups button, .pick-quick button, .part-row, .today-row, .mix-tick, .grade, button.use-say, .flash-sound, .due-pick, .edit button:not([class*='astryx']), .chip, .tags-open, .act, .merge button, .pick-acts > button):focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }

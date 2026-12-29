@@ -7,7 +7,7 @@ import { Switch } from '@astryxdesign/core/Switch';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import type { DeckQuery, Lang } from '../../engine/index.ts';
-import { deckQuery, deckStatus, makeDeck } from '../../engine/index.ts';
+import { deckQuery, deckStatus, makeDeck, tagList } from '../../engine/index.ts';
 import { todayIn, useApp, useAppState } from '../app.ts';
 import { groupsOf, GROUPS_FIRST, type Counts } from '../attrs.ts';
 import { deckName, presetsOf, queryLabel, sortsOf, type Preset } from '../decks.ts';
@@ -18,7 +18,9 @@ import { Leader } from '../parts/Leader.tsx';
 import { SheetTitle } from './DeckSheet.tsx';
 import { Sheet } from './Sheet.tsx';
 
-type Draft = { key: string | null; query: Omit<DeckQuery, 'lang'>; sort: string[] };
+type Draft = { key: string | null; query: Omit<DeckQuery, 'lang'>; sort: string[]; /** 무작위로 뽑아 고정할 수. 없으면 모두 */ pick?: number };
+/** 뽑는 수 */
+const PICKS = [20, 50, 100, 200];
 type Props = { isOpen: boolean; lang?: Lang; onBack: () => void; onClose: () => void };
 
 export function NewDeck({ isOpen, lang: first, onBack, onClose }: Props) {
@@ -39,7 +41,10 @@ export function NewDeck({ isOpen, lang: first, onBack, onClose }: Props) {
   const today = todayIn(snapshot, now);
 
   const query = useMemo(() => (draft ? deckQuery({ lang, ...draft.query }) : null), [lang, draft?.query]);
-  const { members, isSlow } = useCount(query, draft?.sort);
+  /** 무작위 덱의 씨앗: 이 시트가 열려 있는 동안 같은 차례라, 본 수가 그대로 덱이 된다 */
+  const [seed] = useState(() => Date.now() % 2147483647);
+  const isRandom = draft?.sort[0] === 'random';
+  const { members, isSlow } = useCount(query, draft?.sort, isRandom ? { seed, pick: draft?.pick } : NOT_RANDOM);
   // 언어를 바꾼 직후에는 앞 언어의 수가 남아 있지 않게 한다.
   const total = draft ? members?.ids.length ?? null : null;
   const own = presets.find((p) => p.key === draft?.key);
@@ -54,7 +59,7 @@ export function NewDeck({ isOpen, lang: first, onBack, onClose }: Props) {
     setSaving(true);
     setFailed(false);
     try {
-      if (!await app.changeDecks((s, c) => makeDeck(s, { name: shownName, kind: 'words', on: true, query, sort: draft.sort, ...(target !== undefined && { targetDay: target }) }, c))) throw new Error('stale');
+      if (!await app.changeDecks((s, c) => makeDeck(s, { name: shownName, kind: 'words', on: true, query, sort: draft.sort, ...(isRandom && { seed, ...(draft.pick && members && { pick: draft.pick, picked: members.ids }) }), ...(target !== undefined && { targetDay: target }) }, c))) throw new Error('stale');
       onBack();
     } catch {
       setFailed(true);
@@ -120,6 +125,7 @@ function Conditions({ isOpen, lang, draft, total, isSlow, onChange, onBack, onCl
     else if (name === 'sheet') onChange({ query: { ...query, sheet: next } });
     else onChange({ query: { ...query, attrs: { ...query.attrs, [name]: next } } });
   };
+  const tags = useMemo(() => tagList(snapshot).filter((t) => t.n > 0 || query.tags?.includes(t.tag)), [snapshot, query.tags]);
   const sorts = counts ? sortsOf(lang, counts, sort) : [];
   const shown = isAll ? groups : groups.slice(0, GROUPS_FIRST);
   return (
@@ -139,6 +145,12 @@ function Conditions({ isOpen, lang, draft, total, isSlow, onChange, onBack, onCl
           </div>
         </section>
       ))}
+      {tags.length > 0 && (
+        <section className="group" role="group" aria-label="태그">
+          <h3>태그</h3>
+          <div className="group-chips">{tags.map(({ tag, n }) => <ToggleButton key={tag} label={`${tag} ${num(n)}`} size="sm" isPressed={query.tags?.includes(tag) ?? false} onPressedChange={(on) => onChange({ query: { ...query, tags: on ? [...(query.tags ?? []), tag] : query.tags?.filter((t) => t !== tag) } })} data-learn><span className="quick-in">{tag}<span className="num chip-n">{num(n)}</span></span></ToggleButton>)}</div>
+        </section>
+      )}
       {groups.length > shown.length && <Button label="더 보기" variant="ghost" size="md" width="100%" onClick={() => setAll(true)} />}
       {counts && (
         <>
@@ -151,21 +163,30 @@ function Conditions({ isOpen, lang, draft, total, isSlow, onChange, onBack, onCl
               {sorts.map((s) => <SegmentedControlItem key={s.value} value={s.value} label={s.label} />)}
             </SegmentedControl>
           </section>
+          {sort[0] === 'random' && (
+            <section className="group">
+              <h3>뽑을 수</h3>
+              <SegmentedControl label="뽑을 수" value={String(draft.pick ?? 0)} onChange={(v) => onChange({ pick: Number(v) || undefined })} layout="fill" size="sm">
+                <SegmentedControlItem value="0" label="모두" />{PICKS.map((n) => <SegmentedControlItem key={n} value={String(n)} label={String(n)} />)}
+              </SegmentedControl>
+            </section>
+          )}
         </>
       )}
     </Sheet>
   );
 }
 
+const NOT_RANDOM = {};
 /** 이보다 오래 걸리면 도는 표시를 둔다 */
 const SLOW_MS = 200;
 
 /** 조건에 맞는 단어. 새 조건을 세는 동안에는 앞의 수가 남아 있다 */
-function useCount(query: DeckQuery | null, sort: string[] | undefined): { members: Members | null; isSlow: boolean } {
+function useCount(query: DeckQuery | null, sort: string[] | undefined, random: { seed?: number; pick?: number }): { members: Members | null; isSlow: boolean } {
   const app = useApp();
   const [members, setMembers] = useState<Members | null>(null);
   const [isSlow, setSlow] = useState(false);
-  const key = JSON.stringify([query, sort]);
+  const key = JSON.stringify([query, sort, random]);
   useEffect(() => {
     if (!query) return;
     let here = true;
@@ -176,7 +197,7 @@ function useCount(query: DeckQuery | null, sort: string[] | undefined): { member
       setSlow(false);
       if (m) setMembers(m);
     };
-    app.members({ query, sort }).then(done, () => done(null));
+    app.members({ query, sort, ...random }).then(done, () => done(null));
     return () => { here = false; clearTimeout(timer); };
   }, [app, key]);
   return { members, isSlow };

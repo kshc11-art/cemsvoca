@@ -71,7 +71,7 @@ test('필터 둘을 켜고, 이름표로 하나씩 지우고, 빈 결과에서 �
   await press(page, '필터');
   await sheet(page).getByRole('button', { name: '보류' }).tap();
   assert.equal(await sheet(page).getByRole('button', { name: '해당 표현 없음' }).getAttribute('aria-disabled'), 'true');
-  await sheet(page).getByRole('button', { name: '단어 지우기' }).tap();
+  await sheet(page).getByRole('button', { name: '지우기', exact: true }).tap();
   await sheet(page).getByRole('button', { name: '메모' }).tap();
   await closeSheet(page);
   await page.getByRole('searchbox', { name: '검색' }).fill('qvostik');

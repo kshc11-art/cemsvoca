@@ -1,10 +1,14 @@
 // 태그 달기: 말 하나나 여럿에. 누르면 저장된다. 미리 정한 것이 위, 내가 적은 것이 아래.
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { useAnnounce } from '@astryxdesign/core/hooks';
-import { PREFS, TAGS, tagItems, tagList } from '../../engine/index.ts';
+import type { Deck, Snapshot } from '../../engine/index.ts';
+import { makeDeck, PREFS, TAGS, tagItems, tagList } from '../../engine/index.ts';
 import { useApp, useAppState } from '../app.ts';
+import { chain } from '../changes.ts';
+import { itemsOf } from '../fix.ts';
+import { itemLang, langName } from '../format.ts';
 import { Sheet } from './Sheet.tsx';
 
 export function TagSheet({ itemIds, isOpen, onClose }: { itemIds: string[]; isOpen: boolean; onClose: () => void }) {
@@ -58,5 +62,38 @@ export function Tags({ itemId, look = 'row' }: { itemId: string; look?: 'row' | 
       )}
       <TagSheet itemIds={[itemId]} isOpen={isOpen} onClose={() => setOpen(false)} />
     </>
+  );
+}
+
+/** 선택한 말을 덱에: 태그 하나로 담는 덱이다. 언어가 섞였으면 언어마다 하나씩 생긴다 */
+export function DeckTag({ itemIds, isOpen, onClose }: { itemIds: string[]; isOpen: boolean; onClose: () => void }) {
+  const app = useApp();
+  const announce = useAnnounce();
+  const { snapshot: s } = useAppState();
+  const [name, setName] = useState('');
+  const langs = useMemo(() => { const items = itemsOf(s); return [...new Set(itemIds.flatMap((id) => { const it = items.get(id); return it ? [itemLang(it)] : []; }))]; }, [s, itemIds]);
+  const tagOf = (d: Deck) => (d.kind === 'words' && d.query?.tags?.length === 1 && !d.query.kind?.length && !Object.keys(d.query.attrs ?? {}).length ? d.query.tags[0]! : null);
+  const decks = (s.decks ?? []).filter((d) => tagOf(d) && langs.includes(d.query!.lang));
+  const names = [...new Set(decks.map((d) => tagOf(d)!))];
+  const put = (tag: string) => {
+    const missing = langs.filter((lang) => !decks.some((d) => tagOf(d) === tag && d.query!.lang === lang));
+    void app.changeDecks((x, c) => chain(x, [
+      (y) => tagItems(y, itemIds, [tag], [], c),
+      ...missing.map((lang, i) => (y: Snapshot) => makeDeck(y, { name: langs.length > 1 ? `${tag} ${langName(lang)}` : tag, kind: 'words', on: false, query: { lang, tags: [tag] }, sort: ['file'] }, { ...c, ms: c.ms + i })),
+    ]));
+    announce(`${tag}에 넣음`);
+    setName('');
+    onClose();
+  };
+  return (
+    <Sheet isOpen={isOpen} onClose={onClose} label="덱에 넣기" head={<h2>덱에 넣기<small className="num"> {itemIds.length}개</small></h2>}>
+      <div className="tag-sheet">
+        {names.length > 0 && <div className="group-chips">{names.map((tag) => <button key={tag} type="button" className="chip" onClick={() => put(tag)} data-learn>{tag}</button>)}</div>}
+        <form onSubmit={(e) => { e.preventDefault(); if (name.trim()) put(name.trim()); }}>
+          <TextInput label="새 덱 이름" isLabelHidden placeholder="새 덱 이름" value={name} onChange={(v) => setName([...v].slice(0, PREFS.tagLen).join(''))} width="100%" enterKeyHint="done" autoCapitalize="off" autoComplete="off" data-learn />
+          <Button label="넣기" type="submit" variant="secondary" size="md" isDisabled={!name.trim()} />
+        </form>
+      </div>
+    </Sheet>
   );
 }

@@ -7,7 +7,7 @@ import { createApp, isDrill, isUnderway, todayIn, type View } from '../../src/ui
 import { applyChanges, NO_CHANGES } from '../../src/ui/changes.ts';
 import { groupsOf as attrGroups, partsOf, registerParts } from '../../src/ui/attrs.ts';
 import { presetsOf, queryLabel, queryText, sortsOf } from '../../src/ui/decks.ts';
-import { chipsOf, isPlain, sameFilter, tidy, toggle, toggleAttr } from '../../src/ui/filters.ts';
+import { chipsOf, isPlain, sameFilter, stateOf, tidy, turn, type Atom } from '../../src/ui/filters.ts';
 import { courseName, dateText, dayOfIso, dayText, examName, farText, isoOf, itemLang, posName, titleTag, weekdayText } from '../../src/ui/format.ts';
 import { groupPacks, previewOf } from '../../src/ui/imports.ts';
 import { findRanges, groupsOf, piecesOf } from '../../src/ui/parts/pieces.ts';
@@ -131,16 +131,22 @@ test('겹치는 표현은 긴 것으로 묶고, 떨어진 문형은 따로 묶�
   assert.deepEqual(findRanges('我要去火車站。', '我要去…'), [[0, 3]]);
 });
 
-test('필터의 이름표를 지우면 그것만 꺼진다', () => {
+test('필터: 값마다 포함, 뺌, 해제로 돌고, 이름표를 지우면 그것만 꺼진다', () => {
   const facets = { packs: [{ id: 'p1', title: '買飲料', n: 21 }], levels: [1], exams: ['none'], courses: ['zh-TW.dialogue'] };
-  const f = toggle(toggle({ star: true }, 'kind', 'pattern'), 'packs', 'p1');
+  const f = turn(turn({ star: true }, { key: 'kind', v: 'pattern' }), { key: 'packs', v: 'p1' });
   const chips = chipsOf(f, facets);
   assert.deepEqual(chips.map((c) => c.label), ['문형', '買飲料', '북마크']);
   assert.deepEqual(chips[0]!.without, { star: true, packs: ['p1'] });
-  assert.deepEqual(toggle(f, 'kind', 'pattern'), { star: true, packs: ['p1'] });
-  assert.deepEqual(tidy({ status: [], q: '', star: false }), {});
-  assert.ok(isPlain({ q: 'haishi' }) && !isPlain({ noted: true }));
-  assert.ok(sameFilter({ star: true, kind: ['word'] }, { kind: ['word'], star: true, status: [] }));
+  // 두 번째 누름은 뺀다, 세 번째는 끈다
+  const old: Atom = { key: 'attrs', name: 'currency', v: '옛말' };
+  const out = turn(turn({}, old), old);
+  assert.deepEqual([out, stateOf(out, old), turn(out, old)], [{ not: { attrs: { currency: ['옛말'] } } }, 'out', {}]);
+  assert.deepEqual(chipsOf(turn(out, { key: 'tags', v: 'none' }), facets).map((c) => [c.label, c.isOut, c.without]), [['태그 없음', false, out], ['옛말', true, { tags: ['none'] }]]);
+  assert.deepEqual([turn({ added: 'today' }, { key: 'added', v: '7' }), turn(turn({}, { key: 'star' }), { key: 'star' })], [{ added: '7' }, { not: { star: true } }], '하나만 켜는 것은 바뀐다');
+  assert.deepEqual(turn(turn({}, { key: 'off' }), { key: 'off' }), {}, '숨긴 말은 뺄 것이 없다');
+  assert.deepEqual(tidy({ status: [], q: '', star: false, not: { tags: [] } }), {});
+  assert.ok(isPlain({ q: 'haishi' }) && !isPlain({ noted: true }) && !isPlain(out));
+  assert.ok(sameFilter({ star: true, kind: ['word'], attrs: { cefr: ['A1', 'B1'] } }, { attrs: { cefr: ['B1', 'A1'] }, kind: ['word'], star: true, status: [] }));
 });
 
 const UPLOAD: Upload = {
@@ -181,11 +187,13 @@ test('새 덱의 제안: 영어는 표현, 중국어는 자주 쓰는 단어가 
 });
 
 test('속성 필터: 마지막 값을 끄면 확인된 값만도 꺼진다. 날짜 칸의 값은 학습일과 오간다', () => {
-  const f = toggleAttr({ sure: true }, 'cefr', 'B1');
-  assert.deepEqual(f, { sure: true, attrs: { cefr: ['B1'] } });
-  assert.deepEqual(toggleAttr(f, 'cefr', 'B1'), {});
+  const [b1, plain]: Atom[] = [{ key: 'attrs', name: 'cefr', v: 'B1' }, { key: 'attrs', name: 'register', v: 'none' }];
+  const f = turn({ attrs: {}, sure: true }, b1!);
+  assert.deepEqual(f, { attrs: { cefr: ['B1'] }, sure: true });
+  assert.deepEqual(turn(f, b1!), { not: { attrs: { cefr: ['B1'] }, sure: true }, sure: true }, '뺄 때도 확인된 값만 본다');
+  assert.deepEqual(turn(turn(f, b1!), b1!), {});
   const facets = { packs: [], levels: [], exams: [], courses: [] };
-  assert.deepEqual(chipsOf(toggleAttr(f, 'register', 'none'), facets, [UPLOAD]).map((c) => c.label), ['CEFR B1', '격식 미지정', '확인된 값만']);
+  assert.deepEqual(chipsOf(turn(f, plain!), facets, [UPLOAD]).map((c) => c.label), ['CEFR B1', '격식 미지정', '확인된 값만']);
   for (const n of [20261224, 20270101, 20280229]) assert.equal(dayOfIso(isoOf(day(n))), day(n));
   assert.equal(isoOf(day(20270107)), '2027-01-07');
 });

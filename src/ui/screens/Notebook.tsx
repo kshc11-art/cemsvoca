@@ -1,21 +1,26 @@
 // 표현장: 만난 표현의 목록과 검색, 필터, 연습. 검색한 단어 하나는 여기서 넣고, 여럿은 [단어 넣기]에서 넣는다.
-import { type ClipboardEvent, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { type ClipboardEvent, type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button } from '@astryxdesign/core/Button';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { useAnnounce } from '@astryxdesign/core/hooks';
-import type { DictEntry, Filter, LibEntry, Row, WordHit, WordLine } from '../../engine/index.ts';
-import { askLater, findWords, finished, libKey, notebook, parseWords, peekItem, restoreLost, resumeItem, takeWord, unknownWords } from '../../engine/index.ts';
+import type { DictEntry, DupGroup, Filter, LibEntry, Row, Snapshot, Sort, WordHit, WordLine } from '../../engine/index.ts';
+import { askLater, duplicates, findWords, finished, libKey, notebook, parseWords, peekItem, restoreLost, prefsOf, resumeItem, takeWord, unhideWord, unknownWords } from '../../engine/index.ts';
 import { isUnderway, roundOf, todayIn, useApp, useAppState } from '../app.ts';
 import { itemLang, langTag, num, titleTag, whenOf } from '../format.ts';
-import { chipsOf, isPlain, sameFilter, tidy, type Sort } from '../filters.ts';
-import { Icon } from '../icons.tsx';
+import { chain } from '../changes.ts';
+import { chipsOf, isPlain, sameFilter, SORTS, tidy } from '../filters.ts';
+import { Icon, type IconName } from '../icons.tsx';
+import { Choose } from '../parts/Choose.tsx';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
 import { Leader } from '../parts/Leader.tsx';
 import { Put } from '../parts/Put.tsx';
 import { FilterSheet } from '../sheets/FilterSheet.tsx';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
+import { MergeSheet } from '../sheets/MergeSheet.tsx';
+import { DeckTag, TagSheet } from '../sheets/TagSheet.tsx';
 import { WordSheet } from '../sheets/WordSheet.tsx';
 import { addedWhen, keepWordDraft, takeEntry, wordDraft } from '../words.ts';
 import { Waiting } from './AddWords.tsx';
@@ -30,19 +35,25 @@ export function Notebook() {
   const today = todayIn(snapshot, now);
   const kept = snapshot.settings.notebook;
   const filter = kept?.filter ?? {};
-  const sort: Sort = kept?.sort ?? 'due';
+  const sort = (kept?.sort ?? 'due') as Sort;
   const [q, setQ] = useState('');
   const typed = useDeferredValue(q.trim());
-  const [sheet, setSheet] = useState<'filter' | 'practice' | null>(null);
+  const [sheet, setSheet] = useState<'filter' | 'merge' | null>(null);
+  /** 무작위의 씨앗. 표현장이 열려 있는 동안 같은 차례이고, 무작위를 다시 누르면 새로 섞는다 */
+  const [seed, setSeed] = useState(() => Date.now());
+  /** 여러 줄을 선택하는 중이면 선택한 것 */
+  const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
   const [item, setItem] = useState<string | null>(null);
   const [entry, setEntry] = useState<LibEntry | null>(null);
   const uploads = snapshot.uploads ?? [];
   const announce = useAnnounce({ hasReplace: true });
 
   const full: Filter = useMemo(() => tidy({ ...filter, q: typed }), [filter, typed]);
-  const { rows: all, counts, facets } = useMemo(() => notebook(snapshot, recent, full, sort, now), [snapshot, recent, full, sort, now]);
+  const { rows: all, counts, facets } = useMemo(() => notebook(snapshot, recent, full, sort, now, seed), [snapshot, recent, full, sort, now, seed]);
   const missed = useMemo(() => notebook(snapshot, recent, { recent: 'missed' }, 'due', now).rows.length, [snapshot, recent, now]);
-  const found = useLibrary(uploads.length > 0 ? typed : '');
+  const [wide, setWide] = useState({ q: '', n: LIB_SHOWN });
+  const limit = wide.q === typed ? wide.n : LIB_SHOWN;
+  const found = useLibrary(uploads.length > 0 ? typed : '', limit);
   const line = useMemo(() => wordIn(typed), [typed]);
   const hit = useWord(line);
   const [writing, setWriting] = useState<WordLine | null>(null);
@@ -73,13 +84,15 @@ export function Notebook() {
     keepWordDraft({ ...draft, step: 'write', text: [draft.text.trim(), text.trim()].filter(Boolean).join('\n') });
     app.show('words');
   };
-  const save = (next: Filter, nextSort: Sort = sort) => app.saveSettings({ notebook: { filter: tidy({ ...next, q: undefined }), sort: nextSort } });
+  const save = (next: Filter, nextSort: Sort = sort) => app.saveSettings({ notebook: { filter: tidy({ ...next, q: undefined }), sort: nextSort as 'due' } }); // 엔진의 형이 넓어지면 as를 뺀다
   const chipRow = useRef<HTMLDivElement>(null);
   useEffect(() => { void chipRow.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, []);
   useEffect(() => { if (typed) announce(`표현 ${rows.length}개${found.list?.length ? `, 자료실 ${found.text}개` : ''}`); }, [typed, rows.length, found.list, found.text, announce]);
 
-  const quick: { label: string; n: number; filter: Filter; isStar?: boolean }[] = [
+  const named = useMemo(() => (snapshot.settings.filters ?? []).map((x) => ({ label: x.name, n: notebook(snapshot, recent, x.filter, 'due', now).rows.length, filter: x.filter, isLearn: true })), [snapshot, recent, now]);
+  const quick: { label: string; n: number; filter: Filter; isStar?: boolean; isLearn?: boolean }[] = [
     { label: '전체', n: counts.all, filter: {} },
+    ...named,
     { label: '오늘 기한', n: counts.due, filter: { status: ['due'] } },
     { label: '약함', n: counts.weak, filter: { status: ['weak'] } },
     { label: '최근 틀림', n: missed, filter: { recent: 'missed' } },
@@ -105,9 +118,12 @@ export function Notebook() {
   const restore = (ids?: string[]) => {
     if (app.outside((s, c) => restoreLost(s, c, ids))) announce(ids ? '내일부터 복습' : `${counts.lost}개 내일부터 복습`);
   };
+  /** 지운(숨긴) 말을 되살린다 */
+  const revive = (ids: string[]) => { if (app.outside((s, c) => chain(s, ids.map((id) => (x: Snapshot) => unhideWord(x, id, c))))) announce(`${ids.length}개 되살림`); };
   /** 줄 끝의 단추: 보류한 줄(보류 필터에서는 한 방향이라도 보류한 줄)과 놓친 표현 */
   const actOf = (row: Row): RowAct | null => {
     if (row.status === 'held' || (filter.status?.includes('held') && row.cards.some((c) => c.status === 'held'))) return { label: '다시 복습', onPress: () => resume(row) };
+    if (filter.off) return { label: '되살리기', onPress: () => revive([row.item.id]) };
     return row.lost ? { label: '되돌리기', onPress: () => restore([row.item.id]) } : null;
   };
   /** 조건에 두 언어가 섞여 있으면 많은 쪽부터 */
@@ -124,15 +140,19 @@ export function Notebook() {
     </div>
   );
 
+  const groups = useMemo(() => (filter.dup || picked ? duplicates(snapshot, recent, now) : []), [filter.dup, picked, snapshot, recent, now]);
   if (isAgain) return <Again onClose={() => setAgain(false)} />;
 
-  const foot = counts.all === 0 ? null
+  const foot = counts.all === 0 && !filter.off ? null
     : isGoing ? <Button label="오늘 학습 이어 하기" size="lg" variant="primary" width="100%" onClick={() => app.openDay()} />
       : practice ? <Button label={`연습 이어 하기 ${practice.at + 1} / ${roundOf(practice)}`} size="lg" variant="primary" width="100%" onClick={() => app.openPractice()} />
+        : filter.off && rows.length > 0 ? <Button label={`모두 되살리기 ${rows.length}`} size="lg" variant="primary" width="100%" onClick={() => revive(rows.map((r) => r.item.id))} />
+        : filter.dup && groups.length > 0 ? <Button label={`같은 단어 합치기 ${groups.length}`} size="lg" variant="primary" width="100%" onClick={() => setSheet('merge')} />
         : isLostView ? <Button label={`모두 되돌리기 ${rows.length}`} size="lg" variant="primary" width="100%" onClick={() => restore(typed ? rows.map((r) => r.item.id) : undefined)} />
         : askable ? <Button label={`연습 ${askable}`} size="lg" variant="primary" width="100%" onClick={() => app.openPick({ filter: full, lang: mostLang })} />
           : null;
 
+  if (picked) return <Picking rows={rows} picked={picked} groups={groups} onPick={setPicked} list={<Rows rows={rows} langs={langs} today={today} sort={sort} hasTags={prefsOf(snapshot.settings).show.tags} picked={picked} onOpen={(row) => { const next = new Set(picked); if (!next.delete(row.item.id)) next.add(row.item.id); setPicked(next); }} actOf={() => null} />} />;
   return (
     <>
       <Frame step="notebook" className="frame-notebook" top={<TopBar leave={{ label: '홈으로', icon: 'back', onPress: () => app.show('home') }} end={<Button label="단어 넣기" variant="ghost" size="sm" onClick={() => app.show('words')} />}><Title className="step-title">표현장</Title></TopBar>} foot={foot}>
@@ -141,7 +161,7 @@ export function Notebook() {
           {hasRows && <div className="nb-quick" role="group" aria-label="빠른 필터" ref={chipRow}>
             <Button label="필터" icon={<Icon name="filter" size={18} />} size="sm" variant="secondary" className="pill" onClick={() => setSheet('filter')} />
             {quick.map((c) => (
-              <ToggleButton key={c.label} label={`${c.label} ${c.n}`} size="sm" isPressed={sameFilter(c.filter, filter)} onPressedChange={() => save(c.filter)}>
+              <ToggleButton key={c.label} label={`${c.label} ${c.n}`} size="sm" isPressed={sameFilter(c.filter, filter)} onPressedChange={() => save(c.filter)} {...(c.isLearn && { 'data-learn': true })}>
                 <span className="quick-in">{c.isStar ? <Icon name="star" size={16} filled /> : c.label}<span className="num">{c.n}</span></span>
               </ToggleButton>
             ))}
@@ -149,7 +169,7 @@ export function Notebook() {
           {chips.length > 0 && (
             <div className="nb-chips" role="group" aria-label="켠 필터">
               {chips.map((c) => (
-                <Button key={c.key} label={`${c.label} 지우기`} size="sm" variant="filter-on" endContent={<Icon name="close" size={16} />} onClick={() => save(c.without)} {...(c.isLearn && { 'data-learn': true })}>
+                <Button key={c.key} label={`${c.label}${c.isOut ? ' 뺌' : ''} 지우기`} size="sm" variant="filter-on" className={c.isOut ? 'chip-out' : ''} endContent={<Icon name="close" size={16} />} onClick={() => save(c.without)} {...(c.isLearn && { 'data-learn': true })}>
                   <span lang={c.isLearn ? titleTag(c.label) : undefined}>{c.label}</span>
                 </Button>
               ))}
@@ -165,12 +185,22 @@ export function Notebook() {
             {!(own && isPlain(filter)) && <Button label={isPlain(filter) ? '전체 보기' : '필터 지우기'} variant="secondary" size="md" onClick={clear} />}
           </div>
         ) : isEmpty ? <div className="empty"><h2>만난 표현 없음</h2><p>{uploads.length ? '자료실은 검색으로 표시' : '오늘 학습 후 표시'}</p></div>
-          : rows.length > 0 && <Rows rows={rows} langs={langs} today={today} onOpen={(row) => { if (row.hideKo) app.outside((s, c) => peekItem(s, row.item.id, c)); setItem(row.item.id); }} actOf={actOf} />}
+          : rows.length > 0 && (
+            <>
+              <div className="nb-bar">
+                <span className="num">{num(rows.length)}개</span>
+                <Button label="선택" variant="ghost" size="sm" onClick={() => setPicked(new Set())} />
+                <Choose label="정렬" value={sort} options={Object.entries(SORTS) as [Sort, string][]} icon={sort === 'random' ? 'shuffle' : undefined} alignment="end" onChange={(v) => { if (v === 'random') setSeed(Date.now()); if (v !== sort) save(filter, v); }} />
+              </div>
+              <Rows rows={rows} langs={langs} today={today} sort={sort} hasTags={prefsOf(snapshot.settings).show.tags} onOpen={(row) => { if (row.hideKo) app.outside((s, c) => peekItem(s, row.item.id, c)); setItem(row.item.id); }} actOf={actOf} />
+            </>
+          )}
         {found.isSlow && <p className="import-wait" role="status"><Spinner size="sm" /> 자료실 찾는 중</p>}
         {found.list && found.list.length > 0 && (
           <section className="nb-lib">
             <h2 className="label">자료실 <span className="num">{found.text}</span></h2>
             <ul className="nb-list">{found.list.map((e) => <LibRow key={e.id} entry={e} added={addedAs(e.id)} onAdd={() => putEntry(e)} onOpen={setEntry} />)}</ul>
+            {found.hasMore && <Button label="50개 더 보기" variant="ghost" size="md" width="100%" onClick={() => setWide({ q: typed, n: limit + 50 })} />}
           </section>
         )}
         {hit && senses.length > 0 && (
@@ -182,20 +212,49 @@ export function Notebook() {
         {!isNone && own}
       </Frame>
       <WordSheet line={writing} onClose={() => setWriting(null)} />
-      <FilterSheet isOpen={sheet === 'filter'} filter={filter} sort={sort} facets={facets} uploads={uploads} count={(f) => notebook(snapshot, recent, tidy({ ...f, q: typed }), sort, now).rows.length} onDone={(f, s) => { save(f, s); setSheet(null); }} onClose={() => setSheet(null)} />
+      <FilterSheet isOpen={sheet === 'filter'} filter={filter} facets={facets} snapshot={snapshot} count={(f) => notebook(snapshot, recent, tidy({ ...f, q: typed }), 'due', now).rows.length} onDone={(f) => { save(f); setSheet(null); }} onClose={() => setSheet(null)} />
+      <MergeSheet groups={groups} isOpen={sheet === 'merge'} onClose={() => setSheet(null)} />
       <ItemSheet itemId={item} entry={entry} onClose={() => { setItem(null); setEntry(null); }} />
     </>
   );
 }
 
-type RowsProps = { rows: Row[]; langs: Map<string, string>; today: number; onOpen: (row: Row) => void; actOf: (row: Row) => RowAct | null };
+/** 여러 줄을 선택해 한 번에 하는 일. 검색과 필터는 들어오기 전의 것 그대로다 */
+function Picking({ rows, picked, groups, onPick, list }: { rows: Row[]; picked: ReadonlySet<string>; groups: DupGroup[]; onPick: (next: ReadonlySet<string> | null) => void; list: ReactNode }) {
+  const app = useApp();
+  const [sheet, setSheet] = useState<'tag' | 'deck' | 'merge' | 'erase' | null>(null);
+  const ids = rows.flatMap((r) => (picked.has(r.item.id) ? [r.item.id] : []));
+  const same = groups.map((g) => ({ ...g, rows: g.rows.filter((r) => picked.has(r.item.id)) })).filter((g) => g.rows.length > 1);
+  const act = (name: string, icon: IconName, what: typeof sheet, isOn = true) => <button type="button" disabled={!ids.length || !isOn} onClick={() => setSheet(what)}><Icon name={icon} size={22} />{name}</button>;
+  return (
+    <>
+      <Frame
+        step="notebook-pick" className="frame-notebook"
+        top={<TopBar leave={{ label: '선택 취소', onPress: () => onPick(null) }} end={<Button label={ids.length === rows.length ? '모두 해제' : '모두'} variant="ghost" size="sm" onClick={() => onPick(new Set(ids.length === rows.length ? [] : rows.map((r) => r.item.id)))} />}><Title className="step-title">{`${num(ids.length)}개 선택`}</Title></TopBar>}
+        foot={<div className="pick-acts" role="group" aria-label="선택한 말">{act('태그', 'tag', 'tag')}{act('덱에 넣기', 'layers', 'deck')}{act('합치기', 'merge', 'merge', same.length > 0)}{act('지우기', 'trash', 'erase')}</div>}
+      >
+        {list}
+      </Frame>
+      <TagSheet itemIds={ids} isOpen={sheet === 'tag'} onClose={() => setSheet(null)} />
+      <DeckTag itemIds={ids} isOpen={sheet === 'deck'} onClose={() => setSheet(null)} />
+      <MergeSheet groups={same} isOpen={sheet === 'merge'} onClose={() => setSheet(null)} />
+      <AlertDialog
+        isOpen={sheet === 'erase'} onOpenChange={(open) => { if (!open) setSheet(null); }} title={`${num(ids.length)}개 지우기`} description="직접 넣은 말은 문장과 복습도 지움 · 나머지는 숨김" actionLabel="지우기" cancelLabel="취소"
+        onAction={() => { setSheet(null); if (app.erase(ids, `${num(ids.length)}개`)) onPick(null); }}
+      />
+    </>
+  );
+}
+
+type Look = { sort: Sort; hasTags: boolean; /** 선택하는 중이면 선택한 것 */ picked?: ReadonlySet<string> };
+type RowsProps = Look & { rows: Row[]; langs: Map<string, string>; today: number; onOpen: (row: Row) => void; actOf: (row: Row) => RowAct | null };
 type RowAct = { label: string; onPress: () => void };
 
 /** 이보다 길면 보이는 줄만 그린다 */
 const ALL_AT_ONCE = 200;
 const SPARE = 8;
 
-function Rows({ rows, langs, today, onOpen, actOf }: RowsProps) {
+function Rows({ rows, langs, today, onOpen, actOf, ...look }: RowsProps) {
   const list = useRef<HTMLUListElement>(null);
   const isLong = rows.length > ALL_AT_ONCE;
   const [view, setView] = useState({ from: 0, to: 30, height: 64 });
@@ -222,21 +281,31 @@ function Rows({ rows, langs, today, onOpen, actOf }: RowsProps) {
   const shown = isLong ? rows.slice(view.from, view.to) : rows;
   return (
     <ul className="nb-list" data-long={isLong || undefined} ref={list} style={isLong ? { paddingBlockStart: view.from * view.height, paddingBlockEnd: Math.max(0, rows.length - view.to) * view.height } : undefined}>
-      {shown.map((row, i) => <NotebookRow key={row.item.id} row={row} lang={langs.get(row.item.id) ?? itemLang(row.item)} today={today} onOpen={onOpen} act={actOf(row)} place={isLong ? [view.from + i + 1, rows.length] : undefined} />)}
+      {shown.map((row, i) => <NotebookRow key={row.item.id} row={row} lang={langs.get(row.item.id) ?? itemLang(row.item)} today={today} onOpen={onOpen} act={look.picked ? null : actOf(row)} {...look} place={isLong ? [view.from + i + 1, rows.length] : undefined} />)}
     </ul>
   );
 }
 
-type RowProps = { row: Row; lang: string; today: number; onOpen: (row: Row) => void; act: RowAct | null; place?: [number, number] };
+type RowProps = Look & { row: Row; lang: string; today: number; onOpen: (row: Row) => void; act: RowAct | null; place?: [number, number] };
 
-function NotebookRow({ row, lang, today, onOpen, act, place }: RowProps) {
+/** 비율과 횟수로 정렬하면 줄 끝에 그 수가 선다 */
+const endOf = (row: Row, sort: Sort, today: number): string => {
+  const [n, miss] = [row.reps ?? 0, row.miss ?? 0];
+  if (sort === 'reps') return `${n}번`;
+  if (sort === 'missRate' || sort === 'hitRate') return n ? `${Math.round((100 * (sort === 'missRate' ? miss : n - miss)) / n)}%` : '–';
+  return whenOf(row, today);
+};
+
+function NotebookRow({ row, lang, today, onOpen, act, place, sort, hasTags, picked }: RowProps) {
   const { item, status, star, hideKo } = row;
+  const isPicked = picked?.has(item.id);
   return (
     <li className="nb-row" aria-posinset={place?.[0]} aria-setsize={place?.[1]}>
-      <button type="button" onClick={() => onOpen(row)}>
-        <span className="nb-word" data-learn><span lang={langTag(lang)}>{item.lemma}</span> <span className="nb-read">{item.read}</span></span>
+      <button type="button" onClick={() => onOpen(row)} {...(picked && { role: 'checkbox', 'aria-checked': isPicked })}>
+        {picked && <i className="nb-tick" aria-hidden="true">{isPicked && <Icon name="check" size={15} />}</i>}
+        <span className="nb-word" data-learn><span lang={langTag(lang)}>{item.lemma}</span> <span className="nb-read">{item.read}</span>{hasTags && row.tags?.slice(0, 2).map((t) => <span key={t} className="word-tag">{t}</span>)}</span>
         <i className="dots" aria-hidden="true" />
-        <span className="nb-when" data-status={status}>{whenOf(row, today)}</span>
+        <span className="nb-when" data-status={status}>{endOf(row, sort, today)}</span>
         <span className="nb-ko">{hideKo ? <><span className="vh">뜻 가림</span><i className="nb-hidden" style={{ inlineSize: `${Math.min(12, [...item.ko].length)}em` }} aria-hidden="true" /></> : <span data-learn>{item.ko}</span>}</span>
         <span className="nb-mark">{status === 'weak' && '약함'}{star && <><span className="vh">북마크</span><Icon name="star" size={14} filled /></>}</span>
       </button>
@@ -249,7 +318,7 @@ const LIB_SHOWN = 20;
 const SLOW_MS = 200;
 
 /** 자료실에서 찾은 단어. 이미 만난 말은 켠 필터와 관계없이 뺀다. 첫 검색은 자료실을 모두 읽어 0.3초를 넘을 수 있다 */
-function useLibrary(q: string): { list: LibEntry[] | null; text: string; isSlow: boolean } {
+function useLibrary(q: string, limit: number): { list: LibEntry[] | null; text: string; isSlow: boolean; hasMore: boolean } {
   const app = useApp();
   const { snapshot } = useAppState();
   const [found, setFound] = useState<LibEntry[] | null>(null);
@@ -268,10 +337,10 @@ function useLibrary(q: string): { list: LibEntry[] | null; text: string; isSlow:
       const words = new Set(notebook(s, [], {}, 'recent', now).rows.map((r) => libKey(itemLang(r.item), r.item.lemma)));
       setFound(list.filter((e) => !ids.has(e.id) && !words.has(e.key)));
     };
-    app.library.search(null, q, LIB_SHOWN * 2 + 1).then(done, () => done([]));
+    app.library.search(null, q, limit * 2 + 1).then(done, () => done([]));
     return () => { here = false; clearTimeout(timer); setSlow(false); };
-  }, [app, q, snapshot.uploads, snapshot.marks]);
-  return useMemo(() => (found ? { list: found.slice(0, LIB_SHOWN), text: found.length > LIB_SHOWN ? `${LIB_SHOWN}+` : String(found.length), isSlow } : { list: null, text: '', isSlow }), [found, isSlow]);
+  }, [app, q, limit, snapshot.uploads, snapshot.marks]);
+  return useMemo(() => (found ? { list: found.slice(0, limit), text: found.length > limit ? `${limit}+` : String(found.length), isSlow, hasMore: found.length > limit } : { list: null, text: '', isSlow, hasMore: false }), [found, isSlow, limit]);
 }
 
 /** 검색에 적은 것이 넣을 수 있는 단어 하나인가. 뜻(한글)으로 찾는 중이거나 로마자 한 글자를 막 쳤으면 아니다 */
