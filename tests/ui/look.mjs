@@ -24,6 +24,8 @@ async function firstDay(page) {
     if (at === 'done') break;
     if (at === 'lines' && !seen.has('뜻')) {
       await page.locator('.turn-now button.word').last().tap();
+      await check('쪽지');
+      await page.locator('.slip').getByRole('button', { name: '닫기' }).tap();
       await press(page, '줄 뜻');
       await check('뜻');
     }

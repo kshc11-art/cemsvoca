@@ -148,7 +148,7 @@ test('문장 제외: 하나뿐인 문장을 빼면 쓸 문장 없음이고, 자�
   await closeSheet(page);
   await press(page, '오늘 시작');
   await settled(page);
-  await press(page, '답 보기');
+  await press(page, '뜻 보기');
   await settled(page);
   await page.getByRole('button', { name: /^몰랐음/ }).tap();
   await settled(page);

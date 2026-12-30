@@ -230,6 +230,14 @@ for (const [look, options, size] of [['', {}, null], ['어두운 화면과 가�
   await slip.waitFor();
   assert.match(await slip.innerText(), /[가-힣]{2}/);
   if (!size) assert.deepEqual(await places(), was);
+  // 두 쪽지가 함께 열려 있지 않다: 지금 줄의 말을 누르면 번역은 닫히고, 다시 지난 줄을 누르면 말의 쪽지가 닫힌다
+  await page.locator('.turn-now button.word').last().tap();
+  await page.locator('.slip-word').waitFor();
+  assert.equal(await slip.count(), 1);
+  await slip.getByRole('button', { name: '닫기' }).tap();
+  await past.tap();
+  await page.locator('.slip-ko').waitFor();
+  assert.equal(await slip.count(), 1);
   await audit(page, '지난 줄의 번역'); await shoot('지난 줄');
   await slip.getByRole('button', { name: '닫기' }).tap();
   await slip.waitFor({ state: 'detached' });

@@ -41,10 +41,10 @@ export function nextNote(item: Item, dir: Dir, cards: Record<string, Card>, toda
 // ── 쪽지: 글을 밀지 않고 누른 말의 곁에 뜬다. 대화, 복습의 답, 읽기가 함께 쓴다 ──
 
 const GAP = 10;
-type SlipProps = { /** 쪽지 안에서 그 말을 부를 이름 */ label: string; head: ReactNode; /** 누른 말의 자리들 */ rects: (box: HTMLElement) => DOMRect[]; onClose: () => void; /** 바깥을 눌러도 닫지 않는다(그 위에 시트가 열려 있음, 부르는 곳이 스스로 닫음) */ isKept?: boolean; children?: ReactNode };
+type SlipProps = { /** 쪽지 안에서 그 말을 부를 이름 */ label: string; head: ReactNode; /** 누른 말의 자리들 */ rects: (box: HTMLElement) => DOMRect[]; onClose: () => void; /** 바깥을 눌러도 닫지 않는다(그 위에 시트가 열려 있음, 부르는 곳이 스스로 닫음) */ isKept?: boolean; /** 자리가 있으면 위에 놓는다: 지난 줄의 아래에는 지금 보는 줄이 있다 */ isUpper?: boolean; children?: ReactNode };
 
 /** 누른 말의 줄 아래에, 자리가 없으면 위에 놓는다. 어느 쪽이든 그 줄은 가리지 않고 글은 움직이지 않는다 */
-export function Slip({ label, head, rects, onClose, isKept, children }: SlipProps) {
+export function Slip({ label, head, rects, onClose, isKept, isUpper, children }: SlipProps) {
   const slip = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (isKept) return;
@@ -64,7 +64,8 @@ export function Slip({ label, head, rects, onClose, isKept, children }: SlipProp
     const [top, bottom] = [Math.min(...all.map((q) => q.top)), Math.max(...all.map((q) => q.bottom))];
     const below = around.bottom - bottom - GAP * 2;
     const above = top - around.top - GAP * 2;
-    const isAbove = slip.current!.offsetHeight > below && above > below;
+    const tall = slip.current!.offsetHeight;
+    const isAbove = isUpper ? tall <= above || above > below : tall > below && above > below;
     setPlace({ isAbove, y: isAbove ? own.bottom - top + GAP : bottom - own.top + GAP, room: Math.max(140, isAbove ? above : below) });
   }, []);
   // 자리가 정해져 보인 후에야 초점을 받는다. 닫으면 열기 전에 있던 곳으로 돌아간다

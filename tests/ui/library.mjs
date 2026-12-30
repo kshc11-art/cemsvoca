@@ -224,6 +224,7 @@ test('속성 필터: 그룹마다 수가 보이고, 확인된 값만 켜면 추�
   await settled(page);
   // 자주 쓰는 단어 일곱을 모두 확인한다.
   for (; await where(page) === 'front';) { await press(page, '뜻 보기'); await settled(page); await page.getByRole('button', { name: /^알았음/ }).tap(); await settled(page); }
+  await finishDay(page);
   await press(page, '닫기');
   await notebook(page);
   await page.waitForFunction(() => document.querySelectorAll('.nb-row').length === 7);

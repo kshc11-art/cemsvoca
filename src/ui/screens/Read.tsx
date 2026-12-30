@@ -113,7 +113,8 @@ function Passage({ day, pack, rows, send, children, onLook }: PassageProps) {
     const lookOf = (id: string): Look | null => {
       const card = cards[cardKey({ itemId: id, dir: 'read' })];
       if (day.acts?.some((a) => a.key === cardKey({ itemId: id, dir: 'read' }) && a.ref.startsWith(`${pack.id}/`)) || card?.srcRef?.startsWith(`${pack.id}/`)) return 'picked';
-      return card || lost.has(id) ? 'met' : (kinds.get(id) ?? 'expr') === 'expr' ? 'found' : null;
+      // 새 단어에서 알았다고 해 몇 주 뒤에 한 번 묻는 말은 찾아본 말이 아니다
+      return (card && card.probe === undefined) || lost.has(id) ? 'met' : (kinds.get(id) ?? 'expr') === 'expr' ? 'found' : null;
     };
     const unknown = day.progress[pack.id]?.unknown ?? [];
     return pack.lines.map((line): LineMark[] => [

@@ -222,6 +222,9 @@ async function tapSounds(page, at, seen, want = ['speak']) {
     const [first, ...rest] = await calls(page);
     assert.deepEqual([[first, ...rest].map(([what]) => what), first?.[1]], [want, 'click'], `${at} ${name}`);
     seen.add(`${at} ${name}`);
+    // 지난 줄의 번역 쪽지는 곁의 줄을 가린다
+    const slip = page.locator('.slip').getByRole('button', { name: '닫기' });
+    if (await slip.count()) await slip.tap();
     if (at === 'listen') { await page.waitForTimeout(600); await press(page, '멈춤'); await page.waitForTimeout(600); }
   }
 }

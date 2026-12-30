@@ -364,7 +364,7 @@ test('다른 것 하기: [오늘 시작]으로 온 대화에서 다른 부분으
   await press(page, '홈으로');
   await settled(page);
   await press(page, '오늘 시작');
-  for (let i = 0; i < 20 && (await where(page)) !== 'listen'; i++) { await settled(page); await step(page); await settled(page); }
+  for (let i = 0; i < 40 && (await where(page)) !== 'listen'; i++) { await settled(page); await step(page); await settled(page); }
   await press(page, '다른 것 하기');
   await sheet(page).getByText('연습', { exact: true }).waitFor();
   await audit(page, '다른 것 하기');
@@ -444,8 +444,9 @@ test('새 단어: 언어와 구분을 정하면 그 구분의 단어만 묻는�
   const seen = [];
   for (let i = 0; i < 10; i++) {
     await settled(page);
-    if ((await where(page)) === 'home') break;
-    seen.push(await page.locator('.new-say').textContent({ timeout: 1000 }).catch(() => ''));
+    const at = await where(page);
+    if (at === 'home') break;
+    if (at !== 'sorted') seen.push(await page.locator('.new-say').textContent({ timeout: 1000 }).catch(() => ''));
     await step(page);
   }
   assert.ok(seen.length > 0);

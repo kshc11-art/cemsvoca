@@ -84,13 +84,13 @@ test('단어 덱은 언어마다 하나씩 켜지고, 오늘을 시작한 후에
   await page.getByRole('button', { name: /^새 단어/ }).tap();
   await page.getByRole('button', { name: /^\d+개 시작$/ }).tap();
   await settled(page);
-  assert.match(await page.locator('.words .vh').textContent(), /give up/);
+  assert.match(await page.locator('.new-say').textContent(), /give up/);
   await press(page, '홈으로');
   await setTime(phone, '2026-12-25T09:00');
   page = await reopen(phone, page);
   await press(page, '오늘 시작');
   await settled(page);
-  assert.match(await page.locator('.words .vh').textContent(), /give up/);
+  assert.match(await page.locator('.new-say').textContent(), /give up/);
 });
 
 test('보류한 단어는 덱 시트에서 한 번에 되돌린다. 자료를 가져온 직후에는 덱 만들기로 이어진다', LIMIT, async () => {

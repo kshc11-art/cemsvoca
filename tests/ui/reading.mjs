@@ -728,7 +728,7 @@ test('언어마다 단어 덱 하나: 읽는 날은 영어 덱, 대화하는 날
   await audit(page, '덱 둘의 홈');
   await press(page, '오늘 시작');
   await settled(page);
-  assert.equal(await page.locator('.wave').count(), 1, '중국어 단어를 소리로 확인한다');
+  await page.locator('.new-word[lang|="zh"]').waitFor();
   await press(page, '홈으로');
   await page.getByRole('button', { name: '오늘은 여기까지' }).tap();
   await press(page, '닫기');
@@ -738,7 +738,7 @@ test('언어마다 단어 덱 하나: 읽는 날은 영어 덱, 대화하는 날
   assert.equal(await first(), '영어', '다음 날은 영어 읽기');
   await press(page, '오늘 시작');
   await settled(page);
-  assert.equal(await page.locator('.words[data-script="latin"]').count(), 1);
+  await page.locator('.new-word[lang="en"]').waitFor();
 });
 
 test('비행기 모드: 글을 넣고, 읽고, 사전에서 처음 찾고, 영수증까지 간다', LIMIT, async () => {

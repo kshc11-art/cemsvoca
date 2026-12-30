@@ -47,8 +47,8 @@ export function Lines({ day, pack, at, level, send, onUndo, onLeave }: Props) {
     >
       <Turns label="대화">
         {pack.lines.slice(0, at).map((l, i) => (
-          <PastTurn key={l.id} pack={pack} line={l} isOn={isOn(past) && pastLine === i} onPlay={() => { setNoteOn(noteOn === i ? null : i); playPast(i); }}
-            note={noteOn === i && <Slip label="줄 뜻" rects={(li) => [li.querySelector('.turn-text')!.getBoundingClientRect()]} onClose={() => setNoteOn(null)} head={<><p className="slip-ko" data-learn>{l.ko}</p><IconButton label="줄 듣기" icon={<Icon name="sound" size={20} />} variant="ghost" size="sm" onClick={() => playPast(i)} /></>} />} />
+          <PastTurn key={l.id} pack={pack} line={l} isOn={isOn(past) && pastLine === i} onPlay={() => { setOpened(null); setNoteOn(noteOn === i ? null : i); playPast(i); }}
+            note={noteOn === i && <Slip label="줄 뜻" isUpper rects={(li) => [li.querySelector('.turn-text')!.getBoundingClientRect()]} onClose={() => setNoteOn(null)} head={<><p className="slip-ko" data-learn>{l.ko}</p><IconButton label="줄 듣기" icon={<Icon name="sound" size={20} />} variant="ghost" size="sm" onClick={() => playPast(i)} /></>} />} />
         ))}
         <li className="turn-now" ref={card} aria-current="true">
           <Speaker pack={pack} line={line} isOn />
@@ -61,6 +61,7 @@ export function Lines({ day, pack, at, level, send, onUndo, onLeave }: Props) {
               return {
                 label: `${pieces.map((p) => p.text).join('')} 뜻`, expanded: isShown,
                 onPress: () => {
+                  setNoteOn(null);
                   setOpened(isShown ? null : found);
                   if (!isShown) send({ type: 'lookup', itemId: found.itemId, line: at, pos: found.pos });
                 },
