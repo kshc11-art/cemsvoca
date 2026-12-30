@@ -515,7 +515,7 @@ function sandhi(words: Token[], syllables: (w: Token) => string[]): Token[] {
     const next = words[i + 1];
     const tone = next && next.from === w.from + w.text.length ? toneOf(syllables(next)[0] ?? '') : 0;
     if (w.text === '不') return { ...w, read: tone === 4 ? 'bú' : 'bù' };
-    if (w.text === '一' && tone && !/^[月號樓]/.test(next!.text)) return { ...w, read: tone === 4 || /^[個个]/.test(next!.text) ? 'yí' : 'yì' };
+    if (w.text === '一' && next && next.from === w.from + 1 && (tone || /^[個个]/.test(next.text)) && !/^[月號樓]/.test(next.text)) return { ...w, read: tone === 4 || /^[個个]/.test(next.text) ? 'yí' : 'yì' };
     return w;
   });
 }
@@ -664,6 +664,9 @@ function patternsIn(text: string, seg: string[], lesson: number, list: Pattern[]
       // 'A不A'처럼 같은 말이 양쪽에 있으면 부정이 아니다
       const k = p.lemma === '不…' ? starts.indexOf(r[0]![0]) : -1;
       if (k > 0 && seg[k - 1] === seg[k + 1]) continue;
+      // 很多人의 多는 '많이 …하다'가 아니다. …了…了(지금까지 이어진 동안)는 쉼표를 넘지 않는다
+      if (p.lemma === '多…' && /[很麼]/.test(text.charAt(r[0]![0] - 1))) continue;
+      if (p.lemma === '…了…了' && text.slice(r[0]![1], r[1]![0]).includes('，')) continue;
       // …로 시작하면 앞에, …로 마치면 뒤에 말이 있어야 한다
       if (p.lemma.startsWith('…') && !/[\p{Script=Han}]/u.test(text.slice(a, r[0]![0]))) continue;
       // 고정 글자의 바로 뒤가 부호이면 다른 말이다(可以，不過…, 好，我…)
