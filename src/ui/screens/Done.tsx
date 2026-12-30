@@ -7,7 +7,9 @@ import { READING, useAppState } from '../app.ts';
 import { backupOverdue, useBackup } from '../backup.ts';
 import { dateText, noonOf, titleTag } from '../format.ts';
 import { Frame, Title } from '../parts/Frame.tsx';
+import { Icon } from '../icons.tsx';
 import { Cut, Entry, Forecast, HeldEntry, Receipt } from '../parts/Receipt.tsx';
+import { type Words, WordsSheet } from './Stats.tsx';
 
 type Props = { day: DayState; summary: DaySummary; onMore: () => void; onImport: () => void; onClose: () => void };
 
@@ -26,7 +28,12 @@ export function Done({ day, summary, onMore, onImport, onClose }: Props) {
   const hasCome = noneThen && !isReading && snapshot.packs.some((p) => courseOf(p) === day.course && usablePack(p) && (snapshot.progress.find((x) => x.packId === p.id)?.status ?? 'new') === 'new');
   const noNewPack = noneThen && !hasCome;
   const forecast = useMemo(() => forecastOf(snapshot, noonOf(day.day)), [snapshot, day.day]);
+  // 내일 다시 볼 것: 오늘의 마지막 답이 몰랐음인 카드. 새로 넣은 것: 오늘 눌러 기다리는 후보
+  const again = useMemo(() => [...new Set(snapshot.cards.filter((k) => k.status === 'active' && k.lastDay === day.day && k.lastGrade === 1).map((k) => k.itemId))], [snapshot.cards, day.day]);
+  const fresh = useMemo(() => [...new Set(snapshot.cards.filter((k) => k.status === 'candidate' && k.evidenceAt.at(-1) === day.day).map((k) => k.itemId))], [snapshot.cards, day.day]);
+  const [words, setWords] = useState<Words | null>(null);
   return (
+    <>
     <Frame
       step="done" tone="scene" className="frame-receipt"
       foot={
@@ -41,9 +48,9 @@ export function Done({ day, summary, onMore, onImport, onClose }: Props) {
         <Cut />
         <dl className="entries">
           {known + missed > 0 && <Entry name="기억한 표현" value={known} />}
-          {known + missed > 0 && <Entry name="내일 다시 볼 표현" value={missed - held.length} />}
+          {known + missed > 0 && <Entry name="내일 다시 볼 표현" value={<Open name="내일 다시 볼 표현" n={missed - held.length} ids={again} onOpen={setWords} />} />}
           <HeldEntry items={held} />
-          <Entry name="새로 넣은 표현" value={added} />
+          <Entry name="새로 넣은 표현" value={<Open name="새로 넣은 표현" n={added} ids={fresh} onOpen={setWords} />} />
           {checked > 0 && <Entry name={<><span data-learn>{day.check?.deck.name ?? '단어'}</span> <span className="entry-steps">단어 확인</span></>} value={checked} />}
           {talks.map((p) => p.steps.length > 0 && <Entry key={p.id} name={<><span lang={titleTag(p.title)} data-learn>{p.title}</span> <span className="entry-steps">{p.steps.join(', ')}</span></>} value="완료" />)}
           {reading.map((r) => <ReadEntry key={`${r.packId}:${r.again}`} {...r} />)}
@@ -60,8 +67,14 @@ export function Done({ day, summary, onMore, onImport, onClose }: Props) {
         <BackupLine />
       </Receipt>
     </Frame>
+    <WordsSheet words={words} onClose={() => setWords(null)} />
+    </>
   );
 }
+
+/** 수를 누르면 그 단어들이 열린다 */
+const Open = ({ name, n, ids, onOpen }: { name: string; n: number; ids: string[]; onOpen: (w: Words) => void }) => (n > 0 && ids.length > 0
+  ? <button type="button" className="entry-open" aria-label={`${name} ${n}`} onClick={() => onOpen({ title: name, ids })}>{n}<Icon name="next" size={16} /></button> : <>{n}</>);
 
 const READ_STEPS = new Set(['읽기', '끊어 읽기', '다시 읽기']);
 

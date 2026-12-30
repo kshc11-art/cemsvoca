@@ -40,6 +40,10 @@ const LOG_BATCH = 5000;
 /** 만난 말에 빈도의 단계를 더했다는 줄(settings 저장소). 경계(FREQ)가 바뀌면 다시 한다 */
 const BANDS = 'freq';
 const BANDS_RULE = JSON.stringify(FREQ);
+/** 만난 말의 처음 문장을 지금의 자료에 맞추었다는 줄(settings 저장소, 0.13.0) */
+const FIRSTS = 'first';
+/** 화면에 줄 것을 읽는 저장소 */
+const READ: StoreName[] = ['packs', 'variants', 'items', 'cards', 'progress', 'days', 'flags', 'marks', 'decks', 'uploads', 'library', 'settings', 'running'];
 
 const read = <T>(tx: IDBTransaction, name: StoreName) => ask<T[]>(tx.objectStore(name).getAll());
 /** 설정으로 다뤄도 되는 칸. 열쇠가 섞여 들어와도 여기서 떨어진다 */
@@ -123,6 +127,14 @@ async function countOn(tx: IDBTransaction): Promise<Counted> {
 /** putChanges와 진행 중인 상태를 쓰는 데 여는 저장소 */
 const SAVED: StoreName[] = ['packs', 'items', 'variants', 'cards', 'progress', 'days', 'log', 'flags', 'marks', 'decks', 'settings', 'running'];
 
+/** 밖의 변경을 진행 중인 하루와 연습에 접은 것. 접지 못하는 연습(손상된 것, 이 앱이 모르는 종류)은 버린다: 답은 누를 때마다 저장했으므로 없어지는 것은 남은 문제뿐이다 */
+function folded({ day, practice }: Running, changes: Changes): Partial<Running> {
+  const kept = (p: AnyPractice): AnyPractice | null => {
+    try { return applyToPractice(p, changes); } catch (error) { console.error('접지 못한 연습을 버림', error); return null; }
+  };
+  return { ...(day && { day: applyToDay(day, changes) }), ...(practice && { practice: kept(practice) }) };
+}
+
 /** 진행 중인 상태와 저장 번호. 준 것만 바꾸며 null은 지운다 */
 function putRunning(tx: IDBTransaction, running: Partial<Running>, rev: number): void {
   const store = tx.objectStore('running');
@@ -178,7 +190,7 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
 
   const run = <T>(mode: IDBTransactionMode, names: StoreName[], work: (tx: IDBTransaction) => Promise<T>, limitMs?: number) => transact(mode, names, work, limitMs, idb, version);
 
-  const readAll = () => run('readonly', ['packs', 'variants', 'items', 'cards', 'progress', 'days', 'flags', 'marks', 'decks', 'uploads', 'library', 'settings', 'running'], async (tx) => {
+  const readIn = async (tx: IDBTransaction) => {
     const snapshot: Snapshot = {
       packs: await read(tx, 'packs'),
       variants: await read(tx, 'variants'),
@@ -194,7 +206,8 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     };
     const state = async <T>(name: keyof Running) => (await ask<{ state: T } | undefined>(tx.objectStore('running').get(name)))?.state ?? null;
     return { snapshot, day: await state<DayState>('day'), practice: await state<AnyPractice>('practice'), rev: await readRev(tx) };
-  }, LONG_WORK_MS);
+  };
+  const readAll = () => run('readonly', READ, readIn, LONG_WORK_MS);
 
   const save = (changes: Changes, running: Partial<Running>) => inOrder(async () => {
     const given = Object.fromEntries(Object.entries(running).filter(([, state]) => state !== undefined));
@@ -235,7 +248,7 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
    * 앱을 열 때의 손질(엔진의 tidy): 0.5.0까지의 글이 들던 항목의 사본을 옮기고, 고침을 모르는 옛 앱이 다녀가 어긋난 값을 고침대로 맞춘다. 빈도의 단계도 이때 한 번 더한다(unbanded).
    * 진행 중인 하루와 연습에도 접는다. 앱을 열 때마다 보며 할 일이 없으면 쓰지 않는다. 저장하지 못해도 앱은 연다: 다음에 열 때 다시 하고, 엔진은 하루를 시작할 때 스스로도 한다
    */
-  async function tidied(all: Awaited<ReturnType<typeof readAll>>): Promise<typeof all> {
+  async function tidied(all: Awaited<ReturnType<typeof readAll>>): Promise<typeof all | null> {
     const tidying = tidy(all.snapshot);
     const items = new Map(all.snapshot.items.concat(tidying.items ?? []).map((it) => [it.id, it]));
     const banded = await unbanded([...items.values()]).catch(() => null);
@@ -246,12 +259,8 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
       if (banded) await run('readwrite', ['settings'], async (tx) => noted(tx)).catch(() => {});
       return all;
     }
-    /** 접지 못하는 연습(손상된 것, 이 앱이 모르는 종류)은 버린다. 답은 누를 때마다 저장했으므로 없어지는 것은 남은 문제뿐이다 */
-    const folded = (practice: AnyPractice): AnyPractice | null => {
-      try { return applyToPractice(practice, changes); } catch (error) { console.error('접지 못한 연습을 버림', error); return null; }
-    };
     try {
-      const running = { ...(all.day && { day: applyToDay(all.day, changes) }), ...(all.practice && { practice: folded(all.practice) }) };
+      const running = folded(all, changes);
       await run('readwrite', SAVED, async (tx) => {
         const rev = await readRev(tx);
         if (rev !== all.rev) return; // 그 사이 다른 창이 저장했다. 그 창도 열 때 옮긴다
@@ -262,6 +271,27 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
       return await readAll();
     } catch (error) {
       console.error('앱을 열 때의 손질을 미룸', error); // 저장 공간이 찬 것이 아니면 결함이다
+      return null;
+    }
+  }
+  /**
+   * 0.13.0을 처음 열 때 한 번(library.ts의 resettle): 0.12.0까지의 앱이 받은 새 파일에서 옛(깨진) 문장에 남은 카드를 쓸 문장으로 옮긴다. 하던 하루와 연습에도 접는다.
+   * 자료를 받을 때마다 하는 일이 아니다. 하지 못해도 앱은 연다: 다음에 열 때 다시 한다
+   */
+  async function refirst(all: Awaited<ReturnType<typeof readAll>>): Promise<typeof all> {
+    if (!all.snapshot.items.some((it) => it.by === 'library')) return all;
+    try {
+      if (await run('readonly', ['settings'], (tx) => ask(tx.objectStore('settings').get(FIRSTS)))) return all;
+      await run('readwrite', READ, async (tx) => {
+        if ((await readRev(tx)) !== all.rev) return; // 그 사이 다른 창이 저장했다. 그 창도 열 때 한다
+        await resettle(tx);
+        const changes = changedSince(all.snapshot, (await readIn(tx)).snapshot);
+        if (Object.values(changes).some((x) => Array.isArray(x) && x.length)) putRunning(tx, folded(all, changes), all.rev + 1);
+        tx.objectStore('settings').put({ name: FIRSTS, done: true });
+      }, LONG_WORK_MS);
+      return await readAll();
+    } catch (error) {
+      console.error('처음 문장 옮기기를 미룸', error);
       return all;
     }
   }
@@ -302,7 +332,7 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     return { name: `cems-backup-${day}.json`, text: await pack(rows, app, now) };
   }
 
-  const library = createLibrary({ run, inOrder });
+  const { library, resettle } = createLibrary({ run, inOrder });
 
   /** 같은 백업을 gzip으로 누른 파일. 정리본 둘이 들어 있으면 글 그대로는 10MB가 넘고 이것은 2MB 남짓이다. */
   async function exportBackupFile(now?: Date): Promise<{ name: string; bytes: Uint8Array }> {
@@ -362,7 +392,9 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
     const isMarked = (r: FixRow) => r.field.startsWith('a.') || r.field === 'tags' || r.field === 'removed';
     const found = new Map((await library.entries([...new Set(rows.filter((r) => !r.lemma || isMarked(r)).map((r) => r.id))])).map((e) => [e.id, e]));
     const tagsIn = (text: string | undefined) => (text ?? '').split(',').map((t) => t.trim()).filter(Boolean).sort().join();
-    return rows.flatMap((r): FixRow[] => {
+    return rows.flatMap((row): FixRow[] => {
+      // 카드 없는 말의 제외(낱말 확인에서 한 것)에는 저장된 문장이 없다: 자료가 말하던 그 문장을 보인다
+      const r = row.field === 'ex.removed' && !row.old && row.of ? { ...row, old: row.of } : row;
       const e = found.get(r.id);
       if (r.field === 'removed' && !e && FROM_FILE.test(r.id) && snapshot.uploads?.some((u) => u.lang === r.lang && u.stored)) return [];
       if (!e) return [r];
@@ -425,7 +457,8 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
           await run('readwrite', PACK_STORES, (tx) => putNewer(tx, builtins));
           all = await readAll();
         }
-        const { rev, ...loaded } = await tidied(all);
+        const tidy1 = await tidied(all); // 하지 못했으면 있던 그대로 연다. 뒤의 손질도 다음에 한다
+        const { rev, ...loaded } = tidy1 ? await refirst(tidy1) : all;
         seen = rev;
         const [groups, count] = [await library.groups().catch(() => undefined), await tally().catch(() => undefined)]; // 세지 못해도 앱은 연다
         return { ...loaded, snapshot: { ...loaded.snapshot, ...(groups && { groups }), ...(count && { tally: count }) } };

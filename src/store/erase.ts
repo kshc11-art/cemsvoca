@@ -31,6 +31,8 @@ export async function eraseRecords(tx: IDBTransaction, day: number): Promise<voi
   const goes = new Set(items.filter((it) => it.by === 'library' && !used.has(it.id)).map((it) => it.id));
   for (const id of goes) tx.objectStore('items').delete(id);
   for (const v of variants) if (goes.has(v.item)) tx.objectStore('variants').delete(v.id);
+  // 낱말 확인의 목록에서 넘긴 표시도 학습의 기록이다
+  for (const { passed, probed, ...it } of items) if (!goes.has(it.id) && (passed !== undefined || probed !== undefined)) tx.objectStore('items').put(it);
   // 남은 말의 카드는 처음 넣은 때처럼 기다린다. 대화의 말은 대화를 다시 하면 온다
   const stays = new Set(items.filter((it) => it.by && !goes.has(it.id) && !it.aliasOf).map((it) => it.id));
   const hidden = new Set(marks.filter((m) => m.off).map((m) => m.itemId));

@@ -3,7 +3,7 @@ import type { Card, CardKey, DayRecord, Dir, Flag, Give, Item, Lang, LogEntry, M
 import type { FlagWhy } from './quizTypes.ts';
 import type { Deck, DeckStatus, LibEntry, Upload } from './libraryTypes.ts';
 import type { Act, Sense } from './readingTypes.ts';
-import type { DayParts, DayTones, Group, LineFix, Tally, Use } from './types.ts';
+import type { DayParts, DayTones, Grade, Group, LineFix, Tally, Use } from './types.ts';
 
 // ── 엔진 창구 ────────────────────────────────────────────
 
@@ -47,6 +47,8 @@ export type Sentence = {
   spans: Span[];
   give?: Give[];
   variant: boolean;
+  /** 밋밋한 예문(0.13.0): 그 말을 대표하는 문장으로는 좋은 것 다음에 고른다(best) */
+  dull?: true;
   /** 이 문장에 사용자가 적어 둔 고침과 of(Flag). 제외할 때 그 줄을 지우지 않고 함께 쓴다 */
   own?: Pick<Flag, 'fix' | 'of'>;
 };
@@ -89,7 +91,11 @@ export type Step =
  * 낱말 덱의 낱말 확인: 예문 속 낱말을 보고 알았음 또는 몰랐음. ifMissed는 몰랐을 때 처음 묻는 날.
  * Step에 넣지 않고 checkOf()로 준다: phase가 'check'인 동안 stepOf()는 쓸 수 없다
  */
-export type CheckStep = { kind: 'check'; deck: Pick<Deck, 'id' | 'name' | 'dir'>; entry: LibEntry; item: Item; sentence: Sentence; index: number; total: number; ifMissed: number };
+/**
+ * 낱말 확인의 한 화면. sentence: 처음 물을 문장(밋밋하지 않은 첫 예문, 제외한 문장은 건너뜀). more: 그 행의 다른 예문(셋까지. other는 그 말이 다른 뜻으로 쓰인 것). uses: 쓰임 줄(카드 뒷면과 같다)
+ * next: 단추 넷의 날짜(0.13.0). 1 몰랐음(내일), 2 어려움(3일 뒤), 3 알았음(아는 말 확인의 날), 4 쉬움(복습 없음: null). canBack: 방금 답한 하나를 거둘 수 있다
+ */
+export type CheckStep = { kind: 'check'; deck: Pick<Deck, 'id' | 'name' | 'dir'>; entry: LibEntry; item: Item; sentence: Sentence; index: number; total: number; ifMissed: number; next: { 1: number; 2: number; 3: number; 4: null }; uses: Use[]; more: { text: string; ko: string; other?: true; otherKo?: string }[]; canBack: boolean };
 
 /** at: 이 사건을 보낸 화면의 DayState.seq. 다르면 아무 일도 일어나지 않는다 */
 export type DayEvent = { at: number } & (
@@ -102,7 +108,9 @@ export type DayEvent = { at: number } & (
   | { type: 'next' }
   | { type: 'role'; ok: boolean }
   | { type: 'tryout'; result: 'stuck' | 'other' | 'ok' }
-  | { type: 'check'; known: boolean } | { type: 'tones'; tones: number[]; back?: true }
+  /** g: 단추 넷(0.13.0). 없으면 옛 뜻 그대로다: known이 참이면 카드 없음, 거짓이면 후보. checkBack: 방금 답한 하나를 거둔다. */
+  | { type: 'check'; known: boolean; g?: Grade } | { type: 'checkBack' }
+  | { type: 'tones'; tones: number[]; back?: true }
   /** 읽기(0.4.0). pick: 뜻을 선택함(rank는 보인 순서, 0이 첫 뜻). gloss: 뜻을 직접 넣음, ko가 비면 표시만.
    * read: 다 읽음. activeMs는 화면을 떠난 시간과 뜻 풍선이 열린 시간을 뺀 읽은 시간, upTo는 멈춘 문단(그 문단까지 읽음) */
   | { type: 'pick'; line: number; sense: Sense; rank?: number }
@@ -305,4 +313,10 @@ export type DayCheck = {
   fixes?: Record<string, LineFix>;
   budget: number;
   secs: number;
+  /** 끝에 서 있다(0.13.0): 마지막 답으로 확인이 닫혔지만 넘어가지 않고 넷의 수를 보인다. 한 낱말 뒤로 갈 수 있고 [다음](next)이 넘긴다. 옛 사건은 서지 않는다 */
+  hold?: true;
+  /** 방금 답한 하나(0.13.0): 거둘 때 지울 것과 되돌릴 수. 다음 답이 덮어쓴다 */
+  undo?: { items: string[]; variants: string[]; card?: string; g: Grade; group: Group; /** 문장 제외를 거둘 때: 그 문장, 그리고 그 말이 지나갔는지 */ flag?: string; skipped?: boolean };
+  /** 제외한 예문(0.13.0): 하루를 시작할 때의 제외와 이 확인에서 제외한 것. 그 말의 문장으로 내지 않는다 */
+  out?: string[];
 };

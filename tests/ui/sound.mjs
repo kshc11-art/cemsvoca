@@ -160,8 +160,8 @@ test('느리게: 영어의 답과 자세히에도 있고 등급은 그대로다'
   await closeSheet(page);
   await press(page, '오늘 시작');
   await settled(page);
-  assert.equal(await page.getByRole('button', { name: '느리게' }).count(), 0, '읽기의 앞면에는 소리가 없다');
-  await press(page, '답 보기');
+  assert.deepEqual(await page.evaluate(() => window.__said), [], '영어는 저절로 소리 나지 않는다');
+  await press(page, '뜻 보기');
   await settled(page);
   await press(page, '느리게');
   assert.deepEqual(await last(page), ['We will not give up the garden this year.', 0.75]);
@@ -222,6 +222,9 @@ async function tapSounds(page, at, seen, want = ['speak']) {
     const [first, ...rest] = await calls(page);
     assert.deepEqual([[first, ...rest].map(([what]) => what), first?.[1]], [want, 'click'], `${at} ${name}`);
     seen.add(`${at} ${name}`);
+    // 지난 줄의 번역 쪽지는 곁의 줄을 가린다
+    const slip = page.locator('.slip').getByRole('button', { name: '닫기' });
+    if (await slip.count()) await slip.tap();
     if (at === 'listen') { await page.waitForTimeout(600); await press(page, '멈춤'); await page.waitForTimeout(600); }
   }
 }

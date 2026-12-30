@@ -27,7 +27,8 @@ export type SoundPrefs = { rate: 0.7 | 0.85 | 1 | 1.2; en: 'US' | 'GB' | 'AU'; z
 /** 글자와 모양: 병음(늘, 답을 본 뒤, 숨김), 한자 글꼴, 글자 크기(1 작게, 2, 3 크게), 밝게·어둡게, 강조색 */
 export type LookPrefs = { pinyin: 'always' | 'after' | 'hidden'; font: 'kai' | 'sans'; size: 1 | 2 | 3; theme: 'auto' | 'light' | 'dark'; accent: 'green' | 'blue' | 'brown' | 'gray' };
 /** 보이는 것. stats, streak, badge는 0.12.0의 화면이 읽는다(값은 지금부터 저장된다) */
-export type ShowPrefs = { tags: boolean; stats: 'off' | 'summary' | 'all'; streak: boolean; badge: boolean };
+/** koFirst(0.13.0, 뜻 바로 보기): 낱말 확인의 앞면에 뜻까지 한 번에 보인다. 기본은 가린다(뜻이 보이면 누구나 '알았다'고 한다) */
+export type ShowPrefs = { tags: boolean; stats: 'off' | 'summary' | 'all'; streak: boolean; badge: boolean; koFirst: boolean };
 
 /**
  * 설정의 새 칸(Settings.prefs). 없으면 보통이다(prefsOf가 채운다). preset: 마지막에 누른 프리셋. 그 뒤에 하나씩 바꾼 값은 그대로 저장되고 프리셋을 다시 눌러야 돌아간다.

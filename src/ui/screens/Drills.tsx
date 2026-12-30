@@ -1,6 +1,6 @@
 // 채점하는 연습(0.8.0): 성조, 문장 순서, 빈칸. 맞히면 저절로 다음 문제로 가고 틀렸을 때만 멈춘다. 잘못 누른 답은 다음 답을 하기 전까지 거둘 수 있다.
 // 대화를 한 날의 끝의 성조 셋도 같은 화면이다.
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
@@ -10,10 +10,13 @@ import { markDrill } from '../../engine/index.ts';
 import { keepAwake } from '../../device/index.ts';
 import { syllables, type Tone, withTone } from '../../lang/pinyin.ts';
 import { DRILL_SOUND, isDrill, useApp, useAppState } from '../app.ts';
+import { itemsOf } from '../fix.ts';
 import { dateText, langTag } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { Frame, Progress, Title, TopBar } from '../parts/Frame.tsx';
+import { SlipUses, useFound } from '../parts/Gloss.tsx';
 import { Cut, Entry, Receipt } from '../parts/Receipt.tsx';
+import { ItemSheet } from '../sheets/ItemSheet.tsx';
 import { sound, soundTrouble, useSound } from '../sound.ts';
 
 type ToneOf = Extract<Drill, { kind: 'tone' }>;
@@ -116,6 +119,22 @@ const Stopped = ({ done, undo }: { done: Done; undo: string }) => (
     <Button label="다음" size="lg" variant="primary" width="100%" onClick={done.next} />
   </div>
 );
+/** 틀린 뒤: 그 말의 뜻과 쓰임, 자세히. 답의 아래에 나와 위의 것이 움직이지 않는다 */
+function Learn({ itemId, hasWord }: { itemId: string; /** 말과 뜻이 답에 없는 문제(문장의 순서) */ hasWord?: boolean }) {
+  const { snapshot } = useAppState();
+  const item = useMemo(() => itemsOf(snapshot).get(itemId) ?? null, [snapshot, itemId]);
+  const lang = item?.lang ?? (itemId.startsWith('en') ? 'en' : 'zh-TW');
+  const found = useFound(item, lang);
+  const [isMore, setMore] = useState(false);
+  if (!item || !found) return null;
+  return (
+    <div className="drill-learn">
+      {hasWord && <p className="drill-word" data-learn><b lang={langTag(lang)}>{item.lemma}</b> {item.read} <span>{item.ko}</span></p>}
+      <SlipUses item={item} lang={lang} found={found} onMore={() => setMore(true)} />
+      <ItemSheet itemId={isMore ? itemId : null} onClose={() => setMore(false)} />
+    </div>
+  );
+}
 /** 맞힌 화면은 어디를 눌러도 다음이다 */
 const Sooner = ({ done }: { done: Done }) => <button type="button" className="sooner" aria-label="다음" onClick={done.next} />;
 
@@ -206,6 +225,7 @@ function ToneDrill({ drill, after, done, auto, top, acts, head, step, give }: Sh
             <b data-learn>{done.result.right}</b>{done.result.spoken && <span className="note">말할 때 <span data-learn>{done.result.spoken}</span></span>}
           </p>
         )}
+        {done && !isRight && <Learn itemId={drill.itemId} />}
       </div>
       {isRight && done && <Sooner done={done} />}
     </Frame>
@@ -240,6 +260,7 @@ function OrderDrill({ drill, kept, done, auto, top, acts, step, give }: Shared &
             <p lang={tag} data-learn>{line(drill.right)}</p>
           </section>
           <p className="note">원래 문장과 다름{!done.result.broken && ' · 다른 순서도 되는 때가 있음'}</p>
+          {drill.itemId && <Learn itemId={drill.itemId} hasWord />}
         </div>
       ) : (
         <div className="order" data-lang={isZh ? 'zh' : 'en'}>
@@ -285,6 +306,7 @@ function ClozeDrill({ drill, kept, done, auto, top, acts, give }: Shared & { dri
       <p className="cloze" lang="en" data-learn>{drill.before}{done ? <b>{drill.right[0]}</b> : <span className="cloze-blank"><span className="vh">빈칸</span></span>}{drill.after}</p>
       <p className="cloze-ko"><span data-learn>{drill.ko}</span>{!done && words > 1 && ` · 단어 ${words}개`}</p>
       {isStopped && mine && <p className="cloze-mine">내 답 <del lang="en" data-learn>{mine}</del></p>}
+      {isWrong && <Learn itemId={drill.itemId} />}
       <form className="cloze-form" onSubmit={onSubmit} hidden={isStopped}>
         <input ref={box} lang="en" aria-label="답" value={text} onChange={(e) => { if (!done) setText(e.target.value); }} enterKeyHint="done" autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} data-learn />
         <Button label="확인" type="submit" variant="primary" size="lg" isDisabled={!text.trim() || done !== null} />
@@ -304,6 +326,7 @@ export const drillName = (kind: Drill['kind']): string => KIND[kind];
 export function Drills({ onMore }: { /** 같은 종류로 한 번 더. 만들 문제가 없으면 null */ onMore: (() => void) | null }) {
   const app = useApp();
   const { practice } = useAppState();
+  const [item, setItem] = useState<string | null>(null);
   if (!practice || !isDrill(practice)) return null;
   const { drills, results, at, kind, day, logBase, lastMs, lastLog } = practice;
   const right = results.filter((r) => r.ok).length;
@@ -320,18 +343,21 @@ export function Drills({ onMore }: { /** 같은 종류로 한 번 더. 만들 �
           <>
             <Cut />
             <h2 className="receipt-sub">틀린 것</h2>
-            <ul className="drill-missed" data-learn>{missed.map((d, i) => <li key={i}>{d.kind === 'tone' ? <><span lang="zh-Hant">{d.word}</span> {d.read}</> : d.kind === 'cloze' && <><span lang="en">{d.right[0]}</span> {d.ko}</>}</li>)}</ul>
+            <ul className="drill-missed" data-learn>{missed.map((d, i) => <li key={i}><button type="button" className="receipt-word" onClick={() => setItem(d.itemId)}>{d.kind === 'tone' ? <><span lang="zh-Hant">{d.word}</span> {d.read}</> : d.kind === 'cloze' && <><span lang="en">{d.right[0]}</span> {d.ko}</>}</button></li>)}</ul>
           </>
         )}
       </Receipt>
     </Frame>
   );
   return (
+    <>
     <RoundOf
       key={logBase} drills={drills} at={at} canBack={lastLog !== undefined && at > 0} over={over}
       answer={(a) => app.answerDrill(practice.seq, a)} back={() => app.backDrill()}
       leave={{ label: '연습 닫기', onPress: app.leavePick }}
     />
+    <ItemSheet itemId={item} onClose={() => setItem(null)} />
+    </>
   );
 }
 

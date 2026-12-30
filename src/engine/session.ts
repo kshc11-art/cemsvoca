@@ -127,8 +127,9 @@ function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
     case 'review': {
       if (produce) return false;
       for (const key of live) {
-        const a = gradeOf(e, card(key).itemId, screen, live.length);
-        tally(a.g, reviewGrade(d, c, key, a.g, screen, no, extra, { ...how, how: a.how }), card(key).itemId);
+        const id = card(key).itemId; // 아는 말 확인은 맞히면 카드가 없어진다(0.13.0): 먼저 읽어 둔다
+        const a = gradeOf(e, id, screen, live.length);
+        tally(a.g, reviewGrade(d, c, key, a.g, screen, no, extra, { ...how, how: a.how }), id);
       }
       return close(true);
     }

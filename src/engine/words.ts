@@ -5,7 +5,7 @@ import { adopt, libCandidate, naturalDir } from './decks.ts';
 import { findForm, isZh, libKey } from './libkeys.ts';
 import { findInflected, lemmaKeys, phraseKeys } from './forms.ts';
 import { cardsOn, emptyChanges, startedPacks, todayOf } from './plan.ts';
-import { buildIndex, hasSentence, speakable } from './sentences.ts';
+import { buildIndex, hasSentence, speakable, best } from './sentences.ts';
 import { statusOf } from './notebook.ts';
 import { aliasId, lineRef, packItems, sentenceId, OWN_ID } from './util.ts';
 import { syllables } from './answers.ts';
@@ -229,7 +229,7 @@ export function takeWord(s: Snapshot, hit: WordHit, choice: number, c: Clock, se
   now = after(s, ch);
   // 쓸 문장이 없으면 내 글의 줄에 건다(영어). 문장의 사본은 만들지 않는다
   const index = buildIndex(now.packs, now.variants, startedPacks(now), now.flags, now.items);
-  let first: string | undefined = (index.byItem[item.id] ?? [])[0]?.ref;
+  let first: string | undefined = best(index.byItem[item.id] ?? [])?.ref;
   if (own) first = own.id;
   if (first === undefined && hit.places.length) {
     const packs = new Map<string, Pack>();

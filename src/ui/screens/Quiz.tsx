@@ -300,6 +300,7 @@ function QuizOver({ p }: { p: QuizState }) {
   const app = useApp();
   const { snapshot, recent, now, pick } = useAppState();
   const end = quizEnd(p);
+  const [item, setItem] = useState<string | null>(null);
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const ids = end.missedNoCard.map((x) => x.itemId).filter((id) => !off.has(id));
   const rows = p.quiz.slice(0, Math.min(p.first, p.results.length)).map((quiz, i) => ({ quiz, result: p.results[i]!, item: p.items[quiz.itemId]! }));
@@ -316,6 +317,7 @@ function QuizOver({ p }: { p: QuizState }) {
   const flip = (id: string) => { const next = new Set(off); if (!next.delete(id)) next.add(id); setOff(next); };
   const close = <Button label="닫기" size="lg" variant="primary" width="100%" onClick={app.closePractice} />;
   return (
+    <>
     <Frame
       step="quiz-done" className="frame-flash-done" top={<TopBar leave={{ label: '연습 닫기', onPress: app.closePractice }} />}
       foot={<div className="foot-stack">{last && hasMore && <Button label="한 판 더" size="md" variant="ghost" width="100%" isDisabled={!pool} onClick={goAgain} />}{ids.length ? <Button label={`${ids.length}개 복습에 넣기`} size="lg" variant="primary" width="100%" onClick={() => app.addQuiz(ids)} /> : close}</div>}
@@ -324,24 +326,26 @@ function QuizOver({ p }: { p: QuizState }) {
       {counted.length > 0 && (
         <section className="over">
           <h2>복습에 반영<span className="num">{counted.length}</span></h2>
-          <ul>{counted.map(({ quiz, item, how, result }) => {
-            return <li key={`${quiz.kind}:${quiz.itemId}`}><i className="grade-dot" data-grade={DONE[how][0]} aria-hidden="true" /><p data-learn><b lang={langTag(quiz.lang)}>{item.lemma}</b><small>{item.ko}</small></p><em>{result.next !== undefined && <b className="num">{dayText(result.next, p.day)}</b>}{result.near ? '한 글자 다름' : result.tone ? '성조만 다름' : DONE[how][1]}</em></li>;
-          })}</ul>
+          <ul>{counted.map(({ quiz, item, how, result }) => (
+            <li key={`${quiz.kind}:${quiz.itemId}`}><button type="button" className="over-row" onClick={() => setItem(quiz.itemId)}><i className="grade-dot" data-grade={DONE[how][0]} aria-hidden="true" /><span data-learn><b lang={langTag(quiz.lang)}>{item.lemma}</b><small>{item.ko}</small></span><em>{result.next !== undefined && <b className="num">{dayText(result.next, p.day)}</b>}{result.near ? '한 글자 다름' : result.tone ? '성조만 다름' : DONE[how][1]}</em></button></li>
+          ))}</ul>
         </section>
       )}
       {only.length > 0 && (
         <section className="over">
           <h2>기록만<span className="num">{only.length}</span></h2>
-          <p className="over-words" data-learn>{only.map((r) => <span key={`${r.quiz.kind}:${r.quiz.itemId}`} lang={langTag(r.quiz.lang)} data-x={!r.result.ok || undefined}>{!r.result.ok && <Icon name={isFixed(r) ? 'replay' : 'close'} size={14} />}{r.item.lemma}</span>)}</p>
+          <p className="over-words" data-learn>{only.map((r) => <button type="button" key={`${r.quiz.kind}:${r.quiz.itemId}`} onClick={() => setItem(r.quiz.itemId)} lang={langTag(r.quiz.lang)} data-x={!r.result.ok || undefined}>{!r.result.ok && <Icon name={isFixed(r) ? 'replay' : 'close'} size={14} />}{r.item.lemma}</button>)}</p>
         </section>
       )}
       {end.missedNoCard.length > 0 && (
         <section className="over">
           <h2>복습에 없는 말<span className="num">틀림 {num(end.missedNoCard.length)}</span></h2>
-          <ul className="nb-list">{end.missedNoCard.map((m) => <li key={m.itemId} className="nb-row"><button type="button" className="ready" aria-pressed={!off.has(m.itemId)} onClick={() => flip(m.itemId)}><span className="tick" aria-hidden="true">{!off.has(m.itemId) && <Icon name="check" size={18} />}</span><span className="nb-word" data-learn><span lang={langTag(p.quiz.find((q) => q.itemId === m.itemId)!.lang)}>{m.word}</span></span><span className="nb-ko" data-learn>{m.ko}</span></button></li>)}</ul>
+          <ul className="nb-list">{end.missedNoCard.map((m) => <li key={m.itemId} className="nb-row"><button type="button" className="ready" aria-pressed={!off.has(m.itemId)} onClick={() => flip(m.itemId)}><span className="tick" aria-hidden="true">{!off.has(m.itemId) && <Icon name="check" size={18} />}</span><span className="nb-word" data-learn><span lang={langTag(p.quiz.find((q) => q.itemId === m.itemId)!.lang)}>{m.word}</span></span><span className="nb-ko" data-learn>{m.ko}</span></button><IconButton label={`${m.word} 자세히`} icon={<Icon name="more" size={20} />} variant="ghost" size="sm" onClick={() => setItem(m.itemId)} data-learn /></li>)}</ul>
         </section>
       )}
       {p.added.length > 0 && <p className="note" role="status">복습에 넣음 {p.added.length} · 내일부터</p>}
     </Frame>
+    <ItemSheet itemId={item} onClose={() => setItem(null)} />
+    </>
   );
 }

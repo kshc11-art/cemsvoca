@@ -1,8 +1,8 @@
 // 답 화면과 카드 뒷면의 쓰임 줄(0.10.0). 종류마다 모양이 달라 이름을 읽지 않아도 알아본다. 무엇을 몇 줄 보일지는 엔진(pickUses)이 정한다.
 // 소리 표시는 중국어에만 둔다: 영어는 읽는 말이다.
-import { useEffect, useMemo, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, type ReactNode } from 'react';
 import type { Item, Lang, LibEntry, Use, UseKind } from '../../engine/index.ts';
-import { pickUses, withKo } from '../../engine/index.ts';
+import { pickUses, usesOf, withKo } from '../../engine/index.ts';
 import { useApp, useAppState } from '../app.ts';
 import { langTag } from '../format.ts';
 import { Icon } from '../icons.tsx';
@@ -24,21 +24,38 @@ export function useLines(uses: Use[], itemId: string, after: 'ok' | 'miss'): Use
   return useMemo(() => pickUses(withKo(uses, found), after), [uses, found, after]);
 }
 
-export function Uses({ lines, of }: { lines: Use[]; of: Word }) {
+/** 자세히: 한 말의 쓰임을 자르지 않고 모두. 차례는 엔진(pickUses)의 것 그대로다 */
+export function useAllLines(item: Item | LibEntry, lang: Lang): Use[] {
+  usePartners(useMemo(() => [item], [item]));
+  const found = useAppState().partners[item.id];
+  return useMemo(() => {
+    let rest = withKo(usesOf(item, lang), found);
+    const out: Use[] = [];
+    while (rest.length) {
+      const kinds = pickUses(rest, 'ok').map((u) => u.kind);
+      out.push(...kinds.flatMap((k) => rest.find((u) => u.kind === k) ?? []));
+      rest = rest.filter((u) => !kinds.includes(u.kind));
+    }
+    return out;
+  }, [item, lang, found]);
+}
+
+/** isAll: 양사가 여럿이면 모두(답 화면은 첫째만) */
+export function Uses({ lines, of, isAll }: { lines: Use[]; of: Word; isAll?: boolean }) {
   if (!lines.length) return null;
   return (
     <div className="use-lines">
       {lines.map((use) => (
         <section key={use.kind} className="use-line" data-kind={use.kind}>
           <h3 className={use.kind === 'formal' ? 'vh' : 'use-name'}>{use.kind === 'error' && !use.wrong ? '참고' : NAME[use.kind]}</h3>
-          <Body use={use} of={of} />
+          <Body use={use} of={of} isAll={isAll === true} />
         </section>
       ))}
     </div>
   );
 }
 
-function Body({ use, of }: { use: Use; of: Word }) {
+function Body({ use, of, isAll }: { use: Use; of: Word; isAll: boolean }) {
   const tag = langTag(of.lang);
   const isHeard = use.say && of.lang !== 'en';
   const say = (text: string, shown?: ReactNode) => (isHeard ? <Say text={text} lang={of.lang}>{shown ?? text}</Say> : <span className="use-say" lang={use.note ? undefined : tag} data-learn>{shown ?? text}</span>);
@@ -46,7 +63,7 @@ function Body({ use, of }: { use: Use; of: Word }) {
   switch (use.kind) {
     case 'colloc': return isHeard ? <div className="use-chips">{texts.map((t) => <Say key={t} text={t} lang={of.lang}>{t}</Say>)}</div> : <Around parts={texts} word={of.word} tag={tag} />;
     // 양사는 셀 때의 모양으로. 자료의 값은 밑줄 친 한 글자이고 나머지는 앱이 둔 틀이다. 양사가 여럿이면 첫째, 나머지는 자세히
-    case 'measure': return say(`一${texts[0]}${of.word}`, <>一<b>{texts[0]}</b>{of.word}</>);
+    case 'measure': return <>{texts.slice(0, isAll ? undefined : 1).map((m) => <Fragment key={m}>{say(`一${m}${of.word}`, <>一<b>{m}</b>{of.word}</>)}</Fragment>)}</>;
     case 'tw': return use.note ? <Plain text={texts[0]!} tag={tag} /> : <>{texts.map((t) => <div key={t}>{say(t)}</div>)}</>;
     case 'formal': return <Register word={of.word} formal={texts} tag={tag} />;
     case 'opposite': return (

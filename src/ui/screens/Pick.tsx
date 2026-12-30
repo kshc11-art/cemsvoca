@@ -16,6 +16,7 @@ import { Choose } from '../parts/Choose.tsx';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
 import { Leader } from '../parts/Leader.tsx';
 import { DeckSheet } from '../sheets/DeckSheet.tsx';
+import { Scan } from './Check.tsx';
 import { DIRS, PRACTICE_ORDER } from './Prefs.tsx';
 import { focusField, usePool } from './Quiz.tsx';
 
@@ -191,6 +192,7 @@ export function PickWords() {
   const rows = useMemo(() => home(snapshot, isOpen(day) ? day : null, recent, now).rows.filter((r): r is WordsRow => r.part === 'words'), [snapshot, recent, now, day]);
   const [lang, setLang] = useState<Lang>(() => (rows.find((r) => r.state === 'begun') ?? rows.find((r) => r.count > 0) ?? rows[0])?.lang ?? 'en');
   const [isDecks, setDecks] = useState(false);
+  const [isScan, setScan] = useState(false);
   const row = rows.find((r) => r.lang === lang);
   const [group] = snapshot.settings.groups?.[lang] ?? [];
   const deck = snapshot.decks?.find((d) => d.id === row?.deck?.id);
@@ -201,6 +203,7 @@ export function PickWords() {
   const foot = !deck ? <Button label="덱 켜기" size="lg" variant="primary" width="100%" onClick={() => setDecks(true)} />
     : row?.blocked ? <Button label="복습 시작" size="lg" variant="primary" width="100%" onClick={() => app.startPart('review')} />
       : <Button label={n ? `${group ? `${GROUP[group]} ` : ''}${n}개 시작` : '오늘 할 것 없음'} size="lg" variant="primary" width="100%" isDisabled={!n} onClick={() => app.startPart(`words:${lang}`, group)} />;
+  if (isScan && deck) return <Scan deck={deck} onClose={() => setScan(false)} />;
   return (
     <>
       <Frame step="new" className="frame-pick" top={<TopBar leave={{ label: '홈으로', icon: 'back', onPress: () => app.show('home') }}><Title className="step-title">새 단어</Title></TopBar>} foot={foot}>
@@ -212,6 +215,7 @@ export function PickWords() {
               {row.groups.map((g) => <GroupRow key={g.group} name={GROUP[g.group]} none={`${GROUP[g.group]}${g.group === 'expr' ? '이' : '가'} 든 덱을 켜면`} isOn={group === g.group} met={g.learned} all={g.total} left={left && sumOf(left, g.group)} onPress={() => choose(g.group)} />)}
             </div>
             {row.blocked !== undefined && <p className="note" role="status">복습 {row.blocked}개가 먼저</p>}
+            {left !== null && sumOf(left) > 0 && <button type="button" className="scan-go" onClick={() => setScan(true)}><span><b>아는 단어 먼저 빼기</b><small>한 번에 20개, 모르는 것만 누르기</small></span><Icon name="next" size={18} /></button>}
             <Leader label="덱" value={<span data-learn>{deck.name}</span>} note={status?.total === 0 ? '자료 없음' : status?.lateDays ? `${status.lateDays}일 늦음` : undefined} onPress={() => setDecks(true)} />
             <p className="note pick-deck">{queryText(deck, snapshot.uploads ?? [])}</p>
           </>

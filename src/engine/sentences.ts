@@ -14,11 +14,17 @@ export function speakable(v: Variant, lang: Lang): boolean {
   return v.seg ? v.seg.filter((x) => /[\u3400-\u9fffA-Za-z0-9]/.test(x)).length <= 6 : [...v.text].length <= 12;
 }
 
+/**
+ * 말을 대표하는 문장 하나를 고르는 한 곳(0.13.0): 좋은 것 먼저, 없으면 밋밋한 것(자료의 판정 dull). 틀린 문장과 다른 뜻의 문장(bad)은 문장이 되지 않고,
+ * 사용자가 제외한 문장은 부르는 쪽이 먼저 뺀다(색인은 이미 빼고 준다). 새 단어, 플래시카드, 빈칸과 보기, 복습에 넣기가 모두 이것을 쓴다
+ */
+export const best = <T extends { dull?: true }>(list: T[]): T | undefined => list.find((x) => !x.dull) ?? list[0];
+
 export function variantSentence(v: Variant, lang: Lang): Sentence {
   return {
     ref: v.id, lang, text: v.text, seg: v.seg, read: v.read, ko: v.ko,
     // 번역이 있는 짧은 중국어 예문은 그 번역이 말하기의 상황 문구다(저장하지 않고 여기서 만든다, 0.7.0)
-    spans: [{ item: v.item, r: v.r, cue: v.cueKo ?? (speakable(v, lang) ? v.ko : undefined) }, ...(v.more ?? [])], give: v.give, variant: true,
+    spans: [{ item: v.item, r: v.r, cue: v.cueKo ?? (speakable(v, lang) ? v.ko : undefined) }, ...(v.more ?? [])], give: v.give, variant: true, ...(v.dull ? { dull: true as const } : {}),
   };
 }
 

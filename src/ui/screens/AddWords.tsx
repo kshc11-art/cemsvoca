@@ -2,10 +2,11 @@
 // 단어 하나는 표현장의 검색에서 넣는다. 적던 것은 앱이 닫혀도 남는다.
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
+import { IconButton } from '@astryxdesign/core/IconButton';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { Switch } from '@astryxdesign/core/Switch';
 import { TextArea } from '@astryxdesign/core/TextArea';
-import type { Answer, Changes, Clock, DictEntry, LibEntry, MainlandReads, Row, Snapshot, WordChoice, WordHit, WordLine } from '../../engine/index.ts';
+import type { Answer, Changes, Clock, DictEntry, Item, LibEntry, MainlandReads, Row, Snapshot, WordChoice, WordHit, WordLine } from '../../engine/index.ts';
 import { askFor, askLater, findWords, mainlandReads, notebook, parseWords, readAnswer, skippedWords, takeAnswers, takeWords, unknownWords } from '../../engine/index.ts';
 import { clock, todayIn, useApp, useAppState } from '../app.ts';
 import { applyChanges } from '../changes.ts';
@@ -16,7 +17,7 @@ import { Frame, Title, TopBar } from '../parts/Frame.tsx';
 import { Leader } from '../parts/Leader.tsx';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
 import { NotSaved, WordSheet } from '../sheets/WordSheet.tsx';
-import { type Added, addedIn, backForAnswer, countPicks, formsOf, groupsIn, isBlank, isHeld, keepWordDraft, leaveForAnswer, type Picks, picksOf, textOf, togglePick, type WordDraft, wordDraft } from '../words.ts';
+import { type Added, addedIn, backForAnswer, countPicks, formsOf, groupsIn, hintOf, isBlank, isHeld, keepWordDraft, leaveForAnswer, type Picks, picksOf, textOf, togglePick, type WordDraft, wordDraft } from '../words.ts';
 
 type Go = (patch: Partial<WordDraft>) => void;
 /** n: 누른 단추에 적힌 수 */
@@ -125,6 +126,8 @@ function Found({ draft, isBusy, go, onPut }: { draft: WordDraft; isBusy: boolean
   const { hits, noDict, again } = useFound(lines);
   const [writing, setWriting] = useState<WordLine | null>(null);
   const [item, setItem] = useState<string | null>(null);
+  const [entry, setEntry] = useState<LibEntry | null>(null);
+  const open = (c: WordChoice) => (c.from === 'library' ? setEntry(c.entry) : c.from === 'mine' && setItem(c.item.id));
   const { snapshot, now } = useAppState();
   const rows = useMemo(() => new Map(notebook(snapshot, [], {}, 'recent', now).rows.map((r) => [r.item.id, r])), [snapshot, now]);
   const { choose: ask, ready, have, unknown } = useMemo(() => groupsIn(hits ?? []), [hits]);
@@ -154,9 +157,9 @@ function Found({ draft, isBusy, go, onPut }: { draft: WordDraft; isBusy: boolean
       >
         {!hits ? <p className="import-wait" role="status"><Spinner size="md" /> 찾는 중</p> : (
           <>
-            {choose.length > 0 && <Part title="뜻 선택" n={choose.length}>{choose.map((h) => <Choose key={h.line.word} hit={h} picks={draft.picks} onToggle={toggle} />)}</Part>}
-            {ready.length > 0 && <Part title="넣을 것" n={ready.length}>{ready.map((h) => <Ready key={h.line.word} hit={h} picks={draft.picks} onToggle={toggle} />)}</Part>}
-            {odd.length > 0 && <Part title="줄 확인" n={odd.length} act={<Button label="줄 고치기" variant="secondary" size="sm" onClick={() => go({ step: 'write' })} />}>{odd.map((h) => <Odd key={h.line.word} hit={h} picks={draft.picks} onToggle={toggle} />)}</Part>}
+            {choose.length > 0 && <Part title="뜻 선택" n={choose.length}>{choose.map((h) => <Choose key={h.line.word} hit={h} picks={draft.picks} onToggle={toggle} onOpen={open} />)}</Part>}
+            {ready.length > 0 && <Part title="넣을 것" n={ready.length}>{ready.map((h) => <Ready key={h.line.word} hit={h} picks={draft.picks} onToggle={toggle} onOpen={open} />)}</Part>}
+            {odd.length > 0 && <Part title="줄 확인" n={odd.length} act={<Button label="줄 고치기" variant="secondary" size="sm" onClick={() => go({ step: 'write' })} />}>{odd.map((h) => <Odd key={h.line.word} hit={h} picks={draft.picks} onToggle={toggle} onOpen={open} />)}</Part>}
             {lost.length > 0 && <Part title="모르는 단어" n={lost.length} note="모아서 AI에 묻기">{lost.map((h) => <Lost key={h.line.word} line={h.line} onWrite={setWriting} />)}</Part>}
             {blind.length > 0 && <Part title="사전 없이 못 찾음" n={blind.length} note="연결 후 다시 찾기" act={<Button label="다시 찾기" variant="secondary" size="sm" onClick={again} />}>{blind.map((h) => <Lost key={h.line.word} line={h.line} onWrite={setWriting} />)}</Part>}
             {skipped.length > 0 && <Part title="못 읽은 줄" n={skipped.length}>{skipped.map(({ raw, why }) => <li key={raw} className="words-row got"><p className="got-raw" data-learn>{raw}</p><p className="note" data-trouble>{why}</p></li>)}</Part>}
@@ -165,7 +168,7 @@ function Found({ draft, isBusy, go, onPut }: { draft: WordDraft; isBusy: boolean
         )}
       </Frame>
       <WordSheet line={writing} onClose={() => setWriting(null)} />
-      <ItemSheet itemId={item} onClose={() => setItem(null)} />
+      <ItemSheet itemId={item} entry={entry} onClose={() => { setItem(null); setEntry(null); }} />
     </>
   );
 }
@@ -189,24 +192,31 @@ function Word({ line, found, read }: { line: Pick<WordLine, 'lang' | 'word'>; fo
   return <span className="nb-word" data-learn><span lang={tag}>{line.word}</span>{found && <span className="word-found"> → <span lang={tag}>{found}</span></span>} {read && <span className="nb-read">{read}</span>}</span>;
 }
 
-type RowProps = { hit: WordHit; picks: Picks; onToggle: (hit: WordHit, i: number) => void };
+type RowProps = { hit: WordHit; picks: Picks; onToggle: (hit: WordHit, i: number) => void; /** 뜻 하나의 자세히 */ onOpen: (c: WordChoice) => void };
+/** 자세히를 열 수 있는 뜻: 적은 뜻과 사전의 뜻에는 더 볼 것이 없다 */
+const ofChoice = (c: WordChoice | undefined): Item | LibEntry | undefined => (c?.from === 'library' ? c.entry : c?.from === 'mine' ? c.item : undefined);
 
 /** 뜻이 여럿: 뜻마다 켜고 끈다. 둘을 켜도 된다 */
-function Choose({ hit, picks, onToggle }: RowProps) {
+function Choose({ hit, picks, onToggle, onOpen }: RowProps) {
   const on = picksOf(hit, picks);
   const { found, groups } = formsOf(hit);
   const reads = new Set(hit.choices.map((c) => readIn(c, hit.line)).filter(Boolean));
+  /** 뜻마다 무엇인지 가르는 한 줄(풀이, 연어, 예문). 하나라도 있으면 뜻이 한 줄에 하나씩 선다 */
+  const hints = hit.choices.map((c) => hintOf(ofChoice(c)));
+  const isWide = hints.some(Boolean);
   return (
     <li className="words-row">
       <p className="words-head"><Word line={hit.line} found={found} read={reads.size === 1 ? [...reads][0] : undefined} /><span className="nb-from">{[...new Set(hit.choices.map((c) => FROM[c.from]))].join(' · ')}</span></p>
       {groups.map(({ lemma, at }, n) => (
-        <div key={lemma} className="senses" role="group" aria-label={`${lemma ?? hit.line.word} 뜻`}>
+        <div key={lemma} className="senses" data-wide={isWide || undefined} role="group" aria-label={`${lemma ?? hit.line.word} 뜻`}>
           {(lemma || n > 0) && <span className="sense-form" lang={langTag(hit.line.lang)} data-learn>{lemma ?? hit.line.word}</span>}
-          {at.map((i) => (
-            isHeld(hit.choices[i]!) ? <span key={i} className="sense-held" data-learn>{koOf(hit.choices[i]!)} <span className="nb-from">· 복습 중</span></span> : <button key={i} type="button" className="sense-pick" aria-pressed={on.includes(i)} onClick={() => onToggle(hit, i)} data-learn>
-              {reads.size > 1 && readIn(hit.choices[i], hit.line) && <span className="nb-read">{readIn(hit.choices[i], hit.line)} </span>}{koOf(hit.choices[i]!)}
-            </button>
-          ))}
+          {at.map((i) => {
+            const c = hit.choices[i]!;
+            const read = reads.size > 1 && readIn(c, hit.line);
+            const body = <>{read && <span className="nb-read">{read} </span>}{koOf(c)}{hints[i] && <small lang={langTag(hit.line.lang)}>{hints[i]}</small>}</>;
+            const pick = isHeld(c) ? <span key={i} className="sense-held" data-learn>{body} <span className="nb-from">· 복습 중</span></span> : <button key={i} type="button" className="sense-pick" aria-pressed={on.includes(i)} onClick={() => onToggle(hit, i)} data-learn>{body}</button>;
+            return isWide ? <div key={i} className="sense-row">{pick}{ofChoice(c) && <IconButton label={`${koOf(c)} 자세히`} icon={<Icon name="more" size={20} />} variant="ghost" size="sm" onClick={() => onOpen(c)} data-learn />}</div> : pick;
+          })}
         </div>
       ))}
     </li>
@@ -214,11 +224,11 @@ function Choose({ hit, picks, onToggle }: RowProps) {
 }
 
 /** 물을 것이 없는 줄: 켜진 채로 나온다. 다른 뜻이 더 있으면 펼쳐서 바꾼다 */
-function Ready({ hit, picks, onToggle }: RowProps) {
+function Ready({ hit, picks, onToggle, onOpen }: RowProps) {
   const [isWide, setWide] = useState(false);
   const on = picksOf(hit, picks);
   const [first] = useState(() => on[0] ?? 0);
-  if (isWide) return <Choose hit={hit} picks={picks} onToggle={onToggle} />;
+  if (isWide) return <Choose hit={hit} picks={picks} onToggle={onToggle} onOpen={onOpen} />;
   const c = hit.choices[first] ?? hit.choices[0]!;
   return (
     <li className="nb-row">
@@ -228,13 +238,14 @@ function Ready({ hit, picks, onToggle }: RowProps) {
         <span className="nb-ko"><span data-learn>{koOf(c)}</span> <span className="nb-from">· {FROM[c.from]}</span></span>
       </button>
       {hit.choices.length > 1 && <Button label={`${hit.line.word} 다른 뜻 ${hit.choices.length - 1}`} variant="ghost" size="sm" onClick={() => setWide(true)}>{`다른 뜻 ${hit.choices.length - 1}`}</Button>}
+      {hit.choices.length === 1 && ofChoice(c) && <IconButton label={`${hit.line.word} 자세히`} icon={<Icon name="more" size={20} />} variant="ghost" size="sm" onClick={() => onOpen(c)} data-learn />}
     </li>
   );
 }
 
 /** 가르고도 병음이나 괄호가 남은 줄: 적은 그대로와, 읽은 대로 넣을 때의 단어와 뜻 */
-function Odd({ hit, picks, onToggle }: RowProps) {
-  return <><li className="words-row got"><p className="got-raw" data-learn>{hit.line.raw}</p></li>{hit.choices.length > 0 && <Choose hit={hit} picks={picks} onToggle={onToggle} />}</>;
+function Odd({ hit, picks, onToggle, onOpen }: RowProps) {
+  return <><li className="words-row got"><p className="got-raw" data-learn>{hit.line.raw}</p></li>{hit.choices.length > 0 && <Choose hit={hit} picks={picks} onToggle={onToggle} onOpen={onOpen} />}</>;
 }
 function Lost({ line, onWrite }: { line: WordLine; onWrite: (line: WordLine) => void }) {
   return <li className="words-row words-lost"><Word line={line} /><Button label={`${line.word} 뜻 적기`} variant="secondary" size="sm" onClick={() => onWrite(line)}>뜻 적기</Button></li>;

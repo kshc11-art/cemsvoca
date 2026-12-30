@@ -7,7 +7,7 @@ import { selection } from './notebook.ts';
 import { selectFilter } from './parts.ts';
 import { startedPacks, todayOf } from './plan.ts';
 import { prefsOf, seedOf, shuffled } from './prefs.ts';
-import { buildIndex } from './sentences.ts';
+import { buildIndex, best } from './sentences.ts';
 import { ordered } from './sorts.ts';
 import { syllables } from './answers.ts';
 import { tonesOf, plain } from './marks.ts';
@@ -258,7 +258,7 @@ export function quizWords(s: Snapshot, recent: LogEntry[], sel: Select, pool: Li
   const words = selection(s, recent, selectFilter(sel), day).rows
     .filter((r) => !r.item.name && !out.has(r.item.id) && langOf(r) !== undefined && isZh(langOf(r)!) === isZh(sel.lang))
     .sort((a, b) => rank[a.status] - rank[b.status] || a.metDay - b.metDay || (a.item.id < b.item.id ? -1 : 1))
-    .map((row): Word => ({ cand: candOfItem(row.item, sel.lang), row, ...(index.byItem[row.item.id]?.[0] ? { sentence: index.byItem[row.item.id]![0]! } : {}), fit: fitOf(row.item.id) }));
+    .map((row): Word => ({ cand: candOfItem(row.item, sel.lang), row, ...(best(index.byItem[row.item.id] ?? []) ? { sentence: best(index.byItem[row.item.id] ?? [])! } : {}), fit: fitOf(row.item.id) }));
   const met = selection(s, recent, { lang: sel.lang }, day).rows.filter((r) => !r.item.name).map((r) => candOfItem(r.item, sel.lang));
   const have = new Set(met.map((c) => c.id));
   return { words, cands: [...met, ...pool.filter((e) => e.lang === sel.lang && !have.has(e.id)).map(candOfEntry)] };

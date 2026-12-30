@@ -8,7 +8,7 @@ import { isAiSentence } from '../attrs.ts';
 import { usePartners } from '../parts/Uses.tsx';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
 import { OtherButton } from '../sheets/OtherSheet.tsx';
-import { Check } from './Check.tsx';
+import { Check, Checked } from './Check.tsx';
 import { Done } from './Done.tsx';
 import { DayTones } from './Drills.tsx';
 import { Lines } from './Lines.tsx';
@@ -58,7 +58,11 @@ export function Day() {
 
   switch (step.kind) {
     case 'check':
-      return <Check key={key} day={day} step={step} onAnswer={(known) => send({ type: 'check', known })} onLeave={onLeave} />;
+      // 문장을 제외하면 seq가 늘지만 같은 단어다: 열어 둔 뜻이 다시 닫히지 않게 단어로 구분한다
+      return <Check key={`${day.day}:${step.entry.id}`} day={day} step={step} onAnswer={(g) => send({ type: 'check', known: g > 2, g })} onBack={() => send({ type: 'checkBack' })} onFlag={(why) => send({ type: 'flag', why })} onLeave={onLeave} />;
+    // 나가도 이 부분은 마친 것이다
+    case 'checked':
+      return <Checked key={key} day={day} canBack={step.canBack} onNext={next} onBack={() => send({ type: 'checkBack' })} onLeave={() => { next(); onLeave(); }} />;
     case 'review':
       return (
         <>

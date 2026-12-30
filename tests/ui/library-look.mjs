@@ -71,7 +71,7 @@ async function newScreens(page) {
   await press(page, '오늘 시작');
   await settled(page);
   await check('단어 확인 앞면');
-  await press(page, '답 보기');
+  await press(page, '뜻 보기');
   await settled(page);
   await check('단어 확인 뒷면');
   await page.getByRole('button', { name: /^몰랐음/ }).tap();
