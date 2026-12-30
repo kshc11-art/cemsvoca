@@ -6,8 +6,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { gunzipSync, gzipSync, inflateRawSync } from 'node:zlib';
-import type { Lang } from '../src/engine/index.ts';
-import { checkLibFile, findForm, FREQ_NAMES, libId, libKey, readJoin, readSplit, tagsOf } from '../src/engine/index.ts';
+import type { BookSentence, Lang } from '../src/engine/index.ts';
+import { checkLibFile, findForm, FREQ_NAMES, libId, libKey, MATCH, matchSentences, readJoin, readSplit, tagsOf } from '../src/engine/index.ts';
 import { findInflected } from '../src/engine/forms.ts';
 import { readTable } from '../src/store/table.ts';
 import { offer, offeredPath, wrongOffer } from './feed.ts';
@@ -23,7 +23,8 @@ if (!root || !existsSync(here('설정.json'))) {
 type Attr = { column: string; label: string; values: string[]; src?: string; by: string; /** 줄마다 근거를 적는 열 */ byColumn?: string };
 type Config = {
   /** 언어마다 엑셀 하나. out: 앱이 받는 파일, title: 앱의 목록에 보일 이름 */
-  books: { lang: Lang; file: string; name: string; out: string; title: string }[];
+  /** sentences: 교재의 문장(cems-book-1)이 든 JSON. 단어의 예문 뒤에 붙인다. 없는 언어는 적지 않는다 */
+  books: { lang: Lang; file: string; name: string; out: string; title: string; sentences?: string }[];
   /** 시트 이름 → 표제어의 열, ID의 갈래(w 단어, p 여러 단어로 된 표현), 앱에서 쓰는 시트 종류. 여기에 없는 시트는 앱에 넣지 않는다 */
   sheets: Record<string, { word: string; cls: 'w' | 'p'; tag: string }>;
   /** 지운 줄의 ID를 적는 시트 */
@@ -114,8 +115,31 @@ const noteOf = (cell: string | undefined) => (cell ?? '').split(';').map((x) => 
 /** 예문 하나의 판정을 지운 칸 */
 const noteWithout = (cell: string, n: number) => noteOf(cell).filter((x) => x.n !== n).map((x) => x.text).join('; ');
 
+// ── 교재의 문장 ───────────────────────────────────────
+/** 교재의 문장이 든 파일을 받는 앱. 0.13.0도 읽지만, 만난 말의 문장에 교재라는 표시(tb)를 저장하지 않는다 */
+const BOOK_APP = '0.14.0';
+/** rows: 이 문장이 설 수 있는 행의 ID. 뜻이 여럿인 말에서 어느 뜻인지는 사람이 정해 적는다 */
+type Line = BookSentence & { rows: string[] };
+/** 언어 → 글 → 문장의 ID. 앱에서 고친 것이 엑셀의 예문이 아닐 때 어느 문장인지 말한다 */
+const bookTexts = new Map<Lang, Map<string, string>>();
+function linesIn(name: string | undefined, lang: Lang): Line[] {
+  if (!name) return [];
+  if (!existsSync(here(name))) { problems.push(`${name}: 파일 없음 (설정.json의 books에 적힌 교재의 문장)`); return []; }
+  const file = JSON.parse(readFileSync(here(name), 'utf8')) as { format?: string; lang?: string; sentences?: Line[] };
+  if (file.format !== 'cems-book-1' || file.lang !== lang || !Array.isArray(file.sentences)) { problems.push(`${name}: 교재의 문장 파일이 아님(cems-book-1, ${lang})`); return []; }
+  const seen = new Set<string>();
+  for (const s of file.sentences) {
+    const why = !s.id ? 'ID 비어 있음' : seen.has(s.id) ? '같은 ID가 둘' : s.seg?.join('') !== s.text ? '조각을 이으면 글이 아님' : s.read && s.read.length !== s.seg.length ? '병음의 수가 조각의 수와 다름' : !Array.isArray(s.rows) ? 'rows 없음' : s.rows.length && !s.ko?.trim() ? '번역 비어 있음' : null;
+    if (why) problems.push(`${name} ${s.id || JSON.stringify(s).slice(0, 60)}: ${why}`);
+    seen.add(s.id);
+  }
+  bookTexts.set(lang, new Map(file.sentences.map((s) => [s.text, s.id])));
+  // 앱은 한자가 없는 조각(문장부호, KTV)의 병음을 받지 않는다
+  return file.sentences.map((s) => ({ ...s, ...(s.read && { read: s.read.map((r, i) => (/\p{Script=Han}/u.test(s.seg?.[i] ?? '') ? r : '')) }) }));
+}
+
 // ── 한 줄 → 앱의 한 행 ────────────────────────────────
-function entryOf(row: Row, lang: Lang): Entry {
+function entryOf(row: Row, lang: Lang, lines: Map<string, Line[]>): Entry {
   const zh = lang === 'zh-TW';
   const c = row.cells;
   const { word, tag } = SHEETS[row.sheet]!;
@@ -187,6 +211,8 @@ function entryOf(row: Row, lang: Lang): Entry {
 
   const key = libKey(lang, lemma);
   const id = (c.ID ?? '').trim();
+  // 교재의 문장은 맨 뒤에 선다: 예문의 번호가 문장의 ID이므로 있던 예문의 자리가 바뀌지 않는다
+  ex.push(...(matchSentences([{ id, lemma, read: c[columns.read], ex: ex as never }], lines.get(id) ?? [])[id] ?? []));
   const sense = Number(/:u[wp](\d+)$/.exec(id)?.[1] ?? 1);
   const kind = zh ? ([...key].length >= 4 ? 'expr' : 'word') : /:uw\d+$/.test(id) && !/\s/.test(key) ? 'word' : 'expr';
   const z = zh ? (c.Spoken === undefined ? undefined : Number(c.Spoken) + Number(c.Written ?? 0) / 100_000) : c.Zipf === undefined ? undefined : Number(c.Zipf);
@@ -332,7 +358,11 @@ function putFix(row: RowEditor, line: FixLine, lang: Lang, lines: FixLine[]): st
   const texts = line.of ? [line.of, ...lines.filter((x) => x.field === 'ex.text' && x.id === line.id && x.of === line.of).map((x) => x.now)].map(norm) : [];
   const listed = columns.examples.filter((c) => row.first(c.text));
   const c = line.of ? listed.find((x) => texts.includes(norm(row.first(x.text)))) : listed[Number(/:(\d+)$/.exec(line.ref)?.[1] ?? 0) - 1];
-  if (!c) return line.field === 'ex.removed' ? 'already' : `그 예문이 엑셀에 없음 '${line.of || line.ref}'`;
+  if (!c) {
+    const booked = bookTexts.get(lang)?.get(line.of);
+    if (booked) return `교재의 문장 ${booked}: 엑셀이 아니라 교재의 문장 파일에서 고칠 것`;
+    return line.field === 'ex.removed' ? 'already' : `그 예문이 엑셀에 없음 '${line.of || line.ref}'`;
+  }
   const what = `예문 ${columns.examples.indexOf(c) + 1}`;
   /** 판정은 앞의 글에 대한 것이다: 글을 고치거나 빼면 함께 지운다 */
   const unjudge = () => { if (row.get(NOTE)) row.set(NOTE, noteWithout(row.get(NOTE), columns.examples.indexOf(c) + 1)); };
@@ -479,9 +509,27 @@ function whose(error: string, entries: Entry[], book: string): string {
   return `${line ? `${path.basename(process.argv[3]!)} ${lineNo(line)}행` : book}: '${e.lemma}'의 ${[what, value && `'${value}'`].filter(Boolean).join(' ') || e.id}: ${why}${tag ? `. '${tag}'처럼 <와 >로 둘러싼 것은 넣을 수 없음` : ''}`;
 }
 
+/** 교재의 문장을 얼마나 붙였는지, 적힌 행에 왜 붙지 않았는지 */
+function sayLines(lines: Line[], byRow: Map<string, Line[]>, entries: Entry[]): void {
+  const rows = new Map(entries.map((e) => [e.id as string, e]));
+  const put = entries.flatMap((e) => (e.ex as { tb?: true }[]).filter((x) => x.tb).map(() => e.id));
+  console.log(`교재의 문장 ${lines.length}, 붙임 ${put.length}(단어 ${new Set(put).size})`);
+  const [none, other]: [string[], string[]] = [[], []];
+  for (const [id, list] of byRow) for (const s of list) {
+    const e = rows.get(id);
+    if (!e) none.push(`${s.id} ${id}`);
+    // 붙은 것이 셋보다 적은데 이 문장이 없으면 맞지 않은 것이다. 25자를 넘는 것, 그 행에 이미 있는 글은 뺀다
+    else if (!e.ex.some((x: { text: string }) => x.text === s.text) && e.ex.filter((x: { tb?: true }) => x.tb).length < MATCH.perWord && [...s.text].length <= MATCH.maxChars) other.push(`${s.id} ${id}`);
+  }
+  for (const [what, list] of [['엑셀에 없는 행', none], ['조각이나 읽기가 그 행과 다름', other]] as const) if (list.length) console.log(`- ${what} ${list.length}: ${list.slice(0, 12).join(', ')}${list.length > 12 ? ' …' : ''}`);
+}
+
 // ── 파일 하나 ─────────────────────────────────────────
-async function build({ file: book, lang, name, out: outName, title }: Config['books'][number]) {
+async function build({ file: book, lang, name, out: outName, title, sentences }: Config['books'][number]) {
   const out = offeredPath(root, outName);
+  const lines = linesIn(sentences, lang);
+  const byRow = new Map<string, Line[]>();
+  for (const s of lines) for (const id of s.rows ?? []) byRow.set(id, [...(byRow.get(id) ?? []), s]);
   const read = (from: Buffer): Promise<Table[]> => readTable(new Uint8Array(from), book).catch((error: { code?: string; details?: string[] }) => {
     problems.push(`${book}: 읽지 못함(${error.code ?? error}) ${error.details?.join(', ') ?? ''}`); // too-many-columns: 60열 초과, too-many-rows: 20,000줄 초과
     return [];
@@ -526,7 +574,8 @@ async function build({ file: book, lang, name, out: outName, title }: Config['bo
 
   // Order는 앱의 '파일 순'이다. 표를 정렬해 저장해도 바뀌지 않고, 빈칸은 맨 뒤로 간다
   const order = (row: Row) => (row.cells.Order === undefined ? Infinity : Number(row.cells.Order));
-  const entries = rows.map((row, i) => ({ row, i })).sort((a, b) => (order(a.row) === order(b.row) ? a.i - b.i : order(a.row) - order(b.row))).map(({ row }) => entryOf(row, lang));
+  const entries = rows.map((row, i) => ({ row, i })).sort((a, b) => (order(a.row) === order(b.row) ? a.i - b.i : order(a.row) - order(b.row))).map(({ row }) => entryOf(row, lang, byRow));
+  if (lines.length) sayLines(lines, byRow, entries);
   const attrs = Object.fromEntries(Object.entries(ATTRS[lang]).map(([key, a]) => [key, { label: a.label, values: a.values, ...(a.src && { src: a.src }) }]));
   const file = { format: 'cems-lib-1', lang, name, madeAt: savedOn(bytes), attrs, ...(Object.keys(merged).length && { merged }), entries };
   if (!problems.length) {
@@ -551,7 +600,8 @@ for (const { file, name, title, before } of made) {
   const changed = [...now].filter(([id, json]) => before.has(id) && before.get(id) !== json).map(([id]) => id);
   const gone = [...before.keys()].filter((id) => !now.has(id));
   const packed = gzipSync(JSON.stringify(file), { level: 9 });
-  offer(root, packed, { name, kind: 'lib', lang: file.lang, title, count: file.entries.length, madeAt: file.madeAt });
+  const hasBook = file.entries.some((e) => e.ex.some((x: { tb?: true }) => x.tb));
+  offer(root, packed, { name, kind: 'lib', lang: file.lang, title, count: file.entries.length, madeAt: file.madeAt, ...(hasBook && { minApp: BOOK_APP }) });
   console.log(`\n${name}: ${file.entries.length}줄(예문 있음 ${file.entries.filter((e) => e.ex.length).length}), ${Math.round(packed.length / 1000)}KB, ${file.madeAt}`);
   for (const [what, ids] of [['새로 생긴 줄', added], ['바뀐 줄', changed], ['없어진 줄(이미 배운 카드는 앱에 남음)', gone]] as const) if (ids.length) console.log(`  ${what} ${ids.length}: ${ids.slice(0, 12).join('  ')}${ids.length > 12 ? '  …' : ''}`);
 }
