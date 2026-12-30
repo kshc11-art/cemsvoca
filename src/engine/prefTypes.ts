@@ -35,11 +35,12 @@ export type ShowPrefs = { tags: boolean; stats: 'off' | 'summary' | 'all'; strea
  * newPerDay: 하루 새 카드(5~40). recentFirst: 연습 한 판에 새로 넣은 말(30일)을 먼저
  */
 /**
+ * own(0.14.0): kinds를 손으로 바꿔 프리셋의 것과 다르다. 없고 앞 버전의 프리셋이 놓던 목록과 같으면 오늘의 목록을 쓴다(prefs.ts의 KINDS_BEFORE).
  * 연습(0.12.0). kinds: 보일 새 종류(섞어서도 이 가운데서 고른다. 플래시카드, 뜻 떠올리기, 성조, 배열, 빈칸은 언제나 있다). again: 틀린 것을 판 끝에 다시 내는 횟수.
  * auto: 고르기에서 답을 보인 뒤 저절로 넘어가는 초(0이면 끔). hint: 쳐 넣기의 힌트 단추. swipe: 플래시카드를 밀어서 답하기. tones: 병음을 성조까지.
  * skipLow: 쳐 넣기와 받아쓰기에서 빈도가 드묾인 말을 뺀다(섞어서에서는 다른 종류로 묻는다). mixWrong: 한 판에 최근 틀린 것(마지막 답이 틀림)을 다섯마다 하나 섞는다. recentFirst(새로 넣은 말 먼저)와 다르다. options: 보기의 수
  */
-export type PracticePrefs = { kinds: QuizKind[]; again: 0 | 1 | 2 | 3; auto: number; hint: boolean; swipe: boolean; tones: boolean; skipLow: boolean; mixWrong: boolean; options: 4 | 5 };
+export type PracticePrefs = { kinds: QuizKind[]; again: 0 | 1 | 2 | 3; auto: number; hint: boolean; swipe: boolean; tones: boolean; skipLow: boolean; mixWrong: boolean; options: 4 | 5; own?: true };
 /** 일일 목표(0.12.0): 구분마다 하루에 새로 확인할 단어의 수. 하루 시간이 여전히 한도다 */
 export type GoalPrefs = { on: boolean; n: Partial<Record<Group, number>> };
 export type Prefs = { preset: Preset; newPerDay: number; order: Order; recentFirst: boolean; sound: SoundPrefs; look: LookPrefs; show: ShowPrefs; practice: PracticePrefs; goal: GoalPrefs };

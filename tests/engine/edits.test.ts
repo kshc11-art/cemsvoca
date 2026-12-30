@@ -1,10 +1,12 @@
 // 0.11.0 고치기, 조건, 설정: ROADMAP 0.11.0의 '기록의 위험과 먼저 쓸 시험'. 내보낸 0.10.0이 만든 기록(지어낸 낱말)으로 한다
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Card, Changes, DayState, FlashState, LibEntry, Refused } from '../../src/engine/index.ts';
+import type { Card, Changes, DayState, FlashState, LibEntry, Preset, QuizKind, Refused, Snapshot } from '../../src/engine/index.ts';
 import { practiceDispatch, startPractice, ORDER, tagsFor, answerFlash, applyToDay, applyToPractice, cardKey, dispatch, flashOf, memoryOf, stepOf, duplicates, dropFilter, fixItem, fixRows, hideWord, mergeWords, notebook, prefsOf, refix, renameWord, restartWord, saveFilter, setPrefs, setPreset, tagItems, tagList, tidy, unfix, unhideWord, unmergeWord } from '../../src/engine/index.ts';
 import { undoMerges } from '../../src/engine/decks.ts';
+import { KINDS_BEFORE, PRESETS } from '../../src/engine/prefs.ts';
 import { keptRecord, save, type World } from './helpers.ts';
+import { recorded } from '../store/device.ts';
 
 const kept = () => { const k = keptRecord('0.10.0'); return { k, w: { s: structuredClone(k.s), log: structuredClone(k.log) } as World, c: { ms: k.views.ms, tz: 540 }, day: k.day.day }; };
 const cardsOf = (w: World, id: string) => w.s.cards.filter((x) => x.itemId === id).sort((a, b) => (a.dir < b.dir ? -1 : 1));
@@ -262,4 +264,32 @@ test('엑셀의 태그: 자기 태그가 없는 말은 파일의 태그를 보�
   save(w, tagItems(w.s, ['en:kettle:uw1'], ['부엌'], [], c));
   save(w, tagItems(w.s, ['en:kettle:uw1'], [], ['부엌'], c));
   assert.equal(w.s.marks.find((m) => m.itemId === 'en:kettle:uw1')!.tags, undefined);
+});
+
+test('프리셋이 놓은 연습의 종류는 그 프리셋의 오늘의 목록이다: 앞 버전에서 [모두]를 누른 설정에도 새 종류가 보인다. 하나라도 바꾼 목록은 그대로다', () => {
+  // 내보낸 0.12.0과 0.13.0이 저장한 설정 그대로(두 기록 모두 '모두'를 눌렀다)
+  for (const version of ['0.12.0', '0.13.0']) {
+    const settings = recorded(version).stores.settings!.rows.find((r) => (r as { name: string }).name === 'main') as unknown as Snapshot['settings'];
+    const old = settings.prefs!.practice!.kinds;
+    assert.deepEqual([settings.prefs!.preset, old.length], ['all', 11]);
+    const kindsOf = (kinds: QuizKind[], more: object = {}) => prefsOf({ ...settings, prefs: { ...settings.prefs!, practice: { ...settings.prefs!.practice!, kinds, ...more } } }).practice.kinds;
+    assert.deepEqual(kindsOf(old), PRESETS.all.practice.kinds, version);
+    assert.deepEqual(kindsOf([...old].reverse()), PRESETS.all.practice.kinds, '차례는 상관없다');
+    for (const less of [old.slice(1), old.filter((k) => k !== 'dictate'), [...old, 'write' as const]]) assert.deepEqual(kindsOf(less), less, '바꾼 목록');
+    // 다른 칸은 건드리지 않는다
+    const now = prefsOf(settings);
+    assert.deepEqual({ ...now, practice: { ...now.practice, kinds: old } }, settings.prefs!.show.koFirst === undefined ? { ...settings.prefs, show: { ...settings.prefs!.show, koFirst: false } } : settings.prefs);
+  }
+  // 지금 버전에서 새 종류 둘을 끈 것은 옛 목록과 같아져도 사용자가 정한 것이다. 프리셋을 다시 누르거나 처음으로 돌리면 오늘의 목록이다
+  const { w, c } = kept();
+  save(w, setPreset(w.s, 'all', c));
+  const eleven = PRESETS.all.practice.kinds.filter((k) => k !== 'write' && k !== 'collocType');
+  save(w, setPrefs(w.s, { practice: { kinds: eleven } }, c));
+  assert.deepEqual(prefsOf(w.s.settings).practice.kinds, eleven);
+  save(w, setPrefs(w.s, { practice: { hint: false } }, c));
+  assert.deepEqual(prefsOf(w.s.settings).practice.kinds, eleven, '다른 칸을 바꾸어도');
+  save(w, setPrefs(w.s, { practice: PRESETS.all.practice }, c));
+  assert.deepEqual([prefsOf(w.s.settings).practice, w.s.settings.prefs!.practice], [PRESETS.all.practice, PRESETS.all.practice]);
+  // 표의 목록은 어느 것도 오늘의 것과 같지 않다: 바꾸면 전의 목록을 표에 남긴다
+  for (const [preset, lists] of Object.entries(KINDS_BEFORE)) for (const list of lists) assert.notDeepEqual([...list].sort(), [...PRESETS[preset as Preset].practice.kinds].sort());
 });

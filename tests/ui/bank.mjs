@@ -17,7 +17,7 @@ const zh = (lemma, read, ko, more) => entry(lemma, { lang: 'zh-TW', sheet: 'hsk'
 const MORE = [
   zh('打算', 'dǎsuàn', '~할 생각이다', { ex: [{ text: '我打算下個月去海邊。', ko: '다음 달에 바닷가에 갈 생각이다.', seg: ['我', '打算', '下', '個', '月', '去', '海邊', '。'], read: ['wǒ', 'dǎsuàn', 'xià', 'ge', 'yuè', 'qù', 'hǎibiān', ''] },
     { text: '你週末打算做什麼？', ko: '주말에 뭐 할 생각이야?', tb: true, ref: 'b1', at: [3, 5], seg: ['你', '週末', '打算', '做', '什麼', '？'], read: ['nǐ', 'zhōumò', 'dǎsuàn', 'zuò', 'shénme', ''] }] }),
-  zh('盒子', 'hézi', '상자', { ex: [{ text: '桌上的盒子是空的。', ko: '' }], extra: { measure: '個' } }), zh('箱子', 'xiāngzi', '상자', { ex: [{ text: '這個箱子很重。', ko: '이 상자는 무겁다.' }] }),
+  zh('盒子', 'hézi', '상자', { ex: [{ text: '桌上的盒子是空的。', ko: '' }], extra: { measure: '個' } }), zh('箱子', 'xiāngzi', '상자', { ex: [{ text: '搬家的箱子還沒打開。', ko: '이사 상자를 아직 열지 않았다.' }] }),
   entry('rung', { ko: '사다리의 한 단', ex: [{ text: 'The third rung feels loose.', ko: '' }] }),
 ];
 const rows = (page) => page.locator('.bank > li');

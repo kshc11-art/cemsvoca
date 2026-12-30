@@ -66,7 +66,7 @@ async function phoneWith(version, time = LEFT_AT) {
  * RECORD=0.14.0 node --test --test-name-pattern=이어 tests/ui/upgrade.mjs
  * (0.13.0의 기록을 만든 방법은 3978a79의 이 파일에, 0.12.0은 92c0de0, 0.11.0은 d271e41, 0.10.0은 87a7ab6, 0.9.0은 684c0ac, 0.8.0은 788a465, 0.7.0은 7082e22, 0.6.0은 82405e4, 0.5.0까지는 7a7f020의 이 파일에 있다)
  */
-test('0.13.0의 기록을 이어 하며 하던 플래시카드를 마치고, 새 종류를 켜고, 보관함에서 찾아 별표를 붙이고(고친 문장, 새 단어, 내 글), 문장 쓰기를 하다 만다. 기록은 그대로다', { timeout: 180_000 }, async () => {
+test('0.13.0의 기록을 이어 하며 하던 플래시카드를 마치고, 새 종류가 켜져 있고, 복습의 시간을 정하고, 보관함에서 찾아 별표를 붙이고(고친 문장, 새 단어, 내 글), 문장 쓰기를 하다 만다. 기록은 그대로다', { timeout: 180_000 }, async () => {
   kit.site.appDir = APP;
   const before = recorded('0.13.0');
   const phone = await phoneWith('0.13.0', '2026-12-30T12:10');
@@ -91,12 +91,19 @@ test('0.13.0의 기록을 이어 하며 하던 플래시카드를 마치고, 새
   if (!(await page.locator('.home-date').count())) await page.getByRole('button', { name: /^(닫기|홈으로)$/ }).first().tap();
   await settled(page);
   if (!(await page.locator('.home-date').count())) await press(page, '홈으로');
-  // '모두'를 적어 둔 설정에도 새 종류는 꺼져 있다: 켠다
+  // '모두'를 눌러 둔 설정이라 새 종류는 켜져 있다. 저장된 목록은 앞 버전의 것 그대로 둔다
   await go('설정');
   await go('연습');
-  for (const name of ['연어 쓰기', '문장 쓰기']) await page.getByRole('button', { name, exact: true }).tap();
+  for (const name of ['연어 쓰기', '문장 쓰기']) assert.equal(await page.getByRole('button', { name, exact: true }).getAttribute('aria-pressed'), 'true', name);
   await press(page, '설정으로');
   await press(page, '홈으로');
+  await settled(page);
+  // 내 조합의 복습 시간
+  await page.getByRole('button', { name: /에 할 것$/ }).tap();
+  await page.getByRole('dialog').getByRole('button', { name: '복습 시간 자동' }).tap();
+  await page.getByRole('menuitemradio', { name: '10분' }).tap();
+  await soon(async () => assert.deepEqual((await rowsIn(page, 'settings')).find((r) => r.name === 'main').mix.minutes, { review: 10 }));
+  await closeSheet(page);
   await settled(page);
   // 보관함: 0.6.0에서 고친 문장, 아직 만나지 않은 단어의 문장, 붙여 넣은 글의 문장
   await notebook(page);
