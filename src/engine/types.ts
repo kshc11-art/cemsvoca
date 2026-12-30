@@ -256,7 +256,11 @@ export type CheckRecord = {
  * Changes.flags의 줄은 언제나 그 문장의 줄 전체다(제외할 때도 고침과 of를 실어 쓴다): 저장은 열쇠로 덮어쓴다
  */
 /** star(0.14.0): 예문 보관함의 별표. 별표만 있는 줄은 kind가 'star'이고 제외가 아니다(resolved) */
-export type Flag = { sentenceRef: string; at: number; kind: string; resolved: boolean; fix?: LineFix; of?: string; star?: true };
+export type Flag = { sentenceRef: string; at: number; kind: string; resolved: boolean; fix?: LineFix; of?: string; star?: true;
+  /** 별표를 붙인 예문이 자료에서 빠졌거나 틀림으로 판정되어 저장된 문장이 없을 때, 보관함에 보일 그 문장의 번역과 병음(0.14.0). 글은 of다. refix가 적고, 문장이 돌아오면 지운다 */
+  was?: { ko: string; seg?: string[]; read?: string[] } };
+/** 변경에 실린 줄 하나(0.14.0). patch: 제외와 되돌리기. 줄을 통째로 쓰지 않고 그 줄의 kind, at, resolved만 바꾼다(flagPatch가 만들고 flagAfter가 입힌다). 저장되는 줄에는 없다 */
+export type FlagChange = Flag & { patch?: true };
 
 export type Settings = {
   name?: string;

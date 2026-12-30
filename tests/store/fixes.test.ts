@@ -5,9 +5,10 @@ import test from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { builtinPacks } from '../../src/content/index.ts';
 import { githubFeed } from '../../src/device/feed.ts';
-import { addSentence, adopt, applyToDay, checkOf, dispatch, fixItem, fixLine, makeDeck, markItem, promote, readJoin, removeSentence, sentenceId, startDay, unfix } from '../../src/engine/index.ts';
+import { addSentence, adopt, applyToDay, checkOf, dispatch, findWords, fixItem, fixLine, flagQuiz, makeDeck, markItem, parseWords, planText, practiceDispatch, promote, quizOf, quizWant, readJoin, removeSentence, sentenceBank, sentenceId, starSentence, startDay, startPractice, startQuiz, takeWord, unfix, unflag } from '../../src/engine/index.ts';
 import { buildIndex, hasSentence } from '../../src/engine/sentences.ts';
 import type { Changes, DayEvent, DayState, FixPatch, LibEntry, LinePatch, Pack, Snapshot } from '../../src/engine/index.ts';
+import { applyChanges, chain, mergeChanges } from '../../src/ui/changes.ts';
 import { createFeed } from '../../src/store/feed.ts';
 import { changedSince, type Store } from '../../src/store/store.ts';
 import { at, rng } from '../engine/helpers.ts';
@@ -799,4 +800,197 @@ test('무작위로 섞어도: 고친 값이 보이고, 제외한 문장은 나�
     }
   }
   assert.ok(steps > 500 && Object.keys(did).length === 8 && unmet > 10, `${unmet} ` + JSON.stringify(did));
+});
+
+// ── 문장의 줄(Flag) 하나에 고침, 제외, 별표가 함께 있다 ──
+const lineOf = (s: Snapshot, id: string) => s.flags.find((x) => x.sentenceRef === id);
+const known = (s: Snapshot) => s.cards.map((k) => ({ ...k, status: 'active' as const, s: 4, d: 5, reps: 2, lapses: 0, lastDay: DAY - 3, dueDay: DAY, lastGrade: 3 as const }));
+/** 문장을 제외하는 길마다: 제외한 변경을 준다 */
+const outs: Record<string, (app: Store) => Promise<Changes>> = {
+  하루: async (app) => { const d = startDay(await snap(app), at(DAY)); assert.equal(d.phase, 'review'); return dispatch(d, { type: 'flag', why: 'vague', at: d.seq }, at(DAY, 20)).changes; },
+  연습: async (app) => { const p = startPractice(await snap(app), [], {}, at(DAY))!; return practiceDispatch(p, { type: 'flag', why: 'vague', at: p.seq }, at(DAY, 20)).changes; },
+  문제: async (app) => {
+    const s = await snap(app);
+    const sel = { lang: 'en' as const };
+    const p = startQuiz(s, [], sel, 'pickBlank', { size: 5 }, await app.library.quizRows(s, quizWant(s, [], sel, 'pickBlank', 5, at(DAY)), 1), at(DAY))!;
+    assert.equal(quizOf(p)!.show.ref, ref(LADDER, 1));
+    return flagQuiz(p, 'vague', at(DAY, 20)).changes;
+  },
+};
+/** 사다리 하나만 배우는 기기. 첫 예문은 고쳤고 별표가 있다 */
+async function edited(): Promise<{ idb: IDBFactory; app: Store }> {
+  const idb = newDevice();
+  const app = openApp(idb, { builtins: [] });
+  await app.loadSnapshot();
+  await ways.파일!(app, file([ladder({ pos: '명사', ex: ladder().ex.slice(0, 1) }), ...['kettle', 'basket', 'candle', 'pillow'].map((w) => entry(w, { pos: '명사' }))]));
+  const e = (await row(app, LADDER))!;
+  await change(app, (s) => adopt(s, e, at(DAY - 9)));
+  await change(app, (s) => ({ ...NOTHING, cards: known(s) }));
+  await fixingLine(app, ref(LADDER, 1), { text: 'She climbed the old ladder twice.', ko: '내가 고친 번역' });
+  await change(app, (s) => starSentence(s, ref(LADDER, 1), EX[0]!, true, at(DAY, 10)));
+  return { idb, app };
+}
+for (const [way, exclude] of Object.entries(outs)) test(`고치고 별표를 붙인 문장을 제외해도 고침과 별표가 남고, 되돌리면 고친 문장이 그대로 있다: ${way}`, async () => {
+  const { idb, app } = await edited();
+  const before = await snap(app);
+  const mine = lineOf(before, ref(LADDER, 1))!;
+  assert.ok(mine.fix?.text && mine.of === EX[0] && mine.star);
+  const ch = await exclude(app);
+  await app.saveChanges(ch);
+  const away = await snap(app);
+  assert.deepEqual(lineOf(away, ref(LADDER, 1)), { ...mine, at: at(DAY, 20).ms, kind: 'vague', resolved: false });
+  // 화면이 든 사본도 저장소와 같다. 여러 변경을 하나로 모아도 같다
+  assert.deepEqual([applyChanges(before, ch).flags, applyChanges(before, mergeChanges([ch, ch])).flags], [away.flags, away.flags]);
+  assert.deepEqual(sentenceBank(away, { lang: 'en' }).hits, [], '제외한 동안에는 보관함에 없다');
+  await change(app, (s) => unflag(s, ref(LADDER, 1)));
+  const back = await snap(openApp(idb, { builtins: [] }));
+  assert.deepEqual(lineOf(back, ref(LADDER, 1)), { ...mine, at: at(DAY, 20).ms, kind: 'vague' });
+  assert.deepEqual([back.variants, sentenceBank(back, { lang: 'en' }).hits.map((h) => [h.text, h.ko, h.star])], [before.variants, [['She climbed the old ladder twice.', '내가 고친 번역', true]]]);
+});
+
+test('낱말 확인에서 고친 예문을 제외했다가 거두어도 고침과 별표가 남는다. 하루를 연 뒤에 고치고 별표를 붙인 것도 같다', async () => {
+  const app = openApp(newDevice(), { builtins: [] });
+  await app.loadSnapshot();
+  await ways.파일!(app, file([ladder()]));
+  await change(app, (s) => makeDeck(s, { name: '단어', kind: 'words', on: true, query: { lang: 'en' } }, at(DAY - 1)));
+  const s0 = await snap(app);
+  const [deck, entryOf] = [s0.decks![0]!.id, (await row(app, LADDER))!];
+  let d = startDay({ ...s0, feed: { [deck]: [entryOf] }, counts: { [deck]: { total: 1, unseen: 1 } } }, at(DAY));
+  await app.saveChanges(d.changes, { day: d });
+  assert.equal(d.phase, 'check');
+  const send = async (e: object) => { d = dispatch(d, { ...e, at: d.seq } as Parameters<typeof dispatch>[1], at(DAY, 30)); await app.saveChanges(d.changes, { day: d }); };
+  const outside = async (make: (s: Snapshot) => Changes) => { const ch = make(await snap(app)); d = applyToDay(d, ch); await app.saveChanges(ch, { day: d }); };
+  await outside((s) => fixLine(s, ref(LADDER, 1), { text: 'She climbed the old ladder twice.' }, at(DAY, 9), entryOf));
+  await outside((s) => starSentence(s, ref(LADDER, 1), EX[0]!, true, at(DAY, 10)));
+  const mine = lineOf(await snap(app), ref(LADDER, 1))!;
+  assert.ok(mine.fix?.text && mine.star && mine.of === EX[0]);
+  await send({ type: 'flag', why: 'odd' });
+  assert.deepEqual(lineOf(await snap(app), ref(LADDER, 1)), { ...mine, at: at(DAY, 30).ms, kind: 'odd', resolved: false });
+  await send({ type: 'checkBack' });
+  assert.deepEqual(lineOf(await snap(app), ref(LADDER, 1)), { ...mine, at: at(DAY, 30).ms, kind: 'odd' });
+  await send({ type: 'check', known: false, g: 1 });
+  assert.equal((await snap(app)).variants.find((v) => v.id === ref(LADDER, 1))!.text, 'She climbed the old ladder twice.');
+});
+
+test('고치기와 제외가 한 번에 모여도(chain) 고침이 남는다. 처음 제외하는 문장은 제외만 적힌다', async () => {
+  const { app } = await device();
+  const s = await snap(app);
+  const day = startDay({ ...s, cards: known(s) }, at(DAY));
+  const at1 = day.screens[0]!.sentence.ref;
+  const out = (): Changes => dispatch(day, { type: 'flag', at: day.seq }, at(DAY, 20)).changes;
+  const both = chain(s, [(x) => fixLine(x, at1, { ko: '고친 번역' }, at(DAY, 9)), out]);
+  await app.saveChanges(both);
+  const now = await snap(app);
+  assert.deepEqual([lineOf(now, at1)!.fix?.ko?.v, lineOf(now, at1)!.resolved, applyChanges(s, both).flags], ['고친 번역', false, now.flags]);
+  assert.deepEqual(Object.keys(applyChanges(s, out()).flags[0]!).sort(), ['at', 'kind', 'resolved', 'sentenceRef']);
+});
+
+for (const [way, bring] of Object.entries(ways)) test(`별표는 새 자료를 받아도 그 문장에 남는다: 자리가 옮겨 가도, 제외했거나 고쳤어도, 만나지 않은 말이어도(${way})`, async () => {
+  const { idb, app } = await device();
+  const star = (id: string, n: number, text: string, on = true) => change(app, (s) => starSentence(s, ref(id, n), text, on, at(DAY, 10)));
+  await star(LADDER, 2, EX[1]!);
+  await fixingLine(app, ref(LADDER, 3), { ko: '내 번역' });
+  await star(LADDER, 3, EX[2]!);
+  await star(LADDER, 1, EX[0]!);
+  await app.saveChanges({ ...NOTHING, flags: [{ ...lineOf(await snap(app), ref(LADDER, 1))!, kind: 'odd', resolved: false }] });
+  const other = (await row(app, 'en:badoki:uw1'))!;
+  await star(other.id, 1, other.ex[0]!.text);
+  const stars = async () => Object.fromEntries((await snap(app)).flags.filter((x) => x.star).map((x) => [x.of, [x.sentenceRef, x.resolved, x.fix?.ko?.v]]));
+  const was = await stars();
+  assert.deepEqual(was, { [EX[0]!]: [ref(LADDER, 1), false, undefined], [EX[1]!]: [ref(LADDER, 2), true, undefined], [EX[2]!]: [ref(LADDER, 3), true, '내 번역'], [other.ex[0]!.text]: [ref(other.id, 1), true, undefined] });
+  // 새 예문이 앞에 하나씩 들어왔다
+  const next = ladder({ ko: '사다리', ex: [{ text: 'Somebody painted the ladder green.' }, ...ladder().ex] });
+  const badoki = () => entry('badoki', { ex: [{ text: 'Nobody saw a badoki today.' }, ...other.ex] });
+  await bring(app, file([next, badoki()], { madeAt: '2027-02-01' }));
+  const moved = { [EX[0]!]: [ref(LADDER, 2), false, undefined], [EX[1]!]: [ref(LADDER, 3), true, undefined], [EX[2]!]: [ref(LADDER, 4), true, '내 번역'], [other.ex[0]!.text]: [ref(other.id, 2), true, undefined] };
+  assert.deepEqual(await stars(), moved);
+  // 자료를 지웠다 다시 받아도, 백업으로 옮겨도 같다
+  await app.library.removeUpload((await snap(app)).uploads!.find((u) => u.lang === 'en')!.id);
+  await bring(app, file([next, badoki()], { madeAt: '2027-02-02' }));
+  assert.deepEqual(await stars(), moved);
+  const copy = openApp(newDevice(), { builtins: [] });
+  await copy.restoreBackup((await openApp(idb, { builtins: [] }).exportBackup()).text);
+  assert.deepEqual((await snap(copy)).flags, (await snap(app)).flags);
+  // 보관함: 만나지 않은 말의 것은 저장 층이 찾아 준 행으로 보인다
+  assert.deepEqual(sentenceBank(await snap(app), { lang: 'en', star: true }, await app.library.searchLines('en', 'badoki', 9)).hits.map((h) => [h.text, h.from]).sort(), [[EX[1], 'example'], [EX[2], 'example'], [other.ex[0]!.text, 'file']].sort());
+  // 별표만의 줄은 고친 것의 표에 나가지 않고, 떼면 다음에 자료를 받을 때 줄도 없어진다
+  assert.deepEqual((await app.fixes()).map((r) => r.field).sort(), ['ex.ko', 'ex.removed']);
+  await change(app, (x) => starSentence(x, ref(LADDER, 3), EX[1]!, false, at(DAY, 11)));
+  await bring(app, file([{ ...next, ko: '사다리(접는 것)' }, entry('badoki')], { madeAt: '2027-02-03' }));
+  assert.equal((await snap(app)).flags.some((x) => x.of === EX[1]), false);
+});
+
+for (const [way, bring] of Object.entries(ways)) test(`별표를 붙인 문장이 새 자료에서 빠지면 남긴 문장(kept)이 되어 보관함에서 찾는다. 틀림으로 판정된 것은 복습에 나오지 않으며, 돌아오면 제자리로 간다. 별표를 떼면 다음 자료에서 없어진다(${way})`, async () => {
+  const { app } = await device();
+  await change(app, (s) => starSentence(s, ref(LADDER, 2), EX[1]!, true, at(DAY, 10)));
+  await change(app, (s) => starSentence(s, ref(LADDER, 3), EX[2]!, true, at(DAY, 10)));
+  const full = ladder().ex;
+  // 둘째는 없어지고 그 자리에 다른 문장이 왔다. 셋째는 틀린 문장으로 판정되었다(X)
+  const less = (ko: string) => file([ladder({ ko, ex: [full[0]!, { text: 'The new ladder is made of ash.', ko: '새 번역' }, { ...full[2]!, bad: true }] }), entry('badoki')], { madeAt: `2027-02-0${ko.length - 2}` });
+  await bring(app, less('사다리'));
+  let s = await snap(app);
+  const bank = (q: string) => sentenceBank(s, { lang: 'en', q }).hits.map((h) => [h.text, h.ko, h.star, h.from]);
+  assert.deepEqual([bank('leaned'), bank('toy'), bank('번역 2')], [[[EX[1], '번역 2', true, 'example']], [[EX[2], '번역 3', true, 'example']], [[EX[1], '번역 2', true, 'example']]]);
+  const saved = () => s.variants.filter((v) => v.item === LADDER).map((v) => [v.text, /:kept-\d+$/.test(v.id)]).sort();
+  const first = saved();
+  assert.deepEqual(first, [[EX[0], false], [EX[1], true], ['The new ladder is made of ash.', false]].sort());
+  // 물을 때는: 틀림으로 판정된 문장은 없다
+  const asked = () => buildIndex(s.packs, s.variants, new Set(), s.flags, s.items).byItem[LADDER]!.map((x) => x.text);
+  assert.equal(asked().includes(EX[2]!), false);
+  assert.equal(s.cards.find((k) => k.itemId === LADDER)!.srcRef, ref(LADDER, 1));
+  // 자료를 다시 받아도 늘지 않는다
+  await bring(app, less('사다리!'));
+  s = await snap(app);
+  assert.deepEqual([saved(), asked().includes(EX[2]!)], [first, false]);
+  await change(app, (x) => starSentence(x, s.flags.find((y) => y.of === EX[1])!.sentenceRef, EX[1]!, false, at(DAY, 11)));
+  await bring(app, file([ladder({ ko: '사다리', ex: [{ text: 'A first ladder came.', ko: '첫 번역' }, full[0]!, full[2]!] }), entry('badoki')], { madeAt: '2027-02-08' }));
+  s = await snap(app);
+  assert.deepEqual([s.variants.filter((v) => v.item === LADDER).map((v) => [v.id, v.text]).sort(), s.flags.map((x) => [x.sentenceRef, x.of, x.star]), asked().includes(EX[2]!)],
+    [[[ref(LADDER, 1), 'A first ladder came.'], [ref(LADDER, 2), EX[0]], [ref(LADDER, 3), EX[2]]], [[ref(LADDER, 3), EX[2], true]], true]);
+});
+
+for (const [way, bring] of Object.entries(ways)) test(`만나지 않은 말의 예문에 붙인 별표: 그 문장이나 그 행이 새 자료에서 빠져도 번역과 함께 보관함에 남고, 돌아오면 제자리로 간다(${way})`, async () => {
+  const { app } = await device();
+  const line = { text: '他把鑰匙忘了。', ko: '그는 열쇠를 잊었다.', seg: ['他', '把', '鑰匙', '忘', '了', '。'], read: ['tā', 'bǎ', 'yàoshi', 'wàng', 'le', ''] };
+  const key = (ex: Entry['ex'], ko = '열쇠') => entry('鑰匙', { lang: 'zh-TW', read: 'yàoshi', ko, ex });
+  const zh = (n: number, ...rows: Entry[]) => bring(app, file([rubbish(), ...rows], { lang: 'zh-TW', name: '시험 단어', madeAt: `2027-03-0${n}` }));
+  const other = { text: '鑰匙在哪裡？', ko: '열쇠는 어디 있나요?' };
+  await zh(1, key([line]));
+  const id = 'zh:鑰匙:uw1';
+  await change(app, (s) => starSentence(s, ref(id, 1), line.text, true, at(DAY, 10)));
+  const bank = async (q: string) => sentenceBank(await snap(app), { lang: 'zh-TW', q, star: true }, await app.library.searchLines('zh-TW', q, 9)).hits.map((h) => [h.text, h.ko, h.read?.[2], h.from]);
+  const found = [[line.text, line.ko, 'yàoshi', 'file']];
+  assert.deepEqual(await bank('yaoshi'), found);
+  await zh(2, key([other]));
+  assert.deepEqual([await bank('yaoshi'), await bank('잊었다'), (await snap(app)).variants.some((v) => v.item === id)], [found, found, false]);
+  await zh(3);
+  assert.deepEqual(await bank('yaoshi'), found);
+  await zh(4, key([other, line]));
+  assert.deepEqual([await bank('yaoshi'), (await snap(app)).flags.map((x) => [x.sentenceRef, x.was])], [found, [[ref(id, 2), undefined]]]);
+  await zh(5);
+  assert.deepEqual(await bank('yaoshi'), found, '행째로 없어진 때에도');
+});
+
+test('보관함: 내가 넣은 영어 글의 문장은 아직 열지 않은 글이어도 영어와 한국어로 찾는다. 시작하지 않은 대화의 줄은 나오지 않는다', async () => {
+  const app = openApp(newDevice(), { builtins: [] });
+  await app.loadSnapshot();
+  await app.importPacks(JSON.stringify({ format: 'cems-bundle-1', packs: builtinPacks.slice(0, 1) }));
+  const text = 'The Slow Ferry\n\nThe ferry left the harbour late again. Nobody on the quay complained about it.\n\nThe captain sold his bicycle in the spring.';
+  await change(app, (x) => ({ ...NOTHING, packs: planText(text, '', x, at(DAY)).packs }));
+  let s = await snap(app);
+  const mine = s.packs.find((p) => p.source.type === 'pasted')!.id;
+  assert.ok(s.packs.some((p) => p.source.type === 'pasted') && !s.progress.some((p) => p.packId.startsWith('en.')));
+  const find = (q: string, lang: 'en' | 'zh-TW' = 'en') => sentenceBank(s, { lang, q }).hits.map((h) => [h.text, h.from]);
+  const [ferry, bicycle, nobody] = [['The ferry left the harbour late again.', 'text'], ['The captain sold his bicycle in the spring.', 'text'], ['Nobody on the quay complained about it.', 'text']];
+  assert.deepEqual([find('FERRY left'), find('bicycle'), find('불평')], [[ferry], [bicycle], []]);
+  assert.deepEqual([find('', 'zh-TW'), find(s.packs.find((p) => p.lang === 'zh-TW')!.lines[0]!.text, 'zh-TW')], [[], []], '시작하지 않은 대화는 앞으로 나올 것을 미리 보이지 않는다');
+  // 글의 문장에도 별표가 붙고 저장된다
+  const line = sentenceBank(s, { lang: 'en', q: 'bicycle' }).hits[0]!;
+  await change(app, (x) => starSentence(x, line.ref, line.text, true, at(DAY, 1)));
+  assert.deepEqual(sentenceBank(await snap(app), { lang: 'en', star: true }).hits.map((h) => [h.ref, h.star]), [[line.ref, true]]);
+  // 글에는 문장의 번역이 없다: 한국어는 그 문장에 걸린 말(읽으며 뜻을 고른 것, 단어 넣기로 건 것)의 뜻으로 찾는다
+  await app.saveChanges({ ...NOTHING, progress: [{ packId: mine, status: 'active', step: 'READ', startedDay: DAY, days: 1, tryouts: {}, roles: {}, wpm: [], marked: [], lookups: 0, relookups: 0, metTokens: 0, tokens: 0 }] });
+  for (const line of ['bicycle: 자전거', 'complain: 불평하다']) await change(app, (x) => takeWord(x, findWords(parseWords(line), x, [], [])[0]!, 0, at(DAY, 2)));
+  s = await snap(app);
+  assert.deepEqual([find('자전거'), find('불평'), sentenceBank(s, { lang: 'en', q: '자전거' }).hits.map((h) => h.ko)], [[bicycle], [nobody], ['']]);
 });

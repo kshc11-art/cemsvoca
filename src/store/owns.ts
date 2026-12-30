@@ -8,7 +8,7 @@ export const exampleOf = (ref: string | undefined): string | undefined => { cons
 
 /** 고친 값을 읽는 데 필요한 자리 */
 export const FIXED: StoreName[] = ['library', 'marks', 'flags'];
-const isSaying = (f: Flag) => !f.resolved || f.fix !== undefined;
+const isSaying = (f: Flag) => !f.resolved || f.fix !== undefined || f.star === true;
 
 /**
  * 사용자가 자료실의 말들에 대해 한 말: 표시와, 그 예문의 제외와 고침. 한 말이 있는 것만. ids를 주면 그것만 읽는다.

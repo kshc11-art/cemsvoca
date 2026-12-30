@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { brotliDecompressSync } from 'node:zlib';
 import { builtinPacks } from '../../src/content/index.ts';
 import type { Card, Changes, CheckStep, Clock, DayEvent, DayState, DrillAnswer, DrillState, QuizAnswer, QuizState, FlashState, Grade, HomeRow, LibEntry, Lang, LibFile, LogEntry, Pack, ReadStep, Snapshot, Step } from '../../src/engine/index.ts';
-import { applyToDay, cardKey, checkEnd, checkOf, dispatch, makeDeck, readOf, startDay, stepOf } from '../../src/engine/index.ts';
+import { applyToDay, cardKey, checkEnd, checkOf, dispatch, flagAfter, flagRow, makeDeck, readOf, startDay, stepOf } from '../../src/engine/index.ts';
 import { planText } from '../../src/engine/reading.ts';
 import { DAY_MS } from '../../src/engine/day.ts';
 
@@ -73,7 +73,7 @@ export function save(w: World, ch: Changes): void {
   s.progress = [...prog.values()];
   if (ch.day) s.days = [...s.days.filter((r) => r.day !== ch.day!.day), ch.day];
   const flags = new Map(s.flags.map((f) => [f.sentenceRef, f]));
-  for (const f of ch.flags) flags.set(f.sentenceRef, f);
+  for (const f of ch.flags) flags.set(f.sentenceRef, flagRow(flagAfter(flags.get(f.sentenceRef), f)));
   s.flags = [...flags.values()];
   const marks = new Map(s.marks.map((m) => [m.itemId, m]));
   for (const m of ch.marks) marks.set(m.itemId, m);

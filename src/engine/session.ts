@@ -1,6 +1,6 @@
 import type { Clock, DayEvent, DayState, Grade, Sentence } from './types.ts';
 import { REVIEW_STEP_MAX_SECS, STEP_MAX_SECS } from './constants.ts';
-import { cardKey, fromText, guardRemovals, keyOf, lastByKey, lineRef, must } from './util.ts';
+import { cardKey, flagPatch, fromText, guardRemovals, keyOf, lastByKey, lineRef, must } from './util.ts';
 import { lineSentence } from './sentences.ts';
 import { gloss } from './candidates.ts';
 import { OutsideCard, act, evidence, gradeOf, putCard, unact, reviewGrade, saidOtherwise, tryoutOk, tryoutOther } from './grading.ts';
@@ -147,7 +147,7 @@ function review(d: DayState, e: DayEvent, c: Clock, stayMs: number): boolean {
     }
     case 'flag':
       // 신고한 문장의 복습은 기억 상태에 반영하지 않는다(7.4)
-      d.changes.flags.push({ ...screen.sentence.own, sentenceRef: screen.sentence.ref, at: c.ms, kind: e.why ?? 'odd', resolved: false });
+      d.changes.flags.push(flagPatch(screen.sentence.ref, false, { kind: e.why ?? 'odd', at: c.ms }));
       for (const [key, ref] of Object.entries(d.sole ?? {})) if (ref === screen.sentence.ref && !d.noSentence.includes(key)) d.noSentence.push(key);
       return close(false);
     case 'suspend': {
