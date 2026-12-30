@@ -9,6 +9,7 @@ import { build } from 'vite';
 import { gzipSync } from 'node:zlib';
 import { dump, fill, recorded } from '../store/device.ts';
 import { startGithub } from '../store/github.ts';
+import { APP as APP_VERSION } from '../../src/engine/constants.ts';
 import { DB_VERSION } from '../../src/store/db.ts';
 import { reopen, use, wake } from './lib/day.mjs';
 import { APP, ROOT, rowsIn, setTime, soon, waitForOffline } from './lib/harness.mjs';
@@ -62,103 +63,85 @@ async function phoneWith(version, time = LEFT_AT) {
 
 /**
  * 앞 버전의 기록을 지금 앱으로 이어 하며 새 기능을 쓴다. 이렇게 이어진 것이 다음 버전이 열어야 할 기록이라, 내보내기 직전에 한 번 적어 두고 다시 고치지 않는다.
- * RECORD=0.13.0 node --test --test-name-pattern=이어 tests/ui/upgrade.mjs
- * (0.12.0의 기록을 만든 방법은 92c0de0의 이 파일에, 0.11.0은 d271e41, 0.10.0은 87a7ab6, 0.9.0은 684c0ac, 0.8.0은 788a465, 0.7.0은 7082e22, 0.6.0은 82405e4, 0.5.0까지는 7a7f020의 이 파일에 있다)
+ * RECORD=0.14.0 node --test --test-name-pattern=이어 tests/ui/upgrade.mjs
+ * (0.13.0의 기록을 만든 방법은 3978a79의 이 파일에, 0.12.0은 92c0de0, 0.11.0은 d271e41, 0.10.0은 87a7ab6, 0.9.0은 684c0ac, 0.8.0은 788a465, 0.7.0은 7082e22, 0.6.0은 82405e4, 0.5.0까지는 7a7f020의 이 파일에 있다)
  */
-test('0.12.0의 기록을 이어 하며 하던 섞어서의 판을 마치고, 아는 단어를 먼저 빼고, 새 단어를 보다 말고, 전에 넘긴 말을 확인에 넣고, 플래시카드를 하다 만다. 기록은 그대로다', { timeout: 180_000 }, async () => {
+test('0.13.0의 기록을 이어 하며 하던 플래시카드를 마치고, 새 종류를 켜고, 보관함에서 찾아 별표를 붙이고(고친 문장, 새 단어, 내 글), 문장 쓰기를 하다 만다. 기록은 그대로다', { timeout: 180_000 }, async () => {
   kit.site.appDir = APP;
-  const before = recorded('0.12.0');
-  const phone = await phoneWith('0.12.0', '2026-12-30T12:00');
+  const before = recorded('0.13.0');
+  const phone = await phoneWith('0.13.0', '2026-12-30T12:10');
   const page = await phone.open();
   await home(page);
   await settled(page);
   const stateOf = async (name) => (await rowsIn(page, 'running')).find((r) => r.name === name)?.state;
   const go = async (name) => { await page.getByRole('button', { name: new RegExp(`^${name}`) }).first().tap(); await settled(page); };
-  // 0.12.0에서 하다 만 섞어서의 판(중국어)을 이어 마친다: 다섯에 하나를 틀린다
+  // 0.13.0에서 셋째 장에 멈춘 영어 플래시카드를 이어 마친다: 넷에 하나를 틀린다
   await go('연습');
   await page.getByRole('button', { name: /이어 하기/ }).tap();
   await settled(page);
-  for (let i = 0; await page.getByRole('button', { name: '모름', exact: true }).count(); i++) {
-    const p = await stateOf('practice');
-    const quiz = p.quiz[p.at];
-    const isRight = i % 5 !== 1 || i > 14;
-    if (quiz.form === 'choice') await page.locator('.opt').nth(quiz.options.findIndex((_, k) => quiz.right.includes(k) === isRight)).tap();
-    else { await page.locator('[data-quiz-input]').fill(isRight ? quiz.answer.replace(/^[\u4e00-\u9fff]+ /, '') : 'zzz'); await page.keyboard.press('Enter'); }
-    await press(page, '다음');
+  assert.equal((await stateOf('practice')).at, 2);
+  for (let i = 0; await page.locator('.topbar .count').count(); i++) {
+    const { at, flash } = await stateOf('practice');
+    if (at >= flash.length) break;
+    await page.getByRole('button', { name: /^(뜻|단어) 보기$/ }).tap();
+    await settled(page);
+    await answer(page, i % 4 === 3 ? 1 : 3);
     await settled(page);
   }
-  const add = page.getByRole('button', { name: /개 복습에 넣기$/ });
-  if (await add.count()) { await add.tap(); await settled(page); }
-  await press(page, '닫기');
+  if (!(await page.locator('.home-date').count())) await page.getByRole('button', { name: /^(닫기|홈으로)$/ }).first().tap();
   await settled(page);
   if (!(await page.locator('.home-date').count())) await press(page, '홈으로');
-  // 중국어 덱을 만들고 여섯 가운데 하나를 아는 단어로 뺀다
-  await newDeck(page, { lang: '중국어', preset: '전체' });
-  await closeSheet(page);
-  await go('새 단어');
-  await page.getByRole('radio', { name: /^중국어/ }).tap();
-  await go('아는 단어 먼저 빼기');
-  const cells = page.locator('.scan > button');
-  const n = await cells.count();
-  for (let i = 1; i < n; i++) await cells.nth(i).tap();
-  await press(page, '완료');
-  await page.getByRole('heading', { name: '모두 봄' }).waitFor();
-  await page.locator('.foot-stack').getByRole('button', { name: '닫기' }).tap();
-  await settled(page);
-  // 새 단어 셋에 세 답. 넷째에서 멈춘다
-  await page.getByRole('button', { name: /개 시작$/ }).tap();
-  await settled(page);
-  for (const g of [1, 2, 3]) {
-    await press(page, '뜻 보기');
-    await settled(page);
-    await page.locator(`.grade[data-grade="${g}"]`).tap();
-    await settled(page);
-  }
-  await press(page, '뜻 보기');
-  await press(page, '홈으로');
-  await settled(page);
-  // 전에 알았음으로 넘긴 말 둘을 나중에 한 번 확인, 뜻 바로 보기
-  await notebook(page);
-  await press(page, '선택');
-  for (const word of ['gravel', 'orchard']) await page.getByRole('checkbox', { name: new RegExp(word) }).first().tap();
-  await press(page, '나중에 한 번 확인');
-  await page.locator('.undone', { hasText: '2개 나중에 한 번 확인' }).waitFor();
-  await press(page, '홈으로');
-  await settled(page);
+  // '모두'를 적어 둔 설정에도 새 종류는 꺼져 있다: 켠다
   await go('설정');
-  await go('보이는 것');
-  await page.getByRole('switch', { name: '새 단어 뜻 바로 보기' }).tap();
+  await go('연습');
+  for (const name of ['연어 쓰기', '문장 쓰기']) await page.getByRole('button', { name, exact: true }).tap();
   await press(page, '설정으로');
   await press(page, '홈으로');
   await settled(page);
-  // 영어 플래시카드를 셋째 장에서 멈춘다
+  // 보관함: 0.6.0에서 고친 문장, 아직 만나지 않은 단어의 문장, 붙여 넣은 글의 문장
+  await notebook(page);
+  await page.getByRole('button', { name: /^예문 보관함/ }).tap();
+  await settled(page);
+  await page.getByRole('radio', { name: /^영어/ }).tap();
+  const rows = page.locator('.bank > li');
+  const known = new Set(before.stores.items.rows.map((it) => it.id));
+  const unmet = before.stores.library.rows.find((e) => e.lang === 'en' && !known.has(e.id) && e.ex.some((x) => !x.bad));
+  const mine = before.stores.packs.rows.find((p) => p.source.type === 'pasted').lines[0].text;
+  const wanted = ['Three horses crossed the meadow at noon.', unmet.ex.find((x) => !x.bad).text, mine];
+  for (const text of wanted) {
+    await page.getByRole('searchbox').fill(text);
+    await soon(async () => assert.equal(await rows.count(), 1, text));
+    await rows.getByRole('button', { name: '별표' }).tap();
+  }
+  await soon(async () => assert.equal((await rowsIn(page, 'flags')).filter((f) => f.star).length, 3));
+  await press(page, '표현장으로');
+  await press(page, '홈으로');
+  await settled(page);
+  // 영어 문장 쓰기: 번역이 있는 예문은 하나다. 틀리고, 다시 물을 때 멈춘다
   await go('연습');
   await page.getByRole('radiogroup', { name: '언어' }).getByRole('radio', { name: /^영어/ }).tap();
   for (const name of ['표현장의 조건 지우기', '전체']) { const b = page.getByRole('button', { name: new RegExp(`^${name}`) }); if (await b.count()) await b.first().tap(); }
-  await page.getByRole('radio', { name: /^플래시카드/ }).tap();
+  await page.getByRole('radio', { name: /^문장 쓰기/ }).tap();
   await page.getByRole('button', { name: /^시작/ }).tap();
-  for (const g of [3, 1]) {
-    await settled(page);
-    await page.getByRole('button', { name: /^(뜻|단어) 보기$/ }).tap();
-    await settled(page);
-    await answer(page, g);
-  }
-  await page.locator('.topbar .count', { hasText: /^3 \// }).waitFor();
+  await settled(page);
+  await page.locator('[data-quiz-input]').fill('I do not know this one.');
+  await page.keyboard.press('Enter');
+  await press(page, '다음');
+  await settled(page);
+  await page.locator('[data-quiz-input]').waitFor();
 
   const made = await page.evaluate(dump);
-  const rows = Object.fromEntries(Object.entries(made.stores).map(([name, { rows: list }]) => [name, list]));
-  const [practice, day] = [await stateOf('practice'), await stateOf('day')];
-  assert.deepEqual(rows.log.slice(0, before.stores.log.rows.length), before.stores.log.rows);
-  assert.deepEqual([practice.kind, practice.at, practice.known], ['flash', 2, [true, false]]);
-  assert.deepEqual([day.phase, day.check.at, day.record.checkBy], ['check', 3, [1, 1, 1, 0]]);
-  const met = day.check.feed.slice(0, 3).map((e) => e.id);
-  const own = rows.cards.filter((c) => met.includes(c.itemId));
-  assert.deepEqual(own.map((c) => (c.probe !== undefined ? 'probe' : `${c.status} ${c.lastGrade ?? ''}`)).sort(), ['active 2', 'candidate ', 'probe']);
-  assert.equal(rows.cards.filter((c) => c.probe !== undefined).length, 3, '새 단어 하나와 전에 넘긴 말 둘');
-  assert.equal(rows.items.filter((it) => it.passed !== undefined).length, 1);
-  assert.equal(rows.decks.find((d) => d.query.lang === 'zh-TW').first.length, n - 1);
-  assert.ok(JSON.stringify(rows.settings.find((r) => r.name === 'main')).includes('"koFirst":true'));
-  const has = new Set(rows.cards.map((c) => `${c.itemId}|${c.dir}`));
+  const now = Object.fromEntries(Object.entries(made.stores).map(([name, { rows: list }]) => [name, list]));
+  const [practice, day] = [now.running.find((r) => r.name === 'practice'), now.running.find((r) => r.name === 'day')];
+  assert.deepEqual(now.log.slice(0, before.stores.log.rows.length), before.stores.log.rows);
+  assert.deepEqual([practice.state.kind, practice.state.mode, practice.state.at, practice.state.results.map((r) => r.ok)], ['quiz', 'write', 1, [false]]);
+  assert.deepEqual([practice.app, day.app], [APP_VERSION, APP_VERSION], '어느 앱이 저장했는지');
+  const was = before.stores.running.rows.find((r) => r.name === 'day').state;
+  assert.deepEqual([day.state.phase, day.state.check.at, day.state.record.checkBy], ['check', was.check.at, was.record.checkBy], '하던 낱말 확인은 그 자리다');
+  // 고친 문장의 고침, 전에 제외한 문장은 그대로이고 별표만 더해졌다
+  for (const old of before.stores.flags.rows) { const { star, ...rest } = now.flags.find((f) => f.sentenceRef === old.sentenceRef); assert.deepEqual([rest, star], [old, old.sentenceRef.includes('meadow') ? true : undefined]); }
+  assert.deepEqual(now.flags.filter((f) => f.star).map((f) => f.kind).sort(), ['fix', 'star', 'star']);
+  const has = new Set(now.cards.map((c) => `${c.itemId}|${c.dir}`));
   assert.ok(before.stores.cards.rows.every((c) => has.has(`${c.itemId}|${c.dir}`)), '카드가 줄지 않는다');
   if (process.env.RECORD) await writeFile(path.join(ROOT, `tests/store/fixtures/db-${process.env.RECORD}.json.gz`), gzipSync(JSON.stringify(made), { level: 9 }));
 });
