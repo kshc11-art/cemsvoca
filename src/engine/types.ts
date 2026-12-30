@@ -275,7 +275,8 @@ export type Settings = {
   /** 모르는 말의 목록(0.7.0): 손으로 넣었지만 어디에서도 뜻을 찾지 못해 바깥 AI에 물을 말. 항목도 카드도 아니다. off: 글에서 표시만 한 단어를 물을 목록에서 뺀 것(글의 표시는 남는다) */
   asked?: { lang: Lang; word: string; off?: true }[];
   /** 0.9.0 내 조합: [오늘 시작]이 할 부분(평일, 주말). 없으면 모두. 순서는 언제나 복습, 새 단어, 대화나 글 */
-  mix?: { weekday: PartId[]; weekend: PartId[] };
+  /** minutes(0.14.0): 내 조합으로 시작할 때 복습과 새 단어에 쓸 분. 없으면 하루 시간의 몫 그대로다. 글·대화는 한 편이 단위라 분으로 자르지 않는다 */
+  mix?: { weekday: PartId[]; weekend: PartId[]; minutes?: { review?: number; words?: number } };
   /** 새 단어에서 낼 구분(언어마다. 없으면 모두)과, 연습이 마지막에 쓴 대상·종류·양 */
   groups?: Partial<Record<Lang, Group[]>>;
   /** kind에는 0.12.0부터 새 종류와 '섞어서'도 온다. 지금 없는 값이면 화면이 섞어서나 켜 둔 첫 종류로 바꾼다 */

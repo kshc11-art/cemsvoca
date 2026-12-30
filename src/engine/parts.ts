@@ -47,7 +47,8 @@ export function startPart(s: Snapshot, running: DayState | null, part: PartId | 
     const all: PartId[] = ['review', ...(deck?.query ? [`words:${deck.query.lang}` as const] : []), ...(planned ? [`text:${planned}` as const] : [])];
     order = all.filter((x) => !done.includes(x) && (!mix || mix.includes(x)));
     mixed = mix !== undefined;
-    opt = { words: deck ?? null, checkDone: !deck?.query || done.includes(`words:${deck.query.lang}`) };
+    const mins = mix ? s.settings.mix?.minutes : undefined;
+    opt = { words: deck ?? null, checkDone: !deck?.query || done.includes(`words:${deck.query.lang}`), ...(mins?.review ? { cap: () => Math.max(0, mins.review! * 60 - (rec?.secs.review ?? 0)) } : {}), ...(mins?.words ? { budget: mins.words * 60 } : {}) };
   } else if (part === 'review') {
     // 복습만: 남은 하루 시간을 쓴다(평소의 몫보다 적으면 평소의 몫). 하루 시간을 다 쓴 뒤와 오늘 이미 복습을 마친 뒤에는 새 카드를 넣지 않는다
     order = ['review'];
