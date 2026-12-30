@@ -184,6 +184,8 @@ const koChanged: string[] = [];
 function fitKo(id: string, text: string, ko: string): string {
   let out = ko;
   for (const r of judged.koRules) if (text.includes(r.zh) && !(r.unless && text.includes(r.unless))) out = out.replaceAll(r.old, `${r.now}\u0000`).replace(/\u0000(이에|이세|은|을|과|이(?=\s))?/g, (_, j: string | undefined) => (j && endsOpen(r.now) ? { 이에: '예', 이세: '세', 은: '는', 을: '를', 과: '와', 이: '가' }[j]! : j ?? ''));
+  // 2권부터의 번역은 '나는 …해요'처럼 말투가 섞여 있다. 존댓말이면 저로
+  if (/(?:요|니까|죠)[.?!]$/.test(out)) out = out.replace(/(^|[\s'‘(])(나는|나를|나에게|나한테|나와|나도|내가|내)(?=[\s,])/g, (_, a: string, w: string) => a + ({ 내가: '제가', 내: '제' }[w] ?? w.replace('나', '저')));
   if (out !== ko) koChanged.push(id);
   return out;
 }
@@ -390,7 +392,7 @@ function resolve(lemma: string, reading: string, lesson: number, where: string, 
   if (value !== null) {
     // 백, 천, 만의 뒤에서 띄운다: yìbǎi èrshí
     const said = (clean(reading) || [...lemma].map((c) => clean(readings(libsOf(c)[0]?.read)[0] ?? '')).join('')).replace(/(bǎi|qiān|wàn)(?=\S)/g, '$1 ');
-    return keep({ id: `zh:${lemma}:t1`, rev: 1, kind: 'word', lemma, read: said || lemma, ko: value.toLocaleString('en-US'), pos: 'Num' }, '수');
+    return keep({ id: `zh:${lemma}:t1`, rev: 1, kind: 'word', lemma, read: said || lemma, ko: value.toLocaleString('en-US'), pos: 'Num', ...(/^\d+$/.test(lemma) && { name: true }) }, '수');
   }
   const taught = bookGloss(lemma, lesson);
   const shared = builtinBy.get(lemma) ?? [];
@@ -402,7 +404,11 @@ function resolve(lemma: string, reading: string, lesson: number, where: string, 
   if (taught) {
     const phrase = booksOf(lemma).some((v) => ['Phrase', 'Ph', 'Id'].includes(v.POS));
     if (taught.pos === 'Ptc') checks.set(lemma, `조사의 뜻풀이 확인: ${taught.ko}`);
-    return keep({ id: `zh:${lemma}:t1`, rev: 1, kind: phrase ? 'expr' : 'word', lemma, read: taught.read, ko: taught.ko, ...(!phrase && taught.pos && { pos: taught.pos }) }, '교재 단어표');
+    // 2권부터 단어표의 병음은 글자마다 띄운 것이 많다: diàn nǎo zhǎn → diànnǎozhǎn, huó dòng zhōng xīn → huódòng zhōngxīn
+    const parts = taught.read.split(' ');
+    const join = (xs: string[]) => xs.map((x, i) => (i && /^[aeoāáǎàēéěèōóǒò]/.test(x) ? `'${x}` : x)).join('');
+    const read = lesson >= 200 && (!phrase || parts.length === 4) && parts.length === [...lemma].length && parts.length > 1 && parts.length < 5 ? (parts.length === 4 ? `${join(parts.slice(0, 2))} ${join(parts.slice(2))}` : join(parts)) : taught.read;
+    return keep({ id: `zh:${lemma}:t1`, rev: 1, kind: phrase ? 'expr' : 'word', lemma, read, ko: taught.ko, ...(!phrase && taught.pos && { pos: taught.pos }) }, '교재 단어표');
   }
   const rows = libsOf(lemma).filter((e) => !reading || readings(e.read).some((r) => toneless(r) === toneless(reading)));
   if (rows.length === 1) return keep({ id: `zh:${lemma}:t1`, rev: 1, kind: 'word', lemma, read: tidy(lemma, readings(rows[0]!.read)[0]!), ko: rows[0]!.ko, pos: rows[0]!.pos }, '자료실');
@@ -464,6 +470,8 @@ function segment(text: string, al: Aligned | null, lesson: number, closed = fals
       const to = from + t.length;
       // 看看書: 겹친 말의 뒷글자를 다음 단어(看書)에 붙이지 않는다
       if (closed && t.length > 1 && from > 0 && text[from - 1] === text[from]) continue;
+      // 十一點: 앞이 수이면 一點(조금)이 아니다
+      if (closed && /^一[點月日號]/.test(t) && /[一二三四五六七八九十]/.test(text[from - 1] ?? '')) continue;
       const isWord = spaced && ends.get(to) === from;
       const fits = !spaced || (starts.has(from) && ends.has(to));
       let cost = phraseOf(t, lesson, !closed && (!spaced || isWord));
@@ -515,7 +523,7 @@ function sandhi(words: Token[], syllables: (w: Token) => string[]): Token[] {
     const next = words[i + 1];
     const tone = next && next.from === w.from + w.text.length ? toneOf(syllables(next)[0] ?? '') : 0;
     if (w.text === '不') return { ...w, read: tone === 4 ? 'bú' : 'bù' };
-    if (w.text === '一' && tone && !/^[月號樓]/.test(next!.text)) return { ...w, read: tone === 4 || /^[個个]/.test(next!.text) ? 'yí' : 'yì' };
+    if (w.text === '一' && next && next.from === w.from + 1 && (tone || /^[個个]/.test(next.text)) && !/^[月號樓]/.test(next.text) && !(next.text === '段' && /[路街]$/.test(words[i - 1]?.text ?? ''))) return { ...w, read: tone === 4 || /^[個个]/.test(next.text) ? 'yí' : 'yì' };
     return w;
   });
 }
@@ -551,8 +559,10 @@ function linesFor(id: string, d: Dialogue | undefined): Source[] {
   }
   for (const f of d?.fixes ?? []) {
     const l = lines.find((x) => x.no === f.line);
-    const field = ({ 글: 'text', 병음: 'pinyin', 번역: 'ko' } as const)[f.field as '글'];
+    const field = ({ 글: 'text', 병음: 'pinyin', 번역: 'ko' } as const)[f.field as '글' | '병음' | '번역'];
     if (l && f.whole) { if (!f.now || d!.fixes.some((x) => x !== f && x.line === f.line && x.field === '번역')) asks.push(`${id} '번역 | ${f.line}'은 전체 문장 하나만. 같은 줄의 고침(번역)은 지움`); else l.ko = f.now; }
+    // 물음에는 [번역 맞춤]을 거친 번역이 나오므로 그 말로도 찾는다
+    else if (l && field === 'ko' && !l.ko.includes(f.old) && fitKo(l.id, l.text, l.ko).includes(f.old)) l.ko = fitKo(l.id, l.text, l.ko).replace(f.old, f.now);
     else if (!l || !field || !(l[field] ?? '').includes(f.old)) asks.push(`${id} '고침 | ${f.line} | ${f.field}'의 원래 글자가 자료와 다름`);
     else l[field] = l[field]!.replace(f.old, f.now);
   }
@@ -662,6 +672,9 @@ function patternsIn(text: string, seg: string[], lesson: number, list: Pattern[]
       // 'A不A'처럼 같은 말이 양쪽에 있으면 부정이 아니다
       const k = p.lemma === '不…' ? starts.indexOf(r[0]![0]) : -1;
       if (k > 0 && seg[k - 1] === seg[k + 1]) continue;
+      // 很多人의 多는 '많이 …하다'가 아니다. …了…了(지금까지 이어진 동안)는 쉼표를 넘지 않는다
+      if (p.lemma === '多…' && /[很麼]/.test(text.charAt(r[0]![0] - 1))) continue;
+      if (p.lemma === '…了…了' && text.slice(r[0]![1], r[1]![0]).includes('，')) continue;
       // …로 시작하면 앞에, …로 마치면 뒤에 말이 있어야 한다
       if (p.lemma.startsWith('…') && !/[\p{Script=Han}]/u.test(text.slice(a, r[0]![0]))) continue;
       // 고정 글자의 바로 뒤가 부호이면 다른 말이다(可以，不過…, 好，我…)
@@ -739,7 +752,15 @@ function readExample(e: Row, lesson: number): Example | null {
   const items = tokens.map((t) => resolve(t.text, '', lesson, id));
   if (items.some((x) => !x)) return null;
   tokens = tokens.map((t, i) => ({ ...t, read: said.get(t.text) ?? items[i]!.read }));
-  if (!al) tokens = sandhi(tokens, (w) => splitWord(w.read, [...w.text])?.parts ?? [w.read]);
+  // 2권부터 예문의 병음은 기계가 단 것: 읽기가 여럿인 한 글자(得 de, děi)를 가리는 데만 쓰고 변조는 직접 한다
+  const own = al !== null && book.ownPinyin.has(Math.floor(lesson / 100));
+  if (al && !own) tokens = tokens.map((t) => {
+    const heard = clean(al.find((a) => a.from === t.from && a.to === t.from + t.text.length)?.read ?? '');
+    return heard && heard !== clean(t.read) && t.text.length === 1 && (judgedBy.get(t.text) ?? []).some((x) => clean(x.read) === heard) ? { ...t, read: heard } : t;
+  });
+  // 병음이 없으면 得은 앞이 동사일 때만 de
+  if (!al) tokens = tokens.map((t, i) => (t.text === '得' && i > 0 && !/^(?:V|Vs|Vst|Vp|동사|형용사)/.test(items[i - 1]!.pos ?? '') ? { ...t, read: 'děi' } : t));
+  if (!own) tokens = sandhi(tokens, (w) => splitWord(w.read, [...w.text])?.parts ?? [w.read]);
   return { ...(e.byHand && { byHand: true }), id, grammar: grammarOf(id), lesson: e.lessons[0], text, ko, tokens, fresh: [], found: patternsIn(text, withPunct(text, tokens).seg, lesson) };
 }
 
@@ -800,8 +821,10 @@ const WHEN = ['now', 'now', 'd3', 'd14'];
 const PER_PATTERN = 4;
 
 /** 한 과의 새 상황과 바꾼 문장. 앞 과의 것은 바뀌지 않게 과마다 차례로 한다 */
+let givenNow: Map<string, Pack> | null = null;
 function addExamples(lesson: string, seen: Map<string, Item>, spent: Set<string>, places: Map<string, number>): void {
   const no = lessonNo(lesson);
+  const given = (givenNow ??= new Map(givenPacks().map((p) => [p.id, p])));
   const mine = made.filter((m) => m.lesson === lesson);
   const pool = examplesOf(lesson).flatMap(splitExample).map((e) => readExample(e, lessonNo(lesson))).filter((x) => x !== null);
   const know = new Map(seen);
@@ -833,9 +856,12 @@ function addExamples(lesson: string, seen: Map<string, Item>, spent: Set<string>
     const taken = new Set<string>();
     const piece = mine.filter((m) => m.key === key).findIndex((m) => m.pack === pack) + 1;
     const byHand = d.tryouts.filter((t) => (t.piece ?? 1) === piece);
+    // 이미 내보낸 묶음은 새 상황과 바꾼 문장을 그대로 둔다. 뒤 과에서 단어가 늘어 쓸 수 있는 예문이 많아져도 다시 고르지 않는다: 앱의 카드가 그 문장에 붙어 있다
+    const old = given.get(pack.id);
     WHEN.forEach((when, slot) => {
       const nth = WHEN.slice(0, slot).filter((w) => w === when).length;
-      const hand = byHand.filter((t) => t.when === when)[nth]?.example;
+      const was = old?.tryouts.filter((t) => t.when === when)[nth]?.id.slice(2);
+      const hand = byHand.filter((t) => t.when === when)[nth]?.example ?? (pool.some((x) => x.id === was) ? was : undefined);
       const free = pool.filter((x) => !x.byHand && !spent.has(x.id) && fair(x) && okFor(x, k, NEW_MAX) && patternsOf(x, k).length);
       const pick = hand ? pool.find((x) => x.id === hand)
         // 아직 묻지 않은 문형, 새 단어가 적은 것, 이 과의 문법 항목 차례
@@ -853,6 +879,7 @@ function addExamples(lesson: string, seen: Map<string, Item>, spent: Set<string>
     });
   });
   mine.forEach(({ pack }, k) => {
+    const old = given.get(pack.id);
     for (const l of pack.lines) for (const id of uniq(l.spans.map((s: Span) => s.item as string))) places.set(id as string, (places.get(id as string) ?? 0) + 1);
     const put = (x: Example, it: Item, r: Range[]) => {
       spent.add(x.id);
@@ -861,6 +888,18 @@ function addExamples(lesson: string, seen: Map<string, Item>, spent: Set<string>
       const more = spansOf(x, k).filter((s) => s.item !== it.id);
       pack.variants.push(variantOf(x, it, r, more, givesFor(x, k, false)));
     };
+    if (old) {
+      for (const v of old.variants) {
+        const x = pool.find((e) => v.id === `v:${v.item}:${e.id}`);
+        const it = pack.items.find((i) => i.id === v.item);
+        if (!x || !it) continue;
+        const t = x.tokens.find((w) => w.text === it.lemma);
+        const r = t && !x.found.some(({ p }) => `zh:${p.id}` === it.id) ? [[t.from, t.from + t.text.length] as Range] : patternsOf(x, k).find(({ p }) => `zh:${p.id}` === it.id)?.r;
+        if (r) put(x, it, r);
+      }
+      for (const it of pack.items) seen.set(it.id, it);
+      return;
+    }
     const here = () => pack.variants.reduce((m, v) => m.set(v.item, (m.get(v.item) ?? 0) + 1), new Map<string, number>());
     // 먼저 문장이 하나뿐인 항목에 하나씩, 그다음 문형마다 넷까지
     // 쓸 예문이 적은 항목부터 준다. 문장 하나는 항목 하나에만 붙는다(앱의 형식)

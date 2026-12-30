@@ -6,6 +6,8 @@
 //   5. node tools/dialogues.ts 합침 <폴더> <과> <이름> <이름>                 out/c/<과>.txt: 같은 것은 한 줄, 갈린 것은 `? <이름> | …`로 둘 다. 사람이 하나만 남긴다
 //   6. node tools/dialogues.ts 넣기 <폴더> <비공개 저장소> <과,과>            out/c의 답을 판단.txt에. ID는 여기서 붙인다. 그다음 tools/textbook.ts
 //   7. node tools/dialogues.ts 말투 <비공개 저장소> <파일>                      친구끼리의 대화를 반말로(파일의 모양은 tone의 설명)
+//   8. node tools/dialogues.ts 읽기 <폴더> <dict-revised.json>                 2권부터. 단어의 병음을 교육부 사전, 줄의 기계 병음과 견주어 볼 자리만 보임
+//      사전은 `npm pack moedict-data`의 package/dict-revised.json(CC BY-ND 3.0 TW). 저장소에 넣지 않는다
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { sameMeaning } from '../src/engine/decks.ts';
@@ -19,7 +21,7 @@ const short = (id: string, lesson: string) => id.replace(`${lesson}-`, '');
 const BRIEF = `# Fill in the judgements for textbook dialogues (Chinese of Taiwan, for a Korean beginner)
 
 Folder: DIR . For each LESSON given to you read \`in/LESSON.txt\` and write \`out/RUN/LESSON.txt\` (RUN is given to you). When a file is written run
-\`cd VOCA && node tools/dialogues.ts 검사 DIR RUN LESSON\` and fix every line it reports until it says \`통과\`. Judge in your own head: no scripts that decide, no web, do not read other folders in out/. Write only your own files. The text is private: never copy it anywhere else.
+\`cd VOCA && node tools/dialogues.ts 검사 DIR RUN LESSON\` and fix every line it reports until it says \`통과\`. In volumes 2 to 4 the pinyin of the lines is made by machine and may be wrong: go by the characters and the meaning. Judge in your own head: no scripts that decide, no web, do not read other folders in out/. Write only your own files. The text is private: never copy it anywhere else.
 
 The learner hears the dialogue, taps words for their meaning, then plays one role: sees the Korean of a line and must say the Chinese. So: the meaning must fit THAT line, and the Korean must be natural spoken Korean that leads to exactly this Chinese. Chinese is Taiwan usage. All Korean you write is short and natural.
 
@@ -27,7 +29,7 @@ The learner hears the dialogue, taps words for their meaning, then plays one rol
 Fields are separated by \` | \`. One section per dialogue, headed by its ID in brackets as in the input, then \`[예문]\`. Kinds of lines:
 
 조각 | 1-7 | title | Korean title
-  The whole dialogue in one piece if it has 12 lines or fewer. More than 12: cut where the scene or topic turns, each piece 4 to 12 lines, one line per piece. The title is a phrase of 2 to 7 characters copied from the lines of that piece. The Korean title says the situation in 4 to 12 characters (음료 사기, 공항 가는 버스표 사기).
+  The whole dialogue in one piece if it has 12 lines or fewer, even if the topic turns. More than 12: cut where the scene or topic turns, each piece 4 to 12 lines, one line per piece. The pieces are played on different days: a later piece must be understood without the one before. So do not cut between a question and its answer, nor before a line that only makes sense with the last one (他呢？, 那怎麼辦？), and let the Korean title of the later piece say what the talk is about by itself (방 예약하기, then 아침 식사 시간 묻기; never 이어서). The title is a phrase of 2 to 7 characters copied from the lines of that piece. The Korean title says the situation in 4 to 12 characters (음료 사기, 공항 가는 버스표 사기).
 사람 | name | Korean description | 1 3 5 | 확실 or 짐작 | evidence
   Every line belongs to exactly one person. Decide from the talk: who is addressed by name, who answers whom, 妳 = a woman is addressed. Kin words in the Korean show the sex of the person whose relative it is: 제 형 is said by a man; "언니예요?" is asked of a woman, whoever asks (so it is right from a man too). Two friends without names: 朋友 for the one who speaks first, 同學 for the other. Name: the short name used in talk (志明, not 王志明; a Japanese by the name the others call him). A name is proved if the person says it or is called by it, if the Korean of a line calls the person by it although the Chinese does not (the Korean is from the same book), or if it stands in the people list with THIS dialogue's word list (D1의 단어표) and there are as many such names as persons without a name; sex and origin then show who is who. If that leaves a choice, take the likelier one with 짐작. Without such evidence the role as a Chinese word (店員, 客人, 朋友, 同學, 老師): never guess a name from earlier lessons. Lines usually alternate, but not always: two sentences by one person can follow each other. 짐작 if a line could also belong to another person. Description like: 수진, 대만에 놀러 온 한국 사람 / 점원 / 친구. Evidence short, in Korean, with line numbers. Order: the two main speakers first.
 뜻 | word | 1 3 | b
@@ -36,8 +38,10 @@ Fields are separated by \` | \`. One section per dialogue, headed by its ID in b
   For every word marked 이름: Korean spelling of the Taiwanese reading by the usual rules (志明 zhìmíng 즈밍, 西安 xī'ān 시안), of a Japanese name the Japanese reading.
 단어 고침 | word | new meaning | reason
   Only if a meaning in the list '도구가 정한 새 단어' is wrong or misleading in its line, or only names the grammar (일반 양사, 문장 끝 조사): then write what it does for a Korean (개, 명(세는 말)). Also if a word shows [자료실: …], the learner's own word list, and that is the same meaning in other words: one gloss with the wording of both outside parentheses (휴가, 방학). If it is another meaning, write nothing.
+읽기 | word | pinyin | reason
+  Only if the pinyin shown for a word is clearly not its reading in Taiwan (two readings run together, the reading of another character). Pinyin with tone marks.
 고침 | 4 | 번역 | old words | new words | reason
-  Correct the Korean of a line where it is wrong, unnatural in speech, or would lead a learner to another Chinese sentence (아침에 같이 아침 먹어요 → 아침에 같이 밥 먹어요; 60대만달러 → 60원; 오늘 저녁에 → 저녁에 where 今天 is not said). Old words are copied exactly from the line and as few as possible. Never 당신 or 그쪽: where the line has it, leave the pronoun out if the Chinese still comes to mind, 여러분 or 다들 for 你們, 댁 for 你家, and 어떠세요? for 你呢 (or the name, 민수는요?, if the Korean line has it). Keep who speaks how politely (해요 stays 해요), keep a question a question, and add nothing (no …대요, no …겠대). If the Chinese says 我們, 他們 or whose thing it is and the learner could not guess it from the Korean, put it in (우리, 그 친구들); 我 and 你 may stay out. Money: 원. Do not polish what is fine: usually 0 to 3 per dialogue. Same with 병음 (pinyin contradicts the characters) and 글 (a clear misprint): rare.
+  Correct the Korean of a line where it is wrong, unnatural in speech, or would lead a learner to another Chinese sentence (아침에 같이 아침 먹어요 → 아침에 같이 밥 먹어요; 60대만달러 → 60원; 오늘 저녁에 → 저녁에 where 今天 is not said). Old words are copied exactly from the line and as few as possible. Never 당신 or 그쪽: where the line has it, leave the pronoun out if the Chinese still comes to mind, 여러분 or 다들 for 你們, 댁 for 你家. For 你呢 the name of the one addressed (민수는요?); only between strangers without a name 그쪽은요?; never 어떠세요?, which asks something else. Keep who speaks how politely (해요 stays 해요), keep a question a question, and add nothing (no …대요, no …겠대). If the Chinese says 我們, 他們 or whose thing it is and the learner could not guess it from the Korean, put it in (우리, 그 친구들); 我 and 你 may stay out. Money: 원. Do not polish what is fine: usually 0 to 3 per dialogue. Same with 병음 (pinyin contradicts the characters) and 글 (a clear misprint): rare.
 나눔 | 3 | 我 要 一 杯 茶 | reason
   Only if the word borders shown for a line are wrong. All words of the line, without punctuation.
 문형 | 太…了 | tài … le | 너무 …하다 | G04 | 3 5
@@ -50,7 +54,7 @@ Fields are separated by \` | \`. One section per dialogue, headed by its ID in b
 [예문]
 G01-E03 | 번역 | full corrected Korean | reason
 G02-E05 | 안 씀 | reason
-  The examples become exercises: the learner sees the Korean alone and says the Chinese. Read all of them, write a line only for the bad ones: wrong or unnatural Korean, Korean that leads to other Chinese (translate again), or a sentence nobody would say alone (안 씀). 해요 style, the same kind of sentence, nothing added. Never 당신 or 그쪽 (see 고침). Past tense in Korean only if the Chinese is about the past (了, 過, 昨天), else present or ~할 거예요. Two words with a slash (형/오빠, 누나/언니) cannot be said: take 형 and 누나. Usually 2 to 8 per lesson.
+  The examples become exercises: the learner sees the Korean alone and says the Chinese. Read all of them, write a line only for the bad ones: wrong or unnatural Korean, Korean that leads to other Chinese (translate again), or a sentence nobody would say alone (안 씀). 해요 style, the same kind of sentence, nothing added. Never 당신 or 그쪽 (see 고침). Past tense in Korean only if the Chinese is about the past (了, 過, 昨天), else present or ~할 거예요. 그는 and 그녀는 may stay. If a frame of this lesson fits an example only by its characters, not by its meaning (好 in 好朋友 for 好… …하기 쉽다): 안 씀, reason 문형과 섞임. Two words with a slash (형/오빠, 누나/언니) cannot be said: take 형 and 누나. Usually 2 to 8 per lesson.
 끝
 
 When all files pass, answer with one line per LESSON: number of lines you guessed (짐작), corrections, new meanings (+), and the one or two decisions you were least sure of. No other report.
@@ -83,7 +87,7 @@ function render(q: Row): string {
 
 // ── 답 읽기와 검사 ──────────────────────────────────────
 type Answer = {
-  pieces: Row[]; people: Row[]; senses: Map<string, string>; names: Map<string, Row>; words: Map<string, Row>; fixes: Map<string, Row>;
+  pieces: Row[]; people: Row[]; senses: Map<string, string>; names: Map<string, Row>; words: Map<string, Row>; /** 단어의 병음을 고친 것 */ reads: Map<string, Row>; fixes: Map<string, Row>;
   seg: Map<number, string>; frames: Map<string, Row>; notFrames: Set<string>; appFrames: Map<string, string>;
 };
 const POS = ['N', 'V', 'Vs', 'Vaux', 'Adv', 'Conj', 'Prep', 'M', 'Num', 'Ptc', 'Det', ''];
@@ -112,7 +116,7 @@ function readAnswer(q: Row, file: string): { dialogues: Map<string, Answer>; exa
       inExamples = head === '예문';
       d = q.dialogues.find((x: Row) => x.id === head) ?? null;
       if (!inExamples && !d) err('모르는 대화');
-      if (d) dialogues.set(head, (a = { pieces: [], people: [], senses: new Map(), names: new Map(), words: new Map(), fixes: new Map(), seg: new Map(), frames: new Map(), notFrames: new Set(), appFrames: new Map() }));
+      if (d) dialogues.set(head, (a = { pieces: [], people: [], senses: new Map(), names: new Map(), words: new Map(), reads: new Map(), fixes: new Map(), seg: new Map(), frames: new Map(), notFrames: new Set(), appFrames: new Map() }));
       return;
     }
     const c = line.split('|').map((x) => x.trim());
@@ -141,6 +145,13 @@ function readAnswer(q: Row, file: string): { dialogues: Map<string, Answer>; exa
       }
       case '이름': if (!d.asks.some((x: Row) => x.word === c[1] && x.name)) return err('묻지 않은 이름'); if (!TONED.test(c[2] ?? '')) err('병음'); if (!hangul(c[3] ?? '')) err('한국어'); a.names.set(c[1]!, { read: c[2], ko: c[3] }); break;
       case '단어 고침': if (!d.fixed.some((x: Row) => x.word === c[1])) return err('목록에 없는 단어'); if (!hangul(c[2] ?? '')) err('한국어'); a.words.set(c[1]!, { ko: c[2], why: c[3] }); break;
+      case '읽기': {
+        if (!d.fixed.some((x: Row) => x.word === c[1]) && !d.asks.some((x: Row) => x.word === c[1])) return err('목록에 없는 단어');
+        const n = [...c[1]!].filter((x) => HAN.test(x)).length;
+        if (!TONED.test(c[2] ?? '') || syllables(c[2]!, n) === null) err(`병음은 성조를 붙여 글자의 수(${n})만큼`);
+        a.reads.set(c[1]!, { read: c[2], why: c[3] });
+        break;
+      }
       case '고침': { const l = L(Number(c[1])); if (!l) return err('없는 줄'); const old = { 번역: l.ko, 병음: l.pinyin ?? '', 글: l.text }[c[2] as '글']; if (old === undefined) return err('번역, 병음, 글'); if (!c[3] || !old.includes(c[3])) err('원래 말이 그 줄에 없음'); if (!c[4]) err('고친 말'); 
         // 한 줄에 고침이 여럿이면 차례로 더한다
         const key = `${c[1]} ${c[2]}`;
@@ -241,6 +252,7 @@ function merge(q: Row, a: Read, b: Read, [A, B]: [string, string]): string {
       for (const v of uniq(same.map(vx))) out.push(line(same.filter((n) => vx(n) === v), v));
       for (const n of (k.lines as number[]).filter((m) => !same.includes(m))) out.push(`? ${A} | ${line([n], vx(n))}`, `? ${B} | ${line([n], vy(n))}`);
     }
+    two(x.reads, y.reads, (k, v) => [`읽기 | ${k} | ${v.read} | ${v.why ?? ''}`], (v, w) => v.read === w.read);
     const spaced = (k: string) => k.replace(' ', ' | ');
     two(x.names, y.names, (k, v) => [`이름 | ${k} | ${v.read} | ${v.ko}`], (v, w) => v.read === w.read && v.ko === w.ko);
     two(x.words, y.words, (k, v) => [`단어 고침 | ${k} | ${v.ko} | ${v.why}`], (v, w) => v.ko === w.ko);
@@ -261,6 +273,70 @@ function merge(q: Row, a: Read, b: Read, [A, B]: [string, string]): string {
     else out.push(`# ${k} ${e.zh} / ${e.ko}`, ...show(v).map((l) => `? ${A} | ${l}`), ...show(w).map((l) => `? ${B} | ${l}`));
   }
   return `${out.join('\n')}\n끝\n`;
+}
+
+// ── 읽기 ──────────────────────────────────────────────
+type Syl = [sound: string, tone: string];
+const SYLLABLE = /^(?:(?:zh|ch|sh|[bpmfdtnlgkhjqxrzcsyw])?(?:iang|iong|uang|ang|eng|ing|ong|iao|ian|uai|uan|ai|ei|ao|ou|an|en|ia|ie|iu|in|ua|uo|ui|un|ve|ue|a|o|e|i|u|v)|er|ng|n)$/;
+/** 병음을 n음절로. 'jiànmiàn' → [['jian','4'], ['mian','4']]. 나누지 못하면 null */
+function syllables(read: string, n: number): Syl[] | null {
+  const out: Syl[] = [];
+  for (const chunk of read.toLowerCase().split(/[\s'’·,，-]+/).filter(Boolean)) {
+    const chars = [...chunk.normalize('NFC')].map((c) => { const d = c.normalize('NFD'); return [d.includes('\u0308') ? 'v' : d[0]!, '\u0304\u0301\u030c\u0300'.indexOf(d.replace(/\u0308/, '')[1] ?? '?') + 1] as const; });
+    const plain = chars.map((c) => c[0]).join('');
+    const cut = (i: number): number[] | null => {
+      if (i === plain.length) return [];
+      for (let j = Math.min(plain.length, i + 6); j > i; j--) {
+        const m = plain.slice(i, j);
+        if (!SYLLABLE.test(m) || (/[aeiouv]/.test(plain[j] ?? '') && m.length > 1 && /[ng]$/.test(m))) continue;
+        const rest = cut(j);
+        if (rest) return [j, ...rest];
+      }
+      return null;
+    };
+    const ends = cut(0);
+    if (!ends) return null;
+    ends.reduce((a, b) => { out.push([plain.slice(a, b), String(chars.slice(a, b).find((c) => c[1])?.[1] ?? 5)]); return b; }, 0);
+  }
+  return out.length === n ? out : null;
+}
+/**
+ * 2~4권은 줄의 병음이 기계가 단 것이라 도구는 단어표와 자료실의 병음을 쓴다. 그 병음을 셋으로 견준다: 교육부 사전, 줄의 기계 병음, 글자의 수.
+ * 보일 것은 사전에 없는 읽기, 글자와 음절의 수가 다른 것, 읽기가 여럿인 말에서 기계 병음과 갈린 것. 사전의 읽기가 하나이고 그것과 같으면 기계와 달라도 맞다
+ */
+function readings(dictionary: string): void {
+  const dict = new Map<string, Syl[][]>();
+  const single = new Map<string, Set<string>>();
+  const han = (w: string) => [...w].filter((c) => HAN.test(c));
+  for (const e of JSON.parse(readFileSync(dictionary, 'utf8')) as Row[]) for (const h of e.heteronyms ?? []) {
+    const word = String(e.title).replaceAll('臺', '台');
+    const s = h.pinyin ? syllables(String(h.pinyin).replace(/[（(].*?[）)]/g, ''), han(word).length) : null;
+    if (!s) continue;
+    dict.set(word, [...(dict.get(word) ?? []), s]);
+    if (s.length === 1) single.set(word, (single.get(word) ?? new Set()).add(s[0]!.join('')));
+  }
+  const same = (w: string[], a: Syl[], b: Syl[]) => a.every((x, i) => x[0] === b[i]![0] && (x[1] === b[i]![1] || x[1] === '5' || b[i]![1] === '5' || /[一不]/.test(w[i]!)));
+  const found = new Map<string, string[]>();
+  let count = 0;
+  for (const f of readdirSync(path.join(dir, 'in')).filter((x) => x.endsWith('.json')).sort()) for (const d of load(f.slice(0, -5)).dialogues as Row[]) for (const l of d.lines as Row[]) {
+    const total = han(l.text).length;
+    const machine = l.pinyin ? syllables(String(l.pinyin).replace(/[^\p{L}\p{M}\s'’]/gu, ' '), total) : null;
+    let at = 0;
+    for (const [word, read] of l.words as [string, string][]) {
+      const w = han(word);
+      const mine = read && w.length ? syllables(read, w.length) : null;
+      const other = machine?.slice(at, at + w.length) ?? null;
+      at += w.length;
+      if (!w.length || !read) continue;
+      count++;
+      const known = dict.get(word);
+      const why = !mine ? '글자와 음절의 수가 다름'
+        : known ? (!known.some((k) => same(w, mine, k)) ? `사전은 ${uniq(known.map((k) => k.map((x) => x.join('')).join(' '))).join(' / ')}` : uniq(known.map((k) => k.map((x) => x.join('')).join(' '))).length > 1 && other && !same(w, mine, other) ? `읽기가 여럿. 기계는 ${other.map((x) => x.join('')).join(' ')}` : '')
+        : mine.some((x, i) => x[1] !== '5' && !/[一不]/.test(w[i]!) && single.has(w[i]!) && !single.get(w[i]!)!.has(x.join(''))) ? '사전에 없는 말이고 글자의 읽기와도 다름' : '';
+      if (why) { const k = `${word} ${read} | ${why}`; found.set(k, [...(found.get(k) ?? []), `${d.id}-${l.no}`]); }
+    }
+  }
+  console.log(`단어 ${count}곳 가운데 볼 것 ${found.size}개\n${[...found].map(([k, v]) => `- ${k} | ${v.join(' ')}`).join('\n')}`);
 }
 
 // ── 말투 ──────────────────────────────────────────────
@@ -347,7 +423,7 @@ function apply(repo: string, lessons: string[]): void {
       const y = dialogues.get(d.id)!;
       const out = [`[${d.id}]`, ...y.pieces.map((p) => `조각 | ${p.from}-${p.to} | ${p.title} | ${p.titleKo}`), ...y.people.map((p) => `사람 | ${p.name} | ${p.ko} | ${p.lines.join(' ')} | ${p.sure === '짐작' && !p.why.startsWith('짐작') ? '짐작: ' : ''}${p.why}`)];
       // 도구가 정한 뜻풀이를 고친 것: ID는 그대로
-      for (const [word, x] of y.words) { const f = d.fixed.find((z: Row) => z.word === word); list(f.id, { ...f, ko: x.ko }); }
+      for (const word of uniq([...y.words.keys(), ...y.reads.keys()])) { const f = d.fixed.find((z: Row) => z.word === word); if (f) list(f.id, { ...f, ko: y.words.get(word)?.ko ?? f.ko, read: y.reads.get(word)?.read ?? f.read }); }
       for (const k of d.asks.filter((z: Row) => !z.name)) {
         const idAt = new Map<number, string>();
         const made: Row[] = [];
@@ -361,7 +437,7 @@ function apply(repo: string, lessons: string[]): void {
           let id: string | undefined = cand?.ids.find((x: string) => /:[ot]\d+$/.test(x)) ?? born.get(key);
           if (!id) {
             born.set(key, (id = next(k.word)));
-            made.push({ id, ...(cand ?? { read: k.read, ko, pos, kind: 'word' }) });
+            made.push({ id, ...(cand ?? { read: k.read, ko, pos, kind: 'word' }), ...(y.reads.has(k.word) && { read: y.reads.get(k.word)!.read }) });
           }
           idAt.set(n, id);
         }
@@ -436,6 +512,8 @@ if (mode === '틀') {
   const file = path.join(dir, 'out/c', `${lesson}.txt`);
   if (existsSync(file)) { console.log(`${file}이 이미 있음`); process.exit(1); }
   writeFileSync(file, merge(q, a, b, [r1, r2]));
+} else if (mode === '읽기') {
+  readings(rest[0]!);
 } else if (mode === '말투') {
   tone(dir, rest[0]!);
 } else if (mode === '넣기') {
