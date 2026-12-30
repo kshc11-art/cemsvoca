@@ -204,13 +204,11 @@ export function Checked({ day, canBack, onNext, onBack, onLeave }: { day: DaySta
   return (
     <>
       <Frame
-        step="checked" className="frame-flash-done" top={<TopBar leave={{ label: '홈으로', onPress: onLeave }} />}
+        step="checked" className="frame-flash-done"
+        top={<TopBar leave={{ label: '홈으로', onPress: onLeave }} end={canBack && <Button label={backName(day)} icon={<Icon name="undo" size={18} />} variant="ghost" size="sm" onClick={onBack} />} />}
         foot={<div className="foot-stack">{go}{learned.length > 0 && <Button label={`${Math.min(30, learned.length)}장 한 번 더`} size="lg" variant="primary" width="100%" onClick={() => app.flashThese(learned.map((x) => x.entry.id), check.lang)} />}</div>}
       >
-        <div className="new-end">
-          <Title className="new-n"><b className="num">{learned.length}</b> <span>새로 배움 · {Math.max(1, Math.round(check.secs / 60))}분</span></Title>
-          {canBack && <Button label={backName(day)} icon={<Icon name="undo" size={18} />} variant="ghost" size="sm" onClick={onBack} />}
-        </div>
+        <Title className="new-n"><b className="num">{learned.length}</b> <span>새로 배움 · {Math.max(1, Math.round(check.secs / 60))}분</span></Title>
         <div className="flash-days">
           <ul>{([1, 2, 3, 4] as Grade[]).map((g) => {
             const n = rows.filter((x) => x.g === g).length;

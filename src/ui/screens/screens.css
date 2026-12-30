@@ -1299,8 +1299,6 @@ li[data-off] { box-shadow: none; outline: 1.5px dashed var(--color-border-emphas
 .scan-go { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 12px; inline-size: 100%; min-block-size: 64px; padding: 10px 12px 10px 16px; border-radius: 14px; background: var(--color-accent-muted); text-align: start; }
 .scan-go b { font-weight: 700; }
 .scan-go small { display: block; font-size: var(--font-size-sm); color: var(--color-text-secondary); }
-.new-end { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 0 12px; }
-.new-end > button { margin-inline-end: -12px; color: var(--color-text-secondary); }
 .new-n b { font-size: 60px; font-weight: 700; line-height: 1.05; letter-spacing: -.02em; color: var(--color-text-primary); }
 .nb-lib { margin-block-start: 20px; }
 .item-others { display: grid; margin-block-start: 4px; font-size: var(--font-size-base); }

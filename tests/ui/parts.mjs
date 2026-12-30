@@ -113,7 +113,7 @@ test('플래시카드: 앞을 누르면 뜻과 예문과 소리가 나오고, �
   await page.getByRole('heading', { name: '4장 완료' }).waitFor();
   await settled(page);
   assert.deepEqual(await cards(page), before, '넣기 전에는 카드가 생기지 않는다');
-  await page.getByRole('button', { name: new RegExp(`^${flash[2].word}`) }).tap();
+  await page.locator('.ready', { hasText: flash[2].word }).tap();
   await press(page, '1개 복습에 넣기');
   await page.locator('.flash-in', { hasText: flash[0].word }).getByText('내일').waitFor();
   await soon(async () => assert.equal((await cards(page)).length, before.length + 1));
