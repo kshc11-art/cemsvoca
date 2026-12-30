@@ -5,7 +5,7 @@ import { directCells, put, putCells, settle, settleCells, withAttrs, withCells }
 import { findForm } from './libkeys.ts';
 import { findInflected } from './forms.ts';
 import { emptyChanges } from './plan.ts';
-import { lineRef, packItems, sentenceId } from './util.ts';
+import { lineRef, packItems, sentenceId, wasOf } from './util.ts';
 import { promote } from './decks.ts';
 import { tidyTexts } from './reading.ts';
 
@@ -16,8 +16,7 @@ const exRef = (id: string, i: number): string => `v:${id}:${i + 1}`;
  */
 export const readJoin = (read: string[] | undefined): string => (read ?? []).map((x) => x.replace(/ /g, '_')).join(' ');
 export const readSplit = (v: string): string[] => v.split(' ').map((x) => x.replace(/_/g, ' '));
-const joined = readJoin;
-const parts = readSplit;
+const [joined, parts] = [readJoin, readSplit];
 const placeOf = (e: Pick<LibEntry, 'lang' | 'lemma'>, text: string): Range[] | null => findForm(e.lang, e.lemma, text) ?? findInflected(e.lang, e.lemma, text);
 const bare = <T extends object>(x: T): T | undefined => (Object.values(x).some((v) => v !== undefined) ? (Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined)) as T) : undefined);
 
@@ -69,6 +68,8 @@ const withFix = <T extends { fix?: object }>(row: T, fix: object | undefined): T
  *   자리만 밀린 것, 쓸 문장이 없는 행, 사용자가 글을 고친 문장은 전처럼 남긴다. 밋밋함(dull)만으로는 옮기지 않는다.
  * - Flag의 열쇠는 언제나 그 문장이 저장된 열쇠다. 저장된 문장이 없을 때만 `v:<항목>:gone-<n>`으로 간다(그 문장이 다시 오면 of로 찾아 돌아온다).
  * - 행이 없어지면(e가 undefined) 저장된 문장과 열쇠는 그대로 두고 고침에 gone만 적는다.
+ * - 별표를 붙인 문장(0.14.0)은 자료에서 빠져도 남긴다(`kept-<n>`): 보관함에서 찾는다. 자료에 있되 쓰지 않는 문장(틀림, 다른 뜻)이 된 것은 저장된 문장으로 두지 않고(두면 그 말을 묻는다)
+ *   그 줄에 번역과 병음만 적는다(Flag.was).
  * 돌려주는 것은 바뀐 것뿐이다: marks, flags(쓸 줄), dropFlags(지울 열쇠), put(새 예문 전부와 남긴 문장), remove, cards. entry는 고침을 입힌 행
  */
 export function refix(id: string, e: LibEntry | undefined, own: Own, stored: Variant[], cards: Card[], o: { rekept?: boolean } = {}): Refixed {
@@ -103,8 +104,8 @@ export function refix(id: string, e: LibEntry | undefined, own: Own, stored: Var
     const f = flags.find((y) => !used.has(y) && (y.of !== undefined ? y.of === x.text || y.fix?.text?.v === x.text : y.sentenceRef === exRef(id, i)));
     if (!f) return;
     used.add(f);
-    const { of: _o, ...rest } = lineFix(f, x);
-    final.set(f, { ...rest, sentenceRef: exRef(id, i), of: x.text });
+    const { of: _o, was: _w, ...rest } = lineFix(f, x);
+    final.set(f, { ...rest, sentenceRef: exRef(id, i), of: x.text, ...(f.star && x.bad && { was: wasOf(x) }) });
   });
   out.entry = fixEntry(e, { ...(mark ? { mark } : {}), flags: [...final.values()] });
   const next = promote(out.entry, '').variants;
@@ -127,27 +128,32 @@ export function refix(id: string, e: LibEntry | undefined, own: Own, stored: Var
   const taken = new Set([...stored.map((v) => v.id), ...ids, ...flags.map((f) => f.sentenceRef)]);
   const free = (word: 'kept' | 'gone'): string => { for (let n = 1; ; n++) if (!taken.has(`v:${id}:${word}-${n}`)) { taken.add(`v:${id}:${word}-${n}`); return `v:${id}:${word}-${n}`; } };
   const kept: Variant[] = [];
+  const starred = new Map<string, string>(); // 별표 때문에만 남긴 문장의 새 자리. 카드는 따라가지 않는다
+  const keep = (v: Variant, at: Map<string, string>) => {
+    at.set(v.id, ids.has(v.id) ? free('kept') : v.id);
+    kept.push({ ...v, id: at.get(v.id)! });
+  };
   // 0.13.0: 카드가 처음 만난 문장이 새 자료에서 쓸 수 없게 되었을 때. 사용자가 고친 문장(글, 번역, 읽기)은 언제나 전처럼 남긴다
   const dataOf = (v: Variant) => { const f = flagAt.get(v.id); return f?.of ?? f?.fix?.text?.old ?? v.text; };
   const oldTexts = new Set(stored.filter((x) => isMine(x.id)).map(dataOf));
   const good = next.filter((v) => !off(v.id, final.values()));
   const jump = new Map<string, string>();
   for (const v of lost) {
-    if (!needed.has(v.id) && (usable || off(v.id, flags))) continue;
+    // 별표: 자료에 있으면(쓰지 않는 문장이 되었다) 위에서 그 줄에 적었다
+    const star = () => { if (flagAt.get(v.id)?.star && !e.ex.some((x) => x.text === dataOf(v))) keep(v, starred); };
+    if (!needed.has(v.id) && (usable || off(v.id, flags))) { star(); continue; }
     if (needed.has(v.id) && !flagAt.get(v.id)?.fix) {
       // 그 자리에 전에 없던 새 문장이 왔다(깨진 문장을 갈아 넣음): 옛 문장을 남기지 않는다. 카드는 그 자리의 새 문장을 보인다
       const here = next.find((x) => x.id === v.id);
-      if (here && !oldTexts.has(here.text)) continue;
+      if (here && !oldTexts.has(here.text)) { star(); continue; }
       // 같은 글이 이제 쓰지 않는 문장이 되었다(틀림, 다른 뜻): 쓸 문장이 있으면 그리로 옮긴다(좋은 것 먼저). 없으면 전처럼 남긴다
       // rekept(0.13.0을 처음 열 때 한 번): 0.12.0이 받은 자료에서 옛 규칙이 남긴 문장(`kept-<n>`: 글이 자료에 없다)도 쓸 문장으로 옮긴다.
       // 남긴 문장은 제가 있던 자리를 적어 두지 않아, 그 자리의 새 문장이 아니라 그 행의 좋은 첫 문장으로 간다
       const stale = e.ex.some((x) => x.bad && x.text === dataOf(v)) || (o.rekept === true && /:kept-\d+$/.test(v.id));
       const to = stale ? good.find((x) => !x.dull) ?? good[0] : undefined;
-      if (to) { jump.set(v.id, to.id); continue; }
+      if (to) { jump.set(v.id, to.id); star(); continue; }
     }
-    const to = ids.has(v.id) ? free('kept') : v.id;
-    moved.set(v.id, to);
-    kept.push(to === v.id ? v : { ...v, id: to });
+    keep(v, moved);
   }
   out.put = [...next, ...kept];
   // 자리를 옮긴 문장의 옛 ID도 지운다(새 예문이 그 ID를 쓰지 않으면)
@@ -156,7 +162,8 @@ export function refix(id: string, e: LibEntry | undefined, own: Own, stored: Var
   for (const f of flags) {
     if (used.has(f)) continue;
     const g = lineFix(f, undefined);
-    const to = lost.some((v) => v.id === f.sentenceRef) && moved.has(f.sentenceRef) ? moved.get(f.sentenceRef)! : sentenceId(f.sentenceRef).kind === 'example' && /gone-\d+$/.test(f.sentenceRef) ? f.sentenceRef : free('gone');
+    const keptAt = lost.some((v) => v.id === f.sentenceRef) ? moved.get(f.sentenceRef) ?? starred.get(f.sentenceRef) : undefined;
+    const to = keptAt ?? (sentenceId(f.sentenceRef).kind === 'example' && /gone-\d+$/.test(f.sentenceRef) ? f.sentenceRef : free('gone'));
     const text = stored.find((v) => v.id === f.sentenceRef)?.text;
     final.set(f, { ...g, sentenceRef: to, ...(g.of === undefined && text !== undefined ? { of: g.fix?.text?.old ?? text } : {}) });
   }

@@ -3,14 +3,16 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { useAnnounce } from '@astryxdesign/core/hooks';
-import type { Card, Dir, Item, Lang, LibEntry, Sentence, Use } from '../../engine/index.ts';
+import type { Card, Dir, Item, Lang, LibEntry, Pack, Range, Sentence, Use } from '../../engine/index.ts';
 import { addToReview, cardKey, gloss, libKey, pickUses, prefsOf, usesOf, withKo } from '../../engine/index.ts';
 import { plainOf } from '../../lang/pinyin.ts';
-import { useApp, useAppState } from '../app.ts';
-import { dayText, langTag } from '../format.ts';
+import { type App, useApp, useAppState } from '../app.ts';
+import { itemsOf } from '../fix.ts';
+import { dayText, itemLang, langTag } from '../format.ts';
 import { Icon } from '../icons.tsx';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
 import { sound, useSound } from '../sound.ts';
+import { hintOf, takeEntry } from '../words.ts';
 import type { Mark, Piece } from './pieces.ts';
 import { Uses } from './Uses.tsx';
 
@@ -134,6 +136,67 @@ export function useFound(item: Item | LibEntry | null, lang: Lang): Found | null
     return () => { here = false; };
   }, [app, item, lang]);
   return out && out.id === item?.id ? out.found : null;
+}
+
+/** 누른 말의 뜻 하나. of: 자세히를 열 수 있는 것(사전의 뜻에는 없다) */
+export type WordHere = { lemma: string; read?: string; ko: string; of: Item | LibEntry | null };
+type Line = { lang: Lang; text: string };
+
+/**
+ * 복습도 하루도 아닌 문장(예문 보관함)에서 누른 말. 만난 것이 먼저, 그다음 자료실, 영어는 사전까지.
+ * 영어는 읽기와 같은 찾기(여러 단어 표현과 어형)를 쓰고, 중국어는 그 조각과 글자와 읽기가 같은 것만이다
+ */
+export async function findWords(app: App, { lang, text }: Line, piece: Piece, spans: Sentence['spans']): Promise<{ words: WordHere[]; ranges: Range[] }> {
+  const here: Range[] = [[piece.from, piece.to]];
+  if (lang === 'en') {
+    const { senses } = await app.findSenses({ id: '', lang, lines: [{ id: '', text, spans: [] }] } as unknown as Pack, 0, piece.from);
+    return { words: senses.map((x) => ({ lemma: x.lemma, ko: x.ko, of: x.item ?? x.entry ?? null })), ranges: senses[0]?.r ?? here };
+  }
+  const items = itemsOf(app.get().snapshot);
+  const at = spans.filter((sp) => items.has(sp.item) && sp.r.some(([a, b]) => a < piece.to && piece.from < b));
+  const fits = (x: { read?: string }) => !piece.read || !x.read || bare(x.read) === bare(piece.read);
+  const same = [...items.values()].filter((it) => itemLang(it) === lang && it.lemma === piece.text && fits(it));
+  const rows = (await app.library.lookup(lang, [libKey(lang, piece.text)]).catch(() => [])).filter((e) => fits(e) && !items.has(e.id));
+  const mine = [...new Map([...at.map((sp) => items.get(sp.item)!), ...same].map((it) => [it.id, it])).values()];
+  const words = [...mine, ...rows].map((of): WordHere => ({ lemma: of.lemma, ...(of.read && { read: of.read }), ko: of.ko, of }));
+  // 뜻이 같은 것은 하나만
+  return { words: words.filter((w, i) => words.findIndex((x) => x.lemma === w.lemma && tokens(x.ko).some((t) => tokens(w.ko).includes(t))) === i), ranges: at[0]?.r ?? here };
+}
+
+/** 그 쪽지. 뜻이 하나면 쓰임까지, 여럿이면 뜻마다 한 줄이고 누르면 그 뜻의 자세히 */
+export function WordSlip({ words, lang, onClose }: { words: WordHere[]; lang: Lang; onClose: () => void }) {
+  const app = useApp();
+  const announce = useAnnounce();
+  const { snapshot } = useAppState();
+  const [more, setMore] = useState<Item | LibEntry | null>(null);
+  const head = words[0];
+  const one = words.length === 1 ? head!.of : null;
+  const found = useFound(one, lang);
+  if (one && !found) return null;
+  const row = more && 'ex' in more ? more : null;
+  const add = (of: Item | LibEntry) => { if (app.outside((s, c) => ('ex' in of ? takeEntry(s, of, c) : addToReview(s, [of.id], c)))) announce('내일부터 복습'); };
+  return (
+    <>
+      <Slip
+        label={`${head?.lemma ?? '단어'} 뜻`} onClose={onClose} isKept={more !== null} head={<SlipWord word={head?.lemma ?? '뜻 없음'} read={head?.read} lang={head ? lang : 'ko' as Lang} />}
+        rects={(box) => [...box.querySelectorAll('.word[data-state="open"]')].map((el) => el.getBoundingClientRect())}
+      >
+        {words.length === 1 ? (
+          <div className="slip-mean">
+            <p className="gloss-ko" data-learn>{head!.ko}</p>
+            {one && !snapshot.cards.some((k) => k.itemId === one.id) && <Button label="복습에 넣기" size="sm" variant="ghost" onClick={() => add(one)} />}
+          </div>
+        ) : (
+          <ul>{words.map((w) => {
+            const hint = hintOf(w.of ?? undefined);
+            return <li key={`${w.lemma}:${w.ko}`}><button type="button" className="sense" disabled={!w.of} onClick={() => setMore(w.of)}><b data-learn>{w.ko}</b>{w.lemma !== head!.lemma && <span lang={langTag(lang)} data-learn>{w.lemma}</span>}{hint && <em lang={langTag(lang)} data-learn>{hint}</em>}</button></li>;
+          })}</ul>
+        )}
+        {one && found && <SlipUses item={one} lang={lang} found={found} onMore={() => setMore(one)} />}
+      </Slip>
+      <ItemSheet itemId={more?.id ?? null} entry={row} onClose={() => setMore(null)} />
+    </>
+  );
 }
 
 type Props = {

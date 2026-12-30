@@ -88,6 +88,25 @@ for (const [look, options, size] of [['', {}, null], ['어두운 화면과 가�
   for (const name of ['학습한 날', '지난 30일', '연습의 종류', '다시 볼 때까지', '최근 판']) { await card(page, name).scrollIntoViewIfNeeded(); await audit(page, `통계의 ${name}`); await shot(page, `${id}-통계-${name}`); }
   assert.match(await card(page, '학습한 날').getByRole('img').getAttribute('aria-label'), /공부한 날 \d+일/);
   await soon(async () => assert.match(await card(page, '학습한 날').innerText(), new RegExp(`연속 ${of(30).streak.now}일 · 가장 길게 ${of(30).streak.best}일`)));
+  // 공부한 시간: 막대마다 기록의 그 주와 그 달. 글로 복사한 것에는 종류의 이름이 화면의 것과 같다
+  const spent = card(page, '공부한 시간');
+  await spent.scrollIntoViewIfNeeded();
+  const time = (secs) => (secs >= 3600 ? `${(secs / 3600).toFixed(1).replace(/\.0$/, '')}시간` : `${Math.round(secs / 60)}분`);
+  assert.equal(st.bars.weeks.length, 12);
+  await soon(async () => assert.match(await spent.locator('.st-said').innerText(), new RegExp(`${st.bars.weeks.at(-1).days}일 ${time(st.bars.weeks.at(-1).secs)} · 답 ${st.bars.weeks.at(-1).answers}$`)));
+  const wide = await spent.locator('.st-plot').boundingBox();
+  await page.touchscreen.tap(wide.x + (9.5 / 12) * wide.width, wide.y + wide.height / 2);
+  await soon(async () => assert.match(await spent.locator('.st-said').innerText(), new RegExp(`${st.bars.weeks[9].days}일 ${time(st.bars.weeks[9].secs)} ·`)));
+  await audit(page, '공부한 시간, 주마다');
+  await spent.getByRole('radio', { name: '달마다' }).tap();
+  await soon(async () => assert.match(await spent.locator('.st-said').innerText(), new RegExp(`^12월 · ${st.bars.months.at(-1).days}일 ${time(st.bars.months.at(-1).secs)}`)));
+  await audit(page, '공부한 시간, 달마다'); await shot(page, `${id}-통계-시간`);
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.__copied = t; } } }));
+  await press(page, '글로 복사');
+  await page.getByRole('button', { name: '복사됨' }).waitFor();
+  const copied = await page.evaluate(() => window.__copied);
+  assert.match(copied, /^학습 기록 [\s\S]*- 연습 뜻 고르기\(중국어\) 20번 가운데 18번 맞힘/);
+  assert.doesNotMatch(copied, /pick|pinyin/);
   // 언어와 기간을 바꾸면 모두 함께 바뀐다
   await page.getByRole('radio', { name: '중국어' }).tap();
   await page.getByRole('button', { name: '기간 30일' }).tap();

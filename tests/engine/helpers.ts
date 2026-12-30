@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { brotliDecompressSync } from 'node:zlib';
 import { builtinPacks } from '../../src/content/index.ts';
 import type { Card, Changes, CheckStep, Clock, DayEvent, DayState, DrillAnswer, DrillState, QuizAnswer, QuizState, FlashState, Grade, HomeRow, LibEntry, Lang, LibFile, LogEntry, Pack, ReadStep, Snapshot, Step } from '../../src/engine/index.ts';
-import { applyToDay, cardKey, checkEnd, checkOf, dispatch, makeDeck, readOf, startDay, stepOf } from '../../src/engine/index.ts';
+import { applyToDay, cardKey, checkEnd, checkOf, dispatch, flagAfter, flagRow, makeDeck, readOf, startDay, stepOf } from '../../src/engine/index.ts';
 import { planText } from '../../src/engine/reading.ts';
 import { DAY_MS } from '../../src/engine/day.ts';
 
@@ -73,7 +73,7 @@ export function save(w: World, ch: Changes): void {
   s.progress = [...prog.values()];
   if (ch.day) s.days = [...s.days.filter((r) => r.day !== ch.day!.day), ch.day];
   const flags = new Map(s.flags.map((f) => [f.sentenceRef, f]));
-  for (const f of ch.flags) flags.set(f.sentenceRef, f);
+  for (const f of ch.flags) flags.set(f.sentenceRef, flagRow(flagAfter(flags.get(f.sentenceRef), f)));
   s.flags = [...flags.values()];
   const marks = new Map(s.marks.map((m) => [m.itemId, m]));
   for (const m of ch.marks) marks.set(m.itemId, m);
@@ -271,10 +271,12 @@ export type KeptRecord = {
   end: { s: Snapshot; log: LogEntry[]; day: DayState; flash: FlashState };
   tone?: Aside<DrillState, DrillAnswer>;
   quiz?: Aside<QuizState, QuizAnswer>;
+  /** 화자가 셋인 대화의 역할 말하기에서 둘째 화자의 첫 줄을 말하고 만 하루 */
+  role?: { s: Snapshot; log: LogEntry[]; day: DayState };
   words?: Record<Lang, { s: Snapshot; log: LogEntry[]; day: DayState; events: ['day', Bare, number][]; end: { s: Snapshot; log: LogEntry[]; day: DayState } }>;
   views: { ms: number; curves: Record<string, { status: string; dueDay: number | null; s: number | null; intervals: number[]; reviews: { day: number; grade: number }[]; points: number } | null>; missed: string[]; status: Record<string, string>; decks: Snapshot['status']; home: HomeRow[] };
 };
-export const keptRecord = (version: '0.9.0' | '0.10.0' | '0.11.0' | '0.12.0' = '0.9.0'): KeptRecord => JSON.parse(brotliDecompressSync(readFileSync(new URL(`./fixtures/record-${version}.json.br`, import.meta.url))).toString());
+export const keptRecord = (version: '0.9.0' | '0.10.0' | '0.11.0' | '0.12.0' | '0.13.0' = '0.9.0'): KeptRecord => JSON.parse(brotliDecompressSync(readFileSync(new URL(`./fixtures/record-${version}.json.br`, import.meta.url))).toString());
 
 const CH = '乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥天地玄黃宇宙洪荒日月盈昃辰宿列張寒來暑往秋收冬藏';
 export const enRow = (i: number): LibEntry => ({ id: `en:word${i}:uw1`, rev: 1, lang: 'en', kind: 'word', lemma: `lantern${i}`, key: `lantern${i}`, ko: `등불 ${i}`, attrs: {}, tags: ['sheet:word'], upload: 'u1', n: i, ex: [{ text: `The lantern${i} stood by the gate.`, ko: '번역' }] });

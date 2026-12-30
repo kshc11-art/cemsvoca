@@ -17,10 +17,10 @@ import { aliasId } from './util.ts';
 export const QUIZ_KINDS: Record<QuizKind, { family: QuizFamily; langs: Lang[] }> = {
   pickKo: { family: 'pick', langs: ['en', 'zh-TW'] }, pickWord: { family: 'pick', langs: ['en', 'zh-TW'] }, pickBlank: { family: 'pick', langs: ['en', 'zh-TW'] },
   pickHear: { family: 'hear', langs: ['en', 'zh-TW'] }, dictate: { family: 'hear', langs: ['en', 'zh-TW'] },
-  spell: { family: 'type', langs: ['en'] }, pinyin: { family: 'type', langs: ['zh-TW'] },
+  spell: { family: 'type', langs: ['en'] }, pinyin: { family: 'type', langs: ['zh-TW'] }, write: { family: 'type', langs: ['en', 'zh-TW'] }, collocType: { family: 'type', langs: ['en', 'zh-TW'] },
   colloc: { family: 'pair', langs: ['en', 'zh-TW'] }, particle: { family: 'pair', langs: ['en'] }, measure: { family: 'pair', langs: ['zh-TW'] }, script: { family: 'pair', langs: ['zh-TW'] },
 };
-export const QUIZ = { shape: 20, mixEvery: 5, options: 5, least: 4, top: 8, pool: 40, particles: ['up', 'down', 'out', 'in', 'on', 'off', 'away', 'back', 'over', 'through', 'around', 'about', 'along', 'apart'] };
+export const QUIZ = { writeHan: 6, shape: 20, mixEvery: 5, options: 5, least: 4, top: 8, pool: 40, particles: ['up', 'down', 'out', 'in', 'on', 'off', 'away', 'back', 'over', 'through', 'around', 'about', 'along', 'apart'] };
 const CHOICE: QuizKind[] = ['pickKo', 'pickWord', 'pickBlank', 'pickHear', 'colloc', 'particle', 'measure', 'script'];
 
 /** 보기의 재료 하나: 만난 말이거나 낱말 파일의 행 */
@@ -228,6 +228,29 @@ export function makeQuiz(kind: QuizKind, w: Word, ctx: Ctx): Quiz | null {
       const syl = zh && t.read ? syllables(t.lemma, t.read) : null;
       if (!syl) return null;
       return { form: 'typed', kind, itemId: t.id, lang: ctx.lang, show: { word: t.lemma, ko: t.ko }, accept: [typedForm('zh-TW', kind, t.read!, true, t.lemma)], answer: t.read!, hint: { first: plain(syl[0]!), length: syl.length }, tones: ctx.tones } satisfies TypedQuiz;
+    }
+    case 'write': {
+      // 한국어를 보고 쓰기(0.14.0): 그 말의 좋은 예문(밋밋한 것, 번역 없는 것은 내지 않는다). 문장 하나에 답이 여럿일 수 있어 기록만 남는다
+      const sen = w.sentence;
+      if (!sen || !sen.ko || sen.dull) return null;
+      if (!zh) return { form: 'typed', kind, itemId: t.id, lang: ctx.lang, show: { ko: sen.ko, ref: sen.ref }, accept: [typedForm('en', kind, sen.text)], answer: sen.text, hint: { first: sen.text.split(' ')[0] ?? '', length: sen.text.split(/\s+/).length } };
+      // 중국어는 번체 입력이 짐이다: 여섯 글자까지의 문장만, 병음으로(글자로 쳐도 받는다)
+      const han = [...sen.text].filter((ch) => /[\u3400-\u9fff]/.test(ch)).join('');
+      const read = (sen.read ?? []).filter((x) => /\p{L}/u.test(x)).join(' ');
+      const syl = read && han.length <= QUIZ.writeHan ? syllables(han, read) : null;
+      if (!syl) return null;
+      return { form: 'typed', kind, itemId: t.id, lang: ctx.lang, show: { ko: sen.ko, ref: sen.ref }, accept: [typedForm('zh-TW', kind, read, true, han), typedForm('zh-TW', kind, han, true, han)], answer: `${sen.text} ${read}`, hint: { first: plain(syl[0]!), length: syl.length }, tones: ctx.tones };
+    }
+    case 'collocType': {
+      // 연어 쳐 넣기(0.14.0): 연어 고르기와 같은 빈칸, 답은 그 말(영어는 철자, 중국어는 병음이나 글자)
+      const phrases = (t.extra?.colloc ?? '').split(/[,，、;；]/).map((p) => p.trim()).flatMap((p) => { const x = p && p !== t.lemma ? around(p, t.lemma, ctx.lang) : null; return x && (x.before.trim() || x.after.trim()) ? [x] : []; });
+      const lines = shuffled(phrases, seed).slice(0, 3);
+      if (!lines.length) return null;
+      const show = { ...lines[0]!, lines, ko: t.ko };
+      if (!zh) return { form: 'typed', kind, itemId: t.id, lang: ctx.lang, show, accept: [typedForm('en', kind, t.lemma)], answer: t.lemma, hint: { first: t.lemma.charAt(0), length: t.lemma.replace(/\s/g, '').length } };
+      const syl = t.read ? syllables(t.lemma, t.read) : null;
+      if (!syl) return null;
+      return { form: 'typed', kind, itemId: t.id, lang: ctx.lang, show, accept: [typedForm('zh-TW', kind, t.read!, true, t.lemma), typedForm('zh-TW', kind, t.lemma, true, t.lemma)], answer: `${t.lemma} ${t.read}`, hint: { first: plain(syl[0]!), length: syl.length }, tones: ctx.tones };
     }
     case 'dictate': {
       if (!zh) return { form: 'typed', kind, itemId: t.id, lang: ctx.lang, show: { say: t.lemma, ko: t.ko }, accept: [typedForm('en', kind, t.lemma)], answer: t.lemma, hint: { first: t.lemma.charAt(0), length: t.lemma.replace(/\s/g, '').length } };

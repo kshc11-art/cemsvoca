@@ -1,5 +1,5 @@
 // 엔진 창구의 형: 하루의 상태와 화면, 표현장과 연습
-import type { Card, CardKey, DayRecord, Dir, Flag, Give, Item, Lang, LogEntry, Mark, Pack, PackProgress, Secs, Settings, Span, Tryout, Variant } from './types.ts';
+import type { Card, CardKey, DayRecord, Dir, Flag, FlagChange, Give, Item, Lang, LogEntry, Mark, Pack, PackProgress, Secs, Settings, Span, Tryout, Variant } from './types.ts';
 import type { FlagWhy } from './quizTypes.ts';
 import type { Deck, DeckStatus, LibEntry, Upload } from './libraryTypes.ts';
 import type { Act, Sense } from './readingTypes.ts';
@@ -49,8 +49,8 @@ export type Sentence = {
   variant: boolean;
   /** 밋밋한 예문(0.13.0): 그 말을 대표하는 문장으로는 좋은 것 다음에 고른다(best) */
   dull?: true;
-  /** 이 문장에 사용자가 적어 둔 고침과 of(Flag). 제외할 때 그 줄을 지우지 않고 함께 쓴다 */
-  own?: Pick<Flag, 'fix' | 'of'>;
+  /** 연어를 문맥으로 낸 것(0.14.0). 저장된 문장이 아니다: ref는 `c:<항목>:<n>`(n은 연어 칸에서의 차례), 번역은 없다. 복습이 돌려 내는 문장에만 선다 */
+  colloc?: true;
 };
 
 export type ReviewTarget = {
@@ -162,7 +162,8 @@ export type Changes = {
   progress: PackProgress[];
   day: DayRecord | null;
   log: LogEntry[];
-  flags: Flag[];
+  /** 제외와 되돌리기는 바꿀 칸만 온다(patch). 줄에 입히는 것은 flagAfter 하나다 */
+  flags: FlagChange[];
   marks: Mark[];
   settings: Partial<Settings> | null;
   /** 자료실에서 올라온 항목과 예문, 덱의 변경 */

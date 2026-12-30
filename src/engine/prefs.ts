@@ -1,5 +1,5 @@
 // 0.11.0 설정의 묶음과 프리셋, 씨앗으로 섞기, 이름 붙인 조건. 형은 prefTypes.ts
-import type { Changes, Clock, Deck, Filter, Lang, NamedFilter, Order, Prefs, PrefsPatch, Preset, QuizKind, Snapshot } from './types.ts';
+import type { Changes, Clock, Deck, Filter, Lang, NamedFilter, Order, Prefs, PracticePrefs, PrefsPatch, Preset, QuizKind, Snapshot } from './types.ts';
 import { emptyChanges } from './plan.ts';
 
 const SOUND = { rate: 1, en: 'US', zh: 'TW', auto: false } as const;
@@ -14,7 +14,16 @@ const PRACTICE = { again: 1, auto: 0, hint: true, swipe: false, tones: true, ski
 const KINDS: Record<Preset, QuizKind[]> = {
   simple: [],
   normal: ['pickKo', 'pickWord', 'pickBlank', 'pickHear', 'spell', 'pinyin', 'dictate'],
-  all: ['pickKo', 'pickWord', 'pickBlank', 'pickHear', 'spell', 'pinyin', 'dictate', 'colloc', 'particle', 'measure', 'script'],
+  all: ['pickKo', 'pickWord', 'pickBlank', 'pickHear', 'spell', 'pinyin', 'dictate', 'colloc', 'particle', 'measure', 'script', 'write', 'collocType'],
+};
+/**
+ * 그 프리셋이 앞 버전에서 놓던 목록. 저장된 목록이 이 가운데 하나와 같으면(차례는 상관없다) 손대지 않은 것이라 오늘의 목록을 쓴다. 손으로 바꾼 것은 `own`이 말한다(0.14.0부터 적음).
+ * KINDS를 바꿀 때 바꾸기 전의 목록을 여기에 남긴다
+ */
+export const KINDS_BEFORE: Record<Preset, QuizKind[][]> = {
+  simple: [],
+  normal: [],
+  all: [['pickKo', 'pickWord', 'pickBlank', 'pickHear', 'spell', 'pinyin', 'dictate', 'colloc', 'particle', 'measure', 'script']], // 0.12.0, 0.13.0
 };
 export const PRESETS: Record<Preset, Pick<Prefs, 'newPerDay' | 'recentFirst' | 'show' | 'practice' | 'goal'>> = {
   simple: { newPerDay: 20, recentFirst: false, show: { tags: false, stats: 'off', streak: false, badge: false, koFirst: false }, practice: { ...PRACTICE, kinds: KINDS.simple }, goal: { on: false, n: {} } },
@@ -25,6 +34,19 @@ export const PREFS = { newMin: 5, newMax: 40, block: 8, tagLen: 30, tagsPerItem:
 /** 미리 정한 태그(옛 앱의 것) */
 export const TAGS = ['중요', '암기필수', '헷갈림', '복습필요', '시험전', '회화', '업무'];
 
+const same = (a: readonly QuizKind[], b: readonly QuizKind[]): boolean => a.length === b.length && a.every((k) => b.includes(k));
+/** 연습의 칸. 앞 버전의 프리셋이 놓은 목록 그대로면 오늘의 목록 */
+function practiceOf(p: Partial<PracticePrefs> | undefined, preset: Preset): PracticePrefs {
+  const today = PRESETS[preset].practice;
+  const old = p?.kinds && !p.own && KINDS_BEFORE[preset].some((list) => same(list, p.kinds!));
+  return { ...today, ...p, ...(old ? { kinds: [...today.kinds] } : {}) };
+}
+
+/** 저장할 때: 종류의 목록이 프리셋의 오늘의 것과 다르면 손으로 바꾼 것이다. 새 종류만 끈 목록은 옛 목록과 같아 보이므로 적어 둔다 */
+function owned({ own: _own, ...p }: PracticePrefs, preset: Preset): PracticePrefs {
+  return same(p.kinds, PRESETS[preset].practice.kinds) ? p : { ...p, own: true };
+}
+
 /** 설정을 다 채운 것. prefs가 없으면 보통(0.10.0에서 온 사람도). 칸이 빠진 옛 모양은 그 프리셋의 값으로 채운다 */
 export function prefsOf(settings: Snapshot['settings']): Prefs {
   const p = settings.prefs;
@@ -34,7 +56,7 @@ export function prefsOf(settings: Snapshot['settings']): Prefs {
     preset: p?.preset ?? 'normal', newPerDay: Math.max(PREFS.newMin, Math.min(PREFS.newMax, Number.isFinite(n) ? n : base.newPerDay)), recentFirst: p?.recentFirst ?? base.recentFirst,
     order: { ...ORDER, ...p?.order }, sound: { ...SOUND, ...p?.sound }, look: { ...LOOK, ...p?.look }, show: { ...base.show, ...p?.show },
     // 0.11.0의 설정에는 연습과 목표의 칸이 없다: 그 프리셋의 값으로 채운다
-    practice: { ...base.practice, ...p?.practice }, goal: { ...base.goal, ...p?.goal, n: { ...base.goal.n, ...p?.goal?.n } },
+    practice: practiceOf(p?.practice, p?.preset ?? 'normal'), goal: { ...base.goal, ...p?.goal, n: { ...base.goal.n, ...p?.goal?.n } },
   };
 }
 
@@ -47,7 +69,7 @@ export function setPreset(s: Snapshot, preset: Preset, _c: Clock): Changes {
 
 export function setPrefs(s: Snapshot, patch: PrefsPatch, _c: Clock): Changes {
   const now = prefsOf(s.settings);
-  const next: Prefs = { ...now, ...(patch.newPerDay !== undefined ? { newPerDay: patch.newPerDay } : {}), ...(patch.recentFirst !== undefined ? { recentFirst: patch.recentFirst } : {}), order: { ...now.order, ...patch.order }, sound: { ...now.sound, ...patch.sound }, look: { ...now.look, ...patch.look }, show: { ...now.show, ...patch.show }, practice: { ...now.practice, ...patch.practice }, goal: { ...now.goal, ...patch.goal, n: { ...now.goal.n, ...patch.goal?.n } } };
+  const next: Prefs = { ...now, ...(patch.newPerDay !== undefined ? { newPerDay: patch.newPerDay } : {}), ...(patch.recentFirst !== undefined ? { recentFirst: patch.recentFirst } : {}), order: { ...now.order, ...patch.order }, sound: { ...now.sound, ...patch.sound }, look: { ...now.look, ...patch.look }, show: { ...now.show, ...patch.show }, practice: owned({ ...now.practice, ...patch.practice }, now.preset), goal: { ...now.goal, ...patch.goal, n: { ...now.goal.n, ...patch.goal?.n } } };
   return withSettings({ ...s.settings, prefs: prefsOf({ ...s.settings, prefs: next }) });
 }
 

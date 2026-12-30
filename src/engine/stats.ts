@@ -8,10 +8,11 @@ import { notebookCounts, selection } from './notebook.ts';
 import { cardsOn, todayOf } from './plan.ts';
 import { prefsOf } from './prefs.ts';
 import { aliasId, lineRef, packItems, tagsFor } from './util.ts';
+import { syllables } from './answers.ts';
 
-export const STATS = { hard: 10, lostAfter: 7, last: 7, missMin: 3, ahead: 30, calendar: 84, rounds: 8, few: 5, keptMin: 20, off: 0.05, lowKind: 0.75, gap: 0.2 };
+export const STATS = { weeks: 12, months: 6, hard: 10, lostAfter: 7, last: 7, missMin: 3, ahead: 30, calendar: 84, rounds: 8, few: 5, keptMin: 20, off: 0.05, lowKind: 0.75, gap: 0.2 };
 const RECOGNISE = ['pickKo', 'pickWord', 'pickBlank', 'pickHear', 'colloc', 'particle', 'measure', 'script'];
-const RECALL = ['spell', 'pinyin', 'dictate', 'cloze', 'tone'];
+const RECALL = ['spell', 'pinyin', 'dictate', 'cloze', 'tone', 'write', 'collocType'];
 const langOfId = (id: string): Lang => (id.startsWith('zh') ? 'zh-TW' : 'en');
 
 /**
@@ -133,7 +134,16 @@ export function statsOf(s: Snapshot, log: LogEntry[], span: StatsSpan, c: Clock,
   if (recognise !== null && recall !== null && recognise - recall > STATS.gap) tips.push({ tip: 'gap', recognise, recall });
   for (const k of kept) if (k.n >= STATS.keptMin && Math.abs(k.right / k.n - k.want) > STATS.off) tips.push({ tip: 'kept', dir: k.dir, share: k.right / k.n, want: k.want });
 
-  return { span, from, to: today, sum: sum(from, today), before: span === 0 ? null : sum(from - span, from - 1), kept, hard, ahead, overdue: overdueIds.length, overdueIds, calendar, streak: { now, best }, kinds, recognise, recall, spread, rounds, tips: tips.slice(0, 4) };
+  // 주와 달의 막대(0.14.0): 주는 오늘로 끝나는 7일씩 12개, 달은 달력의 달 6개
+  const weeks = Array.from({ length: STATS.weeks }, (_, i) => { const to = today - 7 * (STATS.weeks - 1 - i); return { from: to - 6, to, ...sum(to - 6, to) }; }).map(({ newCards: _n, ...w }) => w);
+  const ymOf = (d: number) => Math.floor(ymd(d) / 100);
+  const wanted = [...new Set(Array.from({ length: 200 }, (_, i) => ymOf(today - i)))].slice(0, STATS.months).reverse();
+  const months = wanted.map((ym) => {
+    const days = s.days.filter((r) => ymOf(r.day) === ym && r.day <= today);
+    return { ym, days: days.filter((r) => secsOf(r) > 0 || r.reviewed > 0 || (r.parts?.length ?? 0) > 0).length, secs: Math.round(days.reduce((n, r) => n + secsOf(r), 0)), answers: all.filter((e) => ymOf(e.day) === ym && e.day <= today && isAnswer(e)).length };
+  });
+
+  return { bars: { weeks, months }, ...(lang ? { lang } : {}), span, from, to: today, sum: sum(from, today), before: span === 0 ? null : sum(from - span, from - 1), kept, hard, ahead, overdue: overdueIds.length, overdueIds, calendar, streak: { now, best }, kinds, recognise, recall, spread, rounds, tips: tips.slice(0, 4) };
 }
 
 /** 일일 목표가 켜져 있으면 오늘의 줄들: 구분마다 오늘 새로 확인한 단어의 수와 목표 */
@@ -179,3 +189,55 @@ export function flagReport(s: Snapshot): string {
 
 /** 아이콘의 숫자: 오늘 기한인 말의 수(99까지) */
 export const badgeOf = (s: Snapshot, c: Clock): number => Math.min(99, notebookCounts(s, todayOf(s, c)).due);
+
+const mins = (secs: number): string => `${Math.round(secs / 60)}분`;
+const pct = (x: number): string => `${Math.round(x * 100)}%`;
+const DIRS: Record<Dir, string> = { read: '읽기', listen: '듣기', produce: '말하기' };
+
+/** 통계를 글로(0.14.0, 복사해 두거나 보내는 용도). 숫자만 담는다: 화면의 통계와 같은 값이고 새로 세지 않는다 */
+export function statsReport(st: Stats): string {
+  const span = st.span === 0 ? '전체' : `최근 ${st.span}일`;
+  const out = [`학습 기록 ${ymd(st.from)}~${ymd(st.to)} (${span}${st.lang ? `, ${isZh(st.lang) ? '중국어' : '영어'}` : ''})`];
+  out.push(`- 학습한 날 ${st.sum.days}일, ${mins(st.sum.secs)}, 답 ${st.sum.answers}개, 새 카드 ${st.sum.newCards}개`);
+  if (st.before) out.push(`- 앞 기간: ${st.before.days}일, ${mins(st.before.secs)}, 답 ${st.before.answers}개`);
+  out.push(`- 연속 ${st.streak.now}일(가장 길게 ${st.streak.best}일), 밀린 말 ${st.overdue}개`);
+  for (const k of st.kept) out.push(`- ${DIRS[k.dir]} 복습 ${k.n}번 가운데 ${k.right}번 기억(${pct(k.right / k.n)}, 목표 ${pct(k.want)})`);
+  for (const k of st.kinds.slice(0, 8)) out.push(`- 연습 ${k.kind}(${isZh(k.lang) ? '중국어' : '영어'}) ${k.n}번 가운데 ${k.right}번 맞힘`);
+  if (st.hard.length) out.push(`- 자꾸 잃는 말: ${st.hard.map((h) => h.lemma).join(', ')}`);
+  out.push(`- 최근 4주: ${st.bars.weeks.slice(-4).map((w) => mins(w.secs)).join(', ')}`);
+  return out.join('\n');
+}
+
+/** 자료 점검의 한 줄. what: noKo 번역 없는 예문, noExample 쓸 예문 없음, sameKo 뜻이 같은 다른 말, read 음절로 나눌 수 없는 읽기(중국어), seg 조각과 글이 안 맞는 예문(중국어), onlyGe 양사가 個뿐(중국어) */
+export type DataIssue = { itemId: string; lemma: string; lang: Lang; what: 'noKo' | 'noExample' | 'sameKo' | 'read' | 'seg' | 'onlyGe'; ref?: string; with?: string };
+
+/**
+ * 자료 점검(0.14.0): 만난 말의 자료에서 손볼 것을 찾는다. 읽기만 한다. 화면은 줄에서 바로 고치기로 간다.
+ * 영어: 번역 없는 예문, 쓸 예문이 없는 말, 뜻이 같은 다른 말. 중국어: 그 셋과, 글자 수와 음절 수가 안 맞는 읽기, 조각을 이어도 글이 안 되는 예문, 양사가 個뿐인 말
+ */
+export function dataCheck(s: Snapshot, lang?: Lang): DataIssue[] {
+  const off = new Set(s.marks.filter((m) => m.off).map((m) => m.itemId));
+  const out = new Set(s.flags.filter((f) => !f.resolved).map((f) => f.sentenceRef));
+  const items = s.items.filter((it) => it.lang && it.by === 'library' && !aliasId(it) && !off.has(it.id) && (lang === undefined || isZh(it.lang) === isZh(lang)));
+  const byItem = new Map<string, Snapshot['variants']>();
+  for (const v of s.variants) if (!out.has(v.id)) byItem.set(v.item, [...(byItem.get(v.item) ?? []), v]);
+  const byKo = new Map<string, string[]>();
+  for (const it of items) { const key = `${isZh(it.lang!)}|${it.ko.replace(/\s/g, '')}`; byKo.set(key, [...(byKo.get(key) ?? []), it.id]); }
+  const issues: DataIssue[] = [];
+  for (const it of items) {
+    const add = (what: DataIssue['what'], more: Partial<DataIssue> = {}) => issues.push({ itemId: it.id, lemma: it.lemma, lang: it.lang!, what, ...more });
+    const own = byItem.get(it.id) ?? [];
+    if (!own.length) add('noExample');
+    for (const v of own) {
+      if (!v.ko.trim()) add('noKo', { ref: v.id });
+      if (isZh(it.lang!) && v.seg && v.seg.join('') !== v.text) add('seg', { ref: v.id });
+    }
+    const twin = (byKo.get(`${isZh(it.lang!)}|${it.ko.replace(/\s/g, '')}`) ?? []).find((id) => id !== it.id);
+    if (twin) add('sameKo', { with: twin });
+    if (isZh(it.lang!)) {
+      if (it.read && !syllables(it.lemma, it.read)) add('read');
+      if ((it.extra?.measure ?? '').replace(/[（(].*?[）)]/g, '').trim() === '個') add('onlyGe');
+    }
+  }
+  return issues;
+}

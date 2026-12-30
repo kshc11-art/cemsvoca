@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { LogEntry } from '../../src/engine/index.ts';
-import { STATS, badgeOf, flagReport, goalOf, recordsCsv, statsOf } from '../../src/engine/index.ts';
+import { STATS, badgeOf, dataCheck, flagReport, goalOf, recordsCsv, statsOf, statsReport } from '../../src/engine/index.ts';
 import { counted } from '../../src/engine/stats.ts';
 import { keptRecord } from './helpers.ts';
 
@@ -102,4 +102,28 @@ test('표와 신고와 숫자: 표에는 숨긴 말이 없고 카드마다 한 �
   assert.deepEqual(goalOf(s, c), []);
   const on = { ...s, settings: { ...s.settings, prefs: { ...s.settings.prefs, goal: { on: true, n: { word: 10, phrasal: 0, expr: 3 } } } as never } };
   assert.deepEqual(goalOf(on, c).map((g) => [g.group, g.goal, g.done >= 0]), [['word', 10, true], ['expr', 3, true]]);
+});
+
+test('0.14.0 주와 달의 막대, 글자 리포트: 기록에서 바로 센다. 막대의 합은 그 기간의 답과 시간이다. 리포트는 숫자만 담은 글이다', () => {
+  const st = statsOf(s, log, 0, c);
+  assert.deepEqual([st.bars.weeks.length, st.bars.months.length, st.bars.weeks.at(-1)!.to, st.bars.weeks.every((w) => w.to - w.from === 6)], [12, 6, st.to, true]);
+  const lines = counted(s, log).filter((e) => e.grade !== undefined || e.drill !== undefined);
+  const inWeeks = statsOf(s, log, 90, c).sum;
+  assert.ok(st.bars.weeks.reduce((n, w) => n + w.secs, 0) > 0 && st.bars.weeks.reduce((n, w) => n + w.answers, 0) <= lines.length && st.bars.weeks.reduce((n, w) => n + w.days, 0) <= inWeeks.days);
+  assert.equal(st.bars.months.reduce((n, m) => n + m.secs, 0) >= st.bars.weeks.slice(-4).reduce((n, w) => n + w.secs, 0), true);
+  const text = statsReport(st);
+  assert.ok(text.split('\n').length >= 5 && text.includes(String(st.sum.answers)) && !/undefined|NaN|null/.test(text), text);
+  assert.equal(statsReport(statsOf(s, log, 7, c, 'zh-TW')).includes('중국어'), true);
+});
+
+test('0.14.0 자료 점검: 번역 없는 예문, 쓸 예문이 없는 말, 뜻이 겹치는 말, 음절로 나눌 수 없는 읽기, 조각과 글이 안 맞는 예문, 個만인 양사를 찾는다. 읽기만 한다', () => {
+  const mk = (id: string, o: Record<string, unknown>) => ({ id, rev: 1, kind: 'word' as const, lemma: id.split(':')[1]!, ko: '뜻', by: 'library' as const, lang: id.startsWith('zh') ? 'zh-TW' as const : 'en' as const, ...o });
+  const snap = { ...s, items: [...s.items, mk('en:alpha:uw9', { ko: '같은 뜻' }), mk('en:beta:uw9', { ko: '같은 뜻' }), mk('en:gamma:uw9', { ko: '감마의 뜻' }), mk('zh:甲乙:uw9', { ko: '갑을의 뜻', read: 'jiǎ' }), mk('zh:丙丁:uw9', { ko: '병정의 뜻', read: 'bǐngdīng', extra: { measure: '個' } })],
+    variants: [...s.variants, { id: 'v:en:alpha:uw9:1', item: 'en:alpha:uw9', text: 'An alpha.', ko: '', r: [[3, 8]] as [number, number][], origin: 'user' as const }, { id: 'v:en:beta:uw9:1', item: 'en:beta:uw9', text: 'A beta.', ko: '번역', r: [[2, 6]] as [number, number][], origin: 'user' as const },
+      { id: 'v:zh:丙丁:uw9:1', item: 'zh:丙丁:uw9', text: '丙丁好。', ko: '번역', r: [[0, 2]] as [number, number][], origin: 'user' as const, seg: ['丙丁', '很', '好'], read: ['bǐngdīng', 'hěn', 'hǎo'] }, { id: 'v:zh:甲乙:uw9:1', item: 'zh:甲乙:uw9', text: '甲乙。', ko: '번역', r: [[0, 2]] as [number, number][], origin: 'user' as const }] };
+  const before = JSON.stringify(snap);
+  const got = dataCheck(snap).filter((x) => x.itemId.endsWith(':uw9')).map((x) => [x.itemId.split(':')[1], x.what]).sort();
+  assert.deepEqual(got, [['alpha', 'noKo'], ['alpha', 'sameKo'], ['beta', 'sameKo'], ['gamma', 'noExample'], ['丙丁', 'onlyGe'], ['丙丁', 'seg'], ['甲乙', 'read']].sort());
+  assert.equal(JSON.stringify(snap), before);
+  assert.ok(dataCheck(snap, 'en').every((x) => x.itemId.startsWith('en')));
 });

@@ -7,7 +7,7 @@ import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { useAnnounce } from '@astryxdesign/core/hooks';
 import type { ChoiceQuiz, FlagWhy, Lang, LibEntry, Quiz as Asked, QuizAnswer, QuizResult, QuizState, Select, TypedQuiz, Use } from '../../engine/index.ts';
-import { isRetry, prefsOf, quizCount, quizEnd, quizOf } from '../../engine/index.ts';
+import { answerParts, isRetry, prefsOf, quizCount, quizEnd, quizOf } from '../../engine/index.ts';
 import { keepAwake } from '../../device/index.ts';
 import { isQuiz, QUIZ_SOUND, useApp, useAppState } from '../app.ts';
 import { type FixSentence, sentenceAt } from '../fix.ts';
@@ -17,7 +17,7 @@ import { Frame, Progress, Title, TopBar } from '../parts/Frame.tsx';
 import { Slow } from '../parts/Turns.tsx';
 import { useLines, usePartners, Uses } from '../parts/Uses.tsx';
 import { FLAG_WHY } from './Review.tsx';
-import { Typed, TypedAnswer } from './Typed.tsx';
+import { Typed, TypedAnswer, WriteBoth } from './Typed.tsx';
 import { ItemSheet } from '../sheets/ItemSheet.tsx';
 import { sound, soundTrouble, useSound } from '../sound.ts';
 
@@ -83,7 +83,7 @@ export function Quiz() {
     const result = done?.results[asked];
     if (!result) return;
     setShown({ quiz, answer: a, result, uses, at: asked, isAgain });
-    announce(result.ok ? (result.near ? `한 글자 다름 · ${result.right}` : '맞음') : result.tone ? `성조만 다름 · ${result.right}` : `틀림 · ${result.right}`);
+    announce(quiz.kind === 'write' && !result.ok && !result.tone ? `원래 문장과 다름 · ${result.right}` : result.ok ? (result.near ? `한 글자 다름 · ${result.right}` : '맞음') : result.tone ? `성조만 다름 · ${result.right}` : `틀림 · ${result.right}`);
     // 듣는 문제는 이미 들었다. 그 밖은 답한 말을 읽는다
     const word = p.items[quiz.itemId]?.lemma;
     if (word && !quiz.show.say) sound.play(QUIZ_SOUND, word, quiz.lang);
@@ -122,7 +122,7 @@ export function Quiz() {
 type Shared = { p: QuizState; quiz: Asked; shown: Answered | null; answer: (a: QuizAnswer) => void; menu: ReactNode };
 
 /** 이 답이 일정에 한 일. 날은 저장된 카드의 것이다 */
-function Counted({ p, shown: { answer, result, isAgain } }: { p: QuizState; shown: Answered }) {
+function Counted({ p, shown: { quiz: { kind }, answer, result, isAgain } }: { p: QuizState; shown: Answered }) {
   const when = result.next === undefined ? '' : ` ${dayText(result.next, p.day)}`;
   const why = result.near ? '한 글자 다름' : answer.form === 'typed' && answer.hinted ? '힌트 봄' : '';
   switch (result.counted) {
@@ -130,7 +130,7 @@ function Counted({ p, shown: { answer, result, isAgain } }: { p: QuizState; show
     case 'right': return <p>알았음<b className="num">{when}</b></p>;
     case 'hard': return <p>{why}<b className="num">어려움{when}</b></p>;
     case 'block': return <p data-miss>{result.tone ? '성조만 다름' : '병음 다름'}<b className="num">말하기{when || '에 넣음'}</b></p>;
-    default: return <p>{isAgain ? '다시 낸 문제 · 기록만' : [result.near && '한 글자 다름', result.tone && '성조만 다름', '기록만'].filter(Boolean).join(' · ')}</p>;
+    default: return <p>{isAgain ? '다시 낸 문제 · 기록만' : [kind === 'write' && !result.ok && !result.tone && '원래 문장과 다름',result.near && '한 글자 다름', result.tone && '성조만 다름', '기록만'].filter(Boolean).join(' · ')}</p>;
   }
 }
 
@@ -267,7 +267,7 @@ export function Answer({ p, quiz, uses, isOk, menu, hasWord = true }: { p: QuizS
     <div className="ask-answer" ref={box}>
       <div className="ask-top">{hasWord ? <p><b lang={langTag(quiz.lang)} data-learn>{item.lemma}</b>{item.read && pinyin !== 'hidden' && <span data-learn>{item.read}</span>}</p> : <p className="ask-ko" data-learn>{item.ko}</p>}<Hear text={item.lemma} lang={quiz.lang} />{menu}</div>
       {hasWord && <p className="ask-ko" data-learn>{item.ko}</p>}
-      <Line p={p} quiz={quiz} />
+      {quiz.kind !== 'write' && <Line p={p} quiz={quiz} />}
       <Uses lines={lines.slice(0, n)} of={of} />
     </div>
   );
@@ -275,19 +275,33 @@ export function Answer({ p, quiz, uses, isOk, menu, hasWord = true }: { p: QuizS
 
 // ── 쳐 넣기 ──
 
+const TYPING: Partial<Record<Asked['kind'], string>> = { write: '문장 쓰기', collocType: '연어 쓰기', dictate: '받아쓰기' };
+
 function Typing({ p, quiz, shown, answer, menu, undo }: Shared & { quiz: TypedQuiz; undo: ReactNode }) {
   const { snapshot } = useAppState();
   const line = quiz.kind === 'spell' ? lineOf(p, quiz, snapshot) : null;
-  const say = quiz.show.say;
+  const { say, ko, lines } = quiz.show;
+  const tag = langTag(quiz.lang);
+  const isWrite = quiz.kind === 'write';
+  const done = shown?.answer.form === 'typed' ? { text: shown.answer.text, result: shown.result } : null;
+  const item = p.items[quiz.itemId]!;
+  const [whole] = isWrite && quiz.lang !== 'en' ? answerParts(quiz) : [quiz.answer];
   return (
     <>
-      <Title isHidden>{say ? '받아쓰기' : quiz.lang === 'en' ? '철자' : '병음'}</Title>
+      <Title isHidden>{TYPING[quiz.kind] ?? (quiz.lang === 'en' ? '철자' : '병음')}</Title>
       <div className="type-ask">
-        {say ? <Ring text={say} lang={quiz.lang} size="sm" /> : quiz.kind === 'spell' && <><p className="type-ko" data-learn>{quiz.show.ko}</p>{line && line.r[0] && <p className="ask-line" lang={langTag(quiz.lang)} data-learn>{line.text.slice(0, line.r[0][0])}<span className="gap"><span className="vh">빈칸</span></span>{line.text.slice(line.r.at(-1)![1])}</p>}</>}
+        {say ? <Ring text={say} lang={quiz.lang} size="sm" />
+          : isWrite ? <p className="type-line-ko" data-learn>{ko}</p>
+          : quiz.kind === 'collocType' ? <><p className="type-ko" data-learn>{ko}</p><ul className="spine" lang={tag} data-learn>{lines!.map((l, i) => <li key={i}><span>{l.before}</span><span className="gap" data-ok={done ? true : undefined}><span {...(!done && { className: 'gap-room', 'aria-hidden': true })}>{item.lemma}</span></span><span>{l.after}</span></li>)}</ul></>
+          : quiz.kind === 'spell' && <><p className="type-ko" data-learn>{ko}</p>{line && line.r[0] && <p className="ask-line" lang={langTag(quiz.lang)} data-learn>{line.text.slice(0, line.r[0][0])}<span className="gap"><span className="vh">빈칸</span></span>{line.text.slice(line.r.at(-1)![1])}</p>}</>}
       </div>
-      {shown && shown.answer.form === 'typed'
-        ? <><TypedAnswer quiz={quiz} text={shown.answer.text} result={shown.result} item={p.items[quiz.itemId]!} /><Paper isDone><Answer p={p} quiz={quiz} uses={shown.uses} isOk={shown.result.ok} menu={menu} hasWord={false} /></Paper></>
-        : <Typed quiz={quiz} hasHint={prefsOf(snapshot.settings).practice.hint} undo={undo} onAnswer={(text, hinted) => answer({ form: 'typed', text, ...(hinted && { hinted }) })} />}
+      {done ? (
+        <>
+          {isWrite && quiz.lang === 'en' ? <WriteBoth quiz={quiz} text={done.text} diff={done.result.diff} end={<Hear text={whole} lang={quiz.lang} />} /> : <TypedAnswer quiz={quiz} text={done.text} result={done.result} item={item} />}
+          {isWrite && quiz.lang !== 'en' && <div className="order-both"><section><h2>원래 문장<span><Hear text={whole} lang={quiz.lang} /></span></h2><p lang={tag} data-learn>{whole}</p></section></div>}
+          <Paper isDone><Answer p={p} quiz={quiz} uses={shown!.uses} isOk={done.result.ok} menu={menu} hasWord={isWrite} /></Paper>
+        </>
+      ) : <Typed quiz={quiz} hasHint={prefsOf(snapshot.settings).practice.hint} undo={undo} onAnswer={(text, hinted) => answer({ form: 'typed', text, ...(hinted && { hinted }) })} />}
     </>
   );
 }
@@ -301,7 +315,9 @@ function QuizOver({ p }: { p: QuizState }) {
   const { snapshot, recent, now, pick } = useAppState();
   const end = quizEnd(p);
   const [item, setItem] = useState<string | null>(null);
-  const [off, setOff] = useState<ReadonlySet<string>>(new Set());
+  /** 문장 쓰기는 다른 말로 써도 되는 때가 있다: 다른 것을 틀림으로 세지 않고, 복습에 넣는 것도 켜 두지 않는다 */
+  const isWrite = p.mode === 'write';
+  const [off, setOff] = useState<ReadonlySet<string>>(() => new Set(isWrite ? end.missedNoCard.map((x) => x.itemId) : []));
   const ids = end.missedNoCard.map((x) => x.itemId).filter((id) => !off.has(id));
   const rows = p.quiz.slice(0, Math.min(p.first, p.results.length)).map((quiz, i) => ({ quiz, result: p.results[i]!, item: p.items[quiz.itemId]! }));
   const counted = rows.flatMap((r) => (r.result.counted === 'none' ? [] : [{ ...r, how: r.result.counted }]));
@@ -322,7 +338,7 @@ function QuizOver({ p }: { p: QuizState }) {
       step="quiz-done" className="frame-flash-done" top={<TopBar leave={{ label: '연습 닫기', onPress: app.closePractice }} />}
       foot={<div className="foot-stack">{last && hasMore && <Button label="한 판 더" size="md" variant="ghost" width="100%" isDisabled={!pool} onClick={goAgain} />}{ids.length ? <Button label={`${ids.length}개 복습에 넣기`} size="lg" variant="primary" width="100%" onClick={() => app.addQuiz(ids)} /> : close}</div>}
     >
-      <Title className="over-n"><b className="num">{end.right}</b> <span>/ {end.asked} 맞힘{again > 0 && ` · 다시 맞힘 ${again}`} · {Math.max(1, Math.round(end.secs / 60))}분</span></Title>
+      <Title className="over-n"><b className="num">{isWrite ? end.asked : end.right}</b> <span>{isWrite ? `문장 · 원래와 같음 ${end.right}` : `/ ${end.asked} 맞힘${again > 0 ? ` · 다시 맞힘 ${again}` : ''}`} · {Math.max(1, Math.round(end.secs / 60))}분</span></Title>
       {counted.length > 0 && (
         <section className="over">
           <h2>복습에 반영<span className="num">{counted.length}</span></h2>
@@ -334,12 +350,12 @@ function QuizOver({ p }: { p: QuizState }) {
       {only.length > 0 && (
         <section className="over">
           <h2>기록만<span className="num">{only.length}</span></h2>
-          <p className="over-words" data-learn>{only.map((r) => <button type="button" key={`${r.quiz.kind}:${r.quiz.itemId}`} onClick={() => setItem(r.quiz.itemId)} lang={langTag(r.quiz.lang)} data-x={!r.result.ok || undefined}>{!r.result.ok && <Icon name={isFixed(r) ? 'replay' : 'close'} size={14} />}{r.item.lemma}</button>)}</p>
+          <p className="over-words" data-learn>{only.map((r) => <button type="button" key={`${r.quiz.kind}:${r.quiz.itemId}`} onClick={() => setItem(r.quiz.itemId)} lang={langTag(r.quiz.lang)} data-x={(!r.result.ok && !isWrite) || undefined}>{!r.result.ok && !isWrite && <Icon name={isFixed(r) ? 'replay' : 'close'} size={14} />}{r.item.lemma}</button>)}</p>
         </section>
       )}
       {end.missedNoCard.length > 0 && (
         <section className="over">
-          <h2>복습에 없는 말<span className="num">틀림 {num(end.missedNoCard.length)}</span></h2>
+          <h2>복습에 없는 말<span className="num">{!isWrite && '틀림 '}{num(end.missedNoCard.length)}</span></h2>
           <ul className="nb-list">{end.missedNoCard.map((m) => <li key={m.itemId} className="nb-row"><button type="button" className="ready" aria-pressed={!off.has(m.itemId)} onClick={() => flip(m.itemId)}><span className="tick" aria-hidden="true">{!off.has(m.itemId) && <Icon name="check" size={18} />}</span><span className="nb-word" data-learn><span lang={langTag(p.quiz.find((q) => q.itemId === m.itemId)!.lang)}>{m.word}</span></span><span className="nb-ko" data-learn>{m.ko}</span></button><IconButton label={`${m.word} 자세히`} icon={<Icon name="more" size={20} />} variant="ghost" size="sm" onClick={() => setItem(m.itemId)} data-learn /></li>)}</ul>
         </section>
       )}

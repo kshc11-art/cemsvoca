@@ -1029,7 +1029,7 @@ function libraryRun(seed: number, days: number, minutes: 10 | 20 | 30, parts = f
         // 제외한 예문은 다시 나오지 않는다(새 자료가 자리를 옮겨도). 더러 예문을 제외한다
         const k = sentenceId(step.screen.sentence.ref);
         if (k.kind === 'example') {
-          const of = step.screen.sentence.own?.of ?? step.screen.sentence.text;
+          const of = w.s.flags.find((f) => f.sentenceRef === step.screen.sentence.ref)?.of ?? step.screen.sentence.text;
           assert.ok(!excluded.get(k.item)?.has(of), `${i + 1}일째: 제외한 예문이 다시 나옴 ${step.screen.sentence.ref}`);
           if (next() < 0.06) {
             excluded.set(k.item, new Set([...(excluded.get(k.item) ?? []), of]));

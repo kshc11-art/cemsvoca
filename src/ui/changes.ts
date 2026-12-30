@@ -1,6 +1,6 @@
 // 저장소에 넣은 변경을 화면이 들고 있는 사본에도 넣는다. 저장소처럼 키로 덮어쓴다.
-import type { Changes, LogEntry, Snapshot } from '../engine/index.ts';
-import { cardKey, guardRemovals } from '../engine/index.ts';
+import type { Changes, FlagChange, LogEntry, Snapshot } from '../engine/index.ts';
+import { cardKey, flagAfter, flagRow, guardRemovals } from '../engine/index.ts';
 
 export const NO_CHANGES: Changes = { cards: [], removedCards: [], progress: [], day: null, log: [], flags: [], marks: [], settings: null };
 
@@ -15,6 +15,11 @@ function put<T>(list: T[], rows: T[], key: (row: T) => string | number): T[] {
   return [...kept, ...fresh.values()];
 }
 
+/** 문장의 줄은 덮어쓰지 않고 입힌다: 제외와 되돌리기는 바꿀 칸만 온다 */
+function putFlags(list: FlagChange[], rows: FlagChange[]): FlagChange[] {
+  return rows.reduce((all, row) => put(all, [flagAfter(all.find((f) => f.sentenceRef === row.sentenceRef), row)], (f) => f.sentenceRef), list);
+}
+
 export function applyChanges(s: Snapshot, ch: Changes): Snapshot {
   const byKey = new Map(s.cards.map((card) => [cardKey(card), card]));
   const safe = { cards: ch.cards, removedCards: ch.removedCards, carried: ch.carried, erased: ch.erased, removedItems: ch.removedItems, restarted: ch.restarted };
@@ -26,7 +31,7 @@ export function applyChanges(s: Snapshot, ch: Changes): Snapshot {
     cards: put(s.cards, safe.cards, cardKey).filter((card) => !gone.has(cardKey(card))),
     progress: put(s.progress, ch.progress, (p) => p.packId),
     days: put(s.days, ch.day ? [ch.day] : [], (r) => r.day),
-    flags: put(s.flags, ch.flags, (f) => f.sentenceRef),
+    flags: ch.flags.length ? putFlags(s.flags, ch.flags).map((f) => (f.patch ? flagRow(f) : f)) : s.flags,
     marks: put(s.marks, ch.marks, (m) => m.itemId),
     items: put(s.items, ch.items ?? [], (it) => it.id).filter((it) => !ch.removedItems?.includes(it.id)),
     variants: put(s.variants, ch.variants ?? [], (v) => v.id).filter((v) => !ch.removedVariants?.includes(v.id)),
@@ -44,7 +49,7 @@ export function mergeChanges(parts: Changes[]): Changes {
   const [items, variants, packs] = [last((ch) => ch.items, (x) => x.id), last((ch) => ch.variants, (x) => x.id), last((ch) => ch.packs, (x) => x.id)];
   return {
     ...NO_CHANGES, cards: last((ch) => ch.cards, cardKey), removedCards: last((ch) => ch.removedCards, cardKey), log: last((ch) => ch.log, (e) => e.id),
-    ...Object.fromEntries(Object.entries(lists).filter(([, list]) => list.length)), flags: last((ch) => ch.flags, (f) => f.sentenceRef), marks: last((ch) => ch.marks, (m) => m.itemId),
+    ...Object.fromEntries(Object.entries(lists).filter(([, list]) => list.length)), flags: putFlags([], parts.flatMap((ch) => ch.flags)), marks: last((ch) => ch.marks, (m) => m.itemId),
     ...(items.length && { items }), ...(decks.length && { decks }), ...(variants.length && { variants }), ...(packs.length && { packs }),
   };
 }

@@ -6,7 +6,7 @@ import { LIMIT, reopen, use } from './lib/day.mjs';
 import { colorOf, rowsIn, setTextSize, setVoice, soon } from './lib/harness.mjs';
 import { answer, press, settled, step, where } from './lib/learner.mjs';
 import { learning } from './lib/library.mjs';
-import { history, restore } from './lib/seed.mjs';
+import { builtinPacks, history, restore } from './lib/seed.mjs';
 
 const kit = use();
 const nine = await history({ days: 9 });
@@ -72,6 +72,31 @@ for (const [name, options] of [['밝은 화면', {}], ['어두운 화면', { col
     await laterScreens(page);
   });
 }
+
+test('화자가 셋인 대화의 역할 말하기: 첫날은 첫째가 아닌 두 사람의 줄을 모두 말하고, 줄마다 그 사람의 이름이 있다. 상대의 말은 첫째의 것뿐이다', { timeout: 90_000 }, async () => {
+  const packs = structuredClone(builtinPacks).slice(0, 1);
+  const [pack] = packs;
+  const [first, second] = pack.speakers;
+  pack.speakers.push({ id: 'C', name: '朋友', roleKo: '함께 온 친구' });
+  // 둘째 사람의 마지막 줄은 셋째 사람이 말한다
+  const own = pack.lines.filter((l) => l.sp === second.id);
+  own.at(-1).sp = 'C';
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await restore(page, await history({ days: 0, packs }));
+  await press(page, '오늘 시작');
+  const seen = [];
+  for (let i = 0; i < 90 && await where(page) !== 'done'; i++) {
+    await settled(page);
+    if (await page.locator('.cue-who').count()) {
+      const [who, title] = [await page.locator('.cue-who').innerText(), await page.locator('.cue').innerText()];
+      if (seen.at(-1)?.title !== title) { seen.push({ who, title, turns: await page.locator('.partner .turn-who').allTextContents() }); await audit(page, `역할 ${seen.length}`); }
+    }
+    await step(page, { wrong: true });
+  }
+  assert.deepEqual(seen.map((x) => x.who.includes('朋友')), pack.lines.filter((l) => l.sp !== first.id).map((l) => l.sp === 'C'));
+  assert.ok(seen.every((x) => x.turns.every((t) => t.includes(first.name))), JSON.stringify(seen.map((x) => x.turns)));
+});
 
 test('긴 제목, 긴 문장, 긴 뜻이 넘치지 않는다', LIMIT, async () => {
   const long = await history({ days: 1, edit: (s) => {
@@ -246,7 +271,7 @@ test('설정의 연습: 켠 종류만 연습 화면에 서고, 보기의 수·�
   assert.equal(await page.locator('.pref[data-changed]').count(), 8);
   await soon(async () => {
     const { practice } = await prefs();
-    assert.deepEqual({ ...practice, kinds: practice.kinds.includes('pickKo') }, { kinds: false, options: 4, again: 2, hint: false, tones: false, skipLow: true, mixWrong: true, auto: 1, swipe: false });
+    assert.deepEqual({ ...practice, kinds: practice.kinds.includes('pickKo') }, { kinds: false, own: true, options: 4, again: 2, hint: false, tones: false, skipLow: true, mixWrong: true, auto: 1, swipe: false });
   });
   await press(page, '설정으로'); await press(page, '홈으로');
   await page.getByRole('button', { name: /^연습/ }).tap(); await settled(page);

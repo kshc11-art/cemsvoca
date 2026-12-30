@@ -90,7 +90,7 @@ type KindOf = { kind: Kind; name: string; /** 하나의 시간 */ secs: number; 
 export const FAMILIES: { name: string; kinds: KindOf[] }[] = [
   { name: '카드', kinds: [{ kind: 'flash', name: '플래시카드', secs: 8, langs: LANGS }, { kind: 'recall', name: '뜻 떠올리기', secs: 12, langs: LANGS }] },
   { name: '고르기', kinds: [{ kind: 'pickKo', name: '뜻', secs: 6, langs: LANGS }, { kind: 'pickWord', name: '단어', secs: 6, langs: LANGS }, { kind: 'pickBlank', name: '빈칸', secs: 10, langs: LANGS }, { kind: 'pickHear', name: '듣고', secs: 7, langs: LANGS }] },
-  { name: '쳐 넣기', kinds: [{ kind: 'spell', name: '철자', secs: 14, langs: ['en'] }, { kind: 'pinyin', name: '병음', secs: 14, langs: ['zh-TW'] }, { kind: 'dictate', name: '받아쓰기', secs: 14, langs: LANGS }] },
+  { name: '쳐 넣기', kinds: [{ kind: 'spell', name: '철자', secs: 14, langs: ['en'] }, { kind: 'pinyin', name: '병음', secs: 14, langs: ['zh-TW'] }, { kind: 'dictate', name: '받아쓰기', secs: 14, langs: LANGS }, { kind: 'collocType', name: '연어 쓰기', secs: 14, langs: LANGS }, { kind: 'write', name: '문장 쓰기', secs: 40, langs: LANGS }] },
   { name: '짝', kinds: [{ kind: 'colloc', name: '연어', secs: 8, langs: LANGS }, { kind: 'particle', name: '불변화사', secs: 7, langs: ['en'] }, { kind: 'measure', name: '양사', secs: 6, langs: ['zh-TW'] }, { kind: 'script', name: '간체', secs: 6, langs: ['zh-TW'] }] },
   { name: '그 밖', kinds: [{ kind: 'tone', name: '성조', secs: 6, langs: ['zh-TW'] }, { kind: 'order', name: '문장 순서', secs: 25, langs: LANGS }, { kind: 'cloze', name: '내 글의 빈칸', secs: 25, langs: ['en'] }] },
 ];

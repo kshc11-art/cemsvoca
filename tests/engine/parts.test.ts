@@ -389,3 +389,18 @@ test('하루 45분과 60분: 하루가 끝나고, 쓴 시간이 정한 시간을
   assert.ok(a.secs <= 30 * 60 && b.secs <= 45 * 60 && c.secs <= 60 * 60, JSON.stringify([a, b, c]));
   assert.ok(c.done > a.done && b.done >= a.done && c.done >= b.done, JSON.stringify([a, b, c]));
 });
+
+test('0.14.0 내 조합에 부분마다의 분: 복습과 새 단어에 쓸 시간을 정하면 그 안에서 끝난다. 정하지 않으면 전과 같다. 글·대화는 한 편이 단위라 분으로 자르지 않는다', () => {
+  const all: PartId[] = ['review', 'words:en', 'words:zh-TW', 'text:zh-TW.dialogue', 'text:en.reading'];
+  const run = (minutes?: { review?: number; words?: number }) => {
+    const w = both(30);
+    w.s.settings = { ...w.s.settings, mix: { weekday: all, weekend: all, ...(minutes ? { minutes } : {}) } };
+    const r = runDay(w, DAY, ace, { check: (k) => k.index % 3 === 0, checkSecs: 20, start: (s, c) => startPart(s, null, 'all', c)! });
+    const rec = w.s.days.find((x) => x.day === DAY)!;
+    return { phase: r.d.phase, review: rec.secs.review, checked: rec.checked ?? 0, reviewed: rec.reviewed };
+  };
+  const [plain, same, short] = [run(), run({}), run({ review: 1, words: 1 })];
+  assert.deepEqual([plain.phase, short.phase, same], ['done', 'done', plain]);
+  assert.ok(short.review <= 60 + 20 && short.reviewed < plain.reviewed && short.reviewed > 0, JSON.stringify([plain, short]));
+  assert.ok(short.checked >= 1 && short.checked <= 4 && short.checked < plain.checked, JSON.stringify([plain, short]));
+});

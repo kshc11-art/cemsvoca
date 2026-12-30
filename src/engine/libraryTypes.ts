@@ -23,6 +23,9 @@ export type LibExample = {
   other?: true;
   /** other인 예문에서 그 말의 실제 뜻(예: '동사: 반박하다'). 예문 옆에 보인다 */
   otherKo?: string;
+  /** 교재의 문장을 이 말의 예문으로 붙인 것(0.14.0, 도구의 matchSentences). ref는 교재 문장의 ID. 비공개 저장소의 파일에만 있다 */
+  tb?: true;
+  ref?: string;
   /** 예문 속 기본형의 자리. 없으면 엔진이 찾는다 */
   at?: [number, number];
   /** 중국어 예문의 단어 나눔과 단어마다의 병음(0.4.0). seg를 이으면 text이고 문장부호의 병음은 빈 글자다 */
@@ -188,6 +191,11 @@ export type LibraryStore = {
   /** 기본형 열쇠(여러 후보)로 찾기. 열쇠의 수에 한도가 없다(글 한 편의 phraseKeysOf, 단어 넣기의 200줄) */
   lookup(lang: Lang, keys: string[]): Promise<LibEntry[]>;
   search(lang: Lang | null, q: string, limit: number): Promise<LibEntry[]>;
+  /**
+   * 예문 보관함(sentenceBank의 extra)에 넣을 행(0.14.0): 아직 만나지 않은 말 가운데, 쓸 예문의 글이나 번역이나 병음에 q가 든 것. 맞는 규칙은 보관함과 같고(lineFinder) 짧은 문장이 먼저이며 limit은 행의 수다.
+   * 고침을 입혀 준다. 숨긴 말, 쓰지 않는 예문, 제외한 문장은 보지 않는다. q가 비어 있으면 빈 목록이되 그 언어의 문장을 미리 읽어 둔다(보관함을 열 때 부른다)
+   */
+  searchLines(lang: Lang, q: string, limit: number): Promise<LibEntry[]>;
   /** 덱의 조건에 맞는 행의 id, 열쇠, 급수(순서대로. 급수는 Filter.exam의 모양 'tocfl:L1', 없으면 ''), 쓸 예문이 없어 빠진 수 */
   members(deck: Deck): Promise<{ ids: string[]; keys: string[]; levels: string[]; noExample: number }>;
   entries(ids: string[]): Promise<LibEntry[]>;

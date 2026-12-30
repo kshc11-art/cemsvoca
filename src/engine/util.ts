@@ -1,4 +1,4 @@
-import type { Card, CardKey, Changes, DayRecord, Group, Item, Mark, Pack, PackProgress, Stage, Snapshot } from './types.ts';
+import type { Card, CardKey, Changes, DayRecord, Flag, FlagChange, Group, Item, LibExample, Mark, Pack, PackProgress, Stage, Snapshot } from './types.ts';
 
 /** 엔진이 스스로 만든 상태에서 꺼내는 값. 없으면 상태가 깨진 것이다 */
 export function must<T>(v: T | undefined | null): T {
@@ -11,6 +11,22 @@ export const keyOf = (itemId: string, dir: CardKey['dir']): string => `${itemId}
 /** 북마크나 메모가 있는 항목 */
 export const notedIn = (marks: Mark[]): string[] => marks.filter((m) => m.star || m.note).map((m) => m.itemId);
 export const lineRef = (packId: string, lineId: string): string => `${packId}/${lineId}`;
+
+/**
+ * 문장의 제외와 되돌리기. 하루, 연습, 문제, 낱말 확인, 표현장이 모두 이것으로 만든다. 한 줄(Flag)에는 사용자가 고친 것(fix, of)과 별표가 함께 있으므로 줄을 통째로 쓰지 않는다:
+ * 바꿀 칸(kind, at, resolved)만 보내고(patch), 입히는 것은 flagAfter 하나다. 하루나 판을 시작한 뒤에 고치거나 별표를 붙였어도 잃지 않는다. of는 줄이 없을 때만 적힌다
+ */
+export const flagPatch = (sentenceRef: string, resolved: boolean, { kind, at, of }: { kind: string; at: number; of?: string }): FlagChange =>
+  ({ sentenceRef, at, kind, resolved, ...(of !== undefined && { of }), patch: true });
+/** 변경의 줄을 있던 줄에 입힌 것. 저장 층, 화면의 사본, 변경을 하나로 모을 때(있던 것도 patch면 patch로 남는다)가 함께 쓴다 */
+export function flagAfter(old: FlagChange | undefined, next: FlagChange): FlagChange {
+  if (!next.patch || !old) return next;
+  return { ...old, at: next.at, kind: next.kind, resolved: next.resolved, ...(old.of === undefined && next.of !== undefined && { of: next.of }) };
+}
+/** 별표를 붙인 예문이 자료에서 빠지거나 쓰지 않는 문장이 될 때 그 줄에 적어 두는 것(Flag.was) */
+export const wasOf = (x: Pick<LibExample, 'ko' | 'seg' | 'read'>): NonNullable<Flag['was']> => ({ ko: x.ko ?? '', ...(x.seg && { seg: x.seg }), ...(x.read && { read: x.read }) });
+/** 저장하는 모양 */
+export const flagRow = ({ patch: _patch, ...row }: FlagChange): Flag => row;
 
 /**
  * 문장의 ID가 무엇의 것인지 정하는 한 곳. 자료실의 예문 `v:<행의 ID>:<n>`(n은 자리, 또는 자리를 잃은 `kept-<n>`·`gone-<n>`),

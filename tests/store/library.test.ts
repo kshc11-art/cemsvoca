@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  addSentence, adopt, applyToDay, checkOf, deckStatus, dispatch, fixItem, fixLine, flashWant, freqOf, groupOf, hideWord, homeSummary, mainlandReads, makeDeck, matchTags, mergeWords, nextUnseen, parseWords, phraseKeysOf, planText, planUpload, promote, readAnswer, recognize, removeDeck, usesOf, removeText, seedOf, setPrefs, sortPage, sortWords, startDay, startPart, startPractice, tagItems, tagList, tagsAt, tagsFor, tagsOf, unmergeWord, WORDS,
+  addSentence, sentenceBank, adopt, applyToDay, checkOf, deckStatus, dispatch, fixItem, fixLine, flashWant, freqOf, groupOf, hideWord, homeSummary, mainlandReads, makeDeck, matchTags, mergeWords, nextUnseen, parseWords, phraseKeysOf, planText, planUpload, promote, readAnswer, recognize, removeDeck, usesOf, removeText, seedOf, setPrefs, sortPage, sortWords, startDay, startPart, startPractice, tagItems, tagList, tagsAt, tagsFor, tagsOf, unmergeWord, WORDS,
 } from '../../src/engine/index.ts';
 import type { AttrValue, Card, Changes, DayEvent, Deck, DeckQuery, Item, LibEntry, LibFile, Order, Snapshot, Table, Variant } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
@@ -1138,6 +1138,60 @@ test('찾기: 열쇠로, 글자로(성조와 띄어쓰기 없이), 뜻으로', a
   assert.deepEqual((await app.library.lookup('en', ['badoki', 'none', 'lubado', 'badoki'])).map((e) => e.id), ['en:badoki:uw1', 'en:badoki:uw2', 'en:lubado:uw1']);
   assert.deepEqual((await app.library.entries(['en:lubado:uw1', 'none', 'en:badoki:uw2'])).map((e) => e.lemma), ['lubado', 'badoki']);
   assert.deepEqual([(await app.library.lookup('en', ['9/10'])).map((e) => e.id), await names('en', '9/10', 20)], [['en:9/10:uw1'], ['9/10']], '글자가 없는 기본형');
+});
+
+test('문장으로 찾기(searchLines): 글, 번역, 성조 없는 병음에서. 만나지 않은 말의 행만, 짧은 문장 먼저, 고친 값으로. 숨긴 말, 쓰지 않는 예문, 제외한 문장은 없다. 한 번 읽은 뒤에는 행을 다시 읽지 않는다', async () => {
+  const idb = newDevice();
+  const app = openApp(idb, { builtins: [] });
+  await app.loadSnapshot();
+  const zh = (lemma: string, read: string, ko: string, seg: string, reads: string, line: string, o: object = {}) => entry(lemma, { lang: 'zh-TW', read, ko, ex: [{ text: seg.replaceAll(' ', ''), ko: line, seg: seg.split(' '), read: reads.split(' ').map((x) => x.replace('_', ' ').replace('-', '')), ...o }] });
+  await app.library.saveLibFile(file([
+    entry('badoki', { ex: [{ text: 'A Badoki stood beside the old mill.', ko: '방앗간 옆에 물레가 서 있었다.' }, { text: 'Old badoki.', bad: true, ko: '물레' }] }),
+    entry('kiluba', { ex: [{ text: 'The kiluba is old.', ko: '그 상자는 낡았다.' }] }),
+    entry('menopa', { ex: [{ text: 'An old menopa sang at the mill gate.', ko: '노래했다.' }] }),
+    entry('risotu', { ex: [{ text: 'He took the risotu.', ko: '그는 물레를 팔았다.' }] }),
+  ]), 1, 'a', 1);
+  await app.library.saveLibFile(file([
+    zh('雨傘', 'yǔsǎn', '우산', '我的 雨傘 壞了 。', 'wǒ_de yǔsǎn huài_le -', '내 우산이 망가졌다.'), zh('鑰匙', 'yàoshi', '열쇠', '鑰匙 不見了 ！', 'yàoshi bú_jiàn_le -', '열쇠가 없어졌다!'), zh('大雨', 'dàyǔ', '큰비', '外面 下 大雨 。', 'wàimiàn xià dàyǔ -', '밖에 큰비가 온다.'),
+  ], { lang: 'zh-TW', name: '시험 단어' }), 1, 'b', 2);
+  const now = async () => (await app.loadSnapshot()).snapshot;
+  const find = async (lang: 'en' | 'zh-TW', q: string, limit = 60) => (await app.library.searchLines(lang, q, limit)).map((e) => e.lemma);
+  assert.deepEqual([await find('en', ''), await find('en', '  ')], [[], []]);
+  assert.deepEqual(await find('en', 'OLD'), ['kiluba', 'badoki', 'menopa'], '짧은 문장 먼저, 대소문자 없이, 쓰지 않는 예문의 길이는 보지 않는다');
+  assert.deepEqual(await find('en', 'old', 2), ['kiluba', 'badoki']);
+  assert.deepEqual(await find('en', '물레'), ['risotu', 'badoki']);
+  assert.deepEqual([await find('en', 'old mill'), await find('en', 'badoki의 뜻'), await find('en', '雨')], [['badoki'], [], []], '이어진 글로, 문장에서만, 그 언어에서만');
+  assert.deepEqual([await find('zh-TW', '雨'), await find('zh-TW', '열쇠'), await find('zh-TW', 'yu san'), await find('zh-TW', 'YǓ'), await find('zh-TW', 'y')], [['大雨', '雨傘'], ['鑰匙'], ['雨傘'], ['大雨', '雨傘'], []]);
+  // 행의 고침과 제외, 숨김, 만남. 새 자료를 받지 않아도 바로 보인다
+  const [badoki, kiluba, menopa, risotu] = ['badoki', 'kiluba', 'menopa', 'risotu'].map((w) => `en:${w}:uw1`) as [string, string, string, string];
+  await app.saveChanges(fixLine(await now(), `v:${risotu}:1`, { text: 'He took the red risotu.', ko: '빨간 것을 팔았다.' }, at(DAY), (await app.library.entries([risotu]))[0]));
+  assert.deepEqual([await find('en', '물레'), await find('en', '빨간'), await find('en', 'red ris')], [['badoki'], ['risotu'], ['risotu']]);
+  assert.equal((await app.library.searchLines('en', '빨간', 9))[0]!.ex[0]!.text, 'He took the red risotu.');
+  await app.saveChanges({ ...NOTHING, flags: [{ sentenceRef: `v:${kiluba}:1`, at: 1, kind: 'odd', resolved: false }] });
+  assert.deepEqual(await find('en', 'old'), ['badoki', 'menopa']);
+  await app.saveChanges(hideWord(await now(), menopa, at(DAY), (await app.library.entries([menopa]))[0]));
+  assert.deepEqual(await find('en', 'old'), ['badoki']);
+  await app.saveChanges(adopt(await now(), (await app.library.entries([badoki]))[0]!, at(DAY)));
+  assert.deepEqual(await find('en', 'old'), []);
+
+  // 보관함은 받은 행에서 맞는 문장을 고른다: 여기에서 맞지 않은 행은 보관함에서도 맞지 않고, 그 반대도 같다
+  const [s, rows] = [await now(), await app.library.entries([badoki, kiluba, menopa, risotu, 'zh:雨傘:uw1', 'zh:鑰匙:uw1', 'zh:大雨:uw1'])];
+  const file2 = (id: string) => !s.items.some((it) => it.id === id) && id !== menopa;
+  for (const lang of ['en', 'zh-TW'] as const) for (const q of ['old', 'the ', '.', '물레', '그', '雨', 'yu', 'yusan', 'wo de', 'le', 'y s', 'Red', '빨간 것', '밖에 ', 'yǔ', '雨傘壞', '1']) {
+    const all = sentenceBank(s, { lang, q, limit: 99 }, rows.filter((e) => file2(e.id))).hits.filter((h) => h.from === 'file').map((h) => h.itemId!);
+    const got = (await app.library.searchLines(lang, q, 99)).map((e) => e.id);
+    assert.deepEqual([...got].sort(), [...new Set(all)].sort(), `${lang} '${q}'`);
+  }
+
+  // 한 번 읽은 뒤에는 맞는 행만 읽는다
+  const real = IDBIndex.prototype.getAll;
+  let reads = 0;
+  IDBIndex.prototype.getAll = function (this: IDBIndex, ...args: Parameters<typeof real>) { reads += 1; return real.apply(this, args); } as typeof real;
+  try { await find('zh-TW', '雨'); } finally { IDBIndex.prototype.getAll = real; }
+  assert.equal(reads, 0);
+  // 새 자료를 받으면 다시 읽는다
+  await app.library.saveLibFile(file([entry('kiluba', { ex: [{ text: 'A kiluba of the old kind.' }] })]), 1, 'c', 3);
+  assert.deepEqual([await find('en', 'old kind'), await find('en', 'mill')], [['kiluba'], []]);
 });
 
 test('글 한 편의 열쇠 수천 개로 찾으면 그 글에 나올 수 있는 여러 단어 표현만 한 번에 준다', async () => {

@@ -10,6 +10,7 @@
 //      사전은 `npm pack moedict-data`의 package/dict-revised.json(CC BY-ND 3.0 TW). 저장소에 넣지 않는다
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { builtinPacks } from '../src/content/index.ts';
 import { sameMeaning } from '../src/engine/decks.ts';
 
 type Row = Record<string, any>;
@@ -29,7 +30,7 @@ The learner hears the dialogue, taps words for their meaning, then plays one rol
 Fields are separated by \` | \`. One section per dialogue, headed by its ID in brackets as in the input, then \`[예문]\`. Kinds of lines:
 
 조각 | 1-7 | title | Korean title
-  The whole dialogue in one piece if it has 12 lines or fewer, even if the topic turns. More than 12: cut where the scene or topic turns, each piece 4 to 12 lines, one line per piece. The pieces are played on different days: a later piece must be understood without the one before. So do not cut between a question and its answer, nor before a line that only makes sense with the last one (他呢？, 那怎麼辦？), and let the Korean title of the later piece say what the talk is about by itself (방 예약하기, then 아침 식사 시간 묻기; never 이어서). The title is a phrase of 2 to 7 characters copied from the lines of that piece. The Korean title says the situation in 4 to 12 characters (음료 사기, 공항 가는 버스표 사기).
+  The whole dialogue in one piece if it has 12 lines or fewer, even if the topic turns. More than 12: cut where the scene or topic turns, each piece 4 to 12 lines, one line per piece. A long line with a number in brackets, like 5 (3), counts as that many lines. The pieces are played on different days: a later piece must be understood without the one before. So do not cut between a question and its answer, nor before a line that only makes sense with the last one (他呢？, 那怎麼辦？), and let the Korean title of the later piece say what the talk is about by itself (방 예약하기, then 아침 식사 시간 묻기; never 이어서). The title is a phrase of 2 to 7 characters copied from the lines of that piece. The Korean title says the situation in 4 to 12 characters (음료 사기, 공항 가는 버스표 사기).
 사람 | name | Korean description | 1 3 5 | 확실 or 짐작 | evidence
   Every line belongs to exactly one person. Decide from the talk: who is addressed by name, who answers whom, 妳 = a woman is addressed. Kin words in the Korean show the sex of the person whose relative it is: 제 형 is said by a man; "언니예요?" is asked of a woman, whoever asks (so it is right from a man too). Two friends without names: 朋友 for the one who speaks first, 同學 for the other. Name: the short name used in talk (志明, not 王志明; a Japanese by the name the others call him). A name is proved if the person says it or is called by it, if the Korean of a line calls the person by it although the Chinese does not (the Korean is from the same book), or if it stands in the people list with THIS dialogue's word list (D1의 단어표) and there are as many such names as persons without a name; sex and origin then show who is who. If that leaves a choice, take the likelier one with 짐작. Without such evidence the role as a Chinese word (店員, 客人, 朋友, 同學, 老師): never guess a name from earlier lessons. Lines usually alternate, but not always: two sentences by one person can follow each other. 짐작 if a line could also belong to another person. Description like: 수진, 대만에 놀러 온 한국 사람 / 점원 / 친구. Evidence short, in Korean, with line numbers. Order: the two main speakers first.
 뜻 | word | 1 3 | b
@@ -41,9 +42,9 @@ Fields are separated by \` | \`. One section per dialogue, headed by its ID in b
 읽기 | word | pinyin | reason
   Only if the pinyin shown for a word is clearly not its reading in Taiwan (two readings run together, the reading of another character). Pinyin with tone marks.
 고침 | 4 | 번역 | old words | new words | reason
-  Correct the Korean of a line where it is wrong, unnatural in speech, or would lead a learner to another Chinese sentence (아침에 같이 아침 먹어요 → 아침에 같이 밥 먹어요; 60대만달러 → 60원; 오늘 저녁에 → 저녁에 where 今天 is not said). Old words are copied exactly from the line and as few as possible. Never 당신 or 그쪽: where the line has it, leave the pronoun out if the Chinese still comes to mind, 여러분 or 다들 for 你們, 댁 for 你家. For 你呢 the name of the one addressed (민수는요?); only between strangers without a name 그쪽은요?; never 어떠세요?, which asks something else. Keep who speaks how politely (해요 stays 해요), keep a question a question, and add nothing (no …대요, no …겠대). If the Chinese says 我們, 他們 or whose thing it is and the learner could not guess it from the Korean, put it in (우리, 그 친구들); 我 and 你 may stay out. Money: 원. Do not polish what is fine: usually 0 to 3 per dialogue. Same with 병음 (pinyin contradicts the characters) and 글 (a clear misprint): rare.
+  A line with a number in brackets is cut at the ends of its sentences: its Korean must have as many sentences as the Chinese, in the same order (join or divide with 고침 where it has not). Correct the Korean of a line where it is wrong, unnatural in speech, or would lead a learner to another Chinese sentence (아침에 같이 아침 먹어요 → 아침에 같이 밥 먹어요; 60대만달러 → 60원; 오늘 저녁에 → 저녁에 where 今天 is not said). Old words are copied exactly from the line and as few as possible. Never 당신 or 그쪽: where the line has it, leave the pronoun out if the Chinese still comes to mind, 여러분 or 다들 for 你們, 댁 for 你家. For 你呢 the name of the one addressed (민수는요?); only between strangers without a name 그쪽은요?; never 어떠세요?, which asks something else. Keep who speaks how politely (해요 stays 해요), keep a question a question, and add nothing (no …대요, no …겠대). If the Chinese says 我們, 他們 or whose thing it is and the learner could not guess it from the Korean, put it in (우리, 그 친구들); 我 and 你 may stay out. Money: 원. Do not polish what is fine: usually 0 to 3 per dialogue. Same with 병음 (pinyin contradicts the characters) and 글 (a clear misprint): rare.
 나눔 | 3 | 我 要 一 杯 茶 | reason
-  Only if the word borders shown for a line are wrong. All words of the line, without punctuation.
+  Only if the word borders shown for a line are wrong. All words of the line, without punctuation. A word that is new by your borders gets a meaning, with the pinyin: 뜻 | word | 3 | + meaning | V | pinyin. A word that is asked under '뜻 물음' and now also stands in this line: 뜻 with this line number too.
 문형 | 太…了 | tài … le | 너무 …하다 | G04 | 3 5
   For each grammar point that really occurs in the lines of this dialogue and has fixed characters: the frame, with … for what changes (a leading … only if something always stands before it); no punctuation; fixed characters as in the lines; pinyin with the same … (tài … le); what it means as a frame, short; the grammar point; the lines. For a measure word the frame with its number or question word: 一張…, not …張. The same characters with two grammar points: one line for each point. A point without fixed characters (word order) or that does not occur: no line. Do not repeat a frame from '이미 쓰는 문형', except when the same characters have another meaning here (在… …에 있다, and here …하고 있다): then write it with the new meaning, and 문형 아님 for the old one on those lines.
 문형 아님 | 2 | 去…:t1 | reason
@@ -67,11 +68,11 @@ function render(q: Row): string {
   if (q.spoke.length) out.push(`앞 과에서 말한 사람: ${uniq(q.spoke.filter((s: Row) => q.people.some((p: Row) => p.name.startsWith(s.name) || p.name.endsWith(s.name))).map((s: Row) => `${s.name} ${s.roleKo.split(',')[0]}`)).join(' / ')}`);
   out.push('', '## 문법 항목');
   for (const g of q.grammar) out.push(`${short(g.id, q.lesson)} ${g.zh} | ${g.ko} | ${g.form ?? ''} | ${g.use ?? ''}`);
-  out.push('', `## 이미 쓰는 문형`, q.patterns.map((p: Row) => `${p.lemma} ${p.ko}`).join(' / '));
+  out.push('', `## 이미 쓰는 문형`, q.patterns.map((p: Row) => `${p.id ?? p.lemma} ${p.ko}`).join(' / '));
   for (const d of q.dialogues) {
     out.push('', `[${d.id}]`);
     for (const l of d.lines) {
-      out.push(`${l.no}  ${l.text}`, `    ${l.words.map(([w, r]: string[]) => (r ? `${w}/${r}` : w)).join('  ')}`, `    ${l.ko}`);
+      out.push(`${l.no}${l.cuts ? ` (${l.cuts})` : ''}  ${l.text}`, `    ${l.words.map(([w, r]: string[]) => (r ? `${w}/${r}` : w)).join('  ')}`, `    ${l.ko}`);
       if (l.patterns.length) out.push(`    문형: ${uniq(l.patterns).join(' · ')}`);
       if (l.offered.length) out.push(`    앱의 문형?: ${l.offered.map((o: Row) => `${o.id} ${o.ko}`).join(' · ')}`);
     }
@@ -88,7 +89,7 @@ function render(q: Row): string {
 // ── 답 읽기와 검사 ──────────────────────────────────────
 type Answer = {
   pieces: Row[]; people: Row[]; senses: Map<string, string>; names: Map<string, Row>; words: Map<string, Row>; /** 단어의 병음을 고친 것 */ reads: Map<string, Row>; fixes: Map<string, Row>;
-  seg: Map<number, string>; frames: Map<string, Row>; notFrames: Set<string>; appFrames: Map<string, string>;
+  seg: Map<number, string>; /** 나눔으로 생긴 단어의 뜻 */ born: Row[]; frames: Map<string, Row>; notFrames: Set<string>; appFrames: Map<string, string>;
 };
 const POS = ['N', 'V', 'Vs', 'Vaux', 'Adv', 'Conj', 'Prep', 'M', 'Num', 'Ptc', 'Det', ''];
 const HAN = /\p{Script=Han}/u;
@@ -105,6 +106,15 @@ function readAnswer(q: Row, file: string): { dialogues: Map<string, Answer>; exa
   let inExamples = false;
   let ended = false;
   const lines = readFileSync(file, 'utf8').normalize('NFC').split('\n');
+  // 나눔은 어디에 적혀 있어도 먼저 읽는다: 뜻이 나눈 자리의 단어를 가리킬 수 있다
+  const early = new Map<string, string[]>();
+  let at = '';
+  for (const raw of lines) {
+    at = /^\[(.+)\]$/.exec(raw.trim())?.[1] ?? at;
+    const c = raw.split('|').map((x) => x.trim());
+    if (c[0] === '나눔') early.set(`${at} ${Number(c[1])}`, (c[2] ?? '').split(/\s+/));
+  }
+  const has = (n: number, word: string) => early.get(`${d?.id} ${Math.floor(n)}`)?.includes(word) ?? false;
   lines.forEach((raw, i) => {
     const line = raw.trim();
     if (!line || line.startsWith('#')) return;
@@ -116,7 +126,7 @@ function readAnswer(q: Row, file: string): { dialogues: Map<string, Answer>; exa
       inExamples = head === '예문';
       d = q.dialogues.find((x: Row) => x.id === head) ?? null;
       if (!inExamples && !d) err('모르는 대화');
-      if (d) dialogues.set(head, (a = { pieces: [], people: [], senses: new Map(), names: new Map(), words: new Map(), reads: new Map(), fixes: new Map(), seg: new Map(), frames: new Map(), notFrames: new Set(), appFrames: new Map() }));
+      if (d) dialogues.set(head, (a = { pieces: [], people: [], senses: new Map(), names: new Map(), words: new Map(), reads: new Map(), fixes: new Map(), seg: new Map(), born: [], frames: new Map(), notFrames: new Set(), appFrames: new Map() }));
       return;
     }
     const c = line.split('|').map((x) => x.trim());
@@ -137,10 +147,19 @@ function readAnswer(q: Row, file: string): { dialogues: Map<string, Answer>; exa
       case '사람': { const ns = nums(c[3] ?? ''); known(ns); if (!hangul(c[2] ?? '')) err('한국어 설명'); if (!['확실', '짐작'].includes(c[4] ?? '')) err('확실 또는 짐작'); if (!c[5]) err('근거'); a.people.push({ name: c[1], ko: c[2], lines: ns, sure: c[4], why: c[5] }); break; }
       case '뜻': {
         const ask = d.asks.find((x: Row) => x.word === c[1] && !x.name);
-        if (!ask) return err('묻지 않은 단어');
+        if (!ask) {
+          // 나눔으로 새로 생긴 단어: 뜻이 없으므로 + 로만. 나눔이 먼저
+          const at = nums(c[2] ?? '');
+          if (!at.length || !at.every((n) => has(n, c[1]!))) return err('묻지 않은 단어(나눔으로 생긴 단어이면 나눔도)');
+          if (!(c[3] ?? '').startsWith('+') || !/[가-힣]/.test(c[3]!) || !POS.includes(c[4] ?? '')) return err('나눔으로 생긴 단어는 + 뜻 | 품사 | 병음');
+          if (!TONED.test(c[5] ?? '')) return err('나눔으로 생긴 단어는 병음도');
+          for (const n of at) a.senses.set(`${c[1]} ${n}`, `+${c[3]!.slice(1).trim()}|${c[4] ?? ''}`);
+          a.born.push({ word: c[1], lines: at, ko: c[3]!.slice(1).trim(), pos: c[4], read: c[5] });
+          break;
+        }
         const pick = c[3] ?? '';
         if (pick.startsWith('+')) { if (!/[가-힣]/.test(pick)) err('새 뜻은 한국어'); if (!POS.includes(c[4] ?? '')) err('품사'); } else if (!ask.cands.some((x: Row) => x.key === pick)) err('후보에 없는 글자');
-        for (const n of nums(c[2] ?? '')) { if (!ask.lines.includes(n)) err(`물은 줄이 아님 ${n}`); if (a.senses.has(`${c[1]} ${n}`)) err(`줄 ${n}을 두 번 답함`); a.senses.set(`${c[1]} ${n}`, pick.startsWith('+') ? `+${pick.slice(1).trim()}${c[4] ? `|${c[4]}` : ''}` : pick); }
+        for (const n of nums(c[2] ?? '')) { if (!ask.lines.includes(n) && !has(n, c[1]!)) err(`물은 줄이 아님 ${n}`); if (a.senses.has(`${c[1]} ${n}`)) err(`줄 ${n}을 두 번 답함`); a.senses.set(`${c[1]} ${n}`, pick.startsWith('+') ? `+${pick.slice(1).trim()}${c[4] ? `|${c[4]}` : ''}` : pick); }
         break;
       }
       case '이름': if (!d.asks.some((x: Row) => x.word === c[1] && x.name)) return err('묻지 않은 이름'); if (!TONED.test(c[2] ?? '')) err('병음'); if (!hangul(c[3] ?? '')) err('한국어'); a.names.set(c[1]!, { read: c[2], ko: c[3] }); break;
@@ -185,16 +204,21 @@ function readAnswer(q: Row, file: string): { dialogues: Map<string, Answer>; exa
     const all = x.lines.map((l: Row) => l.no);
     const covered = y.pieces.flatMap((p) => all.filter((n: number) => n >= p.from && n <= p.to));
     if (covered.join() !== all.join()) say('조각이 모든 줄을 차례로 한 번씩 담지 않음');
-    for (const p of y.pieces) { const n = p.to - p.from + 1; if (n < 4 || n > 12) say(`조각 ${p.from}-${p.to}은 ${n}줄(4~12줄)`); }
+    // 긴 줄은 문장마다 앱의 줄 여럿이 된다
+    for (const p of y.pieces) { const n = x.lines.filter((l: Row) => l.no >= p.from && l.no <= p.to).reduce((sum: number, l: Row) => sum + (l.cuts ?? 1), 0); if (n < 4 || n > 12) say(`조각 ${p.from}-${p.to}은 ${n}줄(4~12줄)`); }
     const spoken = y.people.flatMap((p) => p.lines as number[]).sort((m, n) => m - n);
     if (spoken.join() !== all.join()) say(`말하는 사람: 없거나 둘인 줄 ${all.filter((n: number) => spoken.filter((m) => m === n).length !== 1).join(' ')}`);
-    for (const k of x.asks.filter((z: Row) => !z.name)) { const left = k.lines.filter((n: number) => !y.senses.has(`${k.word} ${n}`)); if (left.length) say(`뜻 ${k.word} 줄 ${left.join(' ')} 답 없음`); }
+    for (const k of x.asks.filter((z: Row) => !z.name)) { // 나눔으로 그 줄에서 사라진 단어는 묻지 않는다
+      const left = k.lines.filter((n: number) => !y.senses.has(`${k.word} ${n}`) && (y.seg.get(Math.floor(n))?.split(' ').includes(k.word) ?? true)); if (left.length) say(`뜻 ${k.word} 줄 ${left.join(' ')} 답 없음`); }
     for (const k of x.asks.filter((z: Row) => z.name)) if (!y.names.has(k.word)) say(`이름 ${k.word} 답 없음`);
     for (const l of x.lines) for (const o of l.offered) if (!y.appFrames.has(`${l.no} ${o.id}`)) say(`앱 문형 ${l.no} ${o.id} 답 없음`);
   }
   if (!ended) errors.push("마지막 줄 '끝' 없음");
   return { dialogues, examples, errors };
 }
+
+/** 단어를 물은 줄과, 나눔으로 그 단어가 새로 생긴 줄 */
+const linesOf = (k: Row, ...ys: Answer[]): number[] => uniq([...(k.lines as number[]), ...ys.flatMap((y) => [...y.senses.keys()].filter((x) => x.slice(0, x.lastIndexOf(' ')) === k.word).map((x) => Number(x.slice(x.lastIndexOf(' ') + 1))))]).sort((m, n) => m - n);
 
 // ── 견줌 ──────────────────────────────────────────────
 const alike = (a: string | undefined, b: string | undefined): boolean => a === b || (!!a && !!b && a.startsWith('+') && b.startsWith('+') && sameMeaning(a.slice(1).split('|')[0]!, b.slice(1).split('|')[0]!));
@@ -247,10 +271,11 @@ function merge(q: Row, a: Read, b: Read, [A, B]: [string, string]): string {
     else either(x.people.map((p) => person(p)), y.people.map((p) => person(p)));
     for (const k of d.asks.filter((z: Row) => !z.name)) {
       const line = (n: number[], v: string) => `뜻 | ${k.word} | ${n.join(' ')} | ${v.startsWith('+') ? `+ ${v.slice(1).split('|').join(' | ')}` : v}`;
-      const [vx, vy] = [x, y].map((z) => (n: number) => z.senses.get(`${k.word} ${n}`)!) as [(n: number) => string, (n: number) => string];
-      const same = (k.lines as number[]).filter((n) => alike(vx(n), vy(n)));
+      const [vx, vy] = [x, y].map((z) => (n: number) => z.senses.get(`${k.word} ${n}`) ?? '(나눔으로 사라짐)') as [(n: number) => string, (n: number) => string];
+      const all = linesOf(k, x, y);
+      const same = all.filter((n) => alike(vx(n), vy(n)));
       for (const v of uniq(same.map(vx))) out.push(line(same.filter((n) => vx(n) === v), v));
-      for (const n of (k.lines as number[]).filter((m) => !same.includes(m))) out.push(`? ${A} | ${line([n], vx(n))}`, `? ${B} | ${line([n], vy(n))}`);
+      for (const n of all.filter((m) => !same.includes(m))) out.push(`? ${A} | ${line([n], vx(n))}`, `? ${B} | ${line([n], vy(n))}`);
     }
     two(x.reads, y.reads, (k, v) => [`읽기 | ${k} | ${v.read} | ${v.why ?? ''}`], (v, w) => v.read === w.read);
     const spaced = (k: string) => k.replace(' ', ' | ');
@@ -259,6 +284,7 @@ function merge(q: Row, a: Read, b: Read, [A, B]: [string, string]): string {
     two(x.fixes, y.fixes, (k, v) => v.parts.map(([o, n]: string[]) => `고침 | ${spaced(k)} | ${o} | ${n} | ${v.why}`), (v, w) => v.now === w.now);
     const seg = (z: Answer) => new Map([...z.seg].map(([k, v]) => [String(k), v]));
     two(seg(x), seg(y), (k, v) => [`나눔 | ${k} | ${v}`], (v, w) => v === w);
+    for (const [who, z] of [[A, x], [B, y]] as const) for (const e of z.born) out.push(`? ${who} | 뜻 | ${e.word} | ${e.lines.join(' ')} | + ${e.ko} | ${e.pos ?? ''} | ${e.read}`);
     two(x.frames, y.frames, (_k, v) => [`문형 | ${v.lemma} | ${v.read} | ${v.ko} | ${v.grammar} | ${v.lines.join(' ')}`], (v, w) => v.grammar === w.grammar && v.ko === w.ko && v.lines.join() === w.lines.join());
     const set = (z: Set<string>) => new Map([...z].map((k) => [k, k]));
     two(set(x.notFrames), set(y.notFrames), (k) => [`문형 아님 | ${spaced(k)}`], () => true);
@@ -272,7 +298,8 @@ function merge(q: Row, a: Read, b: Read, [A, B]: [string, string]): string {
     if (v && w && v.kind === w.kind && v.now === w.now) out.push(...show(v));
     else out.push(`# ${k} ${e.zh} / ${e.ko}`, ...show(v).map((l) => `? ${A} | ${l}`), ...show(w).map((l) => `? ${B} | ${l}`));
   }
-  return `${out.join('\n')}\n끝\n`;
+  // 둘 다 나누어 없앤 단어는 적지 않는다
+  return `${out.filter((l) => l.startsWith('?') || !l.endsWith('(나눔으로 사라짐)')).join('\n')}\n끝\n`;
 }
 
 // ── 읽기 ──────────────────────────────────────────────
@@ -410,6 +437,11 @@ function apply(repo: string, lessons: string[]): void {
     taken.add(id);
     words.push(id.includes(':o') ? id : row(id, x));
   };
+  /** 앞 과와 내장 대화에서 나온 뜻 */
+  const known = (word: string): (Row & { id: string; ko: string })[] => [
+    ...Object.entries(reg).filter(([k]) => new RegExp(`^zh:${word}:t\\d+$`).test(k)).map(([k, v]) => ({ ...v, id: k.slice(3), ko: String(v.ko ?? '') })),
+    ...builtinPacks.flatMap((p) => p.items).filter((i) => new RegExp(`^zh:${word}:o\\d+$`).test(i.id)).map((i) => ({ id: i.id.slice(3), ko: i.ko })),
+  ];
   /** 이번에 새로 만든 뜻: 단어와 뜻풀이마다 하나 */
   const born = new Map<string, string>();
   for (const lesson of lessons) {
@@ -429,7 +461,7 @@ function apply(repo: string, lessons: string[]): void {
         const made: Row[] = [];
         // 도구가 이번에 처음 지은 ID는 아직 없는 것이다. 나간 적이 있거나 앱에 있는 것만
         const now: string | null = k.now && (k.now.includes(':o') || reg[`zh:${k.now}`]) ? k.now : null;
-        for (const n of k.lines as number[]) {
+        for (const n of linesOf(k, y).filter((m) => y.senses.has(`${k.word} ${m}`))) {
           const v = y.senses.get(`${k.word} ${n}`)!;
           const cand: Row | undefined = v.startsWith('+') ? undefined : k.cands.find((z: Row) => z.key === v);
           const [ko, pos] = v.startsWith('+') ? v.slice(1).split('|') : [cand!.ko];
@@ -441,6 +473,7 @@ function apply(repo: string, lessons: string[]): void {
           }
           idAt.set(n, id);
         }
+        if (!idAt.size) continue;
         const ids = uniq(idAt.values());
         // 도구가 스스로 같은 뜻으로 정했고 다른 뜻이 없으면 적을 것이 없다
         const plain = now && ids.length === 1 && ids[0] === now;
@@ -452,6 +485,20 @@ function apply(repo: string, lessons: string[]): void {
           const split = uniq(at.map(([, id]) => id)).length > 1;
           for (const [m, id] of split ? at : at.slice(0, 1)) if (id !== first || k.twice) out.push(`뜻 | ${split && m === n ? `${n}.1` : m} | ${id}`);
         }
+      }
+      for (const x of y.born) {
+        // 앞에서 배운 뜻이면 그 단어다
+        const met = known(x.word).find((z) => sameMeaning(z.ko, x.ko));
+        if (met) {
+          const first = listed.get(x.word)?.[0];
+          if (first && first !== met.id) { list(met.id, met); out.push(...x.lines.map((n: number) => `뜻 | ${n} | ${met.id}`)); }
+          continue;
+        }
+        const key = `${x.word}|${x.ko}`;
+        const id = born.get(key) ?? next(x.word);
+        born.set(key, id);
+        list(id, { read: x.read, ko: x.ko, pos: x.pos, kind: 'word' });
+        if (listed.get(x.word)![0] !== id) out.push(...x.lines.map((n: number) => `뜻 | ${n} | ${id}`));
       }
       for (const [k, v] of y.fixes) out.push(...v.parts.map(([o, n]: string[]) => `고침 | ${k.replace(' ', ' | ')} | ${o} | ${n}`));
       for (const [n, v] of y.seg) out.push(`나눔 | ${n} | ${v}`);

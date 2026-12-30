@@ -14,8 +14,16 @@ export const wordsIn = (pack: Pack, fromPara = 1, toPara = Infinity): number =>
 /** 읽기 단계인지: 시간 재며 읽기, 끊어 읽기, 다시 읽기 */
 export const isReadStage = (st: Stage): boolean => (st.sec === 'text' && (st.kind === 'READ' || st.kind === 'CHUNK')) || (st.sec === 'tryout' && st.kind === 'again');
 
-export const ownLines = (pack: Pack, speaker: string): number[] =>
-  pack.lines.map((l, i) => (l.sp === speaker ? i : -1)).filter((i) => i >= 0);
+/**
+ * 역할 말하기에서 사용자가 말할 줄. 화자가 둘이면 그 화자의 줄이다.
+ * 화자가 셋 이상이면(0.14.0) 둘째 화자를 맡는 첫날에는 첫째 화자가 아닌 모든 사람의 줄을 말한다: 어느 줄도 듣기만 하고 지나가지 않는다.
+ * 첫째 화자를 맡는 날은 그 사람의 줄만이다. 기록(PackProgress.roles)은 전처럼 맡은 화자의 이름에 적힌다
+ */
+export const ownLines = (pack: Pack, speaker: string): number[] => {
+  const sp = pack.speakers ?? [];
+  const rest = sp.length > 2 && speaker === sp[1]?.id;
+  return pack.lines.map((l, i) => (l.sp !== undefined && (rest ? l.sp !== sp[0]!.id : l.sp === speaker) ? i : -1)).filter((i) => i >= 0);
+};
 
 export const pendingNow = (pack: Pack, p: PackProgress): Tryout[] =>
   (pack.tryouts ?? []).filter((t) => t.when === 'now' && !p.tryouts[t.id]);

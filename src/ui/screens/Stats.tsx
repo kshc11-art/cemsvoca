@@ -4,7 +4,7 @@ import { type PointerEvent, type ReactNode, useEffect, useMemo, useState } from 
 import { Button } from '@astryxdesign/core/Button';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import type { Dir, Kept, Lang, Stats as Counted, StatsSpan } from '../../engine/index.ts';
-import { prefsOf, statsOf } from '../../engine/index.ts';
+import { prefsOf, statsOf, statsReport } from '../../engine/index.ts';
 import { type PracticeChoice, todayIn, useApp, useAppState } from '../app.ts';
 import { itemsOf } from '../fix.ts';
 import { dateText, DIR, KIND_NAMES, LANGS, langName, langTag, num } from '../format.ts';
@@ -70,10 +70,12 @@ export function Stats() {
                 <>
                   <Tips st={st} lang={lang} onKind={practise} />
                   <Calendar st={st} />
+                  <Studied st={st} />
                   <Sums st={st} />
                   <Kinds st={st} lang={lang} onKind={practise} />
                   <Spread st={st} onWords={setWords} />
                   <Rounds st={st} />
+                  <Copy st={st} />
                 </>
               )}
             </>
@@ -209,6 +211,41 @@ function Calendar({ st }: { st: Counted }) {
   );
 }
 
+/** 지난 열두 주나 여섯 달의 시간. 막대를 누르면 그 칸의 날과 시간 */
+function Studied({ st }: { st: Counted }) {
+  const [by, setBy] = useState<'weeks' | 'months'>('weeks');
+  const [at, setAt] = useState<number | null>(null);
+  const list = by === 'weeks' ? st.bars.weeks.map((x) => ({ key: x.from, name: `${dateText(x.from)}~${dateText(x.to)}`, foot: dateText(x.from), ...x })) : st.bars.months.map((x) => ({ key: x.ym, name: `${x.ym % 100}월`, foot: `${x.ym % 100}월`, ...x }));
+  const top = Math.max(1, ...list.map((x) => x.secs));
+  const w = W / list.length;
+  const h = (secs: number) => (secs ? Math.max(2, (secs / top) * (H - CAP)) : 0);
+  const peak = list.findIndex((x) => x.secs === top);
+  const now = list[at ?? list.length - 1]!;
+  const pick = (e: PointerEvent<SVGSVGElement>) => { const box = e.currentTarget.getBoundingClientRect(); setAt(Math.max(0, Math.min(list.length - 1, Math.floor(((e.clientX - box.x) / box.width) * list.length)))); };
+  if (!list.some((x) => x.secs)) return null;
+  return (
+    <Card name="공부한 시간">
+      <SegmentedControl label="묶는 만큼" value={by} onChange={(v) => { setBy(v as typeof by); setAt(null); }} layout="fill" size="sm"><SegmentedControlItem value="weeks" label="주마다" /><SegmentedControlItem value="months" label="달마다" /></SegmentedControl>
+      <svg className="st-plot" viewBox={`0 0 ${W} ${H + FOOT}`} aria-hidden="true" onPointerDown={pick} onPointerMove={(e) => { if (e.buttons || e.pointerType === 'mouse') pick(e); }}>
+        {list.map((x, i) => x.secs > 0 && <path key={x.key} d={bar(i * w + 3, w - 6, H, h(x.secs))} data-today={i === list.length - 1 || undefined} data-on={i === at || undefined} />)}
+        <path className="st-base" d={`M0 ${H + .5}H${W}`} />
+        {peak >= 0 && <text x={Math.max(20, Math.min(W - 20, peak * w + w / 2))} y={H - h(top) - 5} data-v textAnchor="middle">{timeText(top)}</text>}
+        {list.map((x, i) => (by === 'months' || i % 3 === 0) && <text key={x.key} x={i || by === 'months' ? i * w + w / 2 : 0} y={H + 14} textAnchor={i || by === 'months' ? 'middle' : 'start'}>{x.foot}</text>)}
+      </svg>
+      <p className="st-row st-said"><span role="status">{now.name} · {now.secs ? `${now.days}일 ${timeText(now.secs)} · 답 ${num(now.answers)}` : '안 함'}</span></p>
+      <ul className="vh">{list.map((x) => <li key={x.key}>{x.name} {timeText(x.secs)}</li>)}</ul>
+    </Card>
+  );
+}
+
+/** 통계의 수를 글로 */
+function Copy({ st }: { st: Counted }) {
+  const [said, setSaid] = useState('');
+  const text = statsReport(st).replace(/(?<=^- 연습 )\w+/gm, (kind) => KIND_NAMES[kind as PracticeChoice['kind']] ?? kind);
+  const copy = () => { void navigator.clipboard.writeText(text).then(() => setSaid('복사됨'), () => setSaid('복사 안 됨')); };
+  return <Button label={said || '글로 복사'} variant="secondary" size="lg" width="100%" onClick={copy} />;
+}
+
 function Sums({ st }: { st: Counted }) {
   const { sum, before } = st;
   const tell = (now: number, was: number | undefined, show: (n: number) => string) => (was === undefined || !before?.days || now === was ? null : <em data-up={now > was || undefined}><Icon name={now > was ? 'up' : 'down'} size={14} /><span className="vh">{now > was ? '앞보다 많음' : '앞보다 적음'} </span>{show(Math.abs(now - was))}</em>);
@@ -224,7 +261,7 @@ function Sums({ st }: { st: Counted }) {
   );
 }
 
-const RECALLED = ['spell', 'pinyin', 'dictate', 'cloze', 'tone'];
+const RECALLED = ['spell', 'pinyin', 'dictate', 'cloze', 'tone', 'write', 'collocType'];
 function Kinds({ st, lang, onKind }: { st: Counted; lang: Lang | undefined; onKind: (kind: PracticeChoice['kind'], lang: Lang) => void }) {
   // 두 언어를 함께 볼 때는 같은 종류를 한 줄로
   const rows = [...new Set(st.kinds.map((k) => k.kind))].flatMap((kind) => {

@@ -11,7 +11,7 @@ import { QUIZ_KINDS, ctxOf, fitKinds, inOrder, makeQuiz, quizSeed, quizWords } f
 import { markQuiz } from './quizmark.ts';
 import { buildIndex, usableSentences } from './sentences.ts';
 import { usesOf, koByLemma } from './uses.ts';
-import { keyOf, leftIds } from './util.ts';
+import { flagPatch, keyOf, leftIds } from './util.ts';
 
 /**
  * 한 판. 대상의 말을 설정의 순서로 놓고 앞에서부터 문제를 만든다(재료가 없는 말은 건너뛴다). pool은 저장 층이 quizWant로 읽은 보기의 재료다.
@@ -176,7 +176,7 @@ export function flagQuiz(p0: QuizState, why: FlagWhy, c: Clock): QuizState {
   if (!q) return p0;
   // 다시 붙은 같은 문제도 함께 뺀다
   for (let i = p.quiz.length - 1; i >= p.at; i--) if (p.quiz[i]!.itemId === q.itemId && p.quiz[i]!.kind === q.kind) drop(p, i);
-  if (q.show.ref) p.changes.flags.push({ sentenceRef: q.show.ref, at: c.ms, kind: why, resolved: false });
+  if (q.show.ref) p.changes.flags.push(flagPatch(q.show.ref, false, { kind: why, at: c.ms }));
   delete p.lastLog;
   p.seq++;
   return p;

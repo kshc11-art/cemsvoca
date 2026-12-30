@@ -101,7 +101,7 @@ function estScale(days: DayRecord[]): number {
 }
 
 /** 부분으로 여는 하루(0.9.0, parts.ts가 준다): 과정, 낱말 덱, 낱말 확인을 했는지, 복습 상한, 새 카드, 확인할 행, 그리고 첫 자리를 잡기 전에 하루에 손댈 것 */
-export type PlanOpt = { choice?: { course: string | null; deck?: Deck }; words?: Deck | null; checkDone?: boolean; cap?: (normal: number) => number; noNew?: boolean; keep?: (e: LibEntry) => boolean; shape?: (d: DayState) => void };
+export type PlanOpt = { choice?: { course: string | null; deck?: Deck }; words?: Deck | null; checkDone?: boolean; cap?: (normal: number) => number; /** 새 단어에 쓸 초(0.14.0, 내 조합의 분) */ budget?: number; noNew?: boolean; keep?: (e: LibEntry) => boolean; shape?: (d: DayState) => void };
 
 export function planDay(s0: Snapshot, c: Clock, o: PlanOpt = {}): DayState {
   // 0.5.0까지의 글이 든 항목의 사본을 먼저 옮기고, 고침과 어긋난 저장된 값을 맞춘다(옛 백업을 되살린 뒤에도). 그 뒤로는 글이 항목을 들지 않는 모양만 읽는다
@@ -250,7 +250,7 @@ export function planDay(s0: Snapshot, c: Clock, o: PlanOpt = {}): DayState {
       const limit = 2 * Math.max(1, Math.min(quota, Math.floor(paceOf(s.days, words.id, day, reviewSecs, shareOf(s).max))));
       if (!(o.checkDone ?? existing?.checkDone)) check = {
         deck: { id: words.id, name: words.name, dir: words.dir }, lang, src: (s.uploads ?? []).find((u) => u.id === feed[0]?.upload)?.name ?? words.name,
-        feed, at: 0, quota, pending: cards.filter((x) => x.status === 'candidate' && own(x) && hasSentence(x, index)).length, limit, budget: total * (course === null ? WORDS.checkAlone : WORDS.checkWithText), secs: 0, out: s.flags.filter((f) => !f.resolved && f.sentenceRef.startsWith('v:')).map((f) => f.sentenceRef),
+        feed, at: 0, quota, pending: cards.filter((x) => x.status === 'candidate' && own(x) && hasSentence(x, index)).length, limit, budget: o.budget ?? total * (course === null ? WORDS.checkAlone : WORDS.checkWithText), secs: 0, out: s.flags.filter((f) => !f.resolved && f.sentenceRef.startsWith('v:')).map((f) => f.sentenceRef),
         ...(Object.keys(twins).length ? { twins } : {}),
       };
       // 저장 층이 준 행에는 고침이 입혀져 있다. 그 고침을 적어 둔다: 하루 도중에 버리면 자료의 값(old)으로 돌아갈 수 있게

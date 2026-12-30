@@ -1,5 +1,5 @@
 // 설계서 5.1과 8장의 고정값
-export const APP = '0.13.0';
+export const APP = '0.14.0';
 export const PARAMS = 'fsrs6-default-r90-m365';
 // 채점 규칙의 이름(0.10.0). 기록마다 남는다. 등급을 내는 법을 바꾸면 이름도 바꾼다. 이 이름이 없는 줄은 0.9.0까지의 규칙이다
 export const RULE = 'g4';

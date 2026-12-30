@@ -33,9 +33,9 @@ async function start(page, name, lang) {
   await page.getByRole('button', { name: /^연습/ }).tap();
   await settled(page);
   if (lang) { await page.getByRole('radiogroup', { name: '언어' }).getByRole('radio', { name: new RegExp(`^${lang}`) }).tap(); await settled(page); }
-  await page.getByRole('radiogroup', { name: '연습의 종류' }).getByRole('radio', { name: new RegExp(`^${name}`) }).tap();
+  await page.getByRole('radiogroup', { name: '연습의 종류' }).getByRole('radio', { name: new RegExp(`^${name}(?! 쓰기)`) }).tap();
   await page.getByRole('button', { name: /^시작/ }).tap();
-  await page.locator('.topbar .count').waitFor({ timeout: 4000 }).catch(async (e) => { await page.screenshot({ path: '/tmp/claude-0/s/649290227317/scratchpad/t12/r/fail.png' }); throw e; });
+  await page.locator('.topbar .count').waitFor();
   await settled(page);
 }
 /** 모든 연습의 종류를 켠 사람 */
@@ -110,18 +110,30 @@ test('연습 화면: 섞어서가 처음에 선택되어 있고, 갈래마다 �
   assert.equal(await menu.getByRole('radio').first().getAttribute('aria-checked'), 'true');
   assert.match(await menu.getByRole('radio').first().innerText(), /^섞어서/);
   await page.getByRole('radiogroup', { name: '언어' }).getByRole('radio', { name: '영어' }).tap();
-  await soon(async () => assert.deepEqual(await names(), { 카드: ['플래시카드', '뜻 떠올리기'], 고르기: ['뜻', '단어', '빈칸', '듣고'], '쳐 넣기': ['철자', '받아쓰기'], 짝: ['연어', '불변화사'] }));
-  const chip = (name) => menu.getByRole('radio', { name: new RegExp(`^${name}`) });
+  await soon(async () => assert.deepEqual(await names(), { 카드: ['플래시카드', '뜻 떠올리기'], 고르기: ['뜻', '단어', '빈칸', '듣고'], '쳐 넣기': ['철자', '받아쓰기', '연어 쓰기', '문장 쓰기'], 짝: ['연어', '불변화사'] }));
+  const chip = (name) => menu.getByRole('radio', { name: new RegExp(`^${name}(?! 쓰기)`) });
   assert.equal(await chip('철자').innerText(), '철자', '대상 모두가 나오면 수를 적지 않는다');
   assert.match(await chip('연어').innerText(), /^연어\s*2$/);
   await audit(page, '연습 화면의 영어'); await shot(page, '연습-영어');
   await page.getByRole('radiogroup', { name: '언어' }).getByRole('radio', { name: '중국어' }).tap();
-  await soon(async () => assert.deepEqual(await names(), { 카드: ['플래시카드', '뜻 떠올리기'], 고르기: ['뜻', '단어', '빈칸', '듣고'], '쳐 넣기': ['병음', '받아쓰기'], 짝: ['연어', '양사', '간체'], '그 밖': ['성조', '문장 순서'] }));
+  await soon(async () => assert.deepEqual(await names(), { 카드: ['플래시카드', '뜻 떠올리기'], 고르기: ['뜻', '단어', '빈칸', '듣고'], '쳐 넣기': ['병음', '받아쓰기', '연어 쓰기', '문장 쓰기'], 짝: ['연어', '양사', '간체'], '그 밖': ['성조', '문장 순서'] }));
   await audit(page, '연습 화면의 중국어'); await shot(page, '연습-중국어');
   // 구분을 좁히면 그 구분에 낼 것이 있는 것만
   await page.getByRole('radiogroup', { name: '언어' }).getByRole('radio', { name: '영어' }).tap();
   await page.getByRole('group', { name: '구분' }).getByRole('button', { name: /^구동사/ }).tap();
   await soon(async () => assert.deepEqual((await names()).짝, ['불변화사']));
+  // 보통에는 없고, 설정에서 하나만 켜면 그것만 보인다
+  await page.locator('.topbar button').first().tap(); await settled(page); await press(page, '설정'); await settled(page);
+  await page.getByRole('radio', { name: '보통', exact: true }).tap();
+  await page.getByRole('button', { name: /^연습/ }).first().tap(); await settled(page);
+  await page.getByRole('button', { name: '문장 쓰기', exact: true }).tap();
+  await press(page, '설정으로'); await press(page, '홈으로'); await settled(page);
+  await page.getByRole('button', { name: /^연습/ }).first().tap(); await settled(page);
+  for (const [lang, first] of [['영어', '철자'], ['중국어', '병음']]) {
+    await page.getByRole('radiogroup', { name: '언어' }).getByRole('radio', { name: lang }).tap();
+    if (lang === '영어' && await page.getByRole('group', { name: '구분' }).getByRole('button', { name: /^구동사/ }).getAttribute('aria-pressed') === 'true') await page.getByRole('group', { name: '구분' }).getByRole('button', { name: /^구동사/ }).tap();
+    await soon(async () => { const now = await names(); assert.deepEqual([now['쳐 넣기'], now.짝], [[first, '받아쓰기', '문장 쓰기'], undefined], lang); });
+  }
 });
 
 for (const [look, options, size] of LOOKS) {
@@ -248,6 +260,95 @@ for (const [look, options, size] of LOOKS) {
       assert.equal(await note(page), '기록만');
       assert.equal((await logs(page)).at(-1).drill.ok, true);
       await audit(page, `${lang} 받아쓰기의 뒤`); await shot(page, `${id}-받아-${lang}-2`);
+      await leave(page);
+    }
+  });
+
+  test(`${look}문장 쓰기: 영어는 내 문장과 원래 문장을 나란히, 중국어는 음절마다 견준다. 틀렸다고 하지 않고 기록만 남는다`, { timeout: 120_000 }, async () => {
+    const { page } = await phoneWith(options, size);
+    const before = await rowsIn(page, 'cards');
+    await start(page, '문장 쓰기', '영어');
+    let quiz = await now(page);
+    assert.match(await page.locator('.type-line-ko').innerText(), /[가-힣]/);
+    assert.equal(await page.locator('.frame-main').getByText(quiz.answer).count(), 0);
+    assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-quiz-input')), true);
+    await audit(page, '영어 문장 쓰기의 앞'); await shot(page, `${id}-문장-en-1`);
+    // 한 단어를 빼고 하나를 바꾼다: 내 것에는 바꾼 단어만, 원래 것에는 없던 단어만 표시된다
+    const words = quiz.answer.split(' ');
+    await input(page).fill(words.flatMap((w, i) => (i === 1 ? [] : i === 2 ? ['zzz'] : [w])).join(' '));
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: '다음', exact: true }).waitFor();
+    const both = page.locator('.order-both section');
+    const bare = (w) => w.replace(/[^\p{L}\p{N}'-]/gu, '');
+    assert.deepEqual(await both.nth(0).locator('[data-other]').allTextContents(), ['zzz']);
+    assert.deepEqual(await both.nth(1).locator('[data-other]').allTextContents(), [bare(words[1]), bare(words[2])]);
+    assert.equal(await both.nth(1).locator('p').innerText(), quiz.answer, '부호까지 원래 문장 그대로');
+    assert.equal(await note(page), '원래 문장과 다름 · 기록만');
+    assert.doesNotMatch(await page.locator('.frame').innerText(), /틀림/);
+    await audit(page, '영어 문장 쓰기의 답'); await shot(page, `${id}-문장-en-2`);
+    await page.getByRole('button', { name: '다음', exact: true }).tap();
+    await settled(page);
+    // 모르면 원래 문장만
+    await page.getByRole('button', { name: '모름', exact: true }).tap();
+    await page.getByRole('button', { name: '다음', exact: true }).waitFor();
+    assert.equal(await both.count(), 1);
+    await leave(page);
+    await start(page, '문장 쓰기', '중국어');
+    quiz = await now(page);
+    const read = quiz.answer.split(/\s/).slice(1).join(' ');
+    const boxes = page.locator('.syl');
+    assert.equal(await boxes.count(), quiz.hint.length);
+    await audit(page, '중국어 문장 쓰기의 앞');
+    // 첫 음절의 성조만 다르게
+    const tone = { '\u0304': '\u0301', '\u0301': '\u0304', '\u030c': '\u0300', '\u0300': '\u030c' };
+    await input(page).fill(read.normalize('NFD').replace(/[\u0304\u0301\u030c\u0300]/, (m) => tone[m]).normalize('NFC'));
+    await shot(page, `${id}-문장-zh-1`);
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: '다음', exact: true }).waitFor();
+    assert.equal(await page.locator('.syl[data-is="wrong"]').count(), 1);
+    assert.equal(await note(page), '성조만 다름 · 기록만');
+    assert.equal(await both.locator('p').innerText(), quiz.answer.split(/\s/)[0]);
+    await audit(page, '중국어 문장 쓰기의 답'); await shot(page, `${id}-문장-zh-2`);
+    await page.getByRole('button', { name: '다음', exact: true }).tap();
+    await settled(page);
+    // 글자로 쳐도 받는다
+    quiz = await now(page);
+    await input(page).fill(quiz.answer.split(/\s/)[0]);
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: '다음', exact: true }).waitFor();
+    assert.deepEqual([await note(page), (await logs(page)).at(-1).drill.ok], ['기록만', true]);
+    // 끝까지: 다른 것을 틀림으로 세지 않는다
+    await page.getByRole('button', { name: '다음', exact: true }).tap();
+    for (let i = 0; i < 40 && !(await page.locator('.over-n').count()); i++) { await settled(page); await page.getByRole('button', { name: '모름', exact: true }).tap(); await page.getByRole('button', { name: '다음', exact: true }).tap(); }
+    await settled(page);
+    assert.match(await page.locator('.over-n').innerText(), /문장 · 원래와 같음 1/);
+    assert.equal(await page.locator('.over-words [data-x]').count(), 0);
+    assert.doesNotMatch(await page.locator('.frame').innerText(), /틀림/);
+    await audit(page, '문장 쓰기의 끝'); await shot(page, `${id}-문장-끝`);
+    await page.locator('.topbar').getByRole('button', { name: '연습 닫기' }).tap();
+    await settled(page);
+    assert.deepEqual(await rowsIn(page, 'cards'), before, '카드는 그대로다');
+  });
+
+  test(`${look}연어 쓰기: 빈칸이 답으로 채워질 뿐 줄이 움직이지 않는다`, { timeout: 90_000 }, async () => {
+    const { page } = await phoneWith(options, size);
+    for (const lang of ['영어', '중국어']) {
+      await start(page, '연어 쓰기', lang);
+      const quiz = await now(page);
+      const lemma = quiz.answer.split(lang === '영어' ? '\n' : ' ')[0];
+      const gaps = page.locator('.spine .gap');
+      const at = async () => (await places(page, '.spine .gap'));
+      assert.equal(await gaps.count(), quiz.show.lines.length);
+      assert.doesNotMatch(await page.locator('.spine').innerText(), new RegExp(lemma), '빈칸에 답이 보이지 않는다');
+      const before = await at();
+      await audit(page, `${lang} 연어 쓰기의 앞`); await shot(page, `${id}-연어-${lang}-1`);
+      await input(page).fill(lemma);
+      await page.keyboard.press('Enter');
+      await page.getByRole('button', { name: '다음', exact: true }).waitFor();
+      assert.deepEqual(await gaps.allTextContents(), quiz.show.lines.map(() => lemma));
+      if (!size) assert.deepEqual(await at(), before);
+      assert.equal(await note(page), '기록만');
+      await audit(page, `${lang} 연어 쓰기의 답`); await shot(page, `${id}-연어-${lang}-2`);
       await leave(page);
     }
   });

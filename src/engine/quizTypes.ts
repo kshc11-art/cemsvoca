@@ -8,7 +8,8 @@ import type { Card, Changes, Clock, DayRecord, Dir, DrillState, FlashState, Grou
  * 새 종류. 고르기: pickKo 단어를 보고 뜻, pickWord 뜻을 보고 단어, pickBlank 예문의 빈칸, pickHear 소리를 듣고 뜻. colloc 연어의 빈칸, particle 구동사의 불변화사(영어),
  * measure 양사(중국어), script 간체를 보고 번체(중국어). 쳐 넣기: spell 뜻을 보고 철자(영어), pinyin 글자를 보고 병음(중국어), dictate 듣고 쳐 넣기
  */
-export type QuizKind = 'pickKo' | 'pickWord' | 'pickBlank' | 'pickHear' | 'colloc' | 'particle' | 'measure' | 'script' | 'spell' | 'pinyin' | 'dictate';
+/** 0.14.0: write 한국어를 보고 문장 쓰기, collocType 연어의 빈칸을 쳐 넣기. 둘 다 기록만 남는다 */
+export type QuizKind = 'pickKo' | 'pickWord' | 'pickBlank' | 'pickHear' | 'colloc' | 'particle' | 'measure' | 'script' | 'spell' | 'pinyin' | 'dictate' | 'write' | 'collocType';
 /** 판의 종류: 하나의 종류, 또는 섞어서(말의 상태에 맞는 종류를 문제마다 고른다) */
 export type QuizMode = QuizKind | 'mix';
 /** 화면의 갈래(연습 화면이 종류를 묶어 보인다). 고르기, 쳐 넣기, 듣기, 짝(연어·불변화사·양사·간체) */
@@ -40,7 +41,7 @@ export type QuizAnswer = { form: 'choice'; pick: number; ms?: number } | { form:
  * 카드가 없거나 오늘 이미 계산했으면 none이다. again: 판 끝에 다시 나올 문제
  */
 /** next: 계산된 답이면 그 카드를 다음에 묻는 날 */
-export type QuizResult = { ok: boolean; near?: true; tone?: true; right: string; counted: 'none' | 'miss' | 'right' | 'hard' | 'block'; again?: true; next?: number };
+export type QuizResult = { ok: boolean; near?: true; tone?: true; right: string; counted: 'none' | 'miss' | 'right' | 'hard' | 'block'; again?: true; next?: number; /** 문장 쓰기(영어): 정답의 낱말마다 친 답에 있었는가 */ diff?: { text: string; ok: boolean }[] };
 
 /**
  * 진행 중인 판. 연습과 같은 자리 하나에 저장한다(kind: 'quiz'). quiz: 이 판의 문제. retry: 다시 낼 문제의 번호(판 끝에 quiz의 뒤에 붙는다).
@@ -127,6 +128,10 @@ export type Stats = {
   /** 최근 판(여덟까지, 새 것부터): 기록의 줄을 판으로 묶은 것 */
   rounds: { at: number; kind: string; lang: Lang | null; n: number; right: number; secs: number }[];
   /** 제안(넷까지). 화면이 글로 바꾼다 */
+  /** 0.14.0 주와 달의 막대(오래된 것부터): 최근 12주(오늘로 끝나는 7일씩)와 최근 6달(ym은 202612 꼴). 학습한 날, 쓴 초, 답한 수. 기간(span)과 관계없이 언제나 같은 길이다 */
+  bars: { weeks: { from: number; to: number; days: number; secs: number; answers: number }[]; months: { ym: number; days: number; secs: number; answers: number }[] };
+  /** 통계가 본 언어(없으면 둘 다) */
+  lang?: Lang;
   tips: ({ tip: 'overdue'; n: number } | { tip: 'kind'; kind: string; share: number } | { tip: 'gap'; recognise: number; recall: number } | { tip: 'kept'; dir: Dir; share: number; want: number })[];
 };
 

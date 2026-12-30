@@ -1,8 +1,11 @@
 import type { Card, Flag, Item, Lang, Line, Pack, Sentence, Variant } from './types.ts';
 import { seedOf, shuffled } from './prefs.ts';
 import { lineRef, ownItems, sentenceId } from './util.ts';
+import { findForm } from './libkeys.ts';
 
-export type SentenceIndex = { byItem: Record<string, Sentence[]>; byRef: Record<string, Sentence> };
+/** colloc(0.14.0): 항목마다, 그 말이 다른 말과 함께 든 연어를 문맥으로 만든 것. byItem에는 들지 않는다(그 말을 대표하는 문장이 아니다) */
+export type SentenceIndex = { byItem: Record<string, Sentence[]>; byRef: Record<string, Sentence>; colloc: Record<string, Sentence[]> };
+export const CONTEXT = { ripeDays: 7, every: 3 };
 
 export function lineSentence(pack: Pack, line: Line): Sentence {
   return { ref: lineRef(pack.id, line.id), lang: pack.lang, text: line.text, seg: line.seg, read: line.read, ko: line.ko, spans: line.spans, variant: false };
@@ -34,8 +37,8 @@ export function variantSentence(v: Variant, lang: Lang): Sentence {
  */
 export function buildIndex(packs: Pack[], variants: Variant[], started: Set<string>, flags: Flag[], items: Item[] = []): SentenceIndex {
   const flagged = new Set(flags.filter((f) => !f.resolved).map((f) => f.sentenceRef));
-  const judged = new Set(flags.map((f) => f.sentenceRef));
-  const idx: SentenceIndex = { byItem: {}, byRef: {} };
+  const judged = new Set(flags.filter((f) => f.kind !== 'star').map((f) => f.sentenceRef));
+  const idx: SentenceIndex = { byItem: {}, byRef: {}, colloc: {} };
   const langOfItem: Record<string, Lang> = {};
   // 자료실에서 올라온 항목은 묶음에 없다: 언어는 항목에 있고, 묶음의 항목으로 합쳐진 것은 그 항목의 문장이 된다
   const alias: Record<string, string> = {};
@@ -43,14 +46,21 @@ export function buildIndex(packs: Pack[], variants: Variant[], started: Set<stri
     if (it.lang) langOfItem[it.id] = it.lang;
     if (it.aliasOf && it.aliasOf !== it.id) alias[it.id] = it.aliasOf;
   }
-  const owned = new Map(flags.filter((f) => f.fix || f.of !== undefined).map((f) => [f.sentenceRef, f]));
-  const add = (s0: Sentence) => {
+  // 연어의 문맥: 그 말이 다른 말과 함께 든 조각만(낱말 하나뿐인 조각은 문맥이 아니다). 사용자가 제외한 것은 뺀다. 번호는 칸에서의 차례라 연어를 더해도 바뀌지 않는다
+  for (const it of items) {
+    if (!it.lang || !it.extra?.colloc) continue;
+    const list = it.extra.colloc.split(/[,，、;；]/).map((p) => p.trim()).flatMap((text, i): Sentence[] => {
+      const r = text && text !== it.lemma ? findForm(it.lang!, it.lemma, text) : null;
+      const ref = `c:${it.id}:${i + 1}`;
+      return r?.length && !flagged.has(ref) ? [{ ref, lang: it.lang!, text, ko: '', spans: [{ item: alias[it.id] ?? it.id, r }], variant: true, colloc: true }] : [];
+    });
+    if (list.length) idx.colloc[alias[it.id] ?? it.id] = [...(idx.colloc[alias[it.id] ?? it.id] ?? []), ...list];
+  }
+  const add = (s: Sentence) => {
     // 제외는 이 한 곳이 본다. 지운 글에서 남긴 문장은 그 줄의 제외도 따른다(글을 지울 때 표시를 옮겨 적지 않는다)
-    const k = sentenceId(s0.ref);
+    const k = sentenceId(s.ref);
     // 남긴 문장에 제 표시가 있으면 그것이 정한다(되돌렸으면 쓴다). 없을 때만 그 줄의 표시를 따른다
-    if (flagged.has(s0.ref) || (k.kind === 'kept' && !judged.has(s0.ref) && flagged.has(k.line)) || idx.byRef[s0.ref]) return;
-    const f = owned.get(s0.ref);
-    const s: Sentence = f ? { ...s0, own: { ...(f.fix ? { fix: f.fix } : {}), ...(f.of !== undefined ? { of: f.of } : {}) } } : s0;
+    if (flagged.has(s.ref) || (k.kind === 'kept' && !judged.has(s.ref) && flagged.has(k.line)) || idx.byRef[s.ref]) return;
     idx.byRef[s.ref] = s;
     for (const id of new Set(s.spans.map((sp) => sp.item))) (idx.byItem[id] ??= []).push(s);
   };
@@ -85,7 +95,7 @@ export function cueOf(s: Sentence, itemId: string): string | undefined {
 
 /**
  * 한 카드에 낼 문장의 순위(5.6). 오늘 이미 나온 문장을 빼는 것은 부르는 쪽이 한다.
- * 1·2회째와 '몰랐음' 직후는 원래 문장, 3회째부터는 직전 문장을 뺀 가장 오래전 문장.
+ * 1·2회째와 '몰랐음' 직후는 원래 문장, 3회째부터는 직전 문장을 뺀 가장 오래전 문장(무작위가 켜져 있으면 그 안에서 무작위, 좋은 예문 먼저, 세 번에 한 번 연어).
  */
 export function rankSentences(card: Card, index: SentenceIndex, random?: number): Sentence[] {
   let pool = index.byItem[card.itemId] ?? [];
@@ -98,5 +108,12 @@ export function rankSentences(card: Card, index: SentenceIndex, random?: number)
   }
   // 문장이 하나뿐이면 있는 문장을 반복한다. random(씨앗, 0.11.0): 바로 전의 문장을 뺀 나머지에서 무작위로(그날과 그 카드가 같으면 같은 문장이다)
   const rest = oldest.filter((s) => s.ref !== card.lastRef);
-  return [...(random === undefined ? rest : shuffled(rest, seedOf(`${random}:${card.itemId}|${card.dir}`))), ...oldest.filter((s) => s.ref === card.lastRef)];
+  if (random === undefined) return [...rest, ...oldest.filter((s) => s.ref === card.lastRef)];
+  // 0.14.0: 좋은 예문이 밋밋한 것보다 먼저다(그 안에서 무작위)
+  const mixed = shuffled(rest, seedOf(`${random}:${card.itemId}|${card.dir}`));
+  const base = [...mixed.filter((s) => !s.dull), ...mixed.filter((s) => s.dull), ...oldest.filter((s) => s.ref === card.lastRef)];
+  // 0.14.0: 간격이 7일을 넘은 읽기·듣기 카드는 세 번에 한 번 연어를 문맥으로 낸다(가장 오래전에 본 것부터). 말하기 카드에는 내지 않는다: 상황 문구가 없다
+  const ripe = card.dueDay !== undefined && card.lastDay !== undefined && card.dueDay - card.lastDay >= CONTEXT.ripeDays;
+  const phrases = card.dir !== 'produce' && ripe && card.reps % CONTEXT.every === 0 ? [...(index.colloc[card.itemId] ?? [])].sort((a, b) => age(a) - age(b) || (a.ref < b.ref ? -1 : 1)) : [];
+  return [...phrases.slice(0, 1), ...base];
 }

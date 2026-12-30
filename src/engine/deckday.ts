@@ -8,7 +8,7 @@ import { blankRecord, emptyChanges, todayOf } from './plan.ts';
 import { seedOf } from './prefs.ts';
 import { best, variantSentence } from './sentences.ts';
 import { koByLemma, usesOf } from './uses.ts';
-import { keyOf, must } from './util.ts';
+import { flagPatch, keyOf, must } from './util.ts';
 import { groupOf, isZh } from './libkeys.ts';
 
 /** 끝에 서 있는 낱말 확인(0.13.0): 넷의 수와, 한 낱말 뒤로 갈 수 있는지. 아니면 null */
@@ -132,7 +132,7 @@ function handle(d: DayState, k: NonNullable<DayState['check']>, e: DayEvent, _c:
     const entry = must(k.feed[k.at]);
     const { item, variants: all } = promote(entry, k.src, d.day);
     const shown = firstOf(usable(k, all));
-    d.changes.flags.push({ sentenceRef: shown.id, at: _c.ms, kind: e.why ?? 'odd', resolved: false, of: k.fixes?.[shown.id]?.text?.old ?? shown.text });
+    d.changes.flags.push(flagPatch(shown.id, false, { kind: e.why ?? 'odd', at: _c.ms, of: k.fixes?.[shown.id]?.text?.old ?? shown.text }));
     k.out = [...(k.out ?? []), shown.id];
     k.undo = { items: [], variants: [], g: 4, group: groupOf(entry), flag: shown.id };
     if (all.some((v) => !k.out!.includes(v.id))) return true;
@@ -151,7 +151,7 @@ function handle(d: DayState, k: NonNullable<DayState['check']>, e: DayEvent, _c:
   if (u.flag) {
     // 제외를 거둔다: 풀린 것으로 적는다(표현장의 '제외 풀기'와 같다)
     const f = d.changes.flags.find((x) => x.sentenceRef === u.flag);
-    d.changes.flags.push({ sentenceRef: u.flag, at: _c.ms, kind: f?.kind ?? 'odd', resolved: true });
+    d.changes.flags.push(flagPatch(u.flag, true, { kind: f?.kind ?? 'odd', at: _c.ms }));
     k.out = (k.out ?? []).filter((r) => r !== u.flag);
     if (u.skipped) k.at--;
   } else {

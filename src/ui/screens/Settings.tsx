@@ -17,7 +17,7 @@ import type { Opened } from '../imports.ts';
 import { fixRows, flagReport, prefsOf, studyDay, wordDecks } from '../../engine/index.ts';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
 import { DeckSheet } from '../sheets/DeckSheet.tsx';
-import { Fixes } from './Fixes.tsx';
+import { DataCheck, Fixes, gapsOf, todosOf } from './Fixes.tsx';
 import { Import, PackReports } from './Import.tsx';
 import { FeedList, KeyRow } from './Receive.tsx';
 import { SoundCheck } from './SoundCheck.tsx';
@@ -50,6 +50,9 @@ export function Settings() {
   const [deckSheet, setDeckSheet] = useState<{ newIn?: Lang } | null>(null);
   const [isSound, setSound] = useState(false);
   const [isFixes, setFixes] = useState(false);
+  const [isCheck, setCheck] = useState(false);
+  const todos = useMemo(() => todosOf(snapshot), [snapshot]);
+  const gaps = gapsOf(todos);
   const [isErase, setErase] = useState(false);
   const fixes = useMemo(() => fixRows(snapshot), [snapshot]);
   const changed = fixes.filter((r) => r.changed).length;
@@ -120,6 +123,7 @@ export function Settings() {
   if (opened) return <><Import key={opened.n} file={opened.file} onClose={() => setOpened(null)} onPick={onImport} onNewDeck={(newIn) => setDeckSheet({ newIn })} />{sheet}</>;
   if (isErase) return <EraseData onClose={() => setErase(false)} />;
   if (isFixes) return <Fixes onClose={() => setFixes(false)} />;
+  if (isCheck) return <DataCheck onClose={() => setCheck(false)} />;
   if (isSound) return <SoundCheck onClose={() => setSound(false)} />;
   if (part) return <PrefsPart part={part} onClose={() => setPart(null)} soundCheck={<button type="button" className="pref pref-go" onClick={() => { sound.reset(); setSound(true); }}><span>소리 확인</span><span className="note">{soundText()}</span><Icon name="next" size={18} /></button>} />;
   return (
@@ -151,6 +155,7 @@ export function Settings() {
             {uploads.length > 0 && (
               <List hasDividers className="set-list">
                 {uploads.map((u) => <ListItem key={u.id} label={<span data-learn>{u.name}</span>} description={`${langName(u.lang)} ${num(u.stored ?? 0)}`} onClick={() => setRemoving({ upload: u, isOpen: true })} />)}
+                {todos.length > 0 && <ListItem label="자료 점검" description={gaps > 0 ? `손볼 것 ${num(gaps)}` : '손볼 것 없음'} endContent={<Icon name="next" size={18} />} onClick={() => setCheck(true)} />}
               </List>
             )}
             <p className="note set-report" role="status">{said('upload')}</p>

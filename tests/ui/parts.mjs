@@ -467,6 +467,14 @@ for (const [name, options, size] of LOOKS) test(`${name}: 연습, 플래시카�
   await check('홈');
   await press(page, '평일에 할 것');
   await check('내 조합');
+  // 분을 정하면 모두 켜져 있어도 남고, 자동으로 돌리면 정한 것이 없는 것과 같다
+  const mixOf = async () => (await rowsIn(page, 'settings')).find((r) => r.name === 'main').mix;
+  const minutes = async (from, to) => { await sheet(page).getByRole('button', { name: `복습 시간 ${from}` }).tap(); await page.getByRole('menuitemradio', { name: to }).tap(); await sheet(page).getByRole('button', { name: `복습 시간 ${to}` }).waitFor(); };
+  await minutes('자동', '10분');
+  await check('내 조합의 분');
+  await soon(async () => assert.deepEqual((await mixOf())?.minutes, { review: 10 }));
+  await minutes('10분', '자동');
+  await soon(async () => assert.equal(await mixOf(), undefined));
   await sheet(page).getByRole('button', { name: '닫기' }).tap();
   await sheetGone(page);
   await newDeck(page);
