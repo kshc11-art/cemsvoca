@@ -1,5 +1,5 @@
 {
- "format":"cems-pack-1","id":"zh.d.orig-0002","rev":2,"lang":"zh-TW","kind":"dialogue",
+ "format":"cems-pack-1","id":"zh.d.orig-0002","rev":3,"lang":"zh-TW","kind":"dialogue",
  "title":"第一次見面","titleKo":"처음 만난 사람과 인사","level":1,"order":2,"scene":"namecard","source":{"type":"original","name":"자체 작성","license":"repo","private":false},"heldOut":false,"coverage":"all",
  "speakers":[{"id":"A","name":"林老師","roleKo":"린 선생님(대만 사람)"},{"id":"B","name":"金先生","roleKo":"김 씨(한국 사람)"}],
  "lines":[
@@ -37,7 +37,7 @@
   {"id":"zh:名片:o1","kind":"word","lemma":"名片","read":"míngpiàn","ko":"명함","rev":1,"pos":"N"},
   {"id":"zh:我姓…:o1","kind":"pattern","lemma":"我姓…","read":"wǒ xìng …","ko":"제 성은 …입니다","rev":1},
   {"id":"zh:我是…:o1","kind":"pattern","lemma":"我是…","read":"wǒ shì …","ko":"저는 …입니다","rev":1},
-  {"id":"zh:你呢:o1","kind":"expr","lemma":"你呢","read":"nǐ ne","ko":"당신은요?","rev":1}
+  {"id":"zh:你呢:o1","kind":"expr","lemma":"你呢","read":"nǐ ne","ko":"너는?, ~은요?(같은 것을 되묻는 말)","rev":2}
  ],
  "questions":[
   {"id":"Q1","qKo":"김 씨의 국적은 어디입니까?","options":["일본","한국","대만"],"answer":1},
