@@ -664,7 +664,8 @@ function patternsIn(text: string, seg: string[], lesson: number, list: Pattern[]
       if (k > 0 && seg[k - 1] === seg[k + 1]) continue;
       // …로 시작하면 앞에, …로 마치면 뒤에 말이 있어야 한다
       if (p.lemma.startsWith('…') && !/[\p{Script=Han}]/u.test(text.slice(a, r[0]![0]))) continue;
-      if (p.lemma.endsWith('…') && !/(?![吧嗎呢啊了])\p{Script=Han}/u.test(text.slice(r.at(-1)![1], b))) continue;
+      // 고정 글자의 바로 뒤가 부호이면 다른 말이다(可以，不過…, 好，我…)
+      if (p.lemma.endsWith('…') && (!/(?![吧嗎呢啊了])\p{Script=Han}/u.test(text.slice(r.at(-1)![1], b)) || !/[\p{L}\p{N}]/u.test(text.charAt(r.at(-1)![1])))) continue;
       found.push({ p, r });
     }
   }
