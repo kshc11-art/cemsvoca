@@ -33,7 +33,7 @@ async function start(page, name, lang) {
   await page.getByRole('button', { name: /^연습/ }).tap();
   await settled(page);
   if (lang) { await page.getByRole('radiogroup', { name: '언어' }).getByRole('radio', { name: new RegExp(`^${lang}`) }).tap(); await settled(page); }
-  await page.getByRole('radiogroup', { name: '연습의 종류' }).getByRole('radio', { name: new RegExp(`^${name}`) }).tap();
+  await page.getByRole('radiogroup', { name: '연습의 종류' }).getByRole('radio', { name: new RegExp(`^${name}(?! 쓰기)`) }).tap();
   await page.getByRole('button', { name: /^시작/ }).tap();
   await page.locator('.topbar .count').waitFor();
   await settled(page);
@@ -110,18 +110,30 @@ test('연습 화면: 섞어서가 처음에 선택되어 있고, 갈래마다 �
   assert.equal(await menu.getByRole('radio').first().getAttribute('aria-checked'), 'true');
   assert.match(await menu.getByRole('radio').first().innerText(), /^섞어서/);
   await page.getByRole('radiogroup', { name: '언어' }).getByRole('radio', { name: '영어' }).tap();
-  await soon(async () => assert.deepEqual(await names(), { 카드: ['플래시카드', '뜻 떠올리기'], 고르기: ['뜻', '단어', '빈칸', '듣고'], '쳐 넣기': ['철자', '받아쓰기'], 짝: ['연어', '불변화사'] }));
-  const chip = (name) => menu.getByRole('radio', { name: new RegExp(`^${name}`) });
+  await soon(async () => assert.deepEqual(await names(), { 카드: ['플래시카드', '뜻 떠올리기'], 고르기: ['뜻', '단어', '빈칸', '듣고'], '쳐 넣기': ['철자', '받아쓰기', '연어 쓰기', '문장 쓰기'], 짝: ['연어', '불변화사'] }));
+  const chip = (name) => menu.getByRole('radio', { name: new RegExp(`^${name}(?! 쓰기)`) });
   assert.equal(await chip('철자').innerText(), '철자', '대상 모두가 나오면 수를 적지 않는다');
   assert.match(await chip('연어').innerText(), /^연어\s*2$/);
   await audit(page, '연습 화면의 영어'); await shot(page, '연습-영어');
   await page.getByRole('radiogroup', { name: '언어' }).getByRole('radio', { name: '중국어' }).tap();
-  await soon(async () => assert.deepEqual(await names(), { 카드: ['플래시카드', '뜻 떠올리기'], 고르기: ['뜻', '단어', '빈칸', '듣고'], '쳐 넣기': ['병음', '받아쓰기'], 짝: ['연어', '양사', '간체'], '그 밖': ['성조', '문장 순서'] }));
+  await soon(async () => assert.deepEqual(await names(), { 카드: ['플래시카드', '뜻 떠올리기'], 고르기: ['뜻', '단어', '빈칸', '듣고'], '쳐 넣기': ['병음', '받아쓰기', '연어 쓰기', '문장 쓰기'], 짝: ['연어', '양사', '간체'], '그 밖': ['성조', '문장 순서'] }));
   await audit(page, '연습 화면의 중국어'); await shot(page, '연습-중국어');
   // 구분을 좁히면 그 구분에 낼 것이 있는 것만
   await page.getByRole('radiogroup', { name: '언어' }).getByRole('radio', { name: '영어' }).tap();
   await page.getByRole('group', { name: '구분' }).getByRole('button', { name: /^구동사/ }).tap();
   await soon(async () => assert.deepEqual((await names()).짝, ['불변화사']));
+  // 보통에는 없고, 설정에서 하나만 켜면 그것만 보인다
+  await page.locator('.topbar button').first().tap(); await settled(page); await press(page, '설정'); await settled(page);
+  await page.getByRole('radio', { name: '보통', exact: true }).tap();
+  await page.getByRole('button', { name: /^연습/ }).first().tap(); await settled(page);
+  await page.getByRole('button', { name: '문장 쓰기', exact: true }).tap();
+  await press(page, '설정으로'); await press(page, '홈으로'); await settled(page);
+  await page.getByRole('button', { name: /^연습/ }).first().tap(); await settled(page);
+  for (const [lang, first] of [['영어', '철자'], ['중국어', '병음']]) {
+    await page.getByRole('radiogroup', { name: '언어' }).getByRole('radio', { name: lang }).tap();
+    if (lang === '영어' && await page.getByRole('group', { name: '구분' }).getByRole('button', { name: /^구동사/ }).getAttribute('aria-pressed') === 'true') await page.getByRole('group', { name: '구분' }).getByRole('button', { name: /^구동사/ }).tap();
+    await soon(async () => { const now = await names(); assert.deepEqual([now['쳐 넣기'], now.짝], [[first, '받아쓰기', '문장 쓰기'], undefined], lang); });
+  }
 });
 
 for (const [look, options, size] of LOOKS) {
