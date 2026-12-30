@@ -468,9 +468,9 @@ function segment(text: string, al: Aligned | null, lesson: number, closed = fals
       if (/[^\p{Script=Han}A-Za-z0-9]/u.test(t)) continue;
       const from = units[i]!.from;
       const to = from + t.length;
-      // 看看書: 겹친 말의 뒷글자를 다음 단어(看書)에 붙이지 않는다
+      // 겹친 말의 뒷글자를 다음 단어에 붙이지 않는다(甲甲乙를 甲 甲乙로 나누지 않는다)
       if (closed && t.length > 1 && from > 0 && text[from - 1] === text[from]) continue;
-      // 十一點: 앞이 수이면 一點(조금)이 아니다
+      // 앞이 수이면 一로 시작하는 말이 아니라 큰 수의 끝자리다
       if (closed && /^一[點月日號]/.test(t) && /[一二三四五六七八九十]/.test(text[from - 1] ?? '')) continue;
       const isWord = spaced && ends.get(to) === from;
       const fits = !spaced || (starts.has(from) && ends.has(to));
@@ -607,7 +607,8 @@ function buildLine(src: Source, lesson: number, d: Dialogue | undefined): Built 
     const it = resolve(word, reading, lesson, src.id, forced.get(`${word} ${nth.get(word)}`) ?? forced.get(`${word} 0`));
     // 띄어쓰기는 단어표의 것을 따르고 소리는 줄의 것을 쓴다
     if (reading && it) reading = spaceLike(parts.map((p) => p!.syl), it.read);
-    if (!own && it) reading = it.read;
+    // 읽기가 둘이면(빗금) 앞의 것
+    if (!own && it) reading = it.read.split('/')[0]!.trim();
     if (own && reading && !/[不一]/.test(word) && !said.has(word)) said.set(word, reading);
     tokens.push({ text: word, from, read: reading || it?.read || '' });
     itemAt.push(it);
@@ -758,8 +759,8 @@ function readExample(e: Row, lesson: number): Example | null {
     const heard = clean(al.find((a) => a.from === t.from && a.to === t.from + t.text.length)?.read ?? '');
     return heard && heard !== clean(t.read) && t.text.length === 1 && (judgedBy.get(t.text) ?? []).some((x) => clean(x.read) === heard) ? { ...t, read: heard } : t;
   });
-  // 병음이 없으면 得은 앞이 동사일 때만 de
-  if (!al) tokens = tokens.map((t, i) => (t.text === '得' && i > 0 && !/^(?:V|Vs|Vst|Vp|동사|형용사)/.test(items[i - 1]!.pos ?? '') ? { ...t, read: 'děi' } : t));
+  // 병음이 없거나 기계가 단 것이면 得은 앞이 동사일 때만 de
+  if (!own) tokens = tokens.map((t, i) => (t.text === '得' && i > 0 && !/^(?:V|Vs|Vst|Vp|동사|형용사)/.test(items[i - 1]!.pos ?? '') ? { ...t, read: 'děi' } : t));
   if (!own) tokens = sandhi(tokens, (w) => splitWord(w.read, [...w.text])?.parts ?? [w.read]);
   return { ...(e.byHand && { byHand: true }), id, grammar: grammarOf(id), lesson: e.lessons[0], text, ko, tokens, fresh: [], found: patternsIn(text, withPunct(text, tokens).seg, lesson) };
 }

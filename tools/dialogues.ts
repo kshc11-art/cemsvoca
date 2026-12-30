@@ -43,7 +43,7 @@ Fields are separated by \` | \`. One section per dialogue, headed by its ID in b
 고침 | 4 | 번역 | old words | new words | reason
   Correct the Korean of a line where it is wrong, unnatural in speech, or would lead a learner to another Chinese sentence (아침에 같이 아침 먹어요 → 아침에 같이 밥 먹어요; 60대만달러 → 60원; 오늘 저녁에 → 저녁에 where 今天 is not said). Old words are copied exactly from the line and as few as possible. Never 당신 or 그쪽: where the line has it, leave the pronoun out if the Chinese still comes to mind, 여러분 or 다들 for 你們, 댁 for 你家. For 你呢 the name of the one addressed (민수는요?); only between strangers without a name 그쪽은요?; never 어떠세요?, which asks something else. Keep who speaks how politely (해요 stays 해요), keep a question a question, and add nothing (no …대요, no …겠대). If the Chinese says 我們, 他們 or whose thing it is and the learner could not guess it from the Korean, put it in (우리, 그 친구들); 我 and 你 may stay out. Money: 원. Do not polish what is fine: usually 0 to 3 per dialogue. Same with 병음 (pinyin contradicts the characters) and 글 (a clear misprint): rare.
 나눔 | 3 | 我 要 一 杯 茶 | reason
-  Only if the word borders shown for a line are wrong. All words of the line, without punctuation.
+  Only if the word borders shown for a line are wrong. All words of the line, without punctuation. A word that is new by your borders gets its meaning after it, with the pinyin: 뜻 | word | 3 | + meaning | V | pinyin.
 문형 | 太…了 | tài … le | 너무 …하다 | G04 | 3 5
   For each grammar point that really occurs in the lines of this dialogue and has fixed characters: the frame, with … for what changes (a leading … only if something always stands before it); no punctuation; fixed characters as in the lines; pinyin with the same … (tài … le); what it means as a frame, short; the grammar point; the lines. For a measure word the frame with its number or question word: 一張…, not …張. The same characters with two grammar points: one line for each point. A point without fixed characters (word order) or that does not occur: no line. Do not repeat a frame from '이미 쓰는 문형', except when the same characters have another meaning here (在… …에 있다, and here …하고 있다): then write it with the new meaning, and 문형 아님 for the old one on those lines.
 문형 아님 | 2 | 去…:t1 | reason
@@ -88,7 +88,7 @@ function render(q: Row): string {
 // ── 답 읽기와 검사 ──────────────────────────────────────
 type Answer = {
   pieces: Row[]; people: Row[]; senses: Map<string, string>; names: Map<string, Row>; words: Map<string, Row>; /** 단어의 병음을 고친 것 */ reads: Map<string, Row>; fixes: Map<string, Row>;
-  seg: Map<number, string>; frames: Map<string, Row>; notFrames: Set<string>; appFrames: Map<string, string>;
+  seg: Map<number, string>; /** 나눔으로 생긴 단어의 뜻 */ born: Row[]; frames: Map<string, Row>; notFrames: Set<string>; appFrames: Map<string, string>;
 };
 const POS = ['N', 'V', 'Vs', 'Vaux', 'Adv', 'Conj', 'Prep', 'M', 'Num', 'Ptc', 'Det', ''];
 const HAN = /\p{Script=Han}/u;
@@ -116,7 +116,7 @@ function readAnswer(q: Row, file: string): { dialogues: Map<string, Answer>; exa
       inExamples = head === '예문';
       d = q.dialogues.find((x: Row) => x.id === head) ?? null;
       if (!inExamples && !d) err('모르는 대화');
-      if (d) dialogues.set(head, (a = { pieces: [], people: [], senses: new Map(), names: new Map(), words: new Map(), reads: new Map(), fixes: new Map(), seg: new Map(), frames: new Map(), notFrames: new Set(), appFrames: new Map() }));
+      if (d) dialogues.set(head, (a = { pieces: [], people: [], senses: new Map(), names: new Map(), words: new Map(), reads: new Map(), fixes: new Map(), seg: new Map(), born: [], frames: new Map(), notFrames: new Set(), appFrames: new Map() }));
       return;
     }
     const c = line.split('|').map((x) => x.trim());
@@ -137,7 +137,16 @@ function readAnswer(q: Row, file: string): { dialogues: Map<string, Answer>; exa
       case '사람': { const ns = nums(c[3] ?? ''); known(ns); if (!hangul(c[2] ?? '')) err('한국어 설명'); if (!['확실', '짐작'].includes(c[4] ?? '')) err('확실 또는 짐작'); if (!c[5]) err('근거'); a.people.push({ name: c[1], ko: c[2], lines: ns, sure: c[4], why: c[5] }); break; }
       case '뜻': {
         const ask = d.asks.find((x: Row) => x.word === c[1] && !x.name);
-        if (!ask) return err('묻지 않은 단어');
+        if (!ask) {
+          // 나눔으로 새로 생긴 단어: 뜻이 없으므로 + 로만. 나눔이 먼저
+          const at = nums(c[2] ?? '');
+          if (!at.length || !at.every((n) => a!.seg.get(Math.floor(n))?.split(' ').includes(c[1]!))) return err('묻지 않은 단어(나눔으로 생긴 단어이면 나눔을 먼저)');
+          if (!(c[3] ?? '').startsWith('+') || !/[가-힣]/.test(c[3]!) || !POS.includes(c[4] ?? '')) return err('나눔으로 생긴 단어는 + 뜻 | 품사 | 병음');
+          if (!TONED.test(c[5] ?? '')) return err('나눔으로 생긴 단어는 병음도');
+          for (const n of at) a.senses.set(`${c[1]} ${n}`, `+${c[3]!.slice(1).trim()}|${c[4] ?? ''}`);
+          a.born.push({ word: c[1], lines: at, ko: c[3]!.slice(1).trim(), pos: c[4], read: c[5] });
+          break;
+        }
         const pick = c[3] ?? '';
         if (pick.startsWith('+')) { if (!/[가-힣]/.test(pick)) err('새 뜻은 한국어'); if (!POS.includes(c[4] ?? '')) err('품사'); } else if (!ask.cands.some((x: Row) => x.key === pick)) err('후보에 없는 글자');
         for (const n of nums(c[2] ?? '')) { if (!ask.lines.includes(n)) err(`물은 줄이 아님 ${n}`); if (a.senses.has(`${c[1]} ${n}`)) err(`줄 ${n}을 두 번 답함`); a.senses.set(`${c[1]} ${n}`, pick.startsWith('+') ? `+${pick.slice(1).trim()}${c[4] ? `|${c[4]}` : ''}` : pick); }
@@ -188,7 +197,8 @@ function readAnswer(q: Row, file: string): { dialogues: Map<string, Answer>; exa
     for (const p of y.pieces) { const n = p.to - p.from + 1; if (n < 4 || n > 12) say(`조각 ${p.from}-${p.to}은 ${n}줄(4~12줄)`); }
     const spoken = y.people.flatMap((p) => p.lines as number[]).sort((m, n) => m - n);
     if (spoken.join() !== all.join()) say(`말하는 사람: 없거나 둘인 줄 ${all.filter((n: number) => spoken.filter((m) => m === n).length !== 1).join(' ')}`);
-    for (const k of x.asks.filter((z: Row) => !z.name)) { const left = k.lines.filter((n: number) => !y.senses.has(`${k.word} ${n}`)); if (left.length) say(`뜻 ${k.word} 줄 ${left.join(' ')} 답 없음`); }
+    for (const k of x.asks.filter((z: Row) => !z.name)) { // 나눔으로 그 줄에서 사라진 단어는 묻지 않는다
+      const left = k.lines.filter((n: number) => !y.senses.has(`${k.word} ${n}`) && (y.seg.get(Math.floor(n))?.split(' ').includes(k.word) ?? true)); if (left.length) say(`뜻 ${k.word} 줄 ${left.join(' ')} 답 없음`); }
     for (const k of x.asks.filter((z: Row) => z.name)) if (!y.names.has(k.word)) say(`이름 ${k.word} 답 없음`);
     for (const l of x.lines) for (const o of l.offered) if (!y.appFrames.has(`${l.no} ${o.id}`)) say(`앱 문형 ${l.no} ${o.id} 답 없음`);
   }
@@ -247,13 +257,14 @@ function merge(q: Row, a: Read, b: Read, [A, B]: [string, string]): string {
     else either(x.people.map((p) => person(p)), y.people.map((p) => person(p)));
     for (const k of d.asks.filter((z: Row) => !z.name)) {
       const line = (n: number[], v: string) => `뜻 | ${k.word} | ${n.join(' ')} | ${v.startsWith('+') ? `+ ${v.slice(1).split('|').join(' | ')}` : v}`;
-      const [vx, vy] = [x, y].map((z) => (n: number) => z.senses.get(`${k.word} ${n}`)!) as [(n: number) => string, (n: number) => string];
+      const [vx, vy] = [x, y].map((z) => (n: number) => z.senses.get(`${k.word} ${n}`) ?? '(나눔으로 사라짐)') as [(n: number) => string, (n: number) => string];
       const same = (k.lines as number[]).filter((n) => alike(vx(n), vy(n)));
       for (const v of uniq(same.map(vx))) out.push(line(same.filter((n) => vx(n) === v), v));
       for (const n of (k.lines as number[]).filter((m) => !same.includes(m))) out.push(`? ${A} | ${line([n], vx(n))}`, `? ${B} | ${line([n], vy(n))}`);
     }
     two(x.reads, y.reads, (k, v) => [`읽기 | ${k} | ${v.read} | ${v.why ?? ''}`], (v, w) => v.read === w.read);
     const spaced = (k: string) => k.replace(' ', ' | ');
+    for (const [who, z] of [[A, x], [B, y]] as const) for (const e of z.born) out.push(`? ${who} | 뜻 | ${e.word} | ${e.lines.join(' ')} | + ${e.ko} | ${e.pos ?? ''} | ${e.read}`);
     two(x.names, y.names, (k, v) => [`이름 | ${k} | ${v.read} | ${v.ko}`], (v, w) => v.read === w.read && v.ko === w.ko);
     two(x.words, y.words, (k, v) => [`단어 고침 | ${k} | ${v.ko} | ${v.why}`], (v, w) => v.ko === w.ko);
     two(x.fixes, y.fixes, (k, v) => v.parts.map(([o, n]: string[]) => `고침 | ${spaced(k)} | ${o} | ${n} | ${v.why}`), (v, w) => v.now === w.now);
@@ -429,7 +440,7 @@ function apply(repo: string, lessons: string[]): void {
         const made: Row[] = [];
         // 도구가 이번에 처음 지은 ID는 아직 없는 것이다. 나간 적이 있거나 앱에 있는 것만
         const now: string | null = k.now && (k.now.includes(':o') || reg[`zh:${k.now}`]) ? k.now : null;
-        for (const n of k.lines as number[]) {
+        for (const n of (k.lines as number[]).filter((m) => y.senses.has(`${k.word} ${m}`))) {
           const v = y.senses.get(`${k.word} ${n}`)!;
           const cand: Row | undefined = v.startsWith('+') ? undefined : k.cands.find((z: Row) => z.key === v);
           const [ko, pos] = v.startsWith('+') ? v.slice(1).split('|') : [cand!.ko];
@@ -441,6 +452,7 @@ function apply(repo: string, lessons: string[]): void {
           }
           idAt.set(n, id);
         }
+        if (!idAt.size) continue;
         const ids = uniq(idAt.values());
         // 도구가 스스로 같은 뜻으로 정했고 다른 뜻이 없으면 적을 것이 없다
         const plain = now && ids.length === 1 && ids[0] === now;
@@ -452,6 +464,13 @@ function apply(repo: string, lessons: string[]): void {
           const split = uniq(at.map(([, id]) => id)).length > 1;
           for (const [m, id] of split ? at : at.slice(0, 1)) if (id !== first || k.twice) out.push(`뜻 | ${split && m === n ? `${n}.1` : m} | ${id}`);
         }
+      }
+      for (const x of y.born) {
+        const key = `${x.word}|${x.ko}`;
+        const id = born.get(key) ?? next(x.word);
+        born.set(key, id);
+        list(id, { read: x.read, ko: x.ko, pos: x.pos, kind: 'word' });
+        if (listed.get(x.word)![0] !== id) out.push(...x.lines.map((n: number) => `뜻 | ${n} | ${id}`));
       }
       for (const [k, v] of y.fixes) out.push(...v.parts.map(([o, n]: string[]) => `고침 | ${k.replace(' ', ' | ')} | ${o} | ${n}`));
       for (const [n, v] of y.seg) out.push(`나눔 | ${n} | ${v}`);
