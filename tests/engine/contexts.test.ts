@@ -104,3 +104,20 @@ test('예문 보관함: 만난 말의 예문을 글, 번역, 성조 없는 병�
   const row: LibEntry = { id: 'en:harbour:uw1', rev: 1, lang: 'en', kind: 'word', lemma: 'harbour', key: 'harbour', ko: '항구', attrs: {}, tags: [], upload: 'u1', n: 2, ex: [{ text: 'The harbour was quiet before the storm.', ko: '번역' }, { text: 'Harbour a grudge.', bad: true, other: true }] };
   assert.deepEqual(sentenceBank(x.s, { lang: 'en', q: 'storm' }, [row]).hits.map((h) => [h.ref, h.from, h.word]), [[`v:${ID}:1`, 'example', 'lantern'], ['v:en:harbour:uw1:1', 'file', 'harbour']]);
 });
+
+// ── 화자가 셋 이상인 대화의 역할 말하기 ──
+import type { Pack } from '../../src/engine/index.ts';
+import { ownLines } from '../../src/engine/index.ts';
+
+test('역할 말하기: 화자가 셋이나 넷인 대화에서 첫날은 첫째 화자가 아닌 모든 줄을 말한다. 둘째 날은 첫째 화자의 줄. 이틀이면 모든 줄을 말해 본다. 화자가 둘인 대화는 전과 같다', () => {
+  const pack = (who: string[], lines: string[]) => ({ speakers: who.map((id) => ({ id, name: id })), lines: lines.map((sp, i) => ({ id: `L${i + 1}`, sp, text: 'x', ko: 'x', spans: [] })) }) as unknown as Pack;
+  const three = pack(['가', '나', '다'], ['가', '나', '가', '다', '나', '가', '다']);
+  assert.deepEqual([ownLines(three, '나'), ownLines(three, '가')], [[1, 3, 4, 6], [0, 2, 5]]);
+  const four = pack(['가', '나', '다', '라'], ['가', '라', '나', '가', '다', '라']);
+  assert.deepEqual([ownLines(four, '나'), ownLines(four, '가'), [...ownLines(four, '나'), ...ownLines(four, '가')].sort()], [[1, 2, 4, 5], [0, 3], [0, 1, 2, 3, 4, 5]]);
+  const two = pack(['가', '나'], ['가', '나', '가', '나']);
+  assert.deepEqual([ownLines(two, '나'), ownLines(two, '가')], [[1, 3], [0, 2]]);
+  // 말하는 사람이 없는 줄(해설)은 누구의 줄도 아니다
+  const told = { ...three, lines: [...three.lines, { id: 'L9', text: 'x', ko: 'x', spans: [] }] } as unknown as Pack;
+  assert.deepEqual(ownLines(told, '나'), [1, 3, 4, 6]);
+});

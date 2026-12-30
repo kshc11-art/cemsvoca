@@ -128,6 +128,10 @@ export type Stats = {
   /** 최근 판(여덟까지, 새 것부터): 기록의 줄을 판으로 묶은 것 */
   rounds: { at: number; kind: string; lang: Lang | null; n: number; right: number; secs: number }[];
   /** 제안(넷까지). 화면이 글로 바꾼다 */
+  /** 0.14.0 주와 달의 막대(오래된 것부터): 최근 12주(오늘로 끝나는 7일씩)와 최근 6달(ym은 202612 꼴). 학습한 날, 쓴 초, 답한 수. 기간(span)과 관계없이 언제나 같은 길이다 */
+  bars: { weeks: { from: number; to: number; days: number; secs: number; answers: number }[]; months: { ym: number; days: number; secs: number; answers: number }[] };
+  /** 통계가 본 언어(없으면 둘 다) */
+  lang?: Lang;
   tips: ({ tip: 'overdue'; n: number } | { tip: 'kind'; kind: string; share: number } | { tip: 'gap'; recognise: number; recall: number } | { tip: 'kept'; dir: Dir; share: number; want: number })[];
 };
 
