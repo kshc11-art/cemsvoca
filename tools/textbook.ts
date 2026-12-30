@@ -37,7 +37,7 @@ type Dialogue = {
   speakers: { name: string; roleKo: string; lines: number[]; why: string }[];
   senses: { line: number; id: string }[];
   restore: { line: number; from: string }[];
-  fixes: { line: number; field: string; old: string; now: string }[];
+  fixes: { line: number; field: string; old: string; now: string; /** 번역 전체를 now로 */ whole?: true }[];
   drop: { line: number; id: string }[];
   seg: { line: number; words: string[] }[];
   tryouts: { when: string; example: string; piece?: number }[];
@@ -89,6 +89,7 @@ function readJudgements(): void {
         case '뜻': d.senses.push({ line: at, id: c[2]! }); break;
         case '복원': d.restore.push({ line: at, from: c[2]! }); break;
         case '고침': d.fixes.push({ line: at, field: c[2]!, old: c[3]!, now: c[4]! }); break;
+        case '번역': d.fixes.push({ line: at, field: '번역', old: '', now: c[2]!, whole: true }); break;
         case '문형 아님': d.drop.push({ line: at, id: c[2]! }); break;
         case '나눔': d.seg.push({ line: at, words: c[2]!.split(/\s+/) }); break;
         case '새 상황': d.tryouts.push({ when: c[1]!, example: c[2]!, ...(c[3] && { piece: Number(c[3]) }) }); break;
@@ -551,7 +552,8 @@ function linesFor(id: string, d: Dialogue | undefined): Source[] {
   for (const f of d?.fixes ?? []) {
     const l = lines.find((x) => x.no === f.line);
     const field = ({ 글: 'text', 병음: 'pinyin', 번역: 'ko' } as const)[f.field as '글'];
-    if (!l || !field || !(l[field] ?? '').includes(f.old)) asks.push(`${id} '고침 | ${f.line} | ${f.field}'의 원래 글자가 자료와 다름`);
+    if (l && f.whole) { if (!f.now || d!.fixes.some((x) => x !== f && x.line === f.line && x.field === '번역')) asks.push(`${id} '번역 | ${f.line}'은 전체 문장 하나만. 같은 줄의 고침(번역)은 지움`); else l.ko = f.now; }
+    else if (!l || !field || !(l[field] ?? '').includes(f.old)) asks.push(`${id} '고침 | ${f.line} | ${f.field}'의 원래 글자가 자료와 다름`);
     else l[field] = l[field]!.replace(f.old, f.now);
   }
   for (const l of lines) l.ko = fitKo(l.id, l.text, l.ko);

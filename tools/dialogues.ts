@@ -5,6 +5,7 @@
 //   4. node tools/dialogues.ts 견줌 <폴더> <과> <이름> <이름> [기준=<폴더>]           같은 것은 세기만, 갈린 것은 보임
 //   5. node tools/dialogues.ts 합침 <폴더> <과> <이름> <이름>                 out/c/<과>.txt: 같은 것은 한 줄, 갈린 것은 `? <이름> | …`로 둘 다. 사람이 하나만 남긴다
 //   6. node tools/dialogues.ts 넣기 <폴더> <비공개 저장소> <과,과>            out/c의 답을 판단.txt에. ID는 여기서 붙인다. 그다음 tools/textbook.ts
+//   7. node tools/dialogues.ts 말투 <비공개 저장소> <파일>                      친구끼리의 대화를 반말로(파일의 모양은 tone의 설명)
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { sameMeaning } from '../src/engine/decks.ts';
@@ -28,7 +29,7 @@ Fields are separated by \` | \`. One section per dialogue, headed by its ID in b
 조각 | 1-7 | title | Korean title
   The whole dialogue in one piece if it has 12 lines or fewer. More than 12: cut where the scene or topic turns, each piece 4 to 12 lines, one line per piece. The title is a phrase of 2 to 7 characters copied from the lines of that piece. The Korean title says the situation in 4 to 12 characters (음료 사기, 공항 가는 버스표 사기).
 사람 | name | Korean description | 1 3 5 | 확실 or 짐작 | evidence
-  Every line belongs to exactly one person. Decide from the talk: who is addressed by name, who answers whom, 妳 = a woman is addressed. Kin words in the Korean show the sex of the person whose relative it is: 제 형 is said by a man; "언니예요?" is asked of a woman, whoever asks (so it is right from a man too). Two friends without names: 朋友 for the one who speaks first, 同學 for the other. Name: the short name used in talk (志明, not 王志明; a Japanese by the name the others call him). A name is proved if the person says it or is called by it, or if it stands in the people list with THIS dialogue's word list (D1의 단어표) and there are as many such names as persons without a name; sex and origin then show who is who. If that leaves a choice, take the likelier one with 짐작. Without such evidence the role as a Chinese word (店員, 客人, 朋友, 同學, 老師): never guess a name from earlier lessons. Lines usually alternate, but not always: two sentences by one person can follow each other. 짐작 if a line could also belong to another person. Description like: 수진, 대만에 놀러 온 한국 사람 / 점원 / 친구. Evidence short, in Korean, with line numbers. Order: the two main speakers first.
+  Every line belongs to exactly one person. Decide from the talk: who is addressed by name, who answers whom, 妳 = a woman is addressed. Kin words in the Korean show the sex of the person whose relative it is: 제 형 is said by a man; "언니예요?" is asked of a woman, whoever asks (so it is right from a man too). Two friends without names: 朋友 for the one who speaks first, 同學 for the other. Name: the short name used in talk (志明, not 王志明; a Japanese by the name the others call him). A name is proved if the person says it or is called by it, if the Korean of a line calls the person by it although the Chinese does not (the Korean is from the same book), or if it stands in the people list with THIS dialogue's word list (D1의 단어표) and there are as many such names as persons without a name; sex and origin then show who is who. If that leaves a choice, take the likelier one with 짐작. Without such evidence the role as a Chinese word (店員, 客人, 朋友, 同學, 老師): never guess a name from earlier lessons. Lines usually alternate, but not always: two sentences by one person can follow each other. 짐작 if a line could also belong to another person. Description like: 수진, 대만에 놀러 온 한국 사람 / 점원 / 친구. Evidence short, in Korean, with line numbers. Order: the two main speakers first.
 뜻 | word | 1 3 | b
   One or more lines for every word under '뜻 물음', so that each of its line numbers is answered exactly once. 2.2 means: the second time the word stands in line 2; its meaning may differ from the first (我的 and 大的). Take the letter whose meaning the word has in that line. If two letters say the same, take the EARLIER letter. '배운 뜻' is what the textbook teaches there: a strong hint, but the line decides. Only if no letter fits, or the fitting letter only names the grammar (수식 관계 표지, 문장 끝 조사, …을 나타내는 보어, …의 양사): \`+ new meaning\` instead of the letter: what it does in Korean, a short dictionary-like Korean gloss, the meaning itself outside parentheses (~한 지, …여, 조금 넘게, 대(차를 세는 말)), and after another \` | \` the part of speech (N, V, Vs, Vaux, Adv, Conj, Prep, M, Num, Ptc, Det).
 이름 | word | pinyin | Korean
@@ -36,11 +37,11 @@ Fields are separated by \` | \`. One section per dialogue, headed by its ID in b
 단어 고침 | word | new meaning | reason
   Only if a meaning in the list '도구가 정한 새 단어' is wrong or misleading in its line, or only names the grammar (일반 양사, 문장 끝 조사): then write what it does for a Korean (개, 명(세는 말)). Also if a word shows [자료실: …], the learner's own word list, and that is the same meaning in other words: one gloss with the wording of both outside parentheses (휴가, 방학). If it is another meaning, write nothing.
 고침 | 4 | 번역 | old words | new words | reason
-  Correct the Korean of a line where it is wrong, unnatural in speech, or would lead a learner to another Chinese sentence (아침에 같이 아침 먹어요 → 아침에 같이 밥 먹어요; 60대만달러 → 60원; 그쪽은 어때요? for 你呢 → 그쪽은요?). Old words are copied exactly from the line and as few as possible. Keep who speaks how politely (해요 stays 해요), keep a question a question, and add nothing (no …대요, no …겠대). If the Chinese says 我們, 他們 or whose thing it is and the learner could not guess it from the Korean, put it in (우리, 그 친구들); 我 and 你 may stay out. Money: 원. Do not polish what is fine: usually 0 to 3 per dialogue. Same with 병음 (pinyin contradicts the characters) and 글 (a clear misprint): rare.
+  Correct the Korean of a line where it is wrong, unnatural in speech, or would lead a learner to another Chinese sentence (아침에 같이 아침 먹어요 → 아침에 같이 밥 먹어요; 60대만달러 → 60원; 오늘 저녁에 → 저녁에 where 今天 is not said). Old words are copied exactly from the line and as few as possible. Never 당신 or 그쪽: where the line has it, leave the pronoun out if the Chinese still comes to mind, 여러분 or 다들 for 你們, 댁 for 你家, and 어떠세요? for 你呢 (or the name, 민수는요?, if the Korean line has it). Keep who speaks how politely (해요 stays 해요), keep a question a question, and add nothing (no …대요, no …겠대). If the Chinese says 我們, 他們 or whose thing it is and the learner could not guess it from the Korean, put it in (우리, 그 친구들); 我 and 你 may stay out. Money: 원. Do not polish what is fine: usually 0 to 3 per dialogue. Same with 병음 (pinyin contradicts the characters) and 글 (a clear misprint): rare.
 나눔 | 3 | 我 要 一 杯 茶 | reason
   Only if the word borders shown for a line are wrong. All words of the line, without punctuation.
 문형 | 太…了 | tài … le | 너무 …하다 | G04 | 3 5
-  For each grammar point that really occurs in the lines of this dialogue and has fixed characters: the frame, with … for what changes (a leading … only if something always stands before it); no punctuation; fixed characters as in the lines; pinyin with the same … (tài … le); what it means as a frame, short; the grammar point; the lines. For a measure word the frame with its number or question word: 一張…, not …張. The same characters with two grammar points: one line for each point. A point without fixed characters (word order) or that does not occur: no line. Do not repeat a frame from '이미 쓰는 문형'.
+  For each grammar point that really occurs in the lines of this dialogue and has fixed characters: the frame, with … for what changes (a leading … only if something always stands before it); no punctuation; fixed characters as in the lines; pinyin with the same … (tài … le); what it means as a frame, short; the grammar point; the lines. For a measure word the frame with its number or question word: 一張…, not …張. The same characters with two grammar points: one line for each point. A point without fixed characters (word order) or that does not occur: no line. Do not repeat a frame from '이미 쓰는 문형', except when the same characters have another meaning here (在… …에 있다, and here …하고 있다): then write it with the new meaning, and 문형 아님 for the old one on those lines.
 문형 아님 | 2 | 去…:t1 | reason
   Only if a frame shown under a line does not have its listed meaning there (去…:t1 is '…하러 가다', so not in 去哪裡, 去台北). If one frame is shown twice (…的…:t1 · …的…:t2) keep the one whose listed meaning fits and write 문형 아님 for the other.
 앱 문형 | 2 | 我要…:o1 | 맞음 or 아님
@@ -49,7 +50,7 @@ Fields are separated by \` | \`. One section per dialogue, headed by its ID in b
 [예문]
 G01-E03 | 번역 | full corrected Korean | reason
 G02-E05 | 안 씀 | reason
-  The examples become exercises: the learner sees the Korean alone and says the Chinese. Read all of them, write a line only for the bad ones: wrong or unnatural Korean, Korean that leads to other Chinese (translate again), or a sentence nobody would say alone (안 씀). 해요 style, the same kind of sentence, nothing added. Two words with a slash (형/오빠, 누나/언니) cannot be said: take 형 and 누나. Usually 2 to 8 per lesson.
+  The examples become exercises: the learner sees the Korean alone and says the Chinese. Read all of them, write a line only for the bad ones: wrong or unnatural Korean, Korean that leads to other Chinese (translate again), or a sentence nobody would say alone (안 씀). 해요 style, the same kind of sentence, nothing added. Never 당신 or 그쪽 (see 고침). Past tense in Korean only if the Chinese is about the past (了, 過, 昨天), else present or ~할 거예요. Two words with a slash (형/오빠, 누나/언니) cannot be said: take 형 and 누나. Usually 2 to 8 per lesson.
 끝
 
 When all files pass, answer with one line per LESSON: number of lines you guessed (짐작), corrections, new meanings (+), and the one or two decisions you were least sure of. No other report.
@@ -152,7 +153,7 @@ function readAnswer(q: Row, file: string): { dialogues: Map<string, Answer>; exa
         const parts = (c[1] ?? '').split('…').map((x) => x.trim()).filter(Boolean);
         if (!parts.length || !(c[1] ?? '').includes('…') || /[，。？！、]/.test(c[1]!)) err('문형은 고정 글자와 …');
         if (!q.grammar.some((g: Row) => short(g.id, q.lesson) === c[4])) err('문법 항목의 번호');
-        if (q.patterns.some((p: Row) => p.lemma === c[1])) err('이미 쓰는 문형');
+        if (q.patterns.some((p: Row) => p.lemma === c[1] && p.ko === c[3])) err('이미 쓰는 문형');
         if (!hangul(c[3] ?? '')) err('한국어');
         // 병음에도 …이 같은 자리에: 앱이 문형의 병음을 그대로 보인다
         if (!TONED.test(c[2] ?? '') || (c[2] ?? '').split('…').map((x) => (x.trim() ? 'x' : '')).join('…') !== c[1]!.split('…').map((x) => (x.trim() ? 'x' : '')).join('…')) err('문형의 병음은 문형과 같은 자리에 …');
@@ -262,6 +263,46 @@ function merge(q: Row, a: Read, b: Read, [A, B]: [string, string]): string {
   return `${out.join('\n')}\n끝\n`;
 }
 
+// ── 말투 ──────────────────────────────────────────────
+/**
+ * 친구끼리의 대화를 반말로: 파일의 `[대화의 ID]` 아래 `줄 | 문장`, `[예문]` 아래 `예문의 ID | 문장`을 판단.txt에 넣는다.
+ * 줄은 '번역 | 줄 | 문장 전체'가 되고 그 줄의 부분 고침은 지운다
+ */
+function tone(repo: string, from: string): void {
+  const file = path.join(repo, 'textbook/판단.txt');
+  let lines = readFileSync(file, 'utf8').normalize('NFC').split('\n');
+  const raw = new Map((JSON.parse(readFileSync(path.join(repo, 'content/cems_zh_seed_v940.json'), 'utf8')).examples as Row[]).filter((e) => e.sourceRefs?.[0]).map((e) => [e.sourceRefs[0].id as string, String(e.translationKo ?? '')]));
+  let section = '';
+  let [n, m] = [0, 0];
+  for (const row of readFileSync(from, 'utf8').normalize('NFC').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))) {
+    const head = /^\[(.+)\]$/.exec(row)?.[1];
+    if (head) { section = head; continue; }
+    const [key, text] = row.split('|').map((x) => x.trim()) as [string, string];
+    const at = lines.indexOf(`[${section === '예문' ? '예문 번역' : section}]`);
+    if (at < 0) throw new Error(`[${section}] 없음`);
+    let end = lines.findIndex((l, i) => i > at && /^\[.+\]$/.test(l));
+    while (!lines[end - 1]!.trim()) end--;
+    if (section === '예문') {
+      const old = lines.findIndex((l, i) => i > at && i < end && l.startsWith(`${key} |`));
+      const part = /^(.+)-(\d)$/.exec(key.replace(/^.*-E/, ''));
+      const whole = raw.get(part ? key.slice(0, -2) : key);
+      if (whole === undefined) throw new Error(`모르는 예문 ${key}`);
+      const src = part ? whole.split('—').map((x) => x.trim())[Number(part[2]) - 1]! : whole;
+      const now = `${key} | ${src} | ${text}`;
+      if (old >= 0) lines[old] = now; else lines.splice(end, 0, now);
+      m++;
+    } else {
+      lines = lines.filter((l, i) => !(i > at && i < end && new RegExp(`^(고침 \\| ${key} \\| 번역|번역 \\| ${key}) \\|`).test(l)));
+      end = lines.findIndex((l, i) => i > at && /^\[.+\]$/.test(l));
+      while (!lines[end - 1]!.trim()) end--;
+      lines.splice(end, 0, `번역 | ${key} | ${text}`);
+      n++;
+    }
+  }
+  writeFileSync(file, lines.join('\n'));
+  console.log(`줄 ${n}, 예문 ${m}`);
+}
+
 // ── 넣기 ──────────────────────────────────────────────
 /** 정한 답을 판단.txt에. 단어의 ID: 이미 있는 뜻이면 그 ID, 없으면 그 단어의 다음 번호 */
 function apply(repo: string, lessons: string[]): void {
@@ -352,7 +393,7 @@ function apply(repo: string, lessons: string[]): void {
         const all = twins(lemma(id));
         if (all.length < 2) { out.push(`문형 아님 | ${n} | ${id}`); continue; }
         const left = all.filter((x) => !no.some(([m, y2]) => m === n && y2 === x));
-        if (!left.length) out.push(`문형 아님 | ${n} | ${all[0]}`);
+        if (!left.length) { const line = `문형 아님 | ${n} | ${all[0]}`; if (!out.includes(line)) out.push(line); }
         else if (!chosen.has(`${n} ${lemma(id)}`)) chosen.set(`${n} ${lemma(id)}`, left[0]!);
       }
       for (const [k, id] of chosen) if (id !== twins(lemma(id))[0]) out.push(`뜻 | ${k.split(' ')[0]} | ${id}`);
@@ -395,6 +436,8 @@ if (mode === '틀') {
   const file = path.join(dir, 'out/c', `${lesson}.txt`);
   if (existsSync(file)) { console.log(`${file}이 이미 있음`); process.exit(1); }
   writeFileSync(file, merge(q, a, b, [r1, r2]));
+} else if (mode === '말투') {
+  tone(dir, rest[0]!);
 } else if (mode === '넣기') {
   apply(rest[0]!, rest[1]!.split(','));
 } else if (mode === '견줌') {
