@@ -3,6 +3,7 @@
 // 0.10.0(d4e29ad): 같은 기기에 등급 넷, 고친 뜻·읽기·예문·대화의 줄, 대만에서 안 쓰는 말, 직접 만든 단어, 두 행이 모두 복습 중인 같은 단어, 대화의 말로 합쳐진 단어, 내 조합이 더 있다
 // 0.11.0(27f2e46): 여섯 주. 태그(엑셀에 적힌 것도), 숨긴 말, 손으로 합친 말, 새로 시작한 말, 고친 품사·풀이·분류, 이름 붙인 조건, 바꾼 설정이 더 있고, 성조 연습을 하다 만 갈래(tone)가 함께 있다
 // 0.12.0(58ad93a): 거기에 새 종류의 연습, 넷째 주에 받은 더 큰 낱말 파일이 더 있고, 갈래는 하다 만 낱말 확인 둘(words: 영어, 중국어)과 섞어서 푸는 판(quiz)이다
+// 0.13.0(fc423d0): 거기에 단추 넷으로 답한 낱말 확인, 예문의 판정(밋밋함, 다른 뜻), 목록에서 먼저 배우기로 한 말이 더 있고, 갈래에 화자가 셋인 대화의 역할 말하기를 하다 만 하루(role)가 더 있다
 // 쓰는 법: git archive <커밋> | tar -x -C <폴더>, 그 폴더에서 npm ci --ignore-scripts, node <이 파일> <나갈 파일.json.br>. 다시 만들지 않는다: 지금 코드가 이 기록을 이어 하는지를 본다
 import { writeFileSync } from 'node:fs';
 import { brotliCompressSync, constants } from 'node:zlib';
@@ -17,6 +18,10 @@ const HAS_FOUR = !['0.8.0', '0.9.0'].includes(APP);
 const HAS_ALL = HAS_FOUR && APP !== '0.10.0';
 /** 고르기와 쳐 넣기가 있는 버전(0.12.0부터) */
 const HAS_QUIZ = HAS_ALL && APP !== '0.11.0';
+/** 낱말 확인의 단추 넷과 예문의 판정이 있는 버전(0.13.0부터) */
+const HAS_FIRST = HAS_QUIZ && APP !== '0.12.0';
+/** 낱말 확인의 답. 0.13.0부터는 등급 넷이고, 끝에 서면 [다음]을 누른다 */
+const checked = (d: Any, known: boolean, n: number) => (d.check.hold ? { type: 'next' } : { type: 'check', known, ...(HAS_FIRST && { g: (known ? 3 : 1) + (n % 2) }) });
 const DAY = 24_000;
 
 // ── 지어낸 자료 ──
@@ -57,7 +62,7 @@ const NEW_ZH = '椅子 yǐzi 의자,書包 shūbāo 책가방,手套 shǒutào �
 const grown = (lib: Any): Any => ({
   ...lib, madeAt: '2027-02-02', entries: [...lib.entries, ...(lib.lang === 'en'
     ? NEW_EN.map(([w, ko], i) => ({ ...entry(w!, { ko, pos: '명사', z: 2.6 + (i % 7) * 0.4, attrs: { cefr: ['A2', 'B1', 'B2'][i % 3]! }, by: { cefr: 'source' }, extra: { colloc: `an old ${w}`, en: `made-up gloss of ${w}` },
-      ex: [`The ${w} was still where we had left it.`, `Nobody wanted to carry the ${w} up the hill.`, `Is that ${w} yours or mine?`].slice(0, 1 + (i % 3)).map((text) => ({ text, ko: '지어낸 번역' })) }) }))
+      ex: [`The ${w} was still where we had left it.`, `Nobody wanted to carry the ${w} up the hill.`, `Is that ${w} yours or mine?`].slice(0, 1 + (i % 3)).map((text, j) => ({ text, ko: '지어낸 번역', ...(HAS_FIRST && i % 5 === 1 && j === 0 && { dull: true }), ...(HAS_FIRST && i % 5 === 2 && j === 1 && { bad: true, other: true, otherKo: '동사: 지어낸 뜻' }) })) }) }))
     : NEW_ZH.map(([w, read, ko], i) => ({ ...zh(w!, read!, ko!, [['那個', 'nàge'], [w!, read!], ['是', 'shì'], ['誰的', 'shéi de'], ['？', '']]), pos: '명사', z: 3 + (i % 6) * 9, extra: { measure: '個' } })))],
 });
 const TEXTS = [`The Lost Kettle
@@ -95,7 +100,7 @@ const BAD = APP === '0.8.0' ? [] : ['en:put off:up1', 'zh:鑰匙:uw1'];
 async function moves(app: Any, d: Any, n: number, done: Set<string>): Promise<[Any, number][]> {
   const tone = E.toneOf(d);
   if (tone) return [[{ type: 'tones', tones: n % 2 ? tone.tones : tone.tones.map(() => 1) }, 5]];
-  if (d.phase === 'check') return [[{ type: 'check', known: n % 3 === 0 }, 6]];
+  if (d.phase === 'check') return [[checked(d, n % 3 === 0, Math.floor(n / 3)), 6]];
   const r = E.readOf(d);
   if (r?.kind === 'chunk') return [[{ type: 'next' }, 18]];
   if (r) return [...(r.again ? [] : await picks(app, r.pack, done)), [{ type: 'read', activeMs: r.words * 420 }, r.words * 0.5]];
@@ -386,6 +391,12 @@ async function oneRecord(): Promise<void> {
       await base.saveChanges(E.setPrefs((await load(base)).snapshot, { practice: { again: 2, options: 4 }, goal: { on: true, n: { word: 6 } } }, clock(day, 5e6)));
       await base.saveSettings({ minutes: 45 }); // 하루 10분은 복습으로 다 차 새 단어가 거의 들어오지 않는다
     }
+    if (HAS_FIRST && day === DAY + 30) {
+      const fed = await now();
+      const deck = fed.decks.find((x: Any) => x.name === '영어 단어');
+      const page = E.sortPage(fed, deck.id, 6).map((e: Any) => e.id);
+      await base.saveChanges(E.sortWords(fed, deck.id, page, page.filter((_: string, i: number) => i % 3 === 1), clock(day, 6e6), 40));
+    }
     if (day === DAY + 9) await base.saveChanges(E.holdItem((await load(base)).snapshot, 'en:ladder:uw1', clock(day, 3e6)));
   }
   // 닷새를 쉰 날: 복습만 열어 넷을 답하고, 영어 플래시카드를 셋 넘긴다. 둘 다 하다 만 채로 앱을 닫는다
@@ -397,6 +408,7 @@ async function oneRecord(): Promise<void> {
   let ms = day.lastMs + 20_000;
   const tone = HAS_ALL && !HAS_QUIZ ? await aside(ms, 'tone') : undefined;
   const quiz = HAS_QUIZ ? await aside(ms, 'quiz') : undefined;
+  const role = HAS_FIRST ? await roleLeft(LAST + 1) : undefined;
   let flash = E.startFlash((await load(base)).snapshot, await base.recentLog(7, { ms, tz: 540 }), { lang: 'en' }, { size: 20, dir: 'toKo' }, [], { ms, tz: 540 });
   await base.saveChanges(flash.changes, { practice: flash });
   type Event = ['flash', { known: boolean; g?: number } | { back: true }, number] | ['day', Any, number];
@@ -452,15 +464,38 @@ async function oneRecord(): Promise<void> {
     if (d?.phase !== 'check' || d.check.feed.length < 6 || d.check.pending) return undefined;
     await app.saveChanges(d.changes, { day: d });
     const events: Any[] = [];
-    const say = async (known: boolean, n: number) => { d = E.dispatch(d, { type: 'check', known, at: d.seq }, when(n)); await app.saveChanges(d.changes, { day: d }); };
+    const say = async (known: boolean, n: number) => { d = E.dispatch(d, { ...checked(d, known, n), at: d.seq }, when(n)); await app.saveChanges(d.changes, { day: d }); };
     for (let n = 1; n <= 3; n += 1) await say(n !== 1, n); // 몰랐음, 알았음, 알았음
     const kept = await load(app);
     const lines = await app.logSince(0);
     d = kept.day;
-    for (let n = 4; d.phase === 'check'; n += 1) { const known = n !== 6 && n < 9; events.push(['day', { type: 'check', known }, when(n).ms]); await say(known, n); }
+    for (let n = 4; d.phase === 'check'; n += 1) { const known = n !== 6 && n < 9; events.push(['day', checked(d, known, n), when(n).ms]); await say(known, n); }
     const done = await load(app);
     console.log('낱말 확인', lang, `${kept.day.check.at}/${kept.day.check.feed.length}`, '사건', events.length, done.day?.phase, JSON.stringify(done.day?.record.byDeck));
     return { s: kept.snapshot, log: lines, day: kept.day, events, end: { s: done.snapshot, log: await app.logSince(0), day: done.day } };
+  }
+  /** 화자가 셋인 대화의 첫날, 역할 말하기의 한 줄을 말하고 만 하루(둘째 화자의 줄은 둘이다). 대화는 앱에 든 것의 화자만 바꾼 것이다 */
+  async function roleLeft(today: number): Promise<Any> {
+    const app = openApp(newDevice(), { builtins: [] });
+    await app.restoreBackup((await base.exportBackup()).text);
+    await load(app);
+    const two = builtinPacks[3];
+    const three = { ...two, speakers: [...two.speakers, { id: 'C', name: '同學', roleKo: '친구' }], lines: two.lines.map((l: Any, i: number) => ({ ...l, sp: 'ABACABC'[i] })) };
+    await app.importPacks(JSON.stringify({ format: 'cems-bundle-1', packs: [three] }));
+    let d: Any;
+    // 하던 대화가 끝나야 이 대화의 차례가 온다
+    for (let n = 0; n < 9 && !(d && !dayOf(d)); n += 1) {
+      await app.saveChanges(NOTHING, { day: null });
+      const { snapshot } = await load(app);
+      const c = at(today + n);
+      d = E.startPart({ ...snapshot, ...(await createFeeder(app.library).load(snapshot, c)) }, null, 'text:zh-TW.dialogue', c);
+      await app.saveChanges(d.changes, { day: d });
+      d = await go(app, d, (x) => (x.phase === 'lesson' && E.stepOf(x).kind === 'role' && x.pos === 1 && E.stepOf(x).pack.speakers.length === 3) || dayOf(x));
+    }
+    const kept = await load(app);
+    const step = E.stepOf(kept.day);
+    console.log('역할', step.kind, step.pack?.id, step.speaker, step.line);
+    return { s: kept.snapshot, log: await app.logSince(0), day: kept.day };
   }
   /** 같은 자리에서 플래시카드 대신 성조 연습(0.11.0)이나 섞어서 푸는 판(0.12.0)을 넷 하다 만 갈래. events를 보내면 end가 된다 */
   async function aside(from: number, what: 'tone' | 'quiz'): Promise<Any> {
@@ -490,7 +525,7 @@ async function oneRecord(): Promise<void> {
     console.log(what, `${kept.practice.at}/${(kept.practice.drills ?? kept.practice.quiz).length}`, '사건', events.length);
     return { s: kept.snapshot, log: lines, day: kept.day, practice: kept.practice, events, end: { s: done.snapshot, log: await app.logSince(0), day: done.day, practice: done.practice } };
   }
-  const record = plain({ s: left.snapshot, log, day: left.day, flash: left.practice, views, events, end: { s: end.snapshot, log: all, day: end.day, flash: end.practice }, ...(tone && { tone }), ...(quiz && { quiz, words }) });
+  const record = plain({ s: left.snapshot, log, day: left.day, flash: left.practice, views, events, end: { s: end.snapshot, log: all, day: end.day, flash: end.practice }, ...(tone && { tone }), ...(quiz && { quiz, words }), ...(role && { role }) });
   if (HAS_QUIZ && !(words.en && words['zh-TW'])) throw new Error('낱말 확인의 갈래가 없음');
   const count = <T>(list: T[], of: (x: T) => string) => JSON.stringify(list.reduce<Record<string, number>>((o, x) => ({ ...o, [of(x)]: (o[of(x)] ?? 0) + 1 }), {}));
   console.log('카드', count(left.snapshot.cards, (k: Any) => `${k.dir} ${k.status}${k.heldBy ? `(${k.heldBy})` : ''}`), '기한', left.snapshot.cards.filter((k: Any) => k.status === 'active' && k.dueDay <= LAST).length, '기한 전', left.snapshot.cards.filter((k: Any) => k.status === 'active' && k.dueDay > LAST).length);

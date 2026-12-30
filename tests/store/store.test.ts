@@ -861,7 +861,7 @@ test('답마다 앱을 닫았다 열며 푼 판은 닫지 않고 푼 것과 같�
   assert.ok(open.loaded.snapshot.cards.length >= kept.s.cards.length);
 });
 
-for (const [version, what] of [['0.11.0', '성조 연습'], ['0.12.0', '섞어서 푸는 판']] as const) test(`${version}에서 하다 만 ${what}을 이어 마치면 ${version}이 마친 것과 같다`, async () => {
+for (const [version, what] of [['0.11.0', '성조 연습'], ['0.12.0', '섞어서 푸는 판'], ['0.13.0', '섞어서 푸는 판']] as const) test(`${version}에서 하다 만 ${what}을 이어 마치면 ${version}이 마친 것과 같다`, async () => {
   const kept = keptRecord(version);
   const left = (kept.tone ?? kept.quiz)!;
   const idb = await deviceOf({ ...kept, s: left.s, log: left.log, day: left.day, flash: left.practice as never });
@@ -886,8 +886,8 @@ for (const [version, what] of [['0.11.0', '성조 연습'], ['0.12.0', '섞어�
   assert.deepEqual(withoutApp(await app.logSince(0)), withoutApp(left.end.log));
 });
 
-test('0.12.0에서 하다 만 낱말 확인을 이어 마치면 0.12.0이 마친 것과 같다: 옛 답(알았음, 몰랐음)은 옛 뜻 그대로다', async () => {
-  const kept = keptRecord('0.12.0');
+for (const version of ['0.12.0', '0.13.0'] as const) test(`${version}에서 하다 만 낱말 확인을 이어 마치면 ${version}이 마친 것과 같다${version === '0.12.0' ? ': 옛 답(알았음, 몰랐음)은 옛 뜻 그대로다' : ''}`, async () => {
+  const kept = keptRecord(version);
   for (const left of Object.values(kept.words!)) {
     const idb = await deviceOf({ ...kept, s: left.s, log: left.log, day: left.day, flash: null as never });
     const app = openApp(idb, { builtins: [] });
@@ -902,12 +902,12 @@ test('0.12.0에서 하다 만 낱말 확인을 이어 마치면 0.12.0이 마친
     const [now, was] = [sorted((await openApp(idb, { builtins: [] }).loadSnapshot()).snapshot), sorted(left.end.s)];
     for (const name of ['cards', 'progress', 'marks', 'flags', 'items', 'variants'] as const) assert.deepEqual(now[name], was[name], name);
     // 단추마다의 수(checkBy, 0.13.0)만 더해질 수 있다
-    assert.deepEqual(now.days.map(({ checkBy: _by, ...r }) => r), was.days);
+    assert.deepEqual(version === '0.12.0' ? now.days.map(({ checkBy: _by, ...r }) => r) : now.days, was.days);
     assert.deepEqual(withoutApp(await app.logSince(0)), withoutApp(left.end.log));
   }
 });
 
-for (const version of ['0.9.0', '0.10.0', '0.11.0', '0.12.0'] as const) test(`${version}의 기록: 열어도 카드, 고침, 기록은 한 칸도 바뀌지 않고 보이는 것이 같으며, 하다 만 것을 이어 마치면 ${version}이 마친 것과 같다`, async () => {
+for (const version of ['0.9.0', '0.10.0', '0.11.0', '0.12.0', '0.13.0'] as const) test(`${version}의 기록: 열어도 카드, 고침, 기록은 한 칸도 바뀌지 않고 보이는 것이 같으며, 하다 만 것을 이어 마치면 ${version}이 마친 것과 같다`, async () => {
   const kept = keptRecord(version);
   const { s, views } = kept;
   const idb = await deviceOf(kept);

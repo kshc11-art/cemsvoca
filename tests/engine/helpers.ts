@@ -271,10 +271,12 @@ export type KeptRecord = {
   end: { s: Snapshot; log: LogEntry[]; day: DayState; flash: FlashState };
   tone?: Aside<DrillState, DrillAnswer>;
   quiz?: Aside<QuizState, QuizAnswer>;
+  /** 화자가 셋인 대화의 역할 말하기에서 둘째 화자의 첫 줄을 말하고 만 하루 */
+  role?: { s: Snapshot; log: LogEntry[]; day: DayState };
   words?: Record<Lang, { s: Snapshot; log: LogEntry[]; day: DayState; events: ['day', Bare, number][]; end: { s: Snapshot; log: LogEntry[]; day: DayState } }>;
   views: { ms: number; curves: Record<string, { status: string; dueDay: number | null; s: number | null; intervals: number[]; reviews: { day: number; grade: number }[]; points: number } | null>; missed: string[]; status: Record<string, string>; decks: Snapshot['status']; home: HomeRow[] };
 };
-export const keptRecord = (version: '0.9.0' | '0.10.0' | '0.11.0' | '0.12.0' = '0.9.0'): KeptRecord => JSON.parse(brotliDecompressSync(readFileSync(new URL(`./fixtures/record-${version}.json.br`, import.meta.url))).toString());
+export const keptRecord = (version: '0.9.0' | '0.10.0' | '0.11.0' | '0.12.0' | '0.13.0' = '0.9.0'): KeptRecord => JSON.parse(brotliDecompressSync(readFileSync(new URL(`./fixtures/record-${version}.json.br`, import.meta.url))).toString());
 
 const CH = '乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥天地玄黃宇宙洪荒日月盈昃辰宿列張寒來暑往秋收冬藏';
 export const enRow = (i: number): LibEntry => ({ id: `en:word${i}:uw1`, rev: 1, lang: 'en', kind: 'word', lemma: `lantern${i}`, key: `lantern${i}`, ko: `등불 ${i}`, attrs: {}, tags: ['sheet:word'], upload: 'u1', n: i, ex: [{ text: `The lantern${i} stood by the gate.`, ko: '번역' }] });
