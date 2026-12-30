@@ -170,33 +170,36 @@ for (const [look, options, size] of LOOKS) test(`${look}자료 점검: 빈 곳�
   assert.match(await page.getByRole('button', { name: /^자료 점검/ }).innerText(), new RegExp(`손볼 것 ${gaps - 1}`));
 });
 
-test('복습에 문장 대신 연어가 나온다: 영어는 읽고, 중국어는 듣는다. 제외하면 자세히에서 되돌린다', LIMIT, async () => {
-  for (const [lemma, lang] of [['appointment', 'en'], ['雨傘', 'zh-TW']]) {
-    const phone = await kit.phone();
-    const page = await phone.open();
-    // 간격이 7일을 넘고 판정이 셋째인 카드 하나만
-    await learning(page, (l) => (l === lemma ? { s: 9, reps: 3 } : null));
-    await press(page, '오늘 시작');
-    await settled(page);
-    const phrase = lang === 'en' ? await page.locator('.words .vh').textContent() : await page.evaluate(() => window.__said.at(-1));
-    assert.ok(phrase.includes(lemma) && phrase !== lemma && phrase.length < 24, phrase);
-    await audit(page, '연어의 앞');
-    await press(page, '답 보기');
-    await settled(page);
-    await page.getByRole('button', { name: '연어 듣기' }).waitFor();
-    await audit(page, '연어의 답'); await shot(page, `연어-${lang}`);
-    await press(page, '연어 제외');
-    await page.getByRole('menuitem', { name: '모호한 물음' }).tap();
-    await soon(async () => assert.match((await rowsIn(page, 'flags')).find((f) => !f.resolved)?.sentenceRef ?? '', /^c:/));
-    await page.getByRole('button', { name: /^(닫기|홈으로|멈추고)/ }).first().tap();
-    await settled(page);
-    if (!(await page.locator('.home-date').count())) await press(page, '홈으로');
-    await notebook(page);
-    await page.locator('.nb-row > button', { hasText: lemma }).first().tap();
-    await sheet(page).getByRole('heading', { name: '제외한 연어' }).waitFor();
-    await audit(page, '제외한 연어');
-    await sheet(page).getByRole('button', { name: '되돌리기' }).tap();
-    await soon(async () => assert.ok((await rowsIn(page, 'flags')).every((f) => f.resolved)));
-    await phone.context.close();
-  }
-});
+for (const [look, options, size] of LOOKS) {
+  test(`${look}복습에 문장 대신 연어가 나온다: 영어는 읽고, 중국어는 듣는다. 제외하면 자세히에서 되돌린다`, LIMIT, async () => {
+    for (const [lemma, lang] of [['appointment', 'en'], ['雨傘', 'zh-TW']]) {
+      const phone = await kit.phone(options);
+      if (size) await setTextSize(phone, size);
+      const page = await phone.open();
+      // 간격이 7일을 넘고 판정이 셋째인 카드 하나만
+      await learning(page, (l) => (l === lemma ? { s: 9, reps: 3 } : null));
+      await press(page, '오늘 시작');
+      await settled(page);
+      const phrase = lang === 'en' ? await page.locator('.words .vh').textContent() : await page.evaluate(() => window.__said.at(-1));
+      assert.ok(phrase.includes(lemma) && phrase !== lemma && phrase.length < 24, phrase);
+      await audit(page, '연어의 앞');
+      await press(page, '답 보기');
+      await settled(page);
+      await page.getByRole('button', { name: '연어 듣기' }).waitFor();
+      await audit(page, '연어의 답'); await shot(page, `연어-${lang}`);
+      await press(page, '연어 제외');
+      await page.getByRole('menuitem', { name: '모호한 물음' }).tap();
+      await soon(async () => assert.match((await rowsIn(page, 'flags')).find((f) => !f.resolved)?.sentenceRef ?? '', /^c:/));
+      await page.getByRole('button', { name: /^(닫기|홈으로|멈추고)/ }).first().tap();
+      await settled(page);
+      if (!(await page.locator('.home-date').count())) await press(page, '홈으로');
+      await notebook(page);
+      await page.locator('.nb-row > button', { hasText: lemma }).first().tap();
+      await sheet(page).getByRole('heading', { name: '제외한 연어' }).waitFor();
+      await audit(page, '제외한 연어');
+      await sheet(page).getByRole('button', { name: '되돌리기' }).tap();
+      await soon(async () => assert.ok((await rowsIn(page, 'flags')).every((f) => f.resolved)));
+      await phone.context.close();
+    }
+  });
+}

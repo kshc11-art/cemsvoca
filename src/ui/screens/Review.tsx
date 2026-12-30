@@ -127,6 +127,8 @@ function Recognise({ screen, today, mode, items, cards, isAi, onRecognise, onLoo
 
   if (!isOpen) return <Front step={`${screen.id}:front`} top={top} sentence={sentence} marks={marks} dir={dir === 'read' ? 'read' : 'listen'} heard={heard} onPlay={play} onSlow={playSlow} onOpen={open} />;
 
+  /** 연어에는 번역의 줄이 없어 고치기는 소리 옆에 선다 */
+  const fix = <FixButton target={{ ...(!sentence.colloc && { ref: sentence.ref }), itemIds: [...(opened ? [opened.itemId] : []), ...targets.map((t) => t.item.id)] }} />;
   return (
     <Frame
       step={`${screen.id}:back`} top={top}
@@ -155,16 +157,14 @@ function Recognise({ screen, today, mode, items, cards, isAi, onRecognise, onLoo
           }}
         />
         <div className="answer-ko">
-          <div className="ko-row">
-            <p className="ko"><span data-learn>{sentence.ko}</span>{isAi && <AiMark />}</p>
-            <FixButton target={{ ...(!sentence.colloc && { ref: sentence.ref }), itemIds: [...(opened ? [opened.itemId] : []), ...targets.map((t) => t.item.id)] }} />
-          </div>
+          {!sentence.colloc && <div className="ko-row"><p className="ko"><span data-learn>{sentence.ko}</span>{isAi && <AiMark />}</p>{fix}</div>}
           {opened && <Gloss opened={opened} lang={sentence.lang} note={cards && ((item) => nextNote(item, dir === 'read' ? 'read' : 'listen', cards, today))} undo={onUndo && { dir, run: onUndo }} onClose={() => setOpened(null)} />}
         </div>
       </div>
       <div className="pick">
         <div className="pick-head">
           <h2 className="label">{targets.length > 1 ? '몰랐던 표현' : ''}</h2>
+          {sentence.colloc && fix}
           <FlagButton onFlag={onFlag} {...(sentence.colloc && { name: '연어' })} />
           <Slow onPlay={playSlow} />
           <IconButton label={sentence.colloc ? '연어 듣기' : '문장 듣기'} icon={<Icon name="sound" />} variant="ghost" size="sm" onClick={play} />
