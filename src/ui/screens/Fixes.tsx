@@ -116,7 +116,7 @@ export function DataCheck({ onClose }: { onClose: () => void }) {
   const { snapshot } = useAppState();
   const all = useMemo(() => todosOf(snapshot), [snapshot]);
   const items = useMemo(() => itemsOf(snapshot), [snapshot]);
-  const [lang, setLang] = useState<Lang>(() => LANGS.find((l) => all.some((x) => x.lang === l)) ?? 'en');
+  const [lang, setLang] = useState<Lang>(() => LANGS.find((l) => gapsOf(all.filter((x) => x.lang === l)) > 0) ?? LANGS.find((l) => all.some((x) => x.lang === l)) ?? 'en');
   const [asked, setAsked] = useState<DataIssue['what'] | null>(null);
   const [n, setN] = useState(SHOWN);
   const [open, setOpen] = useState<string | null>(null);
