@@ -4,7 +4,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { useAnnounce } from '@astryxdesign/core/hooks';
 import type { Card, Item, Step } from '../../engine/index.ts';
-import { cardKey } from '../../engine/index.ts';
+import { cardKey, ownLines } from '../../engine/index.ts';
 import { partnerLines } from '../app.ts';
 import { langName, langTag } from '../format.ts';
 import { Icon } from '../icons.tsx';
@@ -20,11 +20,12 @@ import { FixButton } from '../sheets/FixSheet.tsx';
 type Props = { step: Extract<Step, { kind: 'role' }>; cards: Record<string, Card>; onResult: (ok: boolean) => void; onLeave: () => void };
 
 export function Role({ step, cards, onResult, onLeave }: Props) {
-  const { pack, speaker } = step;
+  const { pack } = step;
   const line = pack.lines[step.line]!;
-  const mine = pack.lines.map((l, i) => (l.sp === speaker ? i : -1)).filter((i) => i >= 0);
+  const mine = ownLines(pack, step.speaker);
   const partner = partnerLines(step);
-  const me = pack.speakers?.find((s) => s.id === speaker);
+  /** 화자가 셋이 넘으면 줄마다 맡는 사람이 다르다 */
+  const me = pack.speakers?.find((s) => s.id === line.sp);
   const [isOpen, setOpen] = useState(false);
   const announce = useAnnounce();
   const theirs = useSound(`role:${step.line}`);

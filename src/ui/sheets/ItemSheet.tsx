@@ -8,7 +8,7 @@ import type { Card, Dir, Item, Lang, LibEntry, LogEntry, Sentence, Snapshot, Sta
 import { addToReview, aliasId, attrsOf, fixEntry, holdItem, idsOf, libKey, markItem, memoryOf, prefsOf, promote, removeSentence, removeWord, restartWord, resumeItem, returnDay, sentenceId, tagsAt, unflag, unmergeWord } from '../../engine/index.ts';
 import { clock, todayIn, useApp, useAppState } from '../app.ts';
 import { partsOf } from '../attrs.ts';
-import { isOut, sentencesOf } from '../fix.ts';
+import { isOut, outPhrases, sentencesOf } from '../fix.ts';
 import { dateText, DIR, farText, itemLang, langName, langTag, posName, STATUS } from '../format.ts';
 import { Icon, type IconName } from '../icons.tsx';
 import { NO_CHANGES } from '../changes.ts';
@@ -122,7 +122,7 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, isAsking, snaps
   const all = sentencesOf(snapshot, item, entry);
   const outs = new Set(all.flatMap((s) => (isOut(snapshot, s.ref) ? [s.ref] : [])));
   const sentences = memory?.sentences.length ? memory.sentences : all.filter((s) => !outs.has(s.ref));
-  const excluded = all.filter((s) => outs.has(s.ref));
+  const excluded = [...all.filter((s) => outs.has(s.ref)).map(({ ref, text, ko }) => ({ ref, text, ko })), ...outPhrases(snapshot, item).map((x) => ({ ...x, ko: '' }))];
   const back = held.flatMap((c) => returnDay(c, today) ?? [])[0];
   const others = useOthers(item, lang, isOpen);
   const extras = extrasOf(item);
@@ -193,10 +193,10 @@ function Body({ item, lang, packs, variants, entry, isOpen, dir, isAsking, snaps
       )}
       {excluded.length > 0 && (
         <section className="item-part">
-          <h3>제외한 문장</h3>
+          <h3>{excluded.every((s) => s.ref.startsWith('c:')) ? '제외한 연어' : '제외한 문장'}</h3>
           <ul className="uses">{excluded.map((s) => (
             <li key={s.ref}>
-              <div><p className="use-text" lang={langTag(s.lang)} data-learn>{s.text}</p>{s.ko && <p className="use-ko" data-learn>{s.ko}</p>}</div>
+              <div><p className="use-text" lang={langTag(lang)} data-learn>{s.text}</p>{s.ko && <p className="use-ko" data-learn>{s.ko}</p>}</div>
               <Button label="되돌리기" variant="secondary" size="sm" onClick={() => app.outside((snap) => unflag(snap, s.ref))} />
             </li>
           ))}</ul>

@@ -1,14 +1,19 @@
 // 고친 것의 목록: 원본이 바뀐 것이 먼저, 그다음 최근 것부터. 하나씩 버리거나, 새 자료와 내 것 가운데 하나를 남긴다.
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
-import type { FixRow, Snapshot } from '../../engine/index.ts';
-import { readSplit, studyDay } from '../../engine/index.ts';
+import { ToggleButton } from '@astryxdesign/core/ToggleButton';
+import type { DataIssue, FixRow, Item, Lang, Snapshot } from '../../engine/index.ts';
+import { dataCheck, readSplit, studyDay } from '../../engine/index.ts';
 import { valueName } from '../attrs.ts';
 import { cellName } from '../cells.ts';
 import { clock, useApp, useAppState } from '../app.ts';
-import { sentenceAt } from '../fix.ts';
-import { dateText, langTag } from '../format.ts';
+import { itemsOf, sentenceAt } from '../fix.ts';
+import { dateText, LANGS, langTag, num } from '../format.ts';
+import { Icon } from '../icons.tsx';
+import { LangTabs } from '../parts/Choose.tsx';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
+import { FixButton } from '../sheets/FixSheet.tsx';
+import { ItemSheet } from '../sheets/ItemSheet.tsx';
 
 const FIELD: Partial<Record<FixRow['field'], string>> = { ko: '뜻', read: '읽기', tw: '대만에서 쓰지 않는 말', 'ex.text': '문장', 'ex.ko': '번역', 'ex.read': '문장의 읽기', 'ex.removed': '제외한 문장', pos: '품사', tags: '태그', removed: '지운 단어' };
 const keyOf = (r: FixRow) => `${r.ref ?? r.id} ${r.field}`;
@@ -85,4 +90,79 @@ function Change({ row, snapshot }: { row: FixRow; snapshot: Snapshot }) {
   if (attr) [old, now] = [old && valueName(attr, old), valueName(attr, now)];
   const lang = row.field === 'ex.text' ? langTag(row.lang) : undefined;
   return <p className="fix-change"><span lang={lang} data-learn>{old || '없음'}</span> <span aria-hidden="true">→</span><span className="vh">다음으로 고침</span> <b lang={lang} data-learn>{now}</b></p>;
+}
+
+// ── 자료 점검: 만난 말의 자료에서 손볼 것. 고치면 그 줄이 없어진다 ──
+
+const ISSUES: [what: DataIssue['what'], name: string][] = [['noKo', '번역 없음'], ['noExample', '예문 없음'], ['read', '읽기와 글자 수'], ['seg', '예문의 조각'], ['sameKo', '뜻이 같은 말'], ['onlyGe', '양사 個뿐']];
+/** 뜻이 같은 말과 個뿐인 양사는 흠이 아니다(두 말의 뜻은 같을 수 있고 個가 맞을 때가 많다). 볼 수는 있되 손볼 것의 수에 넣지 않고 먼저 열지 않는다 */
+const FINE: DataIssue['what'][] = ['sameKo', 'onlyGe'];
+export const gapsOf = (list: Todo[]): number => list.filter((x) => !FINE.includes(x.what)).length;
+const SHOWN = 50;
+
+/** 화면의 줄. 뜻이 같은 말은 그 뜻마다 한 줄이고 그 말들이 함께 선다(엔진은 말마다 준다) */
+type Todo = { key: string; what: DataIssue['what']; lang: Lang; ref?: string; words: string[] };
+export function todosOf(s: Snapshot): Todo[] {
+  const items = itemsOf(s);
+  const out = new Map<string, Todo>();
+  for (const { itemId, what, lang, ref } of dataCheck(s)) {
+    const key = what === 'sameKo' ? `${lang}:${items.get(itemId)?.ko.replace(/\s/g, '')}` : `${what}:${itemId}:${ref ?? ''}`;
+    out.set(key, { key, what, lang, ...(ref !== undefined && { ref }), words: [...(out.get(key)?.words ?? []), itemId] });
+  }
+  return [...out.values()];
+}
+
+export function DataCheck({ onClose }: { onClose: () => void }) {
+  const { snapshot } = useAppState();
+  const all = useMemo(() => todosOf(snapshot), [snapshot]);
+  const items = useMemo(() => itemsOf(snapshot), [snapshot]);
+  const [lang, setLang] = useState<Lang>(() => LANGS.find((l) => all.some((x) => x.lang === l)) ?? 'en');
+  const [asked, setAsked] = useState<DataIssue['what'] | null>(null);
+  const [n, setN] = useState(SHOWN);
+  const [open, setOpen] = useState<string | null>(null);
+  const mine = all.filter((x) => x.lang === lang);
+  const kinds = ISSUES.map(([what, name]) => ({ what, name, n: mine.filter((x) => x.what === what).length })).filter((k) => k.n > 0 || k.what === asked);
+  const what = kinds.some((k) => k.what === asked) ? asked : kinds.find((k) => !FINE.includes(k.what))?.what ?? null;
+  const rows = mine.filter((x) => x.what === what);
+  const go = (l: Lang) => { setLang(l); setAsked(null); setN(SHOWN); };
+  return (
+    <>
+      <Frame step="check" className="frame-settings" top={<TopBar leave={{ label: '설정으로', icon: 'back', onPress: onClose }}><Title className="step-title">자료 점검</Title></TopBar>}>
+        <LangTabs lang={lang} onChange={go} note={(l) => { const k = gapsOf(all.filter((x) => x.lang === l)); return k ? ` ${num(k)}` : ''; }} />
+        {kinds.length > 0 && (
+          <div className="nb-quick check-chips" role="group" aria-label="손볼 것">
+            {kinds.map((k) => <ToggleButton key={k.what} label={`${k.name} ${k.n}`} size="sm" isPressed={k.what === what} onPressedChange={() => { setAsked(k.what); setN(SHOWN); }}><span className="quick-in">{k.name}<span className="num">{num(k.n)}</span></span></ToggleButton>)}
+          </div>
+        )}
+        {rows.length === 0 ? <div className="empty"><h2>손볼 것 없음</h2></div> : (
+          <ul className="nb-list check-list">{rows.slice(0, n).map((x) => <TodoRow key={x.key} todo={x} words={x.words.flatMap((id) => items.get(id) ?? [])} snapshot={snapshot} onOpen={setOpen} />)}</ul>
+        )}
+        {rows.length > n && <Button label={`${SHOWN}개 더 보기`} variant="ghost" size="md" width="100%" onClick={() => setN(n + SHOWN)} />}
+      </Frame>
+      <ItemSheet itemId={open} onClose={() => setOpen(null)} />
+    </>
+  );
+}
+
+/** 고칠 칸이 있는 것은 고치기가, 문장을 더하거나 합칠 것은 그 단추가 있는 자세히가 열린다 */
+function TodoRow({ todo: { what, ref, lang }, words, snapshot, onOpen }: { todo: Todo; words: Item[]; snapshot: Snapshot; onOpen: (itemId: string) => void }) {
+  const [item] = words;
+  if (!item) return null;
+  const tag = langTag(lang);
+  if (what === 'sameKo') {
+    return (
+      <li className="check-twins">
+        <p data-learn>{item.ko}</p>
+        <div>{words.map((it) => <button key={it.id} type="button" className="chip" onClick={() => onOpen(it.id)} data-learn><span lang={tag}>{it.lemma}</span>{it.read && <small>{it.read}</small>}</button>)}</div>
+      </li>
+    );
+  }
+  const line = ref === undefined ? null : sentenceAt(snapshot, ref);
+  const body = (
+    <span className="check-row">
+      <span><b lang={tag} data-learn>{item.lemma}</b>{item.read && <small data-learn>{item.read}</small>}<small data-learn>{item.ko}</small></span>
+      {line && <span lang={tag} data-learn>{line.text}</span>}
+    </span>
+  );
+  return <li>{what === 'noExample' ? <button type="button" className="ed-open" onClick={() => onOpen(item.id)}>{body}<Icon name="next" size={18} /></button> : <FixButton target={{ ...(ref !== undefined && { ref }), itemIds: [item.id] }}>{body}</FixButton>}</li>;
 }

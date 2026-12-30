@@ -6,10 +6,10 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { useAnnounce } from '@astryxdesign/core/hooks';
-import type { DictEntry, DupGroup, Filter, LibEntry, Row, Snapshot, Sort, WordHit, WordLine } from '../../engine/index.ts';
+import type { DictEntry, DupGroup, Filter, Lang, LibEntry, Row, Snapshot, Sort, WordHit, WordLine } from '../../engine/index.ts';
 import { addToReview, askLater, duplicates, findWords, finished, libKey, notebook, parseWords, peekItem, restoreLost, prefsOf, resumeItem, takeWord, unhideWord, unknownWords } from '../../engine/index.ts';
 import { isUnderway, roundOf, todayIn, useApp, useAppState } from '../app.ts';
-import { itemLang, langTag, num, titleTag, whenOf } from '../format.ts';
+import { itemLang, LANGS, langTag, num, titleTag, whenOf } from '../format.ts';
 import { chain } from '../changes.ts';
 import { chipsOf, isPlain, sameFilter, SORTS, tidy } from '../filters.ts';
 import { Icon, type IconName } from '../icons.tsx';
@@ -25,6 +25,7 @@ import { WordSheet } from '../sheets/WordSheet.tsx';
 import { addedWhen, keepWordDraft, takeEntry, wordDraft } from '../words.ts';
 import { Waiting } from './AddWords.tsx';
 import { Again } from './Again.tsx';
+import { Bank, bankCount } from './Bank.tsx';
 
 const HELD: Filter = { status: ['held'] };
 const LOST: Filter = { lost: true };
@@ -62,6 +63,7 @@ export function Notebook() {
   const waiting = useMemo(() => unknownWords(snapshot), [snapshot]);
   const past = useMemo(() => finished(snapshot).length, [snapshot]);
   const [isAgain, setAgain] = useState(false);
+  const [isBank, setBank] = useState(false);
   const langs = useMemo(() => new Map(snapshot.packs.flatMap((p) => p.items.map((it) => [it.id, p.lang] as const))), [snapshot.packs]);
   /** 찾은 자리에서 방금 넣은 것은 그 줄에 그대로 두고 위의 목록에는 올리지 않는다: 누른 줄이 손가락 아래에서 움직이지 않게 */
   const senses = useMemo(() => hit?.choices.flatMap((c, choice) => (c.from === 'dict' ? [{ id: c.newId, ko: c.ko, lemma: c.lemma, choice }] : [])) ?? [], [hit]);
@@ -133,6 +135,10 @@ export function Notebook() {
   };
   /** 조건에 두 언어가 섞여 있으면 많은 쪽부터 */
   const mostLang = rows.filter((r) => (langs.get(r.item.id) ?? itemLang(r.item)) === 'en').length * 2 > rows.length ? 'en' : 'zh-TW';
+  /** 예문 보관함: 적은 글이 우리말이면 보던 언어, 아니면 그 글의 언어 */
+  const bankLang: Lang = /\p{Script=Han}/u.test(typed) ? 'zh-TW' : /^[a-z]/i.test(typed) && line?.lang === 'en' ? 'en' : mostLang;
+  const sentences = useMemo(() => (typed ? bankCount(snapshot, bankLang, typed) : LANGS.reduce((n, l) => n + bankCount(snapshot, l), 0)), [snapshot, bankLang, typed]);
+  const bank = sentences > 0 && <Leader label={typed ? '예문에서' : '예문 보관함'} value={num(sentences)} onPress={() => setBank(true)} />;
   const isLostView = filter.lost === true && rows.length > 0;
 
   const isEmpty = counts.all === 0 && !typed;
@@ -147,6 +153,7 @@ export function Notebook() {
 
   const groups = useMemo(() => (filter.dup || picked ? duplicates(snapshot, recent, now) : []), [filter.dup, picked, snapshot, recent, now]);
   if (isAgain) return <Again onClose={() => setAgain(false)} />;
+  if (isBank) return <Bank q={typed} lang={bankLang} onClose={() => setBank(false)} />;
 
   const foot = counts.all === 0 && !filter.off ? null
     : isGoing ? <Button label="오늘 학습 이어 하기" size="lg" variant="primary" width="100%" onClick={() => app.openDay()} />
@@ -182,6 +189,7 @@ export function Notebook() {
           )}
         </div>
         {!typed && past > 0 && <Leader label="마친 대화와 글" value={num(past)} onPress={() => setAgain(true)} />}
+        {!typed && bank}
         {!typed && <Waiting lines={waiting} onOpen={() => app.show('ask')} />}
         {isNone ? (
           <div className="empty">
@@ -200,6 +208,7 @@ export function Notebook() {
               <Rows rows={rows} langs={langs} today={today} sort={sort} hasTags={prefsOf(snapshot.settings).show.tags} onOpen={(row) => { if (row.hideKo) app.outside((s, c) => peekItem(s, row.item.id, c)); setItem(row.item.id); }} actOf={actOf} />
             </>
           )}
+        {typed && bank}
         {found.isSlow && <p className="import-wait" role="status"><Spinner size="sm" /> 자료실 찾는 중</p>}
         {found.list && found.list.length > 0 && (
           <section className="nb-lib">

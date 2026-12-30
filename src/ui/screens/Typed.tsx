@@ -1,9 +1,10 @@
 // 쳐 넣는 칸(0.12.0): 영어의 철자, 중국어의 병음과 성조. 칸은 자판의 높이에 기대지 않고 위에서부터 놓인다.
 // 병음은 글자를 치면 음절마다 칸에 들어가고, 성조는 아래의 단추나 숫자로 붙인다. 단추는 칸의 초점을 빼앗지 않는다(아이폰의 자판이 닫힌다).
-import { type FormEvent, type PointerEvent, useRef, useState } from 'react';
+import { type PointerEvent, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import type { Item, QuizResult, TypedQuiz } from '../../engine/index.ts';
+import { answerParts, markQuiz } from '../../engine/index.ts';
 import { shownOf, syllables, type Tone, typedRaw, typing } from '../../lang/pinyin.ts';
 import { langTag } from '../format.ts';
 import { Icon } from '../icons.tsx';
@@ -25,9 +26,14 @@ export function Typed({ quiz, hasHint, undo, onAnswer }: Props) {
   /** 성조를 바꿀 음절. null이면 마지막 */
   const [sel, setSel] = useState<number | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const area = useRef<HTMLTextAreaElement>(null);
   const isEn = quiz.lang === 'en';
+  const isWrite = quiz.kind === 'write';
+  /** 일정에 닿지 않는 종류: 등급의 말이 없다 */
+  const isRecord = isWrite || quiz.kind === 'collocType';
   const tag = langTag(quiz.lang);
-  const submit = (e: FormEvent) => { e.preventDefault(); if (!text.trim()) return; input.current?.blur(); onAnswer(text.trim(), isHinted); };
+  const blur = () => { input.current?.blur(); area.current?.blur(); };
+  const submit = (e: { preventDefault(): void }) => { e.preventDefault(); if (!text.trim()) return; blur(); onAnswer(text.trim(), isHinted); };
   const field = (
     <input
       ref={input} data-quiz-input className={isEn ? 'type-in' : 'type-in type-over'} aria-label={isEn ? '철자' : '병음'} lang={isEn ? 'en' : undefined} value={text} onChange={(e) => { setText(e.target.value); setSel(null); }}
@@ -37,11 +43,26 @@ export function Typed({ quiz, hasHint, undo, onAnswer }: Props) {
   const row = (
     <div className="type-row">
       {undo}
-      {isHinted ? <span className="note">힌트 봄 · 어려움까지</span> : hasHint && <Button label="힌트" size="sm" variant="ghost" onPointerDown={keep} onClick={() => setHinted(true)} />}
-      <Button label="모름" size="sm" variant="ghost" onClick={() => { input.current?.blur(); onAnswer('', isHinted); }} />
+      {isHinted ? <span className="note">{isWrite && isEn ? <>첫 단어 <b lang="en" data-learn>{quiz.hint.first}</b></> : isRecord ? '힌트 봄' : '힌트 봄 · 어려움까지'}</span> : hasHint && <Button label="힌트" size="sm" variant="ghost" onPointerDown={keep} onClick={() => setHinted(true)} />}
+      <Button label="모름" size="sm" variant="ghost" onClick={() => { blur(); onAnswer('', isHinted); }} />
     </div>
   );
   const go = <IconButton label="확인" type="submit" icon={<Icon name="next" />} variant="primary" size="sm" isDisabled={!text.trim()} onPointerDown={keep} />;
+  // 문장은 여러 줄이 된다. 자판의 [완료]가 답이다
+  if (isWrite && isEn) {
+    return (
+      <form className="type-form" onSubmit={submit}>
+        <div className="type-field" data-long lang="en">
+          <textarea
+            ref={area} data-quiz-input className="type-in" aria-label="영어 문장" lang="en" rows={3} value={text} onChange={(e) => setText(e.target.value.replace(/\n/g, ' '))} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) submit(e); }}
+            enterKeyHint="done" autoCapitalize="sentences" autoComplete="off" autoCorrect="off" spellCheck={false} data-learn
+          />
+          {go}
+        </div>
+        {row}
+      </form>
+    );
+  }
   if (isEn || HAN.test(text)) {
     // 힌트: 첫 글자와 글자 수. 친 만큼 앞에서부터 가려진다
     const rest = isHinted ? [...(isEn ? quiz.hint.first : '')].slice([...text].length).join('').replace(/_/g, '·') : '';
@@ -56,7 +77,7 @@ export function Typed({ quiz, hasHint, undo, onAnswer }: Props) {
   const now = sel ?? (list.length && !(quiz.tones !== false && list.at(-1)!.tone) ? list.length - 1 : list.length);
   return (
     <form className="type-form" onSubmit={submit}>
-      <div className="syls" data-many={count > 3 || undefined}>
+      <div className="syls" data-many={count > 3 || undefined} data-threes={count > 4 || undefined}>
         {Array.from({ length: count }, (_, i) => (
           <button key={i} type="button" className="syl" data-now={i === now || undefined} aria-label={`${chars[i] ?? `${i + 1}째 음절`} ${list[i] ? shownOf(list[i]!) : '빈칸'}`} onPointerDown={keep} onClick={() => { setSel(list[i] ? i : null); input.current?.focus({ preventScroll: true }); }} data-learn>
             {chars.length > 0 && <b lang={tag}>{chars[i]}</b>}
@@ -80,6 +101,24 @@ const Glyph = ({ tone, was }: { tone: number; was?: number }) => <svg className=
 
 // ── 답한 뒤 ──
 
+/** 영어 문장: 내 것과 원래 것을 위아래로. 서로에게 없는 단어만 표시한다. 다른 말로 써도 되는 때가 있어 틀렸다고 하지 않는다 */
+export function WriteBoth({ quiz, text, diff, end }: { quiz: TypedQuiz; text: string; diff: QuizResult['diff']; /** 원래 문장 곁의 단추 */ end: React.ReactNode }) {
+  // 내 문장의 표시는 둘을 바꾸어 견준 것이다
+  const mine = text ? markQuiz({ ...quiz, answer: text }, { form: 'typed', text: quiz.answer }).diff ?? [] : [];
+  // 견준 것은 단어뿐이다. 사이의 부호와 빈칸은 글에서 그대로 온다
+  const line = (whole: string, list: { text: string; ok: boolean }[]) => {
+    let at = 0;
+    const out = list.map((x, i) => { const from = Math.max(at, whole.replace(/[\u2018\u2019]/g, "'").indexOf(x.text, at)); const gap = whole.slice(at, from); at = from + x.text.length; return <span key={i}>{gap}<span data-other={!x.ok || undefined}>{whole.slice(from, at)}</span></span>; });
+    return <>{out}{whole.slice(at)}</>;
+  };
+  return (
+    <div className="order-both">
+      {text && <section><h2>내 문장</h2><p lang="en" data-learn>{line(text, mine)}</p></section>}
+      <section><h2>원래 문장<span>{end}</span></h2><p lang="en" data-learn>{text && diff ? line(quiz.answer, diff) : quiz.answer}</p></section>
+    </div>
+  );
+}
+
 export function TypedAnswer({ quiz, text, result, item }: { quiz: TypedQuiz; text: string; result: QuizResult; item: Item }) {
   if (quiz.lang === 'en') {
     return (
@@ -88,13 +127,14 @@ export function TypedAnswer({ quiz, text, result, item }: { quiz: TypedQuiz; tex
       </div>
     );
   }
-  const read = item.read ?? '';
-  const right = syllables(read, item.lemma) ?? [];
+  // 문장이면 답에 글과 병음이 함께 있다(我不餓。 wǒ bú è). 단어의 읽기는 고친 것이 먼저다
+  const [han, read] = quiz.kind === 'write' ? answerParts(quiz) : [item.lemma, item.read ?? ''];
+  const right = syllables(read, charsOf(han).join('')) ?? [];
   const said = HAN.test(text) ? [] : typing(text);
-  const chars = charsOf(item.lemma);
+  const chars = charsOf(han);
   return (
     <div className="type-form">
-      <div className="syls" data-many={right.length > 3 || undefined} data-learn>
+      <div className="syls" data-many={right.length > 3 || undefined} data-threes={right.length > 4 || undefined} data-learn>
         {right.map((y, i) => {
           const mine = said[i];
           const isLetters = mine?.letters === y.plain;
@@ -102,7 +142,7 @@ export function TypedAnswer({ quiz, text, result, item }: { quiz: TypedQuiz; tex
           const shown = read.slice(y.from, y.to).replace(/[^\p{L}\p{M}]/gu, '');
           return (
             <div key={y.from} className="syl" data-is={isRight ? 'right' : 'wrong'}>
-              <b lang="zh-Hant-TW">{chars[i]}</b><span>{!isRight && mine && <del>{shownOf(mine)}</del>}{shown}</span>
+              <b lang="zh-Hant-TW">{chars[i]}</b><span>{!isRight && mine && <del>{shownOf(mine)}</del>}<i>{shown}</i></span>
               {result.tone && <Glyph tone={y.tone} was={isRight ? undefined : mine?.tone ?? 5} />}
             </div>
           );
@@ -110,7 +150,7 @@ export function TypedAnswer({ quiz, text, result, item }: { quiz: TypedQuiz; tex
       </div>
       {result.tone && (
         <div className="type-hear">
-          <Button label="맞는 소리" icon={<Icon name="sound" size={18} />} variant="secondary" size="sm" onClick={() => sound.play('quiz', item.lemma, quiz.lang)} />
+          <Button label="맞는 소리" icon={<Icon name="sound" size={18} />} variant="secondary" size="sm" onClick={() => sound.play('quiz', han, quiz.lang)} />
         </div>
       )}
     </div>
