@@ -548,6 +548,8 @@ function segment(text: string, al: Aligned | null, lesson: number, closed = fals
       const to = from + t.length;
       // 겹친 말의 뒷글자를 다음 단어에 붙이지 않는다(甲甲乙를 甲 甲乙로 나누지 않는다)
       if (closed && t.length > 1 && from > 0 && text[from - 1] === text[from]) continue;
+      // 몇 個 뒤의 사람(個人), 一의 뒤(起來)는 한 단어가 아니다
+      if ((t === '個人' && /[一二兩三四五六七八九十幾每這那哪]/.test(text[from - 1] ?? '')) || (t === '起來' && text[from - 1] === '一')) continue;
       // 앞이 수이면 一로 시작하는 말이 아니라 큰 수의 끝자리다
       if (closed && /^一[點月日號]/.test(t) && /[一二三四五六七八九十]/.test(text[from - 1] ?? '')) continue;
       const isWord = spaced && ends.get(to) === from;
@@ -751,9 +753,9 @@ function patternsIn(text: string, seg: string[], lesson: number, list: Pattern[]
       // 'A不A'처럼 같은 말이 양쪽에 있으면 부정이 아니다
       const k = p.lemma === '不…' ? starts.indexOf(r[0]![0]) : -1;
       if (k > 0 && seg[k - 1] === seg[k + 1]) continue;
-      // 很多人의 多는 '많이 …하다'가 아니다. …了…了(지금까지 이어진 동안)와 不…嗎(되묻는 말)는 쉼표를 넘지 않는다
+      // 很多人의 多는 '많이 …하다'가 아니다. …了…了(지금까지 이어진 동안), 不…嗎(되묻는 말), 把…一…는 쉼표를 넘지 않는다
       if (p.lemma === '多…' && /[很麼]/.test(text.charAt(r[0]![0] - 1))) continue;
-      if (/^(?:…了…了|不…嗎)$/.test(p.lemma) && text.slice(r[0]![1], r[1]![0]).includes('，')) continue;
+      if (/^(?:…了…了|不…嗎|把…一…)$/.test(p.lemma) && text.slice(r[0]![1], r[1]![0]).includes('，')) continue;
       // …로 시작하면 앞에, …로 마치면 뒤에 말이 있어야 한다
       if (p.lemma.startsWith('…') && !/[\p{Script=Han}]/u.test(text.slice(a, r[0]![0]))) continue;
       // 고정 글자의 바로 뒤가 부호이면 다른 말이다(可以，不過…, 好，我…)
@@ -838,7 +840,10 @@ function readExample(e: Row, lesson: number): Example | null {
     return heard && heard !== clean(t.read) && t.text.length === 1 && (judgedBy.get(t.text) ?? []).some((x) => clean(x.read) === heard) ? { ...t, read: heard } : t;
   });
   // 병음이 없거나 기계가 단 것이면 得은 앞이 동사일 때만 de
-  if (!own) tokens = tokens.map((t, i) => (t.text === '得' && i > 0 && !/^(?:V|Vs|Vst|Vp|동사|형용사)/.test(items[i - 1]!.pos ?? '') ? { ...t, read: 'děi' } : t));
+  const verb = (x: { pos?: string } | null | undefined) => /^(?:V|동사|형용사)/.test(x?.pos ?? '');
+  // 앞의 말에 다른 뜻으로 동사가 있으면(양사이면서 동사인 말) 뒤에 동사가 이어질 때만 děi
+  const must = (i: number) => !verb(items[i - 1]) && !((judgedBy.get(tokens[i - 1]!.text) ?? []).some(verb) && !/^V(?!s)|^동사/.test(items[i + 1]?.pos ?? ''));
+  if (!own) tokens = tokens.map((t, i) => (t.text === '得' && i > 0 && must(i) ? { ...t, read: 'děi' } : t));
   // 동사 뒤의 不了, 得了는 liǎo
   if (!own) tokens = tokens.map((t, i) => (t.text === '了' && /^[不得]$/.test(tokens[i - 1]?.text ?? '') ? { ...t, read: 'liǎo' } : t));
   if (!own) tokens = sandhi(tokens, (w) => splitWord(w.read, [...w.text])?.parts ?? [w.read]);
@@ -848,6 +853,13 @@ function readExample(e: Row, lesson: number): Example | null {
 // ── 만들기 ────────────────────────────────────────────
 type Pack = Row & { id: string; items: Item[]; lines: Row[]; variants: Row[]; tryouts: Row[] };
 const made: { pack: Pack; key: string; lesson: string }[] = [];
+
+/** 앱의 역할 말하기는 첫째와 둘째 사람만 맡는다. 셋이 넘으면 줄이 많은 두 사람을 앞에. 내보낸 묶음의 차례는 그대로 */
+function inTurn(pack: string, people: Row[], lines: (id: string) => number): Row[] {
+  const was = (givenNow ??= new Map(givenPacks().map((p) => [p.id, p]))).get(pack)?.speakers?.map((s: Row) => s.id);
+  if (was) return [...people].sort((a, b) => was.indexOf(a.id) - was.indexOf(b.id));
+  return people.length > 2 ? [...people].sort((a, b) => lines(b.id) - lines(a.id)) : people;
+}
 
 function buildPacks(id: string): void {
   const d = judged.dialogues.get(id);
@@ -877,7 +889,7 @@ function buildPacks(id: string): void {
         // 앱은 파일을 order만으로 줄 세워 검사하므로 2권부터는 권을 앞에 붙인다
         order: (volume - 1) * 10000 + order,
         source: { type: 'textbook', name: `교재 ${volume}권 ${no}과`, private: true }, heldOut: false, coverage: 'all',
-        speakers: d.speakers.map((s, k) => ({ id: 'ABCDEFG'[k]!, name: s.name, roleKo: s.roleKo })).filter((s) => here.has(s.id)),
+        speakers: inTurn(`zh.d.${book.code.toLowerCase()}${volume}-${String(order).padStart(4, '0')}`, d.speakers.map((s, k) => ({ id: 'ABCDEFG'[k]!, name: s.name, roleKo: s.roleKo })).filter((s) => here.has(s.id)), (id) => part.filter((b) => roles.get(b.src.no) === id).length),
         lines: part.map((b) => ({ id: `L${b.src.no}`, sp: roles.get(b.src.no) ?? '', text: b.src.text, seg: b.seg, read: b.read, ko: b.ko, spans: b.spans })),
         items: [...items.values()], tryouts: [], variants: [],
       },

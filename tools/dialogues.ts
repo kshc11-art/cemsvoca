@@ -10,6 +10,7 @@
 //      사전은 `npm pack moedict-data`의 package/dict-revised.json(CC BY-ND 3.0 TW). 저장소에 넣지 않는다
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { builtinPacks } from '../src/content/index.ts';
 import { sameMeaning } from '../src/engine/decks.ts';
 
 type Row = Record<string, any>;
@@ -264,12 +265,12 @@ function merge(q: Row, a: Read, b: Read, [A, B]: [string, string]): string {
     }
     two(x.reads, y.reads, (k, v) => [`읽기 | ${k} | ${v.read} | ${v.why ?? ''}`], (v, w) => v.read === w.read);
     const spaced = (k: string) => k.replace(' ', ' | ');
-    for (const [who, z] of [[A, x], [B, y]] as const) for (const e of z.born) out.push(`? ${who} | 뜻 | ${e.word} | ${e.lines.join(' ')} | + ${e.ko} | ${e.pos ?? ''} | ${e.read}`);
     two(x.names, y.names, (k, v) => [`이름 | ${k} | ${v.read} | ${v.ko}`], (v, w) => v.read === w.read && v.ko === w.ko);
     two(x.words, y.words, (k, v) => [`단어 고침 | ${k} | ${v.ko} | ${v.why}`], (v, w) => v.ko === w.ko);
     two(x.fixes, y.fixes, (k, v) => v.parts.map(([o, n]: string[]) => `고침 | ${spaced(k)} | ${o} | ${n} | ${v.why}`), (v, w) => v.now === w.now);
     const seg = (z: Answer) => new Map([...z.seg].map(([k, v]) => [String(k), v]));
     two(seg(x), seg(y), (k, v) => [`나눔 | ${k} | ${v}`], (v, w) => v === w);
+    for (const [who, z] of [[A, x], [B, y]] as const) for (const e of z.born) out.push(`? ${who} | 뜻 | ${e.word} | ${e.lines.join(' ')} | + ${e.ko} | ${e.pos ?? ''} | ${e.read}`);
     two(x.frames, y.frames, (_k, v) => [`문형 | ${v.lemma} | ${v.read} | ${v.ko} | ${v.grammar} | ${v.lines.join(' ')}`], (v, w) => v.grammar === w.grammar && v.ko === w.ko && v.lines.join() === w.lines.join());
     const set = (z: Set<string>) => new Map([...z].map((k) => [k, k]));
     two(set(x.notFrames), set(y.notFrames), (k) => [`문형 아님 | ${spaced(k)}`], () => true);
@@ -283,7 +284,8 @@ function merge(q: Row, a: Read, b: Read, [A, B]: [string, string]): string {
     if (v && w && v.kind === w.kind && v.now === w.now) out.push(...show(v));
     else out.push(`# ${k} ${e.zh} / ${e.ko}`, ...show(v).map((l) => `? ${A} | ${l}`), ...show(w).map((l) => `? ${B} | ${l}`));
   }
-  return `${out.join('\n')}\n끝\n`;
+  // 둘 다 나누어 없앤 단어는 적지 않는다
+  return `${out.filter((l) => l.startsWith('?') || !l.endsWith('(나눔으로 사라짐)')).join('\n')}\n끝\n`;
 }
 
 // ── 읽기 ──────────────────────────────────────────────
@@ -421,6 +423,11 @@ function apply(repo: string, lessons: string[]): void {
     taken.add(id);
     words.push(id.includes(':o') ? id : row(id, x));
   };
+  /** 앞 과와 내장 대화에서 나온 뜻 */
+  const known = (word: string): (Row & { id: string; ko: string })[] => [
+    ...Object.entries(reg).filter(([k]) => new RegExp(`^zh:${word}:t\\d+$`).test(k)).map(([k, v]) => ({ ...v, id: k.slice(3), ko: String(v.ko ?? '') })),
+    ...builtinPacks.flatMap((p) => p.items).filter((i) => new RegExp(`^zh:${word}:o\\d+$`).test(i.id)).map((i) => ({ id: i.id.slice(3), ko: i.ko })),
+  ];
   /** 이번에 새로 만든 뜻: 단어와 뜻풀이마다 하나 */
   const born = new Map<string, string>();
   for (const lesson of lessons) {
@@ -466,6 +473,13 @@ function apply(repo: string, lessons: string[]): void {
         }
       }
       for (const x of y.born) {
+        // 앞에서 배운 뜻이면 그 단어다
+        const met = known(x.word).find((z) => sameMeaning(z.ko, x.ko));
+        if (met) {
+          const first = listed.get(x.word)?.[0];
+          if (first && first !== met.id) { list(met.id, met); out.push(...x.lines.map((n: number) => `뜻 | ${n} | ${met.id}`)); }
+          continue;
+        }
         const key = `${x.word}|${x.ko}`;
         const id = born.get(key) ?? next(x.word);
         born.set(key, id);
