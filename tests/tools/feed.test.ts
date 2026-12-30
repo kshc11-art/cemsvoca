@@ -94,7 +94,7 @@ test('단어 자료: 표가 틀리면 어디인지 말하고 파일을 만들지
 test('교재의 문장(설정.json의 sentences): 적힌 행에만, 그 행의 예문 맨 뒤에 셋까지 붙인다. 있던 예문의 자리는 그대로이고, 예문이 없던 단어가 덱에 든다. 다시 돌리면 그대로다. 파일이 틀리면 멈춘다', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'cems-book-'));
   const save = (name: string, data: string | Buffer) => { mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); writeFileSync(path.join(dir, name), data); };
-  const said = (o: object = {}) => ({ id: 'T1-E01', text: '外面下雨了。', seg: ['外面', '下雨', '了', '。'], read: ['wàimiàn', 'xiàyǔ', 'le', ''], ko: '밖에 비가 온다.', vol: 2, rows: ['zh:下雨:uw1'], ...o });
+  const said = (o: object = {}) => ({ id: 'T1-E01', text: '外面下雨了。', seg: ['外面', '下雨', '了', '。'], read: ['wàimiàn', 'xiàyǔ', 'le', ''], ko: '창밖에 또 비가 쏟아진다.', vol: 2, rows: ['zh:下雨:uw1'], ...o });
   const more = (n: number, vol: number, rows = ['zh:下雨:uw1']) => { const seg = ['昨天', '也', '下雨', ...Array.from({ length: n }, () => '嗎'), '？']; return said({ id: `T1-E1${n}`, text: seg.join(''), seg, read: ['zuótiān', 'yě', 'xiàyǔ', ...Array.from({ length: n }, () => 'ma'), ''], ko: `지어낸 번역 ${n}`, vol, rows }); };
   const made = (sentences: object[], o: object = {}) => save('library/lines.json', JSON.stringify({ format: 'cems-book-1', lang: 'zh-TW', sentences, ...o }));
   const files = () => Object.fromEntries(readdirSync(path.join(dir, DIR)).sort().map((name) => [name, readFileSync(path.join(dir, DIR, name))]));
@@ -109,7 +109,7 @@ test('교재의 문장(설정.json의 sentences): 적힌 행에만, 그 행의 �
     const first = runIn(dir, 'library');
     assert.equal(first.status, 0, first.said);
     const list = Object.fromEntries((await rows()).map((e) => [e.id, e]));
-    assert.deepEqual(list['zh:下雨:uw1']!.ex.map((x) => [x.ref, x.tb, x.ko, x.text.slice(...x.at!)]), [['T1-E11', true, '지어낸 번역 1', '下雨'], ['T1-E12', true, '지어낸 번역 2', '下雨'], ['T1-E01', true, '밖에 비가 온다.', '下雨']]);
+    assert.deepEqual(list['zh:下雨:uw1']!.ex.map((x) => [x.ref, x.tb, x.ko, x.text.slice(...x.at!)]), [['T1-E11', true, '지어낸 번역 1', '下雨'], ['T1-E12', true, '지어낸 번역 2', '下雨'], ['T1-E01', true, '창밖에 또 비가 쏟아진다.', '下雨']]);
     assert.ok(list['zh:下雨:uw1']!.tags.includes('use:deck'));
     assert.deepEqual(list['zh:雨傘:uw1']!.ex.map((x) => [x.ref, x.text]), [[undefined, '我的雨傘是藍色的。'], ['T2-E02', 'KTV的雨傘呢？']]);
     assert.deepEqual(list['zh:雨傘:uw1']!.ex[1]!.read, ['', 'de', 'yǔsǎn', 'ne', ''], '한자가 없는 조각에는 병음을 두지 않는다');
@@ -124,7 +124,7 @@ test('교재의 문장(설정.json의 sentences): 적힌 행에만, 그 행의 �
     assert.deepEqual(files(), before);
     // 앱에서 그 문장을 고치거나 제외한 것: 엑셀에는 자리가 없다. 어느 문장인지 말한다
     const csv = (line: Partial<FixRow>) => save('fixes.csv', fixCsv([{ id: 'zh:下雨:uw1', lang: 'zh-TW', lemma: '下雨', field: 'ex.removed', ref: 'v:zh:下雨:uw1:3', of: '外面下雨了。', old: '外面下雨了。', now: '', at: at(21_000).ms, ...line }], 0));
-    for (const line of [{}, { field: 'ex.ko', old: '밖에 비가 온다.', now: '밖에 비가 내린다.' }] as Partial<FixRow>[]) {
+    for (const line of [{}, { field: 'ex.ko', old: '창밖에 또 비가 쏟아진다.', now: '창밖에 다시 비가 쏟아진다.' }] as Partial<FixRow>[]) {
       csv(line);
       const out = runIn(dir, 'library', path.join(dir, 'fixes.csv'));
       assert.match(out.said, /넣지 않음 1\n- zh:下雨:uw1 예문 3: 교재의 문장 T1-E01/, out.said);
