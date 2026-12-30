@@ -551,8 +551,10 @@ function linesFor(id: string, d: Dialogue | undefined): Source[] {
   }
   for (const f of d?.fixes ?? []) {
     const l = lines.find((x) => x.no === f.line);
-    const field = ({ 글: 'text', 병음: 'pinyin', 번역: 'ko' } as const)[f.field as '글'];
+    const field = ({ 글: 'text', 병음: 'pinyin', 번역: 'ko' } as const)[f.field as '글' | '병음' | '번역'];
     if (l && f.whole) { if (!f.now || d!.fixes.some((x) => x !== f && x.line === f.line && x.field === '번역')) asks.push(`${id} '번역 | ${f.line}'은 전체 문장 하나만. 같은 줄의 고침(번역)은 지움`); else l.ko = f.now; }
+    // 물음에는 [번역 맞춤]을 거친 번역이 나오므로 그 말로도 찾는다
+    else if (l && field === 'ko' && !l.ko.includes(f.old) && fitKo(l.id, l.text, l.ko).includes(f.old)) l.ko = fitKo(l.id, l.text, l.ko).replace(f.old, f.now);
     else if (!l || !field || !(l[field] ?? '').includes(f.old)) asks.push(`${id} '고침 | ${f.line} | ${f.field}'의 원래 글자가 자료와 다름`);
     else l[field] = l[field]!.replace(f.old, f.now);
   }
@@ -800,8 +802,10 @@ const WHEN = ['now', 'now', 'd3', 'd14'];
 const PER_PATTERN = 4;
 
 /** 한 과의 새 상황과 바꾼 문장. 앞 과의 것은 바뀌지 않게 과마다 차례로 한다 */
+let givenNow: Map<string, Pack> | null = null;
 function addExamples(lesson: string, seen: Map<string, Item>, spent: Set<string>, places: Map<string, number>): void {
   const no = lessonNo(lesson);
+  const given = (givenNow ??= new Map(givenPacks().map((p) => [p.id, p])));
   const mine = made.filter((m) => m.lesson === lesson);
   const pool = examplesOf(lesson).flatMap(splitExample).map((e) => readExample(e, lessonNo(lesson))).filter((x) => x !== null);
   const know = new Map(seen);
@@ -833,9 +837,12 @@ function addExamples(lesson: string, seen: Map<string, Item>, spent: Set<string>
     const taken = new Set<string>();
     const piece = mine.filter((m) => m.key === key).findIndex((m) => m.pack === pack) + 1;
     const byHand = d.tryouts.filter((t) => (t.piece ?? 1) === piece);
+    // 이미 내보낸 묶음은 새 상황과 바꾼 문장을 그대로 둔다. 뒤 과에서 단어가 늘어 쓸 수 있는 예문이 많아져도 다시 고르지 않는다: 앱의 카드가 그 문장에 붙어 있다
+    const old = given.get(pack.id);
     WHEN.forEach((when, slot) => {
       const nth = WHEN.slice(0, slot).filter((w) => w === when).length;
-      const hand = byHand.filter((t) => t.when === when)[nth]?.example;
+      const was = old?.tryouts.filter((t) => t.when === when)[nth]?.id.slice(2);
+      const hand = byHand.filter((t) => t.when === when)[nth]?.example ?? (pool.some((x) => x.id === was) ? was : undefined);
       const free = pool.filter((x) => !x.byHand && !spent.has(x.id) && fair(x) && okFor(x, k, NEW_MAX) && patternsOf(x, k).length);
       const pick = hand ? pool.find((x) => x.id === hand)
         // 아직 묻지 않은 문형, 새 단어가 적은 것, 이 과의 문법 항목 차례
@@ -853,6 +860,7 @@ function addExamples(lesson: string, seen: Map<string, Item>, spent: Set<string>
     });
   });
   mine.forEach(({ pack }, k) => {
+    const old = given.get(pack.id);
     for (const l of pack.lines) for (const id of uniq(l.spans.map((s: Span) => s.item as string))) places.set(id as string, (places.get(id as string) ?? 0) + 1);
     const put = (x: Example, it: Item, r: Range[]) => {
       spent.add(x.id);
@@ -861,6 +869,18 @@ function addExamples(lesson: string, seen: Map<string, Item>, spent: Set<string>
       const more = spansOf(x, k).filter((s) => s.item !== it.id);
       pack.variants.push(variantOf(x, it, r, more, givesFor(x, k, false)));
     };
+    if (old) {
+      for (const v of old.variants) {
+        const x = pool.find((e) => v.id === `v:${v.item}:${e.id}`);
+        const it = pack.items.find((i) => i.id === v.item);
+        if (!x || !it) continue;
+        const t = x.tokens.find((w) => w.text === it.lemma);
+        const r = t && !x.found.some(({ p }) => `zh:${p.id}` === it.id) ? [[t.from, t.from + t.text.length] as Range] : patternsOf(x, k).find(({ p }) => `zh:${p.id}` === it.id)?.r;
+        if (r) put(x, it, r);
+      }
+      for (const it of pack.items) seen.set(it.id, it);
+      return;
+    }
     const here = () => pack.variants.reduce((m, v) => m.set(v.item, (m.get(v.item) ?? 0) + 1), new Map<string, number>());
     // 먼저 문장이 하나뿐인 항목에 하나씩, 그다음 문형마다 넷까지
     // 쓸 예문이 적은 항목부터 준다. 문장 하나는 항목 하나에만 붙는다(앱의 형식)
