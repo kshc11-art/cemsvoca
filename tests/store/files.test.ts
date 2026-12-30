@@ -314,7 +314,7 @@ async function parted(): Promise<{ idb: IDBFactory; app: Store; day: DayState; f
     cards: { 'zh:杯:o1|listen': snapshot.cards[0]! }, items: {}, fresh: { [row.id]: row }, added: [], record: day.record, changes: { ...NOTHING },
   };
   const settings: Partial<Settings> = {
-    mix: { weekday: ['review', 'words:en'], weekend: ['review', 'text:en.reading'] }, groups: { en: ['phrasal'], 'zh-TW': ['word', 'expr'] },
+    mix: { weekday: ['review', 'words:en'], weekend: ['review', 'text:en.reading'], minutes: { review: 5, words: 10 } }, groups: { en: ['phrasal'], 'zh-TW': ['word', 'expr'] },
     practice: { kind: 'flash', select: { lang: 'en', group: ['phrasal'], fresh: true }, size: 20, dir: 'fromKo' },
   };
   await app.saveChanges({ ...NOTHING, day: day.record, settings }, { day, ...running(flash as unknown as DrillState) });
