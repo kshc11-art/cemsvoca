@@ -185,10 +185,88 @@ function fitKo(id: string, text: string, ko: string): string {
   let out = ko;
   for (const r of judged.koRules) if (text.includes(r.zh) && !(r.unless && text.includes(r.unless))) out = out.replaceAll(r.old, `${r.now}\u0000`).replace(/\u0000(이에|이세|은|을|과|이(?=\s))?/g, (_, j: string | undefined) => (j && endsOpen(r.now) ? { 이에: '예', 이세: '세', 은: '는', 을: '를', 과: '와', 이: '가' }[j]! : j ?? ''));
   // 2권부터의 번역은 '나는 …해요'처럼 말투가 섞여 있다. 존댓말이면 저로
-  if (/(?:요|니까|죠)[.?!]$/.test(out)) out = out.replace(/(^|[\s'‘(])(나는|나를|나에게|나한테|나와|나도|내가|내)(?=[\s,])/g, (_, a: string, w: string) => a + ({ 내가: '제가', 내: '제' }[w] ?? w.replace('나', '저')));
+  if (/(?:요|니까|죠)[.?!]$/.test(out)) out = out.replace(/(^|[\s'‘(])(나는|나를|나에게|나한테|나와|나도|내가|내(?! 주| 준| 줬))(?=[\s,])/g, (_, a: string, w: string) => a + ({ 내가: '제가', 내: '제' }[w] ?? w.replace('나', '저')));
   if (out !== ko) koChanged.push(id);
   return out;
 }
+
+// ── 우리말의 끝: ~다를 해요로 ─────────────────────────
+// 2권 9과부터 예문의 번역이 글말(~다)이다. 배우는 사람이 말로 옮길 문장이므로 마지막 말만 해요체로 바꾼다. 모르는 꼴은 그대로 두고 물음에 보인다
+const jamo = (c = '') => { const n = c ? c.charCodeAt(0) - 0xac00 : -1; return n >= 0 && n < 11172 ? [Math.floor(n / 588), Math.floor(n / 28) % 21, n % 28] as const : null; };
+const syllable = (a: number, b: number, c = 0) => String.fromCharCode(0xac00 + a * 588 + b * 28 + c);
+const [N, D, L, B, S, SS] = [4, 7, 8, 17, 19, 20];
+/** 받침의 불규칙이 아닌 것. 나머지 ㅂ은 우로, ㄷ과 ㅅ은 ㄹ과 없앰으로 */
+const REGULAR = /(?:입|잡|좁|뽑|씹|업|꼽|집|굽히|받|얻|믿|닫|쏟|걷히|웃|씻|벗|빗|솟|빼앗|맛)$/;
+/** 줄기 → 해요의 '요' 앞: 먹 → 먹어, 어렵 → 어려워, 모르 → 몰라 */
+function yoStem(stem: string): string {
+  const last = jamo(stem.at(-1)!)!;
+  const [a, b, c] = last;
+  const head = stem.slice(0, -1);
+  const bright = (v: number) => v === 0 || v === 8;
+  if (stem.endsWith('하')) return `${head}해`;
+  if (/(?:그렇|이렇|저렇|어떻)$/.test(stem)) return `${head.slice(0, -1)}${head.at(-1)}${syllable(18, 1)}`.replace(/(그|이|저)해$/, '$1래').replace(/어해$/, '어때');
+  if (c === B && !REGULAR.test(stem)) return head + syllable(a, b) + (/^(?:돕|곱)$/.test(stem) ? '와' : '워');
+  if (c === D && !REGULAR.test(stem)) return head + syllable(a, b, L) + (bright(b) ? '아' : '어');
+  if (c === S && !REGULAR.test(stem)) return head + syllable(a, b) + (bright(b) ? '아' : '어');
+  if (c) return stem + (bright(b) || b === 2 ? '아' : '어');
+  if (a === 5 && b === 18 && head && !/(?:따르|치르|들르)$/.test(stem)) {
+    const p = jamo(head.at(-1)!)!;
+    return head.slice(0, -1) + syllable(p[0], p[1], L) + (bright(p[1]) ? '라' : '러');
+  }
+  if (b === 18) { const p = head ? jamo(head.at(-1)!) : null; return head + syllable(a, p && bright(p[1]) ? 0 : 4); }
+  // 가+아, 오+아, 주+어, 지+어, 되+어, 이어지는 홀소리는 하나로
+  const joined: Record<number, number> = { 0: 0, 4: 4, 1: 1, 5: 5, 6: 6, 8: 9, 13: 14, 20: 6, 11: 10 };
+  return b in joined ? head + syllable(a, joined[b]!) : `${stem}어`;
+}
+/** 'ㄴ다' 앞에서 받침 ㄹ이 없어진 줄기: 안다 → 알. 나머지는 그대로(간다 → 가) */
+const LOST_L = /(?:^(?:아|여|거|파|푸|노|도|드|우|부|이끄|끄|미|머무)|만드|떠드|시드|흔드|(?:줄어|늘어|받아|끌어|모여)드)$/;
+/** 홀소리로 끝나고 '다'가 바로 붙는 그림씨. 이 밖은 이름씨로 보고 예요: 결과다 → 결과예요 */
+const OPEN_ADJ = /(?:^시|하|르|크|프|쁘|쓰|싸|차|희|어리|느리|흐리|비리|지나치)$/;
+/** 규칙으로 되지 않는 것 */
+const LAST: Record<string, string> = { 마라: '마세요', 가라: '가세요', 넣어라: '넣으세요', 물어라: '물어보세요', 이른다: '이르러요', 것이다: '거예요', 아니다: '아니에요', 그다: '그 사람이에요', 달라: '달라요', 일어나: '일어나요' };
+/** 문장의 마지막 말. 바꿀 수 없으면 null. before = 그 앞의 말 */
+function spokenEnd(w: string, ask: boolean, before = ''): string | null {
+  if (LAST[w]) return LAST[w]!;
+  if (w === '산다') return /[을를]$/.test(before) ? '사요' : '살아요';
+  if (/(?:요|죠|니다|니까)$/.test(w)) return w;
+  if (ask) {
+    if (/겠는가$/.test(w)) return w.replace(/는가$/, '어요');
+    if (/않은가$/.test(w)) return w.replace(/은가$/, '아요');
+    if (/려는가$/.test(w)) return w.replace(/는가$/, '고 해요');
+    if (/는가$/.test(w)) return w.replace(/는가$/, '나요');
+    if (/(?:가|나|까)$/.test(w)) return `${w}요`;
+    if (/지$/.test(w)) return w.replace(/지$/, '죠');
+    return null;
+  }
+  if (/(?:아름다운가|인색한가|겠는가)$/.test(w)) return spokenEnd(w, true);
+  if (/지$/.test(w)) return w.replace(/지$/, '죠');
+  if (/해라$/.test(w)) return w.replace(/해라$/, '하세요');
+  if (/맙시다$/.test(w)) return w.replace(/맙시다$/, '말아요');
+  const let1 = /^(.*)자$/.exec(w);
+  if (let1 && let1[1]) return `${yoStem(let1[1])}요`;
+  const let2 = /^(.*)시다$/.exec(w);
+  if (let2 && jamo(let2[1]!.at(-1)!)?.[2] === B) { const s = let2[1]!; const [a, b] = jamo(s.at(-1)!)!; return `${yoStem(s.slice(0, -1) + syllable(a, b))}요`; }
+  if (/하신다$/.test(w)) return w.replace(/신다$/, '세요');
+  if (!/다$/.test(w)) return null;
+  const stem = w.slice(0, -1);
+  const last = jamo(stem.at(-1) ?? '');
+  if (!last) return null;
+  const [a, b, c] = last;
+  if (c === SS || stem === '없' || stem.endsWith('맛없') || stem.endsWith('소용없')) return `${stem}어요`;
+  if (/는$/.test(stem) && stem.length > 1 && jamo(stem.at(-2)!)?.[2]) return `${yoStem(stem.slice(0, -1))}요`;
+  if (c === N) {
+    const open = stem.slice(0, -1) + syllable(a, b);
+    return `${yoStem(LOST_L.test(open) ? stem.slice(0, -1) + syllable(a, b, L) : open)}요`;
+  }
+  if (stem.endsWith('이') && stem.length > 1) return jamo(stem.at(-2)!)?.[2] === 0 ? `${stem.slice(0, -1)}예요` : `${stem}에요`;
+  if (!c && !OPEN_ADJ.test(stem)) return `${stem}예요`;
+  return `${yoStem(stem)}요`;
+}
+/** 문장마다 마지막 말을 해요체로. 말로 할 때 줄이는 것(보았 → 봤)도 줄인다 */
+const spoken = (ko: string) => ko.replace(/([^\s.!?]+)(?=([.!?])(?:["'”’)]*)(?:\s|$))/g, (w: string, _: string, mark: string, at: number) => {
+  const end = spokenEnd(w, mark === '?', ko.slice(0, at).trim());
+  return end === null || end === w ? w : end.replace(/보았어/, '봤어').replace(/주었어/, '줬어').replace(/두었어/, '뒀어').replace(/되었어/, '됐어').replace(/꾸었어/, '꿨어');
+});
 
 // ── 병음 ──────────────────────────────────────────────
 const TONES: Record<string, number> = { '\u0304': 1, '\u0301': 2, '\u030c': 3, '\u0300': 4 };
@@ -673,9 +751,9 @@ function patternsIn(text: string, seg: string[], lesson: number, list: Pattern[]
       // 'A不A'처럼 같은 말이 양쪽에 있으면 부정이 아니다
       const k = p.lemma === '不…' ? starts.indexOf(r[0]![0]) : -1;
       if (k > 0 && seg[k - 1] === seg[k + 1]) continue;
-      // 很多人의 多는 '많이 …하다'가 아니다. …了…了(지금까지 이어진 동안)는 쉼표를 넘지 않는다
+      // 很多人의 多는 '많이 …하다'가 아니다. …了…了(지금까지 이어진 동안)와 不…嗎(되묻는 말)는 쉼표를 넘지 않는다
       if (p.lemma === '多…' && /[很麼]/.test(text.charAt(r[0]![0] - 1))) continue;
-      if (p.lemma === '…了…了' && text.slice(r[0]![1], r[1]![0]).includes('，')) continue;
+      if (/^(?:…了…了|不…嗎)$/.test(p.lemma) && text.slice(r[0]![1], r[1]![0]).includes('，')) continue;
       // …로 시작하면 앞에, …로 마치면 뒤에 말이 있어야 한다
       if (p.lemma.startsWith('…') && !/[\p{Script=Han}]/u.test(text.slice(a, r[0]![0]))) continue;
       // 고정 글자의 바로 뒤가 부호이면 다른 말이다(可以，不過…, 好，我…)
@@ -744,7 +822,7 @@ function readExample(e: Row, lesson: number): Example | null {
   if (fix) {
     if (ko !== fix.old) asks.push(`[예문 번역] ${id}의 원래 번역이 자료와 다름: ${ko}`);
     ko = fix.now;
-  }
+  } else if (lesson > 200) ko = spoken(ko);
   ko = fitKo(id, text, ko);
   const al = e.pinyin ? align(text, e.pinyin) : null;
   const bounds = segment(text, al, lesson, true);
@@ -761,6 +839,8 @@ function readExample(e: Row, lesson: number): Example | null {
   });
   // 병음이 없거나 기계가 단 것이면 得은 앞이 동사일 때만 de
   if (!own) tokens = tokens.map((t, i) => (t.text === '得' && i > 0 && !/^(?:V|Vs|Vst|Vp|동사|형용사)/.test(items[i - 1]!.pos ?? '') ? { ...t, read: 'děi' } : t));
+  // 동사 뒤의 不了, 得了는 liǎo
+  if (!own) tokens = tokens.map((t, i) => (t.text === '了' && /^[不得]$/.test(tokens[i - 1]?.text ?? '') ? { ...t, read: 'liǎo' } : t));
   if (!own) tokens = sandhi(tokens, (w) => splitWord(w.read, [...w.text])?.parts ?? [w.read]);
   return { ...(e.byHand && { byHand: true }), id, grammar: grammarOf(id), lesson: e.lessons[0], text, ko, tokens, fresh: [], found: patternsIn(text, withPunct(text, tokens).seg, lesson) };
 }
@@ -1297,7 +1377,7 @@ function questions(lesson: string): Row {
         })), asks: asksHere, fixed,
       };
     }),
-    examples: examplesOf(lesson).flatMap(splitExample).map((e) => ({ id: e.sourceRefs[0].id + (e.part ? `-${e.part}` : ''), zh: glyph(e.targetText), ko: fitKo('', glyph(e.targetText), String(e.translationKo ?? '')), raw: String(e.translationKo ?? '') }))
+    examples: examplesOf(lesson).flatMap(splitExample).map((e) => ({ id: e.sourceRefs[0].id + (e.part ? `-${e.part}` : ''), zh: glyph(e.targetText), ko: fitKo('', glyph(e.targetText), no > 200 ? spoken(String(e.translationKo ?? '')) : String(e.translationKo ?? '')), raw: String(e.translationKo ?? '') }))
       .filter((e) => e.ko && /[。！？]$/.test(e.zh) && !/[／—（(：]/.test(e.zh) && !allLines.has(bone(e.zh))),
   };
 }

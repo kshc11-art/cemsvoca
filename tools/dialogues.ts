@@ -67,7 +67,7 @@ function render(q: Row): string {
   if (q.spoke.length) out.push(`앞 과에서 말한 사람: ${uniq(q.spoke.filter((s: Row) => q.people.some((p: Row) => p.name.startsWith(s.name) || p.name.endsWith(s.name))).map((s: Row) => `${s.name} ${s.roleKo.split(',')[0]}`)).join(' / ')}`);
   out.push('', '## 문법 항목');
   for (const g of q.grammar) out.push(`${short(g.id, q.lesson)} ${g.zh} | ${g.ko} | ${g.form ?? ''} | ${g.use ?? ''}`);
-  out.push('', `## 이미 쓰는 문형`, q.patterns.map((p: Row) => `${p.lemma} ${p.ko}`).join(' / '));
+  out.push('', `## 이미 쓰는 문형`, q.patterns.map((p: Row) => `${p.id ?? p.lemma} ${p.ko}`).join(' / '));
   for (const d of q.dialogues) {
     out.push('', `[${d.id}]`);
     for (const l of d.lines) {
