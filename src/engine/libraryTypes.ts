@@ -23,6 +23,9 @@ export type LibExample = {
   other?: true;
   /** other인 예문에서 그 말의 실제 뜻(예: '동사: 반박하다'). 예문 옆에 보인다 */
   otherKo?: string;
+  /** 교재의 문장을 이 말의 예문으로 붙인 것(0.14.0, 도구의 matchSentences). ref는 교재 문장의 ID. 비공개 저장소의 파일에만 있다 */
+  tb?: true;
+  ref?: string;
   /** 예문 속 기본형의 자리. 없으면 엔진이 찾는다 */
   at?: [number, number];
   /** 중국어 예문의 단어 나눔과 단어마다의 병음(0.4.0). seg를 이으면 text이고 문장부호의 병음은 빈 글자다 */

@@ -431,3 +431,45 @@ test('양사의 짝: 사람의 名과 位, 條와 根, 台와 輛, 間과 家는
     for (const q of mine) { const right = q.options[q.right[0]!]!.text; assert.ok(!q.options.some((o) => o.text === pair[right]), `${right}: ${q.options.map((o) => o.text).join(' ')}`); }
   }
 });
+
+test('0.14.0 한국어를 보고 쓰기: 영어는 번역을 보고 그 말의 좋은 예문을 친다(답과 낱말마다 견준 것이 온다). 중국어는 여섯 글자까지의 문장을 병음이나 글자로. 맞혀도 틀려도 기록만 남는다', () => {
+  const x = carded();
+  let p = startQuiz(x.w.s, [], { lang: 'en' }, 'write', { size: 5 }, [], at(DAY))!;
+  const q = quizOf(p)! as TypedQuiz;
+  const row = all.get(q.itemId)!;
+  assert.deepEqual([q.show.ko, q.show.ref, q.answer, q.hint], ['번역', `v:${row.id}:1`, row.ex[0]!.text, { first: row.ex[0]!.text.split(' ')[0], length: row.ex[0]!.text.split(' ').length }]);
+  assert.equal(markQuiz(q, { form: 'typed', text: row.ex[0]!.text.toLowerCase().replace('.', '') }).ok, true);
+  const words = row.ex[0]!.text.replace('.', '').split(' ');
+  const wrong = markQuiz(q, { form: 'typed', text: words.filter((_, i) => i !== 2).map((x, i) => (i === 4 ? 'zzz' : x)).join(' ') });
+  assert.deepEqual([wrong.ok, wrong.diff!.filter((d) => !d.ok).map((d) => d.text), wrong.diff!.map((d) => d.text)], [false, [words[2], words[5]], words]);
+  const before = structuredClone(x.w.s.cards);
+  p = answerQuiz(p, { form: 'typed', text: q.answer }, at(DAY, 5));
+  save(x.w, p.changes);
+  assert.deepEqual([p.results[0]!.ok, p.results[0]!.counted, x.w.s.cards, x.w.log.at(-1)!.drill!.kind], [true, 'none', before, 'write']);
+  // 밋밋하거나 번역이 없는 문장뿐인 말은 내지 않는다
+  x.w.s.variants = x.w.s.variants.map((v) => (v.item === row.id ? { ...v, dull: true as const } : v.item === EN[1]!.id ? { ...v, ko: '' } : v));
+  assert.equal(startQuiz(x.w.s, [], { lang: 'en', filter: { ids: [row.id, EN[1]!.id] } }, 'write', { size: 5 }, [], at(DAY, 9)), null);
+  // 중국어
+  const z = startQuiz(x.w.s, [], { lang: 'zh-TW' }, 'write', { size: 5 }, [], at(DAY))!;
+  const zq = quizOf(z)! as TypedQuiz;
+  const zrow = all.get(zq.itemId)!;
+  assert.deepEqual([zq.show.ko, zq.show.word, zq.answer.startsWith(zrow.ex[0]!.text)], ['번역', undefined, true]);
+  assert.deepEqual([markQuiz(zq, { form: 'typed', text: zrow.ex[0]!.read!.join(' ') }).ok, markQuiz(zq, { form: 'typed', text: zrow.ex[0]!.text }).ok, markQuiz(zq, { form: 'typed', text: 'zhe4ge hen3 hao3' }).ok], [true, true, false]);
+});
+
+test('0.14.0 연어 쳐 넣기: 연어의 빈칸에 들 말을 친다(영어는 철자, 중국어는 병음이나 글자). 기록만 남는다. 섞어서에는 들지 않는다', () => {
+  const x = carded();
+  const q = (startQuiz(x.w.s, [], { lang: 'en' }, 'collocType', { size: 5 }, [], at(DAY))!.quiz[0]) as TypedQuiz;
+  const row = all.get(q.itemId)!;
+  assert.deepEqual([q.show.lines!.length, q.show.lines!.every((l) => row.extra!.colloc!.includes(`${l.before}${row.lemma}${l.after}`)), q.show.ko, q.answer], [2, true, row.ko, row.lemma]);
+  assert.deepEqual([markQuiz(q, { form: 'typed', text: row.lemma.toUpperCase() }).ok, markQuiz(q, { form: 'typed', text: 'zzz' }).ok], [true, false]);
+  const z = (startQuiz(x.w.s, [], { lang: 'zh-TW' }, 'collocType', { size: 5 }, [], at(DAY))!.quiz[0]) as TypedQuiz;
+  const zrow = all.get(z.itemId)!;
+  assert.deepEqual([markQuiz(z, { form: 'typed', text: zrow.read! }).ok, markQuiz(z, { form: 'typed', text: zrow.lemma }).ok, z.show.word], [true, true, undefined]);
+  let p = startQuiz(x.w.s, [], { lang: 'en' }, 'collocType', { size: 5 }, [], at(DAY))!;
+  const before = structuredClone(x.w.s.cards);
+  p = answerQuiz(p, { form: 'typed', text: 'zzz' }, at(DAY, 5));
+  save(x.w, p.changes);
+  assert.deepEqual([p.results[0]!.counted, x.w.s.cards], ['none', before]);
+  assert.equal(startQuiz(x.w.s, [], { lang: 'en' }, 'mix', { size: 60 }, x.pool.en, at(DAY))!.quiz.some((k) => k.kind === 'write' || k.kind === 'collocType'), false);
+});

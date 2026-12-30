@@ -67,6 +67,8 @@ export type Variant = {
   text: string;
   /** 밋밋한 예문(0.13.0): 처음 묻는 문장으로 고르지 않는다 */
   dull?: true;
+  /** 교재의 문장에서 온 예문(0.14.0) */
+  tb?: true;
   seg?: string[];
   read?: string[];
   /** 올린 파일의 예문에는 번역이 없을 수 있다('') */
@@ -253,7 +255,8 @@ export type CheckRecord = {
  * 고칠 때는 엔진이 적고, 제외할 때와 옛 줄은 저장 층이 자료실의 행에서 채운다(of가 없는 자료실 예문의 줄).
  * Changes.flags의 줄은 언제나 그 문장의 줄 전체다(제외할 때도 고침과 of를 실어 쓴다): 저장은 열쇠로 덮어쓴다
  */
-export type Flag = { sentenceRef: string; at: number; kind: string; resolved: boolean; fix?: LineFix; of?: string };
+/** star(0.14.0): 예문 보관함의 별표. 별표만 있는 줄은 kind가 'star'이고 제외가 아니다(resolved) */
+export type Flag = { sentenceRef: string; at: number; kind: string; resolved: boolean; fix?: LineFix; of?: string; star?: true };
 
 export type Settings = {
   name?: string;

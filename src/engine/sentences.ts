@@ -37,7 +37,7 @@ export function variantSentence(v: Variant, lang: Lang): Sentence {
  */
 export function buildIndex(packs: Pack[], variants: Variant[], started: Set<string>, flags: Flag[], items: Item[] = []): SentenceIndex {
   const flagged = new Set(flags.filter((f) => !f.resolved).map((f) => f.sentenceRef));
-  const judged = new Set(flags.map((f) => f.sentenceRef));
+  const judged = new Set(flags.filter((f) => f.kind !== 'star').map((f) => f.sentenceRef));
   const idx: SentenceIndex = { byItem: {}, byRef: {}, colloc: {} };
   const langOfItem: Record<string, Lang> = {};
   // 자료실에서 올라온 항목은 묶음에 없다: 언어는 항목에 있고, 묶음의 항목으로 합쳐진 것은 그 항목의 문장이 된다

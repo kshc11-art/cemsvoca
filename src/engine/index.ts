@@ -46,3 +46,5 @@ export { markQuiz, typedForm } from './quizmark.ts';
 export { startQuiz, quizOf, isRetry, answerQuiz, backQuiz, flagQuiz, quizEnd, quizAdd } from './quizrun.ts';
 export { STATS, statsOf, goalOf, recordsCsv, flagReport, badgeOf } from './stats.ts';
 export { naturalDir } from './decks.ts';
+export { MATCH, matchSentences, sentenceBank, starSentence } from './bank.ts';
+export type { BankHit, BookSentence } from './bank.ts';

@@ -14,7 +14,7 @@ const PRACTICE = { again: 1, auto: 0, hint: true, swipe: false, tones: true, ski
 const KINDS: Record<Preset, QuizKind[]> = {
   simple: [],
   normal: ['pickKo', 'pickWord', 'pickBlank', 'pickHear', 'spell', 'pinyin', 'dictate'],
-  all: ['pickKo', 'pickWord', 'pickBlank', 'pickHear', 'spell', 'pinyin', 'dictate', 'colloc', 'particle', 'measure', 'script'],
+  all: ['pickKo', 'pickWord', 'pickBlank', 'pickHear', 'spell', 'pinyin', 'dictate', 'colloc', 'particle', 'measure', 'script', 'write', 'collocType'],
 };
 export const PRESETS: Record<Preset, Pick<Prefs, 'newPerDay' | 'recentFirst' | 'show' | 'practice' | 'goal'>> = {
   simple: { newPerDay: 20, recentFirst: false, show: { tags: false, stats: 'off', streak: false, badge: false, koFirst: false }, practice: { ...PRACTICE, kinds: KINDS.simple }, goal: { on: false, n: {} } },

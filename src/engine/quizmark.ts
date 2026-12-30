@@ -33,6 +33,22 @@ export function typedForm(lang: Lang, _kind: QuizKind, text: string, tones = tru
   return `${letters}|${found ? found.join('') : '?'}`;
 }
 
+/** 정답의 낱말마다, 친 답에 같은 차례로 있었는가(가장 긴 공통 차례). 대소문자와 문장부호는 보지 않는다 */
+export function wordDiff(answer: string, typed: string): { text: string; ok: boolean }[] {
+  const words = (x: string) => x.replace(/[\u2018\u2019]/g, "'").replace(/[^\p{L}\p{N}\s'-]/gu, ' ').split(/\s+/).filter(Boolean);
+  const [a, b] = [words(answer), words(typed).map((x) => x.toLowerCase())];
+  const t = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) t[i]![j] = a[i]!.toLowerCase() === b[j] ? t[i + 1]![j + 1]! + 1 : Math.max(t[i + 1]![j]!, t[i]![j + 1]!);
+  const out: { text: string; ok: boolean }[] = [];
+  for (let i = 0, j = 0; i < a.length; i++) {
+    while (j < b.length && a[i]!.toLowerCase() !== b[j] && t[i]![j + 1]! >= t[i + 1]![j]!) j++;
+    const ok = j < b.length && a[i]!.toLowerCase() === b[j];
+    out.push({ text: a[i]!, ok });
+    if (ok) j++;
+  }
+  return out;
+}
+
 /** 채점만. counted는 언제나 none이다(일정에 한 일은 answerQuiz가 적는다) */
 export function markQuiz(q: Quiz, a: QuizAnswer): QuizResult {
   if (q.form === 'choice') {
@@ -43,8 +59,10 @@ export function markQuiz(q: Quiz, a: QuizAnswer): QuizResult {
   const base: QuizResult = { ok: false, right: q.answer, counted: 'none' };
   if (!isZh(q.lang)) {
     const said = typedForm(q.lang, q.kind, text);
-    if (q.accept.includes(said)) return { ...base, ok: true };
-    return q.accept.some((x) => nearly(x, said)) ? { ...base, ok: true, near: true } : base;
+    // 문장 쓰기: 정답의 낱말마다 친 답에 차례대로 있었는지를 함께 준다(화면이 나란히 보인다)
+    const diff = q.kind === 'write' ? wordDiff(q.answer, text) : undefined;
+    if (q.accept.includes(said)) return { ...base, ok: true, ...(diff ? { diff } : {}) };
+    return q.accept.some((x) => nearly(x, said)) ? { ...base, ok: true, near: true, ...(diff ? { diff } : {}) } : { ...base, ...(diff ? { diff } : {}) };
   }
   // 글자로 친 답과 병음으로 친 답을 모두 받는다. 음절을 가를 글자는 문제에 보인 것이거나 받는 답의 글자 꼴에서 얻는다
   const lemma = q.show.word ?? q.accept.find((x) => x.startsWith('字:'))?.slice(2);

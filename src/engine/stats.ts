@@ -11,7 +11,7 @@ import { aliasId, lineRef, packItems, tagsFor } from './util.ts';
 
 export const STATS = { hard: 10, lostAfter: 7, last: 7, missMin: 3, ahead: 30, calendar: 84, rounds: 8, few: 5, keptMin: 20, off: 0.05, lowKind: 0.75, gap: 0.2 };
 const RECOGNISE = ['pickKo', 'pickWord', 'pickBlank', 'pickHear', 'colloc', 'particle', 'measure', 'script'];
-const RECALL = ['spell', 'pinyin', 'dictate', 'cloze', 'tone'];
+const RECALL = ['spell', 'pinyin', 'dictate', 'cloze', 'tone', 'write', 'collocType'];
 const langOfId = (id: string): Lang => (id.startsWith('zh') ? 'zh-TW' : 'en');
 
 /**
