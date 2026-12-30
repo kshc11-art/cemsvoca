@@ -6,6 +6,8 @@
 //   5. node tools/dialogues.ts 합침 <폴더> <과> <이름> <이름>                 out/c/<과>.txt: 같은 것은 한 줄, 갈린 것은 `? <이름> | …`로 둘 다. 사람이 하나만 남긴다
 //   6. node tools/dialogues.ts 넣기 <폴더> <비공개 저장소> <과,과>            out/c의 답을 판단.txt에. ID는 여기서 붙인다. 그다음 tools/textbook.ts
 //   7. node tools/dialogues.ts 말투 <비공개 저장소> <파일>                      친구끼리의 대화를 반말로(파일의 모양은 tone의 설명)
+//   8. node tools/dialogues.ts 읽기 <폴더> <dict-revised.json>                 2권부터. 단어의 병음을 교육부 사전, 줄의 기계 병음과 견주어 볼 자리만 보임
+//      사전은 `npm pack moedict-data`의 package/dict-revised.json(CC BY-ND 3.0 TW). 저장소에 넣지 않는다
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { sameMeaning } from '../src/engine/decks.ts';
@@ -19,7 +21,7 @@ const short = (id: string, lesson: string) => id.replace(`${lesson}-`, '');
 const BRIEF = `# Fill in the judgements for textbook dialogues (Chinese of Taiwan, for a Korean beginner)
 
 Folder: DIR . For each LESSON given to you read \`in/LESSON.txt\` and write \`out/RUN/LESSON.txt\` (RUN is given to you). When a file is written run
-\`cd VOCA && node tools/dialogues.ts 검사 DIR RUN LESSON\` and fix every line it reports until it says \`통과\`. Judge in your own head: no scripts that decide, no web, do not read other folders in out/. Write only your own files. The text is private: never copy it anywhere else.
+\`cd VOCA && node tools/dialogues.ts 검사 DIR RUN LESSON\` and fix every line it reports until it says \`통과\`. In volumes 2 to 4 the pinyin of the lines is made by machine and may be wrong: go by the characters and the meaning. Judge in your own head: no scripts that decide, no web, do not read other folders in out/. Write only your own files. The text is private: never copy it anywhere else.
 
 The learner hears the dialogue, taps words for their meaning, then plays one role: sees the Korean of a line and must say the Chinese. So: the meaning must fit THAT line, and the Korean must be natural spoken Korean that leads to exactly this Chinese. Chinese is Taiwan usage. All Korean you write is short and natural.
 
@@ -263,6 +265,70 @@ function merge(q: Row, a: Read, b: Read, [A, B]: [string, string]): string {
   return `${out.join('\n')}\n끝\n`;
 }
 
+// ── 읽기 ──────────────────────────────────────────────
+type Syl = [sound: string, tone: string];
+const SYLLABLE = /^(?:(?:zh|ch|sh|[bpmfdtnlgkhjqxrzcsyw])?(?:iang|iong|uang|ang|eng|ing|ong|iao|ian|uai|uan|ai|ei|ao|ou|an|en|ia|ie|iu|in|ua|uo|ui|un|ve|ue|a|o|e|i|u|v)|er|ng|n)$/;
+/** 병음을 n음절로. 'jiànmiàn' → [['jian','4'], ['mian','4']]. 나누지 못하면 null */
+function syllables(read: string, n: number): Syl[] | null {
+  const out: Syl[] = [];
+  for (const chunk of read.toLowerCase().split(/[\s'’·,，-]+/).filter(Boolean)) {
+    const chars = [...chunk.normalize('NFC')].map((c) => { const d = c.normalize('NFD'); return [d.includes('\u0308') ? 'v' : d[0]!, '\u0304\u0301\u030c\u0300'.indexOf(d.replace(/\u0308/, '')[1] ?? '?') + 1] as const; });
+    const plain = chars.map((c) => c[0]).join('');
+    const cut = (i: number): number[] | null => {
+      if (i === plain.length) return [];
+      for (let j = Math.min(plain.length, i + 6); j > i; j--) {
+        const m = plain.slice(i, j);
+        if (!SYLLABLE.test(m) || (/[aeiouv]/.test(plain[j] ?? '') && m.length > 1 && /[ng]$/.test(m))) continue;
+        const rest = cut(j);
+        if (rest) return [j, ...rest];
+      }
+      return null;
+    };
+    const ends = cut(0);
+    if (!ends) return null;
+    ends.reduce((a, b) => { out.push([plain.slice(a, b), String(chars.slice(a, b).find((c) => c[1])?.[1] ?? 5)]); return b; }, 0);
+  }
+  return out.length === n ? out : null;
+}
+/**
+ * 2~4권은 줄의 병음이 기계가 단 것이라 도구는 단어표와 자료실의 병음을 쓴다. 그 병음을 셋으로 견준다: 교육부 사전, 줄의 기계 병음, 글자의 수.
+ * 보일 것은 사전에 없는 읽기, 글자와 음절의 수가 다른 것, 읽기가 여럿인 말에서 기계 병음과 갈린 것. 사전의 읽기가 하나이고 그것과 같으면 기계와 달라도 맞다
+ */
+function readings(dictionary: string): void {
+  const dict = new Map<string, Syl[][]>();
+  const single = new Map<string, Set<string>>();
+  const han = (w: string) => [...w].filter((c) => HAN.test(c));
+  for (const e of JSON.parse(readFileSync(dictionary, 'utf8')) as Row[]) for (const h of e.heteronyms ?? []) {
+    const word = String(e.title).replaceAll('臺', '台');
+    const s = h.pinyin ? syllables(String(h.pinyin).replace(/[（(].*?[）)]/g, ''), han(word).length) : null;
+    if (!s) continue;
+    dict.set(word, [...(dict.get(word) ?? []), s]);
+    if (s.length === 1) single.set(word, (single.get(word) ?? new Set()).add(s[0]!.join('')));
+  }
+  const same = (w: string[], a: Syl[], b: Syl[]) => a.every((x, i) => x[0] === b[i]![0] && (x[1] === b[i]![1] || x[1] === '5' || b[i]![1] === '5' || /[一不]/.test(w[i]!)));
+  const found = new Map<string, string[]>();
+  let count = 0;
+  for (const f of readdirSync(path.join(dir, 'in')).filter((x) => x.endsWith('.json')).sort()) for (const d of load(f.slice(0, -5)).dialogues as Row[]) for (const l of d.lines as Row[]) {
+    const total = han(l.text).length;
+    const machine = l.pinyin ? syllables(String(l.pinyin).replace(/[^\p{L}\p{M}\s'’]/gu, ' '), total) : null;
+    let at = 0;
+    for (const [word, read] of l.words as [string, string][]) {
+      const w = han(word);
+      const mine = read && w.length ? syllables(read, w.length) : null;
+      const other = machine?.slice(at, at + w.length) ?? null;
+      at += w.length;
+      if (!w.length || !read) continue;
+      count++;
+      const known = dict.get(word);
+      const why = !mine ? '글자와 음절의 수가 다름'
+        : known ? (!known.some((k) => same(w, mine, k)) ? `사전은 ${uniq(known.map((k) => k.map((x) => x.join('')).join(' '))).join(' / ')}` : uniq(known.map((k) => k.map((x) => x.join('')).join(' '))).length > 1 && other && !same(w, mine, other) ? `읽기가 여럿. 기계는 ${other.map((x) => x.join('')).join(' ')}` : '')
+        : mine.some((x, i) => x[1] !== '5' && !/[一不]/.test(w[i]!) && single.has(w[i]!) && !single.get(w[i]!)!.has(x.join(''))) ? '사전에 없는 말이고 글자의 읽기와도 다름' : '';
+      if (why) { const k = `${word} ${read} | ${why}`; found.set(k, [...(found.get(k) ?? []), `${d.id}-${l.no}`]); }
+    }
+  }
+  console.log(`단어 ${count}곳 가운데 볼 것 ${found.size}개\n${[...found].map(([k, v]) => `- ${k} | ${v.join(' ')}`).join('\n')}`);
+}
+
 // ── 말투 ──────────────────────────────────────────────
 /**
  * 친구끼리의 대화를 반말로: 파일의 `[대화의 ID]` 아래 `줄 | 문장`, `[예문]` 아래 `예문의 ID | 문장`을 판단.txt에 넣는다.
@@ -436,6 +502,8 @@ if (mode === '틀') {
   const file = path.join(dir, 'out/c', `${lesson}.txt`);
   if (existsSync(file)) { console.log(`${file}이 이미 있음`); process.exit(1); }
   writeFileSync(file, merge(q, a, b, [r1, r2]));
+} else if (mode === '읽기') {
+  readings(rest[0]!);
 } else if (mode === '말투') {
   tone(dir, rest[0]!);
 } else if (mode === '넣기') {
