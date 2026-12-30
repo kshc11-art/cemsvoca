@@ -546,16 +546,16 @@ test("원본이 다르게 바뀐 고침: 같은 값을 다시 넣으면('내 것
   for (const id of [up.item.id, talk.id]) { const c = fixItem(w.s, id, { ko: '내 것' }, at(DAY)); assert.deepEqual([c.marks.map((m) => m.fix), c.items, c.packs], [[{ ko: kept }], undefined, undefined], id); }
   save(w, a);
   assert.deepEqual(fixLine(w.s, ex, { ko: '내 것' }, at(DAY)), emptyChanges(), '걷을 표시가 없으면 아무 일도 없다');
-  // 진행 중인 하루: 그 문장을 든 화면의 표시도 걷힌다
+  // 진행 중인 하루: 그 문장을 든 화면
   w.s.progress = [{ packId: pack.id, status: 'done', step: 'END', startedDay: DAY - 9, endedDay: DAY - 8, days: 2, tryouts: {}, roles: {}, wpm: [], marked: [], lookups: 0, relookups: 0, metTokens: 0, tokens: 0 }];
   const sp = line.spans.find((x) => pack.items.some((it) => it.id === x.item && !it.name))!;
   w.s.cards = [{ itemId: sp.item, dir: 'listen', status: 'active', evidenceAt: [DAY - 9], srcRef: ref, s: 2, d: 5, dueDay: DAY, lastDay: DAY - 3, reps: 1, lapses: 0, shown: {} }];
   setup();
   let d = startDay(w.s, at(DAY));
   const at0 = d.screens.findIndex((sc) => sc.sentence.ref === ref);
-  assert.equal(d.screens[at0]!.sentence.own?.fix?.ko?.changed, true);
+  assert.equal(d.screens[at0]!.sentence.ko, '내 것');
   d = applyToDay(d, b);
-  assert.deepEqual(d.screens[at0]!.sentence.own?.fix?.ko, kept);
+  assert.equal(d.screens[at0]!.sentence.ko, '내 것');
   // 새 자료로: 고침이 없어지고 자료의 값이 저장된 문장, 묶음, 항목, 하루에 온다
   const u1 = unfix(w.s, { sentenceRef: ex, field: 'ko' }, at(DAY));
   const u2 = unfix(w.s, { sentenceRef: ref, field: 'ko' }, at(DAY));
@@ -563,7 +563,7 @@ test("원본이 다르게 바뀐 고침: 같은 값을 다시 넣으면('내 것
   const u4 = unfix(w.s, { itemId: talk.id, field: 'ko' }, at(DAY));
   assert.deepEqual([u1.flags[0]!.fix, u1.variants![0]!.ko, u2.flags[0]!.fix, u2.packs![0]!.lines[0]!.ko, u3.marks[0]!.fix, u3.items![0]!.ko, u4.marks[0]!.fix, u4.packs![0]!.items.find((it) => it.id === talk.id)!.ko], [undefined, '새 자료', { read }, '새 자료', undefined, '새 자료', undefined, '새 자료']);
   d = applyToDay(d, u2);
-  assert.deepEqual([d.screens[at0]!.sentence.ko, d.screens[at0]!.sentence.own?.fix], ['새 자료', { read }]);
+  assert.deepEqual([d.screens[at0]!.sentence.ko, d.screens[at0]!.sentence.read], ['새 자료', readSplit(read.v)]);
   save(w, u4);
   d = applyToDay(d, u4);
   assert.equal(d.items[talk.id]?.ko ?? '새 자료', '새 자료');
@@ -768,6 +768,17 @@ test('0.13.0 카드가 처음 만난 문장이 새 자료에서 쓸 수 없게 �
   const st4 = stored.map((v, i) => (i ? v : { ...v, text: 'They saw the harbour again before winter.' }));
   const four = run(en({ ex: [{ text: c }, { text: b }] }), mine, st4);
   assert.deepEqual([four.cards[0]!.srcRef, four.stored.find((v) => v.id === four.cards[0]!.srcRef)?.text], [`v:${ID}:kept-1`, 'They saw the harbour again before winter.']);
+  // 5. 별표를 붙인 문장(0.14.0): 카드는 위와 똑같이 가고, 문장은 따로 남는다. 자료에 있되 틀림이 된 것은 문장으로 두지 않고 그 줄에 번역과 병음만 적는다(두면 그 말을 묻는다)
+  const star = own(undefined, [{ sentenceRef: `v:${ID}:1`, at: 1, kind: 'star', resolved: true, of: a, star: true }]);
+  const five = run(en({ ex: [{ text: c, ko: '새 번역' }, { text: b }] }), star);
+  assert.deepEqual([five.cards[0], texts(five), five.own.flags.map((f) => [f.sentenceRef, f.star, f.was])], [card, [['1', c], ['2', b], ['kept-1', a]], [[`v:${ID}:kept-1`, true, undefined]]]);
+  const six = run(en({ ex: [{ text: a, ko: '옛 번역', bad: true }, { text: b }] }), star);
+  assert.deepEqual([six.cards[0]!.srcRef, texts(six), six.own.flags.map((f) => [f.sentenceRef, f.star, f.was])], [`v:${ID}:2`, [['2', b]], [[`v:${ID}:1`, true, { ko: '옛 번역' }]]]);
+  // 이미 남긴 것은 다음 자료에도 그 이름 그대로이고, 문장이 돌아오면 제자리로 가며 적어 둔 것(was)은 없어진다
+  const again = apply(five.own, five.stored, five.cards, refix(ID, en({ ex: [{ text: c, ko: '새 번역' }, { text: b }] }), five.own, five.stored, five.cards));
+  assert.deepEqual(again, five);
+  const back = apply(six.own, six.stored, six.cards, refix(ID, en({ ex: [{ text: b }, { text: a, ko: '번역' }] }), six.own, six.stored, six.cards));
+  assert.deepEqual([texts(back).sort(), back.own.flags.map((f) => [f.sentenceRef, f.star, f.was])], [[['1', b], ['2', a]], [[`v:${ID}:2`, true, undefined]]]);
   // 밋밋하다는 판정만으로는 옮기지 않는다
   const dull = run(en({ ex: [{ text: a, dull: true }, { text: b }] }));
   assert.deepEqual([dull.cards[0], dull.stored.find((v) => v.id === `v:${ID}:1`)?.dull], [card, true]);

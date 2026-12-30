@@ -68,22 +68,10 @@ function fold<T extends Host>(h0: T, ch: Changes, at: number, ghosts: string[] =
     h.screens = h.screens.map((sc) => {
       const v = fixed.get(sc.sentence.ref);
       // 합쳐진 단어의 예문은 화면에서 대화의 단어를 가리키고 있다: 다시 만들 때 그 자리의 항목을 그대로 둔다
-      const next = v ? { ...variantSentence({ ...v, item: sc.sentence.spans[0]?.item ?? v.item }, sc.sentence.lang), ...(sc.sentence.own ? { own: sc.sentence.own } : {}) } : lines.get(sc.sentence.ref);
-      if (!next) return sc;
-      const sentence = { ...next, ...(sc.sentence.own && !next.own ? { own: sc.sentence.own } : {}) };
-      if (JSON.stringify(sentence) === JSON.stringify(sc.sentence)) return sc;
+      const sentence = v ? variantSentence({ ...v, item: sc.sentence.spans[0]?.item ?? v.item }, sc.sentence.lang) : lines.get(sc.sentence.ref);
+      if (!sentence || JSON.stringify(sentence) === JSON.stringify(sc.sentence)) return sc;
       touched = true;
       return { ...sc, sentence };
-    });
-  }
-  // 문장의 고침이 바뀌었으면(내 것 그대로, 버림) 그 문장을 든 화면이 아는 고침도 바꾼다
-  for (const f of ch.flags) {
-    const own = f.fix || f.of !== undefined ? { ...(f.fix ? { fix: f.fix } : {}), ...(f.of !== undefined ? { of: f.of } : {}) } : undefined;
-    h.screens = h.screens.map((sc) => {
-      if (sc.sentence.ref !== f.sentenceRef || JSON.stringify(sc.sentence.own) === JSON.stringify(own)) return sc;
-      touched = true;
-      const { own: _o, ...rest } = sc.sentence;
-      return { ...sc, sentence: own ? { ...rest, own } : rest };
     });
   }
   // 직전 사건의 changes를 다시 써도 옛 사본이 덮지 않게 한다
@@ -237,7 +225,9 @@ function withTidied(d: DayState, ch: Changes): DayState {
  */
 function withFeedFixes(d: DayState, ch: Changes): DayState {
   const k = d.check;
-  if (!k || (!ch.marks.length && !ch.flags.length)) return d;
+  // 제외와 되돌리기(patch)는 고침을 건드리지 않는다
+  const lines = ch.flags.filter((f) => !f.patch);
+  if (!k || (!ch.marks.length && !lines.length)) return d;
   const fixes = { ...k.fixes };
   let touched = false;
   const value = (key: string, now: LineFix | undefined, field: keyof LineFix): string | undefined => now?.[field]?.v ?? fixes[key]?.[field]?.old;
@@ -250,7 +240,7 @@ function withFeedFixes(d: DayState, ch: Changes): DayState {
     }
     const ex = next.ex.map((x, i) => {
       const ref = `v:${e.id}:${i + 1}`;
-      const f = ch.flags.find((y) => y.sentenceRef === ref);
+      const f = lines.find((y) => y.sentenceRef === ref);
       if (!f) return x;
       const [text, ko, read] = [value(ref, f.fix, 'text'), value(ref, f.fix, 'ko'), value(ref, f.fix, 'read')];
       let y = x;
@@ -266,7 +256,7 @@ function withFeedFixes(d: DayState, ch: Changes): DayState {
   const feed = k.feed.map(remake);
   const twins = k.twins ? Object.fromEntries(Object.entries(k.twins).map(([id, list]) => [id, list.map(remake)])) : undefined;
   for (const m of ch.marks) if (m.fix) fixes[m.itemId] = m.fix; else delete fixes[m.itemId];
-  for (const f of ch.flags) if (f.fix) fixes[f.sentenceRef] = f.fix; else delete fixes[f.sentenceRef];
+  for (const f of lines) if (f.fix) fixes[f.sentenceRef] = f.fix; else delete fixes[f.sentenceRef];
   return touched ? { ...d, check: { ...k, feed, ...(twins ? { twins } : {}), fixes } } : d;
 }
 

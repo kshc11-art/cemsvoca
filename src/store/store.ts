@@ -1,7 +1,7 @@
 // 저장의 창구(설계서 6.4, 6.6, 6.7). 규칙은 엔진이 정하고 여기서는 받은 값을 그대로 넣고 꺼낸다.
 // 저장소의 문제는 StoreError로 던지고, 파일의 문제(틀린 묶음, 틀린 백업)는 값으로 돌려준다.
-import { applyToDay, applyToPractice, cardKey, fixCsv, fixRows, FREQ, guardRemovals, promote, recordsCsv, removeText, studyDay, tidy, ymd } from '../engine/index.ts';
-import type { AnyPractice, Card, Changes, Clock, DayState, FixRow, Item, LibEntry, LogEntry, Pack, Settings, Snapshot, Tally, Upload } from '../engine/index.ts';
+import { applyToDay, applyToPractice, cardKey, fixCsv, fixRows, flagAfter, flagRow, FREQ, guardRemovals, promote, recordsCsv, removeText, studyDay, tidy, ymd } from '../engine/index.ts';
+import type { AnyPractice, Card, Changes, Clock, DayState, FixRow, Flag, Item, LibEntry, LogEntry, Pack, Settings, Snapshot, Tally, Upload } from '../engine/index.ts';
 import type { FeedState, Secrets } from '../engine/feedTypes.ts';
 import { ALL, ask, LONG_WORK_MS, StoreError, transact, type StoreName } from './db.ts';
 import { itemsIn, PACK_STORES, packsIn, putChecked, putNewer, type ImportResult, type ItemRow } from './packs.ts';
@@ -74,7 +74,8 @@ async function putChanges(tx: IDBTransaction, changes: Changes): Promise<void> {
   for (const { itemId, dir } of safe.removedCards) tx.objectStore('cards').delete([itemId, dir]);
   put('progress', changes.progress);
   if (changes.day) put('days', [changes.day]);
-  put('flags', changes.flags);
+  // 제외와 되돌리기는 있던 줄의 고침과 별표를 남긴다
+  for (const f of changes.flags) put('flags', [flagRow(flagAfter(f.patch ? await ask<Flag | undefined>(tx.objectStore('flags').get(f.sentenceRef)) : undefined, f))]);
   put('marks', changes.marks);
   put('variants', changes.variants ?? []);
   put('decks', changes.decks ?? []);

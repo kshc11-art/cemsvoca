@@ -3,7 +3,7 @@ import type { Changes, Clock, Flag, Lang, LibEntry, LibExample, Snapshot } from 
 import { isZh } from './libkeys.ts';
 import { plain } from './marks.ts';
 import { emptyChanges, startedPacks } from './plan.ts';
-import { lineRef, packItems } from './util.ts';
+import { lineRef, packItems, sentenceId } from './util.ts';
 
 export const MATCH = { perWord: 3, maxChars: 25 };
 /** 교재의 문장 하나: 조각(seg를 이으면 text)과 조각마다의 병음(문장부호는 빈 글자), 번역, 권 */
@@ -63,7 +63,9 @@ export type BankHit = { ref: string; lang: Lang; text: string; ko: string; seg?:
 
 /**
  * 예문 보관함: 찾고 듣는 곳. 만난 말의 예문, 시작한 대화의 줄(중국어), 내 글의 문장(영어), 그리고 저장 층이 찾아 준 낱말 파일의 행(extra)의 예문.
- * q는 글(대소문자를 보지 않는다), 번역, 성조와 빈칸을 뺀 병음 가운데 하나에 들어 있으면 맞는다. 제외한 문장과 쓰지 않는 예문(bad)은 없다.
+ * 내 글은 아직 열지 않았어도 나온다(사용자가 넣은 자료다). 대화는 시작한 것만이다: 앞으로 나올 것을 미리 보이지 않는다.
+ * q는 글(대소문자를 보지 않는다), 번역, 성조와 빈칸을 뺀 병음 가운데 하나에 들어 있으면 맞는다. 내 글에는 문장의 번역이 없으므로 그 문장에 걸린 말(뜻을 고른 단어, 찾아낸 표현)의 뜻으로 맞춘다.
+ * 제외한 문장과 쓰지 않는 예문(bad)은 없다. 다만 별표를 붙인 뒤에 자료에서 빠지거나 틀림으로 판정된 것은 남는다(Flag.was).
  * 차례: 별표 → 만난 말의 것 → 짧은 것. 찾을 때만 부른다(하루의 계산에 싣지 않는다)
  */
 export function sentenceBank(s: Snapshot, o: { lang: Lang; q?: string; from?: BankHit['from'][]; star?: boolean; limit?: number }, extra: LibEntry[] = []): { hits: BankHit[]; total: number } {
@@ -71,8 +73,16 @@ export function sentenceBank(s: Snapshot, o: { lang: Lang; q?: string; from?: Ba
   const flags = new Map(s.flags.map((f) => [f.sentenceRef, f]));
   const out = (ref: string) => flags.get(ref)?.resolved === false;
   const items = new Map([...packItems(s.packs), ...s.items.map((it) => [it.id, it] as const)]);
+  const match = lineFinder(o.lang, o.q ?? '');
   const hits: BankHit[] = [];
-  const add = (h: Omit<BankHit, 'star'>) => { if (!out(h.ref) && !hits.some((x) => x.ref === h.ref)) hits.push({ ...h, star: flags.get(h.ref)?.star === true }); };
+  const had = new Set<string>();
+  const want = (h: Omit<BankHit, 'star'>) => (!o.from || o.from.includes(h.from)) && (!o.star || flags.get(h.ref)?.star === true);
+  /** gloss: 번역이 없는 문장을 한국어로 찾는 데 쓰는 뜻 */
+  const add = (h: Omit<BankHit, 'star'>, gloss?: () => string) => {
+    if (had.has(h.ref) || out(h.ref)) return;
+    had.add(h.ref);
+    if (want(h) && match(lookOf(h.ko || !gloss ? h : { ...h, ko: gloss() }))) hits.push({ ...h, star: flags.get(h.ref)?.star === true });
+  };
   for (const v of s.variants) {
     const it = items.get(v.item);
     const lang = it?.lang ?? (v.item.startsWith('zh') ? 'zh-TW' : 'en');
@@ -81,16 +91,24 @@ export function sentenceBank(s: Snapshot, o: { lang: Lang; q?: string; from?: Ba
   }
   const started = startedPacks(s);
   for (const p of s.packs) {
-    if (isZh(p.lang) !== zh || !started.has(p.id) || p.heldOut) continue;
-    for (const l of p.lines) add({ ref: lineRef(p.id, l.id), lang: p.lang, text: l.text, ko: l.ko, ...(l.seg ? { seg: l.seg } : {}), ...(l.read ? { read: l.read } : {}), from: p.source.type === 'pasted' ? 'text' : 'line' });
+    const isMine = p.source.type === 'pasted';
+    if (isZh(p.lang) !== zh || (!started.has(p.id) && !isMine) || p.heldOut) continue;
+    for (const l of p.lines) add({ ref: lineRef(p.id, l.id), lang: p.lang, text: l.text, ko: l.ko, ...(l.seg ? { seg: l.seg } : {}), ...(l.read ? { read: l.read } : {}), from: isMine ? 'text' : 'line' }, () => l.spans.map((sp) => items.get(sp.item)?.ko ?? '').join('\n'));
   }
   for (const e of extra) {
     if (isZh(e.lang) !== zh) continue;
     e.ex.forEach((x, i) => { if (!x.bad) add({ ref: `v:${e.id}:${i + 1}`, lang: e.lang, text: x.text, ko: x.ko ?? '', ...(x.seg ? { seg: x.seg } : {}), ...(x.read ? { read: x.read } : {}), itemId: e.id, word: e.lemma, from: items.has(e.id) ? (x.tb ? 'textbook' : 'example') : 'file', ...(x.ai ? { ai: true as const } : {}) }); });
   }
-  const match = lineFinder(o.lang, o.q ?? '');
+  // 별표를 붙였는데 저장된 문장이 없는 것: 자료에서 빠졌거나 쓰지 않는 문장이 되었다
+  for (const f of s.flags) {
+    const k = f.star && f.was && f.of !== undefined ? sentenceId(f.sentenceRef) : undefined;
+    if (k?.kind !== 'example' || k.item.startsWith('zh:') !== zh) continue;
+    const it = items.get(k.item);
+    const [text, ko] = [f.fix?.text?.v ?? f.of!, f.fix?.ko?.v ?? f.was!.ko];
+    add({ ref: f.sentenceRef, lang: zh ? 'zh-TW' : 'en', text, ko, ...(text === f.of && f.was!.seg ? { seg: f.was!.seg } : {}), ...(text === f.of && f.was!.read ? { read: f.was!.read } : {}), itemId: k.item, ...(it ? { word: it.lemma } : {}), from: it ? 'example' : 'file' });
+  }
   const rank = (h: BankHit) => (h.star ? 0 : h.from === 'file' ? 2 : 1);
-  const all = hits.filter((h) => match(lookOf(h)) && (!o.from || o.from.includes(h.from)) && (!o.star || h.star)).sort((a, b) => rank(a) - rank(b) || a.text.length - b.text.length || (a.ref < b.ref ? -1 : 1));
+  const all = hits.sort((a, b) => rank(a) - rank(b) || a.text.length - b.text.length || (a.ref < b.ref ? -1 : 1));
   return { hits: all.slice(0, o.limit ?? 50), total: all.length };
 }
 

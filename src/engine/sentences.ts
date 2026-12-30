@@ -56,14 +56,11 @@ export function buildIndex(packs: Pack[], variants: Variant[], started: Set<stri
     });
     if (list.length) idx.colloc[alias[it.id] ?? it.id] = [...(idx.colloc[alias[it.id] ?? it.id] ?? []), ...list];
   }
-  const owned = new Map(flags.filter((f) => f.fix || f.of !== undefined).map((f) => [f.sentenceRef, f]));
-  const add = (s0: Sentence) => {
+  const add = (s: Sentence) => {
     // 제외는 이 한 곳이 본다. 지운 글에서 남긴 문장은 그 줄의 제외도 따른다(글을 지울 때 표시를 옮겨 적지 않는다)
-    const k = sentenceId(s0.ref);
+    const k = sentenceId(s.ref);
     // 남긴 문장에 제 표시가 있으면 그것이 정한다(되돌렸으면 쓴다). 없을 때만 그 줄의 표시를 따른다
-    if (flagged.has(s0.ref) || (k.kind === 'kept' && !judged.has(s0.ref) && flagged.has(k.line)) || idx.byRef[s0.ref]) return;
-    const f = owned.get(s0.ref);
-    const s: Sentence = f ? { ...s0, own: { ...(f.fix ? { fix: f.fix } : {}), ...(f.of !== undefined ? { of: f.of } : {}) } } : s0;
+    if (flagged.has(s.ref) || (k.kind === 'kept' && !judged.has(s.ref) && flagged.has(k.line)) || idx.byRef[s.ref]) return;
     idx.byRef[s.ref] = s;
     for (const id of new Set(s.spans.map((sp) => sp.item))) (idx.byItem[id] ??= []).push(s);
   };

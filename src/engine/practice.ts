@@ -10,7 +10,7 @@ import { daysOf, gradeOf, log, reviewGrade, saidOtherwise } from './grading.ts';
 import { koByLemma, usesOf } from './uses.ts';
 import { selection, statusOf } from './notebook.ts';
 import { naturalDir } from './decks.ts';
-import { cardKey, keyOf, lastByKey, must } from './util.ts';
+import { cardKey, flagPatch, keyOf, lastByKey, must } from './util.ts';
 import { REVIEW_STEP_MAX_SECS } from './constants.ts';
 
 export const PRACTICE_SCREENS = 10;
@@ -142,7 +142,7 @@ export function practiceDispatch(p0: PracticeState, e: PracticeEvent, c: Clock):
     extra.secs += Math.min(REVIEW_STEP_MAX_SECS, stay / 1000);
     extra.screens++;
     p.record.usedRefs = [...new Set([...(p.record.usedRefs ?? []), screen.sentence.ref])];
-    if (e.type === 'flag') p.changes.flags.push({ ...screen.sentence.own, sentenceRef: screen.sentence.ref, at: c.ms, kind: e.why ?? 'odd', resolved: false });
+    if (e.type === 'flag') p.changes.flags.push(flagPatch(screen.sentence.ref, false, { kind: e.why ?? 'odd', at: c.ms }));
     else for (const key of live(p, screen)) judge(p, e, c, key, screen, stay);
     p.at++;
   }

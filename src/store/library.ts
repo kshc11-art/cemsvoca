@@ -1,11 +1,11 @@
 // 자료실(자료실과 덱 계획 3장의 LibraryStore). 행은 library에, 올린 파일은 uploads에 있고 엔진에 넘기는 Snapshot에는 행을 싣지 않는다.
 // 덱의 조건은 tags 색인으로 찾는다. 한 번 읽은 것은 이 창이 들고 있다가 자료실이 바뀌면 버린다.
-import { byFirst, cardKey, fileTags, freqOf, groupOf, guardRemovals, isSure, libKey, lineFinder, lookOf, mergeWords, nextUnseen, promote, refix, seedOf, sumOf, tagsFor, usesOf, wordsOrder } from '../engine/index.ts';
+import { byFirst, cardKey, fileTags, freqOf, groupOf, guardRemovals, isSure, libKey, lineFinder, lookOf, mergeWords, nextUnseen, promote, refix, seedOf, sumOf, tagsFor, usesOf, wasOf, wordsOrder } from '../engine/index.ts';
 import { coveredKeys, sameMeaning } from '../engine/decks.ts';
 import type { Card, Deck, DeckQuery, Flag, Group, Item, Known, Lang, LibEntry, LibFile, LibraryStore, LineLook, Mark, Snapshot, Upload, UploadPlan, Variant } from '../engine/index.ts';
 import { ask, LONG_WORK_MS, type StoreName } from './db.ts';
 import { readLibFile } from './libfile.ts';
-import { dropEmpty, exampleOf, FIXED, fixesIn, ownsIn, putMark, putOwn, withFixes } from './owns.ts';
+import { dropEmpty, exampleOf, FIXED, fixesIn, ownsIn, putFlag, putMark, putOwn, withFixes } from './owns.ts';
 import { readTable } from './table.ts';
 
 /** 정리본은 속성의 화면 이름과 값의 순서를 함께 둔다 */
@@ -230,9 +230,12 @@ export function createLibrary({ run, inOrder }: LibraryOptions): { library: Libr
       if (!old && !owns.has(id)) return;
       // of가 없는 옛 제외 표시: 자리로만 적혀 있다. 그 자리의 글은 바뀌기 전의 행에 있다
       const text = (ref: string) => before.get(id)?.ex[Number(ref.slice(ref.lastIndexOf(':') + 1)) - 1]?.text ?? stored.find((v) => v.id === ref)?.text;
-      const flags = own.flags.map((f) => { const of = f.of ?? (exampleOf(f.sentenceRef) && text(f.sentenceRef)); return of === undefined || of === f.of ? f : { ...f, of }; });
+      /** 만나지 않은 말의 별표 붙은 문장이 없어진다: 번역과 병음은 바뀌기 전의 행에만 있다 */
+      const lost = (f: Flag, of: string | undefined) => { const x = f.star && !f.was && !stored.some((v) => v.id === f.sentenceRef) && !now?.ex.some((y) => y.text === of) && before.get(id)?.ex.find((y) => y.text === of); return x ? { was: wasOf(x) } : {}; };
+      const flags = own.flags.map((f) => { const of = f.of ?? (exampleOf(f.sentenceRef) && text(f.sentenceRef)); const next = { ...f, ...(of !== undefined && { of }), ...lost(f, of) }; return same(next, f) ? f : next; });
       const next = refix(id, now, { ...own, flags }, stored, learning.get(id) ?? [], { rekept });
       putOwn(tx, next);
+      if (!now) for (const [i, f] of flags.entries()) if (f.was && !own.flags[i]!.was && !next.flags.some((g) => g.sentenceRef === f.sentenceRef)) putFlag(tx, f);
       if (!old || !next.entry) return;
       const item = { ...promote(next.entry, src, old.met).item, ...learnedIn(old) };
       if (!same(item, old)) items.put(item);

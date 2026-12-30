@@ -410,7 +410,7 @@ test('내보낸 버전의 저장소를 열면 줄은 그대로이고 배치는 �
           assert.ok(isMoved || now.rows.length === rows.length);
         } else if (name === 'running') {
           // 하던 하루에는 옮긴 항목이 접힌다: 만난 날(met)만 더해진다
-          const day = (list: unknown[]) => JSON.parse(JSON.stringify((list as Named[]).filter((r) => r.name !== 'rev'), (k, v) => (k === 'met' && typeof v === 'number' ? undefined : v)));
+          const day = (list: unknown[]) => JSON.parse(JSON.stringify((unsigned(list) as Named[]).filter((r) => r.name !== 'rev'), (k, v) => (k === 'met' && typeof v === 'number' ? undefined : v)));
           assert.deepEqual(like(day(now.rows), rows), day(rows), name);
         }
         else if (name === 'settings') assert.deepEqual(asWas(now.rows), asWas(rows), name);
@@ -508,6 +508,8 @@ test('0.8.0에서 하다 만 하루 넷(복습, 대화, 글, 더 하기)을 저�
 /** 기록의 줄에서 앱의 버전을 뺀 것 */
 const withoutApp = (list: LogEntry[]) => plain(list).map(({ app: _app, ...entry }) => entry);
 /** 내보낸 버전이 저장한 것 그대로의 기기. libs: 그 낱말 파일 */
+/** 하던 것의 줄에서, 어느 앱이 저장했는지(app, 0.14.0부터 적는다)를 뺀 것 */
+const unsigned = (rows: unknown[]) => rows.map((row) => { const { app: _app, ...old } = row as { name: string; app?: string }; return old; });
 async function deviceOf(kept: KeptRecord, libs = kept.libs): Promise<IDBFactory> {
   const { s } = kept;
   const idb = newDevice();
@@ -518,7 +520,7 @@ async function deviceOf(kept: KeptRecord, libs = kept.libs): Promise<IDBFactory>
   await app.saveChanges({ ...NOTHING, packs: s.packs, items: s.items, variants: s.variants, cards: s.cards, progress: s.progress, flags: s.flags, marks: s.marks, decks: s.decks, log: kept.log, settings: s.settings }, { day: kept.day, practice: kept.flash });
   // 그 버전은 하던 하루를 어느 앱이 저장했는지 적지 않았다(app, 0.14.0)
   const all = await dump(idb);
-  all.stores.running!.rows = all.stores.running!.rows.map((row) => { const { app: _app, ...old } = row as { app?: string }; return old; });
+  all.stores.running!.rows = unsigned(all.stores.running!.rows);
   const old = newDevice();
   await fill(all, old);
   return old;
@@ -535,7 +537,7 @@ test('0.10.0의 기록을 처음 열 때 만난 말에 빈도의 단계가 붙�
   const { snapshot, day } = await openApp(idb, { builtins: [] }).loadSnapshot();
   const after = await all();
   for (const [name, { rows: was }] of Object.entries(before)) {
-    const noRev = (list: unknown[]) => list.filter((x) => name !== 'running' || (x as { name: string }).name !== 'rev');
+    const noRev = (list: unknown[]) => (name === 'running' ? unsigned(list).filter((x) => x.name !== 'rev') : list);
     assert.deepEqual(plain(asWas(noRev(after[name]!.rows))), plain(asWas(noRev(was))), name);
   }
   const met = snapshot.items.filter((it) => rows.has(it.id));
