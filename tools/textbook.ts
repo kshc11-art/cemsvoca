@@ -184,6 +184,8 @@ const koChanged: string[] = [];
 function fitKo(id: string, text: string, ko: string): string {
   let out = ko;
   for (const r of judged.koRules) if (text.includes(r.zh) && !(r.unless && text.includes(r.unless))) out = out.replaceAll(r.old, `${r.now}\u0000`).replace(/\u0000(이에|이세|은|을|과|이(?=\s))?/g, (_, j: string | undefined) => (j && endsOpen(r.now) ? { 이에: '예', 이세: '세', 은: '는', 을: '를', 과: '와', 이: '가' }[j]! : j ?? ''));
+  // 2권부터의 번역은 '나는 …해요'처럼 말투가 섞여 있다. 존댓말이면 저로
+  if (/(?:요|니까|죠)[.?!]$/.test(out)) out = out.replace(/(^|[\s'‘(])(나는|나를|나에게|나한테|나와|나도|내가|내)(?=[\s,])/g, (_, a: string, w: string) => a + ({ 내가: '제가', 내: '제' }[w] ?? w.replace('나', '저')));
   if (out !== ko) koChanged.push(id);
   return out;
 }
@@ -390,7 +392,7 @@ function resolve(lemma: string, reading: string, lesson: number, where: string, 
   if (value !== null) {
     // 백, 천, 만의 뒤에서 띄운다: yìbǎi èrshí
     const said = (clean(reading) || [...lemma].map((c) => clean(readings(libsOf(c)[0]?.read)[0] ?? '')).join('')).replace(/(bǎi|qiān|wàn)(?=\S)/g, '$1 ');
-    return keep({ id: `zh:${lemma}:t1`, rev: 1, kind: 'word', lemma, read: said || lemma, ko: value.toLocaleString('en-US'), pos: 'Num' }, '수');
+    return keep({ id: `zh:${lemma}:t1`, rev: 1, kind: 'word', lemma, read: said || lemma, ko: value.toLocaleString('en-US'), pos: 'Num', ...(/^\d+$/.test(lemma) && { name: true }) }, '수');
   }
   const taught = bookGloss(lemma, lesson);
   const shared = builtinBy.get(lemma) ?? [];
@@ -402,7 +404,11 @@ function resolve(lemma: string, reading: string, lesson: number, where: string, 
   if (taught) {
     const phrase = booksOf(lemma).some((v) => ['Phrase', 'Ph', 'Id'].includes(v.POS));
     if (taught.pos === 'Ptc') checks.set(lemma, `조사의 뜻풀이 확인: ${taught.ko}`);
-    return keep({ id: `zh:${lemma}:t1`, rev: 1, kind: phrase ? 'expr' : 'word', lemma, read: taught.read, ko: taught.ko, ...(!phrase && taught.pos && { pos: taught.pos }) }, '교재 단어표');
+    // 2권부터 단어표의 병음은 글자마다 띄운 것이 많다: diàn nǎo zhǎn → diànnǎozhǎn, huó dòng zhōng xīn → huódòng zhōngxīn
+    const parts = taught.read.split(' ');
+    const join = (xs: string[]) => xs.map((x, i) => (i && /^[aeoāáǎàēéěèōóǒò]/.test(x) ? `'${x}` : x)).join('');
+    const read = lesson >= 200 && (!phrase || parts.length === 4) && parts.length === [...lemma].length && parts.length > 1 && parts.length < 5 ? (parts.length === 4 ? `${join(parts.slice(0, 2))} ${join(parts.slice(2))}` : join(parts)) : taught.read;
+    return keep({ id: `zh:${lemma}:t1`, rev: 1, kind: phrase ? 'expr' : 'word', lemma, read, ko: taught.ko, ...(!phrase && taught.pos && { pos: taught.pos }) }, '교재 단어표');
   }
   const rows = libsOf(lemma).filter((e) => !reading || readings(e.read).some((r) => toneless(r) === toneless(reading)));
   if (rows.length === 1) return keep({ id: `zh:${lemma}:t1`, rev: 1, kind: 'word', lemma, read: tidy(lemma, readings(rows[0]!.read)[0]!), ko: rows[0]!.ko, pos: rows[0]!.pos }, '자료실');
@@ -464,6 +470,8 @@ function segment(text: string, al: Aligned | null, lesson: number, closed = fals
       const to = from + t.length;
       // 看看書: 겹친 말의 뒷글자를 다음 단어(看書)에 붙이지 않는다
       if (closed && t.length > 1 && from > 0 && text[from - 1] === text[from]) continue;
+      // 十一點: 앞이 수이면 一點(조금)이 아니다
+      if (closed && /^一[點月日號]/.test(t) && /[一二三四五六七八九十]/.test(text[from - 1] ?? '')) continue;
       const isWord = spaced && ends.get(to) === from;
       const fits = !spaced || (starts.has(from) && ends.has(to));
       let cost = phraseOf(t, lesson, !closed && (!spaced || isWord));
@@ -515,7 +523,7 @@ function sandhi(words: Token[], syllables: (w: Token) => string[]): Token[] {
     const next = words[i + 1];
     const tone = next && next.from === w.from + w.text.length ? toneOf(syllables(next)[0] ?? '') : 0;
     if (w.text === '不') return { ...w, read: tone === 4 ? 'bú' : 'bù' };
-    if (w.text === '一' && next && next.from === w.from + 1 && (tone || /^[個个]/.test(next.text)) && !/^[月號樓]/.test(next.text)) return { ...w, read: tone === 4 || /^[個个]/.test(next.text) ? 'yí' : 'yì' };
+    if (w.text === '一' && next && next.from === w.from + 1 && (tone || /^[個个]/.test(next.text)) && !/^[月號樓]/.test(next.text) && !(next.text === '段' && /[路街]$/.test(words[i - 1]?.text ?? ''))) return { ...w, read: tone === 4 || /^[個个]/.test(next.text) ? 'yí' : 'yì' };
     return w;
   });
 }
@@ -744,7 +752,15 @@ function readExample(e: Row, lesson: number): Example | null {
   const items = tokens.map((t) => resolve(t.text, '', lesson, id));
   if (items.some((x) => !x)) return null;
   tokens = tokens.map((t, i) => ({ ...t, read: said.get(t.text) ?? items[i]!.read }));
-  if (!al) tokens = sandhi(tokens, (w) => splitWord(w.read, [...w.text])?.parts ?? [w.read]);
+  // 2권부터 예문의 병음은 기계가 단 것: 읽기가 여럿인 한 글자(得 de, děi)를 가리는 데만 쓰고 변조는 직접 한다
+  const own = al !== null && book.ownPinyin.has(Math.floor(lesson / 100));
+  if (al && !own) tokens = tokens.map((t) => {
+    const heard = clean(al.find((a) => a.from === t.from && a.to === t.from + t.text.length)?.read ?? '');
+    return heard && heard !== clean(t.read) && t.text.length === 1 && (judgedBy.get(t.text) ?? []).some((x) => clean(x.read) === heard) ? { ...t, read: heard } : t;
+  });
+  // 병음이 없으면 得은 앞이 동사일 때만 de
+  if (!al) tokens = tokens.map((t, i) => (t.text === '得' && i > 0 && !/^(?:V|Vs|Vst|Vp|동사|형용사)/.test(items[i - 1]!.pos ?? '') ? { ...t, read: 'děi' } : t));
+  if (!own) tokens = sandhi(tokens, (w) => splitWord(w.read, [...w.text])?.parts ?? [w.read]);
   return { ...(e.byHand && { byHand: true }), id, grammar: grammarOf(id), lesson: e.lessons[0], text, ko, tokens, fresh: [], found: patternsIn(text, withPunct(text, tokens).seg, lesson) };
 }
 

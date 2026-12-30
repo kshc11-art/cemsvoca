@@ -38,6 +38,8 @@ Fields are separated by \` | \`. One section per dialogue, headed by its ID in b
   For every word marked 이름: Korean spelling of the Taiwanese reading by the usual rules (志明 zhìmíng 즈밍, 西安 xī'ān 시안), of a Japanese name the Japanese reading.
 단어 고침 | word | new meaning | reason
   Only if a meaning in the list '도구가 정한 새 단어' is wrong or misleading in its line, or only names the grammar (일반 양사, 문장 끝 조사): then write what it does for a Korean (개, 명(세는 말)). Also if a word shows [자료실: …], the learner's own word list, and that is the same meaning in other words: one gloss with the wording of both outside parentheses (휴가, 방학). If it is another meaning, write nothing.
+읽기 | word | pinyin | reason
+  Only if the pinyin shown for a word is clearly not its reading in Taiwan (two readings run together, the reading of another character). Pinyin with tone marks.
 고침 | 4 | 번역 | old words | new words | reason
   Correct the Korean of a line where it is wrong, unnatural in speech, or would lead a learner to another Chinese sentence (아침에 같이 아침 먹어요 → 아침에 같이 밥 먹어요; 60대만달러 → 60원; 오늘 저녁에 → 저녁에 where 今天 is not said). Old words are copied exactly from the line and as few as possible. Never 당신 or 그쪽: where the line has it, leave the pronoun out if the Chinese still comes to mind, 여러분 or 다들 for 你們, 댁 for 你家. For 你呢 the name of the one addressed (민수는요?); only between strangers without a name 그쪽은요?; never 어떠세요?, which asks something else. Keep who speaks how politely (해요 stays 해요), keep a question a question, and add nothing (no …대요, no …겠대). If the Chinese says 我們, 他們 or whose thing it is and the learner could not guess it from the Korean, put it in (우리, 그 친구들); 我 and 你 may stay out. Money: 원. Do not polish what is fine: usually 0 to 3 per dialogue. Same with 병음 (pinyin contradicts the characters) and 글 (a clear misprint): rare.
 나눔 | 3 | 我 要 一 杯 茶 | reason
@@ -85,7 +87,7 @@ function render(q: Row): string {
 
 // ── 답 읽기와 검사 ──────────────────────────────────────
 type Answer = {
-  pieces: Row[]; people: Row[]; senses: Map<string, string>; names: Map<string, Row>; words: Map<string, Row>; fixes: Map<string, Row>;
+  pieces: Row[]; people: Row[]; senses: Map<string, string>; names: Map<string, Row>; words: Map<string, Row>; /** 단어의 병음을 고친 것 */ reads: Map<string, Row>; fixes: Map<string, Row>;
   seg: Map<number, string>; frames: Map<string, Row>; notFrames: Set<string>; appFrames: Map<string, string>;
 };
 const POS = ['N', 'V', 'Vs', 'Vaux', 'Adv', 'Conj', 'Prep', 'M', 'Num', 'Ptc', 'Det', ''];
@@ -114,7 +116,7 @@ function readAnswer(q: Row, file: string): { dialogues: Map<string, Answer>; exa
       inExamples = head === '예문';
       d = q.dialogues.find((x: Row) => x.id === head) ?? null;
       if (!inExamples && !d) err('모르는 대화');
-      if (d) dialogues.set(head, (a = { pieces: [], people: [], senses: new Map(), names: new Map(), words: new Map(), fixes: new Map(), seg: new Map(), frames: new Map(), notFrames: new Set(), appFrames: new Map() }));
+      if (d) dialogues.set(head, (a = { pieces: [], people: [], senses: new Map(), names: new Map(), words: new Map(), reads: new Map(), fixes: new Map(), seg: new Map(), frames: new Map(), notFrames: new Set(), appFrames: new Map() }));
       return;
     }
     const c = line.split('|').map((x) => x.trim());
@@ -143,6 +145,13 @@ function readAnswer(q: Row, file: string): { dialogues: Map<string, Answer>; exa
       }
       case '이름': if (!d.asks.some((x: Row) => x.word === c[1] && x.name)) return err('묻지 않은 이름'); if (!TONED.test(c[2] ?? '')) err('병음'); if (!hangul(c[3] ?? '')) err('한국어'); a.names.set(c[1]!, { read: c[2], ko: c[3] }); break;
       case '단어 고침': if (!d.fixed.some((x: Row) => x.word === c[1])) return err('목록에 없는 단어'); if (!hangul(c[2] ?? '')) err('한국어'); a.words.set(c[1]!, { ko: c[2], why: c[3] }); break;
+      case '읽기': {
+        if (!d.fixed.some((x: Row) => x.word === c[1]) && !d.asks.some((x: Row) => x.word === c[1])) return err('목록에 없는 단어');
+        const n = [...c[1]!].filter((x) => HAN.test(x)).length;
+        if (!TONED.test(c[2] ?? '') || syllables(c[2]!, n) === null) err(`병음은 성조를 붙여 글자의 수(${n})만큼`);
+        a.reads.set(c[1]!, { read: c[2], why: c[3] });
+        break;
+      }
       case '고침': { const l = L(Number(c[1])); if (!l) return err('없는 줄'); const old = { 번역: l.ko, 병음: l.pinyin ?? '', 글: l.text }[c[2] as '글']; if (old === undefined) return err('번역, 병음, 글'); if (!c[3] || !old.includes(c[3])) err('원래 말이 그 줄에 없음'); if (!c[4]) err('고친 말'); 
         // 한 줄에 고침이 여럿이면 차례로 더한다
         const key = `${c[1]} ${c[2]}`;
@@ -243,6 +252,7 @@ function merge(q: Row, a: Read, b: Read, [A, B]: [string, string]): string {
       for (const v of uniq(same.map(vx))) out.push(line(same.filter((n) => vx(n) === v), v));
       for (const n of (k.lines as number[]).filter((m) => !same.includes(m))) out.push(`? ${A} | ${line([n], vx(n))}`, `? ${B} | ${line([n], vy(n))}`);
     }
+    two(x.reads, y.reads, (k, v) => [`읽기 | ${k} | ${v.read} | ${v.why ?? ''}`], (v, w) => v.read === w.read);
     const spaced = (k: string) => k.replace(' ', ' | ');
     two(x.names, y.names, (k, v) => [`이름 | ${k} | ${v.read} | ${v.ko}`], (v, w) => v.read === w.read && v.ko === w.ko);
     two(x.words, y.words, (k, v) => [`단어 고침 | ${k} | ${v.ko} | ${v.why}`], (v, w) => v.ko === w.ko);
@@ -413,7 +423,7 @@ function apply(repo: string, lessons: string[]): void {
       const y = dialogues.get(d.id)!;
       const out = [`[${d.id}]`, ...y.pieces.map((p) => `조각 | ${p.from}-${p.to} | ${p.title} | ${p.titleKo}`), ...y.people.map((p) => `사람 | ${p.name} | ${p.ko} | ${p.lines.join(' ')} | ${p.sure === '짐작' && !p.why.startsWith('짐작') ? '짐작: ' : ''}${p.why}`)];
       // 도구가 정한 뜻풀이를 고친 것: ID는 그대로
-      for (const [word, x] of y.words) { const f = d.fixed.find((z: Row) => z.word === word); list(f.id, { ...f, ko: x.ko }); }
+      for (const word of uniq([...y.words.keys(), ...y.reads.keys()])) { const f = d.fixed.find((z: Row) => z.word === word); if (f) list(f.id, { ...f, ko: y.words.get(word)?.ko ?? f.ko, read: y.reads.get(word)?.read ?? f.read }); }
       for (const k of d.asks.filter((z: Row) => !z.name)) {
         const idAt = new Map<number, string>();
         const made: Row[] = [];
@@ -427,7 +437,7 @@ function apply(repo: string, lessons: string[]): void {
           let id: string | undefined = cand?.ids.find((x: string) => /:[ot]\d+$/.test(x)) ?? born.get(key);
           if (!id) {
             born.set(key, (id = next(k.word)));
-            made.push({ id, ...(cand ?? { read: k.read, ko, pos, kind: 'word' }) });
+            made.push({ id, ...(cand ?? { read: k.read, ko, pos, kind: 'word' }), ...(y.reads.has(k.word) && { read: y.reads.get(k.word)!.read }) });
           }
           idAt.set(n, id);
         }
