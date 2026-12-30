@@ -37,7 +37,7 @@ test('5.4 한 문장은 방향과 관계없이 하루에 한 번, 같은 줄의 
 test('5.4 한 화면의 판정 대상은 최대 6개', () => {
   const many: Item[] = Array.from({ length: 9 }, (_, i) => ({ id: `w${i}`, kind: 'word', lemma: `w${i}`, ko: '뜻', rev: 1 }));
   const one: Sentence = { ref: 'p/L1', lang: 'en', text: 'x', ko: '뜻', variant: false, spans: many.map((it, i) => ({ item: it.id, r: [[i, i + 1]] })) };
-  const idx: SentenceIndex = { byRef: { 'p/L1': one }, byItem: Object.fromEntries(many.map((it) => [it.id, [one]])) };
+  const idx: SentenceIndex = { byRef: { 'p/L1': one }, byItem: Object.fromEntries(many.map((it) => [it.id, [one]])), colloc: {} };
   const screens = buildReview({ cards: many.map((it) => due(it.id, 'listen', { srcRef: 'p/L1' })), items: items(many), index: idx, today: T, cap: 10_000, scale: 1, newLeft: 20, idPrefix: 'r' });
   assert.equal(screens.length, 1);
   assert.equal(screens[0]!.targets.length, 6);
