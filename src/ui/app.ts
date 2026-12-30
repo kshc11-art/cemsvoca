@@ -5,7 +5,7 @@ import type {
   AnyPractice, FlagWhy, Preset, PrefsPatch, QuizAnswer, QuizMode, QuizState, UploadPlan, WordLine,
 } from '../engine/index.ts';
 import {
-  addToReview, answerDrill, answerFlash, backFlash, flashAdd, flashAgain, flashMissed, flashOf, flashWant, selectFilter, startFlash, startPart, applyFound, applyToDay, applyToPractice, backDrill, checkEnd, checkOf, dispatch, drillOf, findInText, fixItem, hideWord, fixLine, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, prefsOf, probeWords, setPrefs, setPreset, seedOf, answerQuiz, backQuiz, flagQuiz, QUIZ_KINDS, quizAdd, quizEnd, quizOf, quizWant, startQuiz, readOf,
+  addToReview, answerDrill, answerFlash, backFlash, flashAdd, flashAgain, flashMissed, flashOf, flashWant, selectFilter, startFlash, startPart, applyFound, applyToDay, applyToPractice, backDrill, checkEnd, checkOf, dispatch, drillOf, findInText, fixItem, hideWord, fixLine, holdItem, idsOf, lookup, lookupKeys, markItem, peekItem, phraseKeysOf, practiceDispatch, practiceStep, ownLines, prefsOf, probeWords, setPrefs, setPreset, seedOf, answerQuiz, backQuiz, flagQuiz, QUIZ_KINDS, quizAdd, quizEnd, quizOf, quizWant, startQuiz, readOf,
   readSplit, removeText, resumeItem, startDay, startDrill, startPractice, stepOf, studyDay, tagItems, unfix, unhideWord, unflag, wordKeys,
 } from '../engine/index.ts';
 import { requestPersistence } from '../device/index.ts';
@@ -126,8 +126,10 @@ const screenSound = (screen: ReviewScreen) =>
 
 /** 내 차례 앞에 오는 상대의 줄들 */
 export function partnerLines(step: Extract<Step, { kind: 'role' }>) {
+  // 화자가 셋이 넘으면 첫째가 아닌 모든 사람의 줄이 내 것이다
+  const own = new Set(ownLines(step.pack, step.speaker));
   let from = step.line;
-  while (from > 0 && step.pack.lines[from - 1]?.sp !== step.speaker) from--;
+  while (from > 0 && !own.has(from - 1)) from--;
   return step.pack.lines.slice(from, step.line);
 }
 

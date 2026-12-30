@@ -10,9 +10,9 @@ import { drillCount, flashCount, home, notebook, practicePreview, prefsOf, quizC
 import { isOpen, isQuizMode, type PracticeChoice, roundOf, useApp, useAppState } from '../app.ts';
 import { queryText } from '../decks.ts';
 import { chipsOf } from '../filters.ts';
-import { FAMILIES, GROUP, LANGS, langName, MIX, num, QUICK } from '../format.ts';
+import { FAMILIES, GROUP, MIX, num, QUICK } from '../format.ts';
 import { Icon } from '../icons.tsx';
-import { Choose } from '../parts/Choose.tsx';
+import { Choose, LangTabs } from '../parts/Choose.tsx';
 import { Frame, Title, TopBar } from '../parts/Frame.tsx';
 import { Leader } from '../parts/Leader.tsx';
 import { DeckSheet } from '../sheets/DeckSheet.tsx';
@@ -158,14 +158,6 @@ function useQuizCounts(select: Select | null, pool: LibEntry[] | null): Partial<
     return () => clearTimeout(timer);
   }, [key, pool, snapshot, recent, now]);
   return select && found?.lang === select.lang ? found.counts : null;
-}
-
-function LangTabs({ lang, onChange, note }: { lang: Lang; onChange: (lang: Lang) => void; note?: (lang: Lang) => string }) {
-  return (
-    <SegmentedControl label="언어" value={lang} onChange={(v) => onChange(v as Lang)} layout="fill" size="md">
-      {LANGS.map((l) => <SegmentedControlItem key={l} value={l} label={`${langName(l)}${note?.(l) ?? ''}`} />)}
-    </SegmentedControl>
-  );
 }
 
 /** 구분마다, 아직 만나지 않은 단어의 수(예문이 있는 것). deck이 있으면 그 덱 안에서. 저장 층이 다 셀 때까지 null */

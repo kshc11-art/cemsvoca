@@ -54,7 +54,7 @@ export function Words({ sentence, marks = [], hasRead: canRead = true, when = 'a
                 {body}
               </button>
             ) : (
-              <span className="word" data-state={group.mark?.state} aria-hidden="true">{body}</span>
+              <span className="word" data-state={group.mark?.state} data-from={first.from} aria-hidden="true">{body}</span>
             )}
             {last.tail && <Mute lang={lang}>{last.tail}</Mute>}
           </span>

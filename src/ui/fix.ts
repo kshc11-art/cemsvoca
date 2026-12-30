@@ -246,3 +246,9 @@ export function fixChanges(s: Snapshot, d: Draft, c: Clock): Changes | 'word' | 
   }
   return parts.length ? mergeChanges(parts) : NO_CHANGES;
 }
+
+/** 복습에서 제외한 연어. 저장된 문장이 아니라 그 말의 연어 칸의 몇째 조각이다(`c:<항목>:<차례>`) */
+export function outPhrases(s: Snapshot, item: Item): { ref: string; text: string }[] {
+  const parts = (item.extra?.colloc ?? '').split(/[,，、;；]/).map((p) => p.trim());
+  return s.flags.flatMap((f) => { const at = !f.resolved && f.sentenceRef.startsWith(`c:${item.id}:`) ? Number(f.sentenceRef.slice(item.id.length + 3)) : 0; return parts[at - 1] ? [{ ref: f.sentenceRef, text: parts[at - 1]! }] : []; });
+}

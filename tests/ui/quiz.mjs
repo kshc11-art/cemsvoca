@@ -35,7 +35,7 @@ async function start(page, name, lang) {
   if (lang) { await page.getByRole('radiogroup', { name: '언어' }).getByRole('radio', { name: new RegExp(`^${lang}`) }).tap(); await settled(page); }
   await page.getByRole('radiogroup', { name: '연습의 종류' }).getByRole('radio', { name: new RegExp(`^${name}`) }).tap();
   await page.getByRole('button', { name: /^시작/ }).tap();
-  await page.locator('.topbar .count').waitFor({ timeout: 4000 }).catch(async (e) => { await page.screenshot({ path: '/tmp/claude-0/s/649290227317/scratchpad/t12/r/fail.png' }); throw e; });
+  await page.locator('.topbar .count').waitFor();
   await settled(page);
 }
 /** 모든 연습의 종류를 켠 사람 */

@@ -157,7 +157,7 @@ function Recognise({ screen, today, mode, items, cards, isAi, onRecognise, onLoo
         <div className="answer-ko">
           <div className="ko-row">
             <p className="ko"><span data-learn>{sentence.ko}</span>{isAi && <AiMark />}</p>
-            <FixButton target={{ ref: sentence.ref, itemIds: [...(opened ? [opened.itemId] : []), ...targets.map((t) => t.item.id)] }} />
+            <FixButton target={{ ...(!sentence.colloc && { ref: sentence.ref }), itemIds: [...(opened ? [opened.itemId] : []), ...targets.map((t) => t.item.id)] }} />
           </div>
           {opened && <Gloss opened={opened} lang={sentence.lang} note={cards && ((item) => nextNote(item, dir === 'read' ? 'read' : 'listen', cards, today))} undo={onUndo && { dir, run: onUndo }} onClose={() => setOpened(null)} />}
         </div>
@@ -165,9 +165,9 @@ function Recognise({ screen, today, mode, items, cards, isAi, onRecognise, onLoo
       <div className="pick">
         <div className="pick-head">
           <h2 className="label">{targets.length > 1 ? '몰랐던 표현' : ''}</h2>
-          <FlagButton onFlag={onFlag} />
+          <FlagButton onFlag={onFlag} {...(sentence.colloc && { name: '연어' })} />
           <Slow onPlay={playSlow} />
-          <IconButton label="문장 듣기" icon={<Icon name="sound" />} variant="ghost" size="sm" onClick={play} />
+          <IconButton label={sentence.colloc ? '연어 듣기' : '문장 듣기'} icon={<Icon name="sound" />} variant="ghost" size="sm" onClick={play} />
         </div>
         {trouble && <p className="note" role="status">{trouble}</p>}
         <ul className="due-list" data-dense={targets.length > 4 || undefined}>
@@ -300,10 +300,10 @@ function Produce({ screen, today, mode, isAi, onProduce, onFlag, onMore, top, is
 /** 제외하는 이유 셋. 설정에서 이유와 함께 모아 복사한다 */
 export const FLAG_WHY: [why: FlagWhy, name: string][] = [['answer', '답이 틀림'], ['odd', '어색한 문장'], ['vague', '모호한 물음']];
 /** 제외한 문장은 다시 나오지 않고 이번 판정은 기록하지 않는다. 이유를 누르는 것이 확인이다. 되돌리는 곳은 자세히다 */
-export function FlagButton({ onFlag }: { onFlag: (why: FlagWhy) => void }) {
+export function FlagButton({ onFlag, name = '문장' }: { onFlag: (why: FlagWhy) => void; /** 문장 대신 연어가 나온 화면 */ name?: '문장' | '연어' }) {
   return (
     <DropdownMenu
-      button={{ label: '문장 제외', variant: 'ghost', size: 'sm', children: '문장 제외' }} hasChevron={false} presentation="popover" alignment="end"
+      button={{ label: `${name} 제외`, variant: 'ghost', size: 'sm', children: `${name} 제외` }} hasChevron={false} presentation="popover" alignment="end"
       items={FLAG_WHY.map(([why, label]) => ({ label, onClick: () => onFlag(why) }))}
     />
   );

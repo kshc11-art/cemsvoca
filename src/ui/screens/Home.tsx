@@ -7,6 +7,7 @@ import { courseOf, dueOn, goalOf, home, prefsOf, statsOf, stepLabel } from '../.
 import { isOpen, isUnderway, READING, roundOf, todayIn, useApp, useAppState } from '../app.ts';
 import { dateText, GROUP, KIND_NAMES, langName, num, partName, titleTag, weekdayText } from '../format.ts';
 import { Icon } from '../icons.tsx';
+import { Choose } from '../parts/Choose.tsx';
 import { Frame, Title } from '../parts/Frame.tsx';
 import { textsOf } from '../reading.ts';
 import { hasArt, PageScene, SceneArt, Stamp } from '../scenes/Scene.tsx';
@@ -160,6 +161,9 @@ function Behind({ pack, days, isHeard }: { pack: Pack | undefined; days?: string
   return <PageScene pack={pack} label={{ lang: titleTag(pack.title), title: pack.title, titleKo: pack.titleKo ?? null, left: days ?? null, right: null }} isHidden={pack.kind === 'dialogue' && !isHeard} stamp={null} />;
 }
 
+/** 복습과 새 단어에 쓸 분. 정하지 않으면 하루 시간의 몫 그대로. 글과 대화는 한 편이 단위라 분이 없다 */
+const MINUTES: [value: string, name: string][] = [['0', '자동'], ...[5, 10, 15, 20, 30, 45].map((n): [string, string] => [String(n), `${n}분`])];
+
 /** 내 조합: [오늘 시작]이 할 것을 평일과 주말마다. 누르는 대로 저장된다 */
 function Mix({ isOpen: isShown, onClose, rows }: { isOpen: boolean; onClose: () => void; rows: HomeRow[] }) {
   const app = useApp();
@@ -173,13 +177,21 @@ function Mix({ isOpen: isShown, onClose, rows }: { isOpen: boolean; onClose: () 
   const mix = settings.mix ?? { weekday: all, weekend: all };
   const flip = (when: 'weekday' | 'weekend', ids: PartId[], isOn: boolean) => {
     const next = { ...mix, [when]: all.filter((id) => (ids.includes(id) ? !isOn : mix[when].includes(id))) };
-    app.saveSettings({ mix: [next.weekday, next.weekend].every((x) => x.length === all.length) ? undefined : next } as Partial<Settings>);
+    keep(next);
+  };
+  /** 모두 켜고 분도 정하지 않았으면 정한 것이 없는 것과 같다 */
+  const keep = (next: NonNullable<Settings['mix']>) => app.saveSettings({ mix: !next.minutes && [next.weekday, next.weekend].every((x) => x.length === all.length) ? undefined : next } as Partial<Settings>);
+  const setMinutes = (part: 'review' | 'words', v: string) => {
+    const { minutes, ...rest } = mix as NonNullable<Settings['mix']>;
+    const { [part]: _old, ...left } = minutes ?? {};
+    const own = v === '0' ? left : { ...left, [part]: Number(v) };
+    keep({ ...rest, ...(Object.keys(own).length && { minutes: own }) });
   };
   const texts = parts.filter((r) => r.part === 'text');
   return (
     <Sheet isOpen={isShown} onClose={onClose} label="오늘 시작에 넣을 것" head={<h2>오늘 시작에 넣을 것</h2>}>
       <table className="mix">
-        <thead><tr><th><span className="vh">부분</span></th><th scope="col">평일</th><th scope="col">주말</th></tr></thead>
+        <thead><tr><th><span className="vh">부분</span></th><th scope="col">평일</th><th scope="col">주말</th><th scope="col">시간</th></tr></thead>
         <tbody>
           {list.map(({ name, ids }) => (
             <tr key={name}>
@@ -189,6 +201,7 @@ function Mix({ isOpen: isShown, onClose, rows }: { isOpen: boolean; onClose: () 
                 const isLast = isOn && mix[when].every((id) => ids.includes(id));
                 return <td key={when}><button type="button" role="checkbox" className="mix-tick" aria-checked={isOn} aria-label={`${when === 'weekday' ? '평일' : '주말'} ${name}`} disabled={isLast} onClick={() => flip(when, ids, isOn)}><span className="tick">{isOn && <Icon name="check" size={18} />}</span></button></td>;
               })}
+              <td>{(ids[0] === 'review' || ids[0]!.startsWith('words:')) && <Choose label={`${name} 시간`} value={String((settings.mix?.minutes?.[ids[0] === 'review' ? 'review' : 'words'] ?? 0))} options={MINUTES} alignment="end" onChange={(v) => setMinutes(ids[0] === 'review' ? 'review' : 'words', v)} />}</td>
             </tr>
           ))}
         </tbody>
