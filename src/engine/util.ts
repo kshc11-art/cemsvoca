@@ -70,6 +70,8 @@ export function guardRemovals(stored: (key: string) => Card | undefined, ch: Pic
   const coming = new Map(ch.cards.map((c) => [cardKey(c), c]));
   const ok = (k: CardKey): boolean => {
     if (stored(cardKey(k))?.s === undefined && coming.get(cardKey(k))?.s === undefined) return true;
+    // 한 번도 복습하지 않은 카드(0.13.0: 낱말 확인이 짐작한 안정도로 만든 어려움과 아는 말 확인)는 잃을 기억이 없다
+    if (stored(cardKey(k))?.reps === 0 && !coming.has(cardKey(k))) return true;
     // 같은 열쇠를 넣으면서 지우는 변경은 저장 순서에 따라 카드를 잃는다
     if (coming.has(cardKey(k))) return false;
     // 사용자가 이름으로 지운, 직접 만든 단어(removeWord): 같은 변경이 그 항목도 지우고, id가 직접 만든 것의 모양(`:m…`)일 때만. 다른 길은 이 표시를 쓰지 않는다

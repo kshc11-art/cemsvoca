@@ -321,9 +321,17 @@ for (const [look, options, size] of LOOKS) {
       const over = page.locator('.over');
       assert.match(await over.first().innerText(), new RegExp(`^복습에 반영[\\s\\S]*${counted}`));
       assert.equal(await over.first().locator('li').count(), counted);
-      assert.equal(await page.locator('.over-words > span').count(), end.first - counted);
+      assert.equal(await page.locator('.over-words > button').count(), end.first - counted);
       assert.equal(await overflowX(page), 0);
       await audit(page, `${at}의 끝`); await shot(page, `${id}-${at}-끝`);
+      // 어느 단어든 열린다
+      for (const row of [over.first().locator('.over-row').first(), page.locator('.over-words > button').first(), over.last().getByRole('button', { name: `${word} 자세히` })]) {
+        await row.tap();
+        await page.getByRole('dialog').locator('.item-ko').waitFor();
+        await settled(page);
+        await page.getByRole('dialog').getByRole('button', { name: '닫기' }).tap();
+        await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+      }
       // 카드 없이 틀린 말은 복습에 넣을 수 있다
       assert.match(await over.last().innerText(), new RegExp(`복습에 없는 말[\\s\\S]*${word}`));
       await press(page, '1개 복습에 넣기'); await settled(page);

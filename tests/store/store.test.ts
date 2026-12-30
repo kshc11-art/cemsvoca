@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import test, { mock } from 'node:test';
+import { brotliDecompressSync } from 'node:zlib';
 import { answerDrill, answerFlash, answerQuiz, backQuiz, quizOf, applyToDay, applyToPractice, backFlash, addToReview, cardKey, checkLibFile, dispatch, fixItem, freqOf, hideWord, holdItem, markItem, memoryOf, mergeWords, notebook, restartWord, saveFilter, setPrefs, tagItems, unhideWord, unmergeWord, practiceDispatch, practiceStep, promote, quizWant, readOf, recordsCsv, startDay, startPart, startQuiz, startPractice, stepOf } from '../../src/engine/index.ts';
-import type { Card, Changes, DayEvent, DayState, DrillState, Filter, FlashState, Item, LibEntry, LibFile, LogEntry, Mark, Pack, PracticeEvent, PracticeState, QuizState, Snapshot, Tally } from '../../src/engine/index.ts';
+import type { Card, Changes, DayEvent, DayState, DrillAnswer, DrillState, QuizAnswer, Filter, FlashState, Item, LibEntry, LibFile, LogEntry, Mark, Pack, PracticeEvent, PracticeState, QuizState, Snapshot, Tally } from '../../src/engine/index.ts';
 import { builtinPacks } from '../../src/content/index.ts';
 import { DB_VERSION, type StoreErrorCode } from '../../src/store/db.ts';
 import { readTable } from '../../src/store/table.ts';
@@ -504,6 +505,8 @@ test('0.8.0에서 하다 만 하루 넷(복습, 대화, 글, 더 하기)을 저�
   }
 });
 
+/** 기록의 줄에서 앱의 버전을 뺀 것 */
+const withoutApp = (list: LogEntry[]) => plain(list).map(({ app: _app, ...entry }) => entry);
 /** 내보낸 버전이 저장한 것 그대로의 기기. libs: 그 낱말 파일 */
 async function deviceOf(kept: KeptRecord, libs = kept.libs): Promise<IDBFactory> {
   const { s } = kept;
@@ -619,6 +622,57 @@ test('0.10.0의 기록에 말을 고치는 일을 하고 저장소, 새 자료, 
   await change((s, c) => unmergeWord(s, 'en:ladder:uw1', c));
   assert.deepEqual(cardsOf(await load(), hidden, 'en:ladder:uw1', 'en:ladder:uw2'), cardsOf(start, hidden, 'en:ladder:uw1', 'en:ladder:uw2'));
   assert.ok((await openApp(idb, { builtins: [] }).library.members(deck)).ids.includes(hidden));
+});
+
+test('0.12.0이 받은 새 파일에서 옛(깨진) 문장에 남은 카드: 0.13.0을 처음 열 때 한 번 쓸 문장으로 옮긴다. 기억, 사용자가 고친 문장, 하던 하루는 그대로이고 다시 열면 쓰지 않는다', async () => {
+  const kept: { day: number; backup: { state: { cards: Card[] } } } = JSON.parse(brotliDecompressSync(readFileSync(new URL('./fixtures/received-0.12.0.json.br', import.meta.url))).toString());
+  const idb = newDevice();
+  const first = openApp(idb, { builtins: [] });
+  assert.ok((await first.restoreBackup(JSON.stringify(kept.backup))).ok);
+  const { snapshot: s } = await openApp(idb, { builtins: [] }).loadSnapshot();
+  const text = (id: string) => { const k = s.cards.find((c) => c.itemId === id)!; return [k.srcRef!.split(':').at(-1), s.variants.find((v) => v.id === k.srcRef)?.text, s.variants.find((v) => v.id === k.srcRef)?.ko]; };
+  assert.deepEqual(Object.fromEntries(s.cards.map((k) => [k.itemId.split(':')[1], text(k.itemId)])), {
+    ladder: ['1', 'A new ladder stood in the hall.', '새 사다리가 복도에 서 있었다.'], candle: ['1', 'A new candle burned all night.', '밤새 탔다.'], 雨傘: ['1', '她買了雨傘。', '그녀는 우산을 샀다.'],
+    kettle: ['3', 'She filled the kettle twice.', '두 번 채웠다.'], // 틀림으로 판정된 문장은 밋밋하지 않은 문장으로
+    basket: ['kept-1', 'My basket is full of plums.', '내 바구니에는 자두가 가득하다.'], // 사용자가 고친 문장
+    pillow: ['1', 'He threw a pillow at me.', '나에게 던졌다.'], ribbon: ['1', 'A ribbon held the letters.', '편지를 묶고 있었다.'],
+  });
+  const memory = (list: Card[]) => plain(list.map(({ srcRef: _s, ...k }) => k)).sort((a, b) => (a.itemId < b.itemId ? -1 : 1));
+  assert.deepEqual(memory(s.cards), memory(kept.backup.state.cards));
+  assert.deepEqual([s.variants.filter((v) => /kept/.test(v.id)).map((v) => v.item), s.variants.filter((v) => v.dull).map((v) => v.text).sort()], [['en:basket:uw1'], ['A kettle here.', 'This is a candle.']]);
+  // 도중에 실패하거나 닫히면 앞의 것 그대로이고, 다음에 열 때 한다
+  const device = async () => { const x = newDevice(); assert.ok((await openApp(x, { builtins: [] }).restoreBackup(JSON.stringify(kept.backup))).ok); return x; };
+  const [whole, broken] = [await device(), await device()];
+  const count = failAt(0, 'full');
+  await openApp(whole, { builtins: [] }).loadSnapshot();
+  const total = count();
+  const old = await contents(broken);
+  assert.ok(total > 12);
+  // 첫 쓰기(빈도의 단계를 붙였다는 줄)와 마지막 둘(세어 적어 두는 줄)은 실패해도 이 일과 상관없다
+  for (const how of ['full', 'killed'] as const) for (let n = 2; n <= total - 2; n += 1) {
+    const stop = failAt(n, how);
+    const opened = await openApp(broken, { builtins: [] }).loadSnapshot();
+    stop();
+    assert.equal(opened.snapshot.cards.length, s.cards.length);
+    assert.deepEqual(await contents(broken), old, `${how} ${n}`);
+    await new Promise<void>((done) => { const open = broken.open('cems'); open.onsuccess = () => { const tx = open.result.transaction('settings', 'readwrite'); tx.objectStore('settings').delete('freq'); tx.oncomplete = () => { open.result.close(); done(); }; }; });
+  }
+  // 다시 열어도, 한 번 더 돌려도 바뀌지 않는다
+  const once = await contents(idb);
+  const writes = failAt(0, 'full');
+  await openApp(idb, { builtins: [] }).loadSnapshot();
+  assert.equal(writes(), 0);
+  const again = newDevice();
+  await openApp(again, { builtins: [] }).restoreBackup((await openApp(idb, { builtins: [] }).exportBackup()).text);
+  await openApp(again, { builtins: [] }).loadSnapshot();
+  assert.deepEqual(await contents(again), once);
+  // 하던 하루를 이어 마친다: 하루가 든 옛 사본이 옮긴 자리를 되돌리지 않는다
+  const app = openApp(idb, { builtins: [] });
+  let d = (await app.loadSnapshot()).day!;
+  assert.deepEqual([d.phase, d.screenAt], ['review', 1]);
+  for (let n = 2; d.phase === 'review' && n < 30; n += 1) { d = dispatch(d, { type: 'review', missed: [], replayed: false, at: d.seq }, at(kept.day, n)); await app.saveChanges(d.changes, { day: d }); }
+  const end = (await app.loadSnapshot()).snapshot;
+  assert.deepEqual([d.struck ?? [], end.cards.every((k) => k.reps === 2), Object.fromEntries(end.cards.map((k) => [k.itemId, k.srcRef]))], [[], true, Object.fromEntries(s.cards.map((k) => [k.itemId, k.srcRef]))]);
 });
 
 /** 저장소에 든 것(저장 번호와 저장 층이 적어 두는 줄은 빼고) */
@@ -807,26 +861,53 @@ test('답마다 앱을 닫았다 열며 푼 판은 닫지 않고 푼 것과 같�
   assert.ok(open.loaded.snapshot.cards.length >= kept.s.cards.length);
 });
 
-test('0.11.0에서 하다 만 성조 연습을 이어 마치면 0.11.0이 마친 것과 같다', async () => {
-  const kept = keptRecord('0.11.0');
-  const { tone } = kept;
-  const idb = await deviceOf({ ...kept, s: tone!.s, log: tone!.log, day: tone!.day, flash: tone!.practice as never });
+for (const [version, what] of [['0.11.0', '성조 연습'], ['0.12.0', '섞어서 푸는 판']] as const) test(`${version}에서 하다 만 ${what}을 이어 마치면 ${version}이 마친 것과 같다`, async () => {
+  const kept = keptRecord(version);
+  const left = (kept.tone ?? kept.quiz)!;
+  const idb = await deviceOf({ ...kept, s: left.s, log: left.log, day: left.day, flash: left.practice as never });
   const app = openApp(idb, { builtins: [] });
   const opened = await app.loadSnapshot();
-  assert.deepEqual([plain(opened.day), plain(opened.practice), sorted(opened.snapshot).cards], [tone!.day, tone!.practice, sorted(tone!.s).cards]);
-  let [day, drill] = [opened.day!, opened.practice as DrillState];
-  for (const [to, event, ms] of tone!.events) {
+  assert.deepEqual([plain(opened.day), plain(opened.practice), sorted(opened.snapshot).cards], [left.day, left.practice, sorted(left.s).cards]);
+  let [day, drill] = [opened.day!, opened.practice as DrillState | QuizState];
+  for (const [to, event, ms] of left.events) {
     const c = { ms, tz: 540 };
-    if (to === 'drill') { drill = answerDrill(drill, event, c); day = applyToDay(day, drill.changes); await app.saveChanges(drill.changes, { practice: drill, day }); }
-    else { day = dispatch(day, { ...event, at: day.seq } as DayEvent, c); drill = applyToPractice(drill, day.changes); await app.saveChanges(day.changes, { day, practice: drill }); }
+    if (to === 'drill') {
+      drill = drill.kind === 'quiz' ? answerQuiz(drill, event as QuizAnswer, c) : answerDrill(drill, event as DrillAnswer, c);
+      day = applyToDay(day, drill.changes);
+      await app.saveChanges(drill.changes, { practice: drill, day });
+    } else {
+      day = dispatch(day, { ...event, at: day.seq } as DayEvent, c);
+      drill = applyToPractice(drill, day.changes);
+      await app.saveChanges(day.changes, { day, practice: drill });
+    }
   }
-  const [now, was] = [sorted((await openApp(idb, { builtins: [] }).loadSnapshot()).snapshot), sorted(tone!.end.s)];
+  const [now, was] = [sorted((await openApp(idb, { builtins: [] }).loadSnapshot()).snapshot), sorted(left.end.s)];
   for (const name of ['cards', 'progress', 'days', 'marks', 'flags', 'items'] as const) assert.deepEqual(now[name], was[name], name);
-  const logs = (list: LogEntry[]) => plain(list).map(({ app: _app, ...entry }) => entry);
-  assert.deepEqual(logs(await app.logSince(0)), logs(tone!.end.log));
+  assert.deepEqual(withoutApp(await app.logSince(0)), withoutApp(left.end.log));
 });
 
-for (const version of ['0.9.0', '0.10.0', '0.11.0'] as const) test(`${version}의 기록: 열어도 카드, 고침, 기록은 한 칸도 바뀌지 않고 보이는 것이 같으며, 하다 만 것을 이어 마치면 ${version}이 마친 것과 같다`, async () => {
+test('0.12.0에서 하다 만 낱말 확인을 이어 마치면 0.12.0이 마친 것과 같다: 옛 답(알았음, 몰랐음)은 옛 뜻 그대로다', async () => {
+  const kept = keptRecord('0.12.0');
+  for (const left of Object.values(kept.words!)) {
+    const idb = await deviceOf({ ...kept, s: left.s, log: left.log, day: left.day, flash: null as never });
+    const app = openApp(idb, { builtins: [] });
+    let day = (await app.loadSnapshot()).day!;
+    assert.deepEqual(plain(day), left.day);
+    for (const [, event, ms] of left.events) {
+      const next = dispatch(day, { ...event, at: day.seq } as DayEvent, { ms, tz: 540 });
+      assert.notEqual(next, day);
+      day = next;
+      await app.saveChanges(day.changes, { day });
+    }
+    const [now, was] = [sorted((await openApp(idb, { builtins: [] }).loadSnapshot()).snapshot), sorted(left.end.s)];
+    for (const name of ['cards', 'progress', 'marks', 'flags', 'items', 'variants'] as const) assert.deepEqual(now[name], was[name], name);
+    // 단추마다의 수(checkBy, 0.13.0)만 더해질 수 있다
+    assert.deepEqual(now.days.map(({ checkBy: _by, ...r }) => r), was.days);
+    assert.deepEqual(withoutApp(await app.logSince(0)), withoutApp(left.end.log));
+  }
+});
+
+for (const version of ['0.9.0', '0.10.0', '0.11.0', '0.12.0'] as const) test(`${version}의 기록: 열어도 카드, 고침, 기록은 한 칸도 바뀌지 않고 보이는 것이 같으며, 하다 만 것을 이어 마치면 ${version}이 마친 것과 같다`, async () => {
   const kept = keptRecord(version);
   const { s, views } = kept;
   const idb = await deviceOf(kept);
@@ -864,8 +945,7 @@ for (const version of ['0.9.0', '0.10.0', '0.11.0'] as const) test(`${version}�
     }
     const [now, was] = [sorted((await openApp(idb, { builtins: [] }).loadSnapshot()).snapshot), sorted(kept.end.s)];
     for (const name of ['cards', 'progress', 'days', 'marks', 'flags', 'items'] as const) assert.deepEqual(now[name], was[name], name);
-    const logs = (list: LogEntry[]) => plain(list).map(({ app: _app, ...entry }) => entry);
-    return assert.deepEqual(logs(await app.logSince(0)), logs(kept.end.log));
+    return assert.deepEqual(withoutApp(await app.logSince(0)), withoutApp(kept.end.log));
   }
   // 이어 마치기(0.10.0): 플래시카드의 답은 이제 복습으로 계산되므로 그 단어들은 0.9.0과 달라진다(일부러). 복습의 사건만 보내면 그 밖의 카드는 0.9.0이 마친 것과 같다
   const flashed = new Set(kept.flash.flash.map((x) => x.itemId));

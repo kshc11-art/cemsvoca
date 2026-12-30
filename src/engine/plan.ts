@@ -9,6 +9,7 @@ import { fixPack, tidy as tidyAll } from './fixes.ts';
 import { WORDS_IN, toSpeak } from './words.ts';
 import { buildIndex, hasSentence, usableSentences } from './sentences.ts';
 import { expired, reviewQueue } from './candidates.ts';
+import { byFirst, drawProbes } from './deckday.ts';
 import { buildReview, reviewOrder } from './review.ts';
 import { prefsOf, shareOf } from './prefs.ts';
 import { WORDS, deckOfDay, deckReviewSecs, isLib, libTally, mergeAliases, paceOf, undoMerges, promote, quotaOf, twinKey, wordDecks } from './decks.ts';
@@ -176,8 +177,8 @@ export function planDay(s0: Snapshot, c: Clock, o: PlanOpt = {}): DayState {
 
   // 익은 듣기 카드의 단어는 말하기 후보가 된다(중국어, 하루 2개까지. 후보이므로 그날의 새 카드 몫 안에서 카드가 된다)
   const speak = toSpeak({ ...s, items: known, cards }, day, WORDS_IN.speakPerDay);
-  cards.push(...speak);
-  changes.cards.push(...speak);
+  cards.push(...speak); changes.cards.push(...speak);
+  for (const x of [drawProbes({ ...s, items: known, cards }, day)]) { cards.push(...x.cards); changes.cards.push(...x.cards); if (x.items.length) (changes.items ??= []).push(...x.items); } // 넘긴 말에서 오늘의 아는 말 확인(0.13.0)
 
   const courseOfCard = (card: Card) => {
     const p = packById.get(card.srcRef?.split('/')[0] ?? '');
@@ -226,7 +227,7 @@ export function planDay(s0: Snapshot, c: Clock, o: PlanOpt = {}): DayState {
       const feed: DayCheck['feed'] = [];
       const twins: NonNullable<DayCheck['twins']> = {};
       const firstOf = new Map<string, string>();
-      for (const e of s.feed?.[words.id] ?? []) {
+      for (const e of byFirst(s.feed?.[words.id] ?? [], words.first)) {
         if (allItems[e.id] || !e.ex.some((x) => !x.bad) || o.keep?.(e) === false) continue;
         const sig = twinKey(e);
         const met = metTwin.get(sig);
@@ -249,7 +250,7 @@ export function planDay(s0: Snapshot, c: Clock, o: PlanOpt = {}): DayState {
       const limit = 2 * Math.max(1, Math.min(quota, Math.floor(paceOf(s.days, words.id, day, reviewSecs, shareOf(s).max))));
       if (!(o.checkDone ?? existing?.checkDone)) check = {
         deck: { id: words.id, name: words.name, dir: words.dir }, lang, src: (s.uploads ?? []).find((u) => u.id === feed[0]?.upload)?.name ?? words.name,
-        feed, at: 0, quota, pending: cards.filter((x) => x.status === 'candidate' && own(x) && hasSentence(x, index)).length, limit, budget: total * (course === null ? WORDS.checkAlone : WORDS.checkWithText), secs: 0,
+        feed, at: 0, quota, pending: cards.filter((x) => x.status === 'candidate' && own(x) && hasSentence(x, index)).length, limit, budget: total * (course === null ? WORDS.checkAlone : WORDS.checkWithText), secs: 0, out: s.flags.filter((f) => !f.resolved && f.sentenceRef.startsWith('v:')).map((f) => f.sentenceRef),
         ...(Object.keys(twins).length ? { twins } : {}),
       };
       // 저장 층이 준 행에는 고침이 입혀져 있다. 그 고침을 적어 둔다: 하루 도중에 버리면 자료의 값(old)으로 돌아갈 수 있게

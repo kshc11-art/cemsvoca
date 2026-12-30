@@ -23,8 +23,8 @@ export function sorted(s: Snapshot): Snapshot {
   });
 }
 
-/** 저장 층이 스스로 적어 두는 줄: 구분마다의 수(0.9.0), 답한 수와 빈도의 단계를 붙였다는 줄(0.11.0). 설정이 아니며 없으면 다시 한다 */
-const NOTES = ['groups', 'tally', 'freq'];
+/** 저장 층이 스스로 적어 두는 줄: 구분마다의 수(0.9.0), 답한 수와 빈도의 단계를 붙였다는 줄(0.11.0), 처음 문장을 옮겼다는 줄(0.13.0). 설정이 아니며 없으면 다시 한다 */
+const NOTES = ['groups', 'tally', 'freq', 'first'];
 /** 앱을 열 때 저장 층이 더하는 것을 뺀 모습: 위의 줄과, 만난 말의 빈도의 단계(attrs.freq, 출처 calc) */
 export const asWas = <T>(value: T): T => JSON.parse(JSON.stringify(value, (key, v: unknown) => {
   if (Array.isArray(v)) return v.filter((x) => !NOTES.includes((x as { name?: string } | null)?.name ?? ''));

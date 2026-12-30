@@ -105,6 +105,15 @@ function savedOn(bytes: Buffer): string {
   return '';
 }
 
+/** 예문의 쓰임을 적는 열. '1 D; 3 O 동사: 반박하다'처럼 예문 열의 번호(Example3이면 3), D(밋밋함), O(이 행과 다른 뜻. 뒤에 실제의 품사와 뜻), X(깨진 문장. 뒤의 문장의 번호가 바뀌지 않게 자리만 지킨다) */
+const NOTE = 'Example_Note';
+const noteOf = (cell: string | undefined) => (cell ?? '').split(';').map((x) => x.trim()).filter(Boolean).map((text) => {
+  const [, n, kind, sense] = /^(\d+)\s+(?:([DX])|O(?:\s+(.+))?)$/s.exec(text) ?? [];
+  return { text, n: n === undefined ? null : Number(n), kind, sense };
+});
+/** 예문 하나의 판정을 지운 칸 */
+const noteWithout = (cell: string, n: number) => noteOf(cell).filter((x) => x.n !== n).map((x) => x.text).join('; ');
+
 // ── 한 줄 → 앱의 한 행 ────────────────────────────────
 function entryOf(row: Row, lang: Lang): Entry {
   const zh = lang === 'zh-TW';
@@ -153,15 +162,27 @@ function entryOf(row: Row, lang: Lang): Entry {
 
   if (listOf(c.Tags).length) extra.tags = listOf(c.Tags).join(', ');
 
+  const said = noteOf(c[NOTE]);
+  for (const { text, n } of said) {
+    const column = n === null ? undefined : columns.examples[n - 1]?.text;
+    if (n === null) bad(row, `${lemma}: ${NOTE}의 '${text}'는 모르는 꼴 (예: '1 D; 3 O 동사: 반박하다')`);
+    else if (!column) bad(row, `${lemma}: ${NOTE}의 ${n}번: 그런 예문의 열이 없음`);
+    else if (!c[column]) bad(row, `${lemma}: ${NOTE}의 ${n}번: ${column}가 비어 있음`);
+    if (n !== null && said.filter((x) => x.n === n).length > 1 && said.find((x) => x.n === n)!.text === text) bad(row, `${lemma}: ${NOTE}에 ${n}번이 둘`);
+  }
+
   const ex: Entry[] = [];
-  for (const { text, ko: translation, ai, form, read } of columns.examples) {
+  for (const [i, { text, ko: translation, ai, form, read }] of columns.examples.entries()) {
     const sentence = c[text];
     if (!sentence) continue;
+    const judged = said.find((x) => x.n === i + 1);
     const shape = form ? c[form] : undefined;
     const at = shape ? sentence.indexOf(shape) : -1;
     if (shape && at < 0) bad(row, `${lemma}: ${form}의 '${shape}'이 예문에 없음`);
     if (!shape && !findForm(lang, lemma, sentence)) bad(row, `${lemma}: ${text}에서 단어를 찾지 못함. ${form ? `${form}에 예문 속 형태 필요` : '단어가 그대로 든 예문 필요'}`);
-    ex.push({ text: sentence, ...(c[translation] && { ko: c[translation] }), ...(c[ai] && { ai: true }), ...(at >= 0 && { at: [at, at + shape!.length] }), ...(read && readingOf(row, sentence, c[read])) });
+    ex.push({ text: sentence, ...(c[translation] && { ko: c[translation] }), ...(c[ai] && { ai: true }), ...(at >= 0 && { at: [at, at + shape!.length] }), ...(read && readingOf(row, sentence, c[read])),
+      // 다른 뜻의 예문에는 bad도 적는다: 0.12.0까지의 앱도 그 문장으로 이 말을 묻지 않고, 그런 예문뿐인 행은 덱에서 빠진다
+      ...(judged && (judged.kind === 'D' ? { dull: true } : judged.kind === 'X' ? { bad: true } : { bad: true, other: true, ...(judged.sense && { otherKo: judged.sense }) })) });
   }
 
   const key = libKey(lang, lemma);
@@ -313,6 +334,8 @@ function putFix(row: RowEditor, line: FixLine, lang: Lang, lines: FixLine[]): st
   const c = line.of ? listed.find((x) => texts.includes(norm(row.first(x.text)))) : listed[Number(/:(\d+)$/.exec(line.ref)?.[1] ?? 0) - 1];
   if (!c) return line.field === 'ex.removed' ? 'already' : `그 예문이 엑셀에 없음 '${line.of || line.ref}'`;
   const what = `예문 ${columns.examples.indexOf(c) + 1}`;
+  /** 판정은 앞의 글에 대한 것이다: 글을 고치거나 빼면 함께 지운다 */
+  const unjudge = () => { if (row.get(NOTE)) row.set(NOTE, noteWithout(row.get(NOTE), columns.examples.indexOf(c) + 1)); };
   if (line.field === 'ex.ko') { row.need(c.ko); return change(c.ko, `${what} 번역`); }
   if (line.field === 'ex.text') {
     const lemma = row.get(SHEETS[row.sheet]!.word);
@@ -324,6 +347,7 @@ function putFix(row: RowEditor, line: FixLine, lang: Lang, lines: FixLine[]): st
       if (inflected) row.need(c.form);
       row.set(c.form, inflected ? now.slice(...inflected) : '');
     }
+    if (why === null) unjudge();
     return why;
   }
   if (line.field === 'ex.read') {
@@ -343,6 +367,7 @@ function putFix(row: RowEditor, line: FixLine, lang: Lang, lines: FixLine[]): st
   if (line.field === 'ex.removed') {
     const cur = [row.get(c.text), row.get(c.ko)].filter(Boolean).join('\n');
     for (const name of Object.values(c)) row.set(name, '');
+    unjudge();
     row.note(line.date, `${what} 뺌`, cur, [`Old_${c.text}`]);
     return null;
   }

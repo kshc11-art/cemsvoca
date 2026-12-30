@@ -64,7 +64,7 @@ export function useSummary(): Record<Part, string> {
     order: `복습 ${nameIn(REVIEW_ORDER, p.order.review)} · 연습 ${nameIn(PRACTICE_ORDER, p.order.practice)}`,
     look: `빠르기 ${RATES.find(([r]) => r === p.sound.rate)?.[1] ?? '그대로'} · ${{ always: '병음 언제나', after: '병음 답 뒤', hidden: '병음 숨김' }[p.look.pinyin]}`,
     practice: [p.practice.kinds.length ? `종류 ${p.practice.kinds.length}` : '새 종류 없음', p.practice.again ? `틀린 것 ${p.practice.again}번 더` : false, p.practice.swipe && '밀어서 답하기'].filter(Boolean).join(' · '),
-    show: [p.show.tags && '태그', p.show.stats !== 'off' && (p.show.stats === 'all' ? '통계 모두' : '통계'), p.show.streak && '연속일', p.show.badge && badgeState() === 'on' && '아이콘 숫자'].filter(Boolean).join(' · ') || '없음',
+    show: [p.show.koFirst && '새 단어의 뜻', p.show.tags && '태그', p.show.stats !== 'off' && (p.show.stats === 'all' ? '통계 모두' : '통계'), p.show.streak && '연속일', p.show.badge && badgeState() === 'on' && '아이콘 숫자'].filter(Boolean).join(' · ') || '없음',
   };
 }
 
@@ -237,6 +237,7 @@ function ShowPart({ p: { show: v }, isChanged }: { p: Prefs; isChanged: (k: stri
   };
   return (
     <Card>
+      <Toggle name="새 단어 뜻 바로 보기" value={v.koFirst} isChanged={isChanged('koFirst')} onChange={(koFirst) => put({ koFirst })} />
       <Toggle name="태그" value={v.tags} isChanged={isChanged('tags')} onChange={(tags) => put({ tags })} />
       <Row name="통계" value={v.stats} options={[['off', '끔'], ['summary', '요약'], ['all', '모두']]} isChanged={isChanged('stats')} onChange={(stats) => put({ stats })} />
       <Toggle name="홈에 연속일" value={v.streak} isChanged={isChanged('streak')} onChange={(streak) => put({ streak })} />

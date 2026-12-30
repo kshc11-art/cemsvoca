@@ -51,7 +51,7 @@ export function statsOf(s: Snapshot, log: LogEntry[], span: StatsSpan, c: Clock,
 
   // 실제 기억률: 기한에 물은 복습(그날의 첫 답이고 처음 묻는 것이 아닌 것)에서 맞힌 비율
   const kept = (['read', 'listen', 'produce'] as Dir[]).flatMap((dir): Kept[] => {
-    const asked = lines.filter((e) => e.dir === dir && e.grade !== undefined && e.changed && !e.first && (e.elapsedDays ?? 0) >= 1 && (e.src === 'review' || (e.src === 'practice' && e.due === true)));
+    const asked = lines.filter((e) => e.dir === dir && e.grade !== undefined && e.changed && !e.first && !e.probe && (e.elapsedDays ?? 0) >= 1 && (e.src === 'review' || (e.src === 'practice' && e.due === true)));
     if (!asked.length) return [];
     const guesses = asked.flatMap((e) => (e.rBefore === undefined ? [] : [e.rBefore]));
     const grades: Kept['grades'] = [0, 0, 0, 0];

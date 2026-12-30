@@ -113,7 +113,7 @@ test('플래시카드: 앞을 누르면 뜻과 예문과 소리가 나오고, �
   await page.getByRole('heading', { name: '4장 완료' }).waitFor();
   await settled(page);
   assert.deepEqual(await cards(page), before, '넣기 전에는 카드가 생기지 않는다');
-  await page.getByRole('button', { name: new RegExp(`^${flash[2].word}`) }).tap();
+  await page.locator('.ready', { hasText: flash[2].word }).tap();
   await press(page, '1개 복습에 넣기');
   await page.locator('.flash-in', { hasText: flash[0].word }).getByText('내일').waitFor();
   await soon(async () => assert.equal((await cards(page)).length, before.length + 1));
@@ -364,7 +364,7 @@ test('다른 것 하기: [오늘 시작]으로 온 대화에서 다른 부분으
   await press(page, '홈으로');
   await settled(page);
   await press(page, '오늘 시작');
-  for (let i = 0; i < 20 && (await where(page)) !== 'listen'; i++) { await settled(page); await step(page); await settled(page); }
+  for (let i = 0; i < 40 && (await where(page)) !== 'listen'; i++) { await settled(page); await step(page); await settled(page); }
   await press(page, '다른 것 하기');
   await sheet(page).getByText('연습', { exact: true }).waitFor();
   await audit(page, '다른 것 하기');
@@ -444,8 +444,9 @@ test('새 단어: 언어와 구분을 정하면 그 구분의 단어만 묻는�
   const seen = [];
   for (let i = 0; i < 10; i++) {
     await settled(page);
-    if ((await where(page)) === 'home') break;
-    seen.push(await page.locator('.words .vh').textContent().catch(() => ''));
+    const at = await where(page);
+    if (at === 'home') break;
+    if (at !== 'sorted') seen.push(await page.locator('.new-say').textContent({ timeout: 1000 }).catch(() => ''));
     await step(page);
   }
   assert.ok(seen.length > 0);
@@ -585,4 +586,36 @@ for (const [look, options, size] of [['', {}, null], ['어두운 화면과 가�
   await count(2);
   await soon(async () => assert.deepEqual(await grades(), [true]));
   assert.equal(await overflowX(page), 0);
+});
+
+test('자세히: 쓰임이 뜻 바로 아래에 모두 있다. 비슷한 말은 뜻과 함께, 양사는 여럿이면 모두, 중국어는 눌러 듣는다. 만나지 않은 단어도 같다', { timeout: 90_000 }, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  await learning(page, undefined, undefined, undefined, true);
+  await notebook(page);
+  const open = async (word) => { await page.getByRole('searchbox').fill(word); await page.locator('.nb-row > button', { hasText: word }).first().tap(); await sheet(page).locator('.item-ko').waitFor(); await settled(page); };
+  const names = () => sheet(page).locator('.use-name').allTextContents();
+  await open('appointment');
+  await soon(async () => assert.match(await useLine(sheet(page), 'near').innerText(), /promise[\s\S]*약속, 다짐[\s\S]*meeting[\s\S]*회의, 모임/));
+  const [uses, when] = [await sheet(page).locator('.use-lines').boundingBox(), await sheet(page).locator('.item-when').boundingBox()];
+  assert.ok(uses.y + uses.height <= when.y, '쓰임이 기억 곡선보다 위에 있다');
+  assert.equal(await sheet(page).getByRole('heading', { name: '풀이' }).count(), 0);
+  await audit(page, '영어 단어의 자세히');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/자세히-영어.png` });
+  await closeSheet(page); await sheetGone(page);
+  await open('put up with');
+  assert.deepEqual(await names(), ['쓰임', '흔한 오류', '영어 풀이']);
+  assert.match(await useLine(sheet(page), 'formal').innerText(), /put up with[\s\S]*tolerate/);
+  await closeSheet(page); await sheetGone(page);
+  await open('雨傘');
+  assert.ok((await useLine(sheet(page), 'measure').getByRole('button').count()) >= 2, '양사 모두');
+  await audit(page, '중국어 단어의 자세히');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/자세히-중국어.png` });
+  await useLine(sheet(page), 'colloc').getByRole('button', { name: /^撐雨傘/ }).tap();
+  await said(page, '撐雨傘');
+  await closeSheet(page); await sheetGone(page);
+  // 자료에만 있는 단어
+  await open('harbour');
+  await soon(async () => assert.match(await useLine(sheet(page), 'near').innerText(), /port[\s\S]*dock/));
+  assert.equal(await sheet(page).getByRole('button', { name: '복습에 넣기' }).count(), 1);
 });

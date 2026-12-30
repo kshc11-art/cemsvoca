@@ -298,6 +298,9 @@ export function checkLibFile(file: unknown): { ok: true; file: LibFile } | { ok:
         if (!obj(x) || !str(x.text) || !x.text) return err(`${w}.ex[${j}]: text 없음`);
         clean(x.text, `${w}.ex[${j}]`);
         clean(x.ko, `${w}.ex[${j}].ko`);
+        // 다른 뜻으로 쓰인 예문(0.13.0)은 bad와 함께 와야 한다: 그 말의 문장이 되면 안 되고, 0.12.0도 쓰지 않아야 한다
+        clean(x.otherKo, `${w}.ex[${j}].otherKo`);
+        if (x.other && !x.bad) err(`${w}.ex[${j}]: other인데 bad가 없음`);
         // 자리를 찾지 못하는 예문은 화면이 밑줄을 그을 수 없어 문장으로 쓰이지 않는다(promote). use:deck 토막이 거짓이 되므로 받지 않는다
         const at = x.at === undefined ? (str(e.lemma) ? findForm(file.lang as Lang, e.lemma, x.text) ?? findInflected(file.lang as Lang, e.lemma, x.text) : [[0, 1]]) : [x.at];
         const placed = at?.length && at.every((r) => Array.isArray(r) && r.length === 2 && r.every(Number.isInteger) && r[0]! >= 0 && r[0]! < r[1]! && r[1]! <= (x.text as string).length);

@@ -694,6 +694,13 @@ for (const [name, options, prepare] of [
     await find(page, 'ran\nladder\nharbour\n雨傘\n散步: 거닐다\nqvostik\n量販店');
     await page.getByRole('group', { name: 'run 뜻' }).getByRole('button').first().tap();
     await page.getByRole('button', { name: /^harbour 다른 뜻/ }).tap();
+    // 뜻마다 무엇인지 가르는 한 줄이 있고, 자세히가 열린다
+    assert.equal(await page.locator('.sense-row', { hasText: '항구' }).locator('small').innerText(), 'The harbour was quiet at sunrise.');
+    await page.getByRole('button', { name: '항구 자세히' }).tap();
+    await sheet(page).locator('.item-ko', { hasText: '항구' }).waitFor();
+    await settled(page);
+    await sheet(page).getByRole('button', { name: '닫기' }).tap();
+    await page.waitForFunction(() => !document.querySelector('dialog[open]'));
     await check('찾은 것');
     await take(page);
     await check('넣은 후');

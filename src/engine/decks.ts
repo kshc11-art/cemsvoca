@@ -3,7 +3,7 @@ import type { AttrValue, Card, CardKey, Changes, Clock, Deck, DeckQuery, DeckSta
 import { NEW_CARDS_PER_DAY } from './constants.ts';
 import { cardsOn, emptyChanges, startedPacks, textChoice, todayOf } from './plan.ts'; import { shareOf } from './prefs.ts';
 import { findForm, freqOf, isZh, libKey, tonelessRead } from './libkeys.ts';
-import { buildIndex, hasSentence } from './sentences.ts';
+import { buildIndex, hasSentence, best } from './sentences.ts';
 import { aliasId, cardKey, ownItems, packItems, deckDay } from './util.ts';
 import { findInflected } from './forms.ts';
 
@@ -71,7 +71,7 @@ export function promote(e: LibEntry, src: string, day?: number): { item: Item; v
   // 표현의 자리를 찾지 못한 예문은 문장으로 쓰지 않는다: 자리 없는 문장은 화면이 밑줄을 그을 수 없다. 번호는 예문의 순서 그대로다
   const variants = e.ex.flatMap((x, i): Variant[] => {
     const r = x.bad ? null : x.at ? [x.at] : findForm(e.lang, e.lemma, x.text) ?? findInflected(e.lang, e.lemma, x.text);
-    return r?.length ? [{ id: `v:${e.id}:${i + 1}`, item: e.id, text: x.text, ko: x.ko ?? '', r, origin: x.ai ? 'ai' : 'user', ...(x.seg && x.read && { seg: x.seg, read: x.read }) }] : [];
+    return r?.length ? [{ id: `v:${e.id}:${i + 1}`, item: e.id, text: x.text, ko: x.ko ?? '', r, origin: x.ai ? 'ai' : 'user', ...(x.seg && x.read && { seg: x.seg, read: x.read }), ...(x.dull && { dull: true as const }) }] : [];
   });
   return { item, variants };
 }
@@ -116,7 +116,7 @@ function tallyOf(s: Snapshot, items: Item[], cards: Card[]): Tally {
   for (const c of cards) by.set(c.itemId, [...(by.get(c.itemId) ?? []), c]);
   const t: Tally = { known: 0, waiting: 0, cards: 0, held: 0, empty: 0 };
   for (const it of items) {
-    const own = by.get(aliasId(it) ?? it.id) ?? [];
+    const own = (by.get(aliasId(it) ?? it.id) ?? []).filter((c) => c.probe === undefined);
     if (!own.length) t.known++;
     else if (!own.some((c) => hasSentence(c, index))) t.empty++;
     else if (own.some((c) => c.status === 'active')) t.cards++;
@@ -269,7 +269,7 @@ export function adopt(s: Snapshot, e: LibEntry, c: Clock): Changes {
   const { item, variants } = promote(e, src, have?.met ?? today);
   const dir = naturalDir(e.lang);
   const carded = cardsOn(s, today).some((k) => k.itemId === (have?.aliasOf ?? e.id));
-  const cards = carded || !variants.length ? [] : [libCandidate(e.id, dir, today, variants[0]!.id)];
+  const cards = carded ? [] : [best(variants.filter((v) => !s.flags.some((f) => f.sentenceRef === v.id && !f.resolved))) ?? variants[0]].flatMap((v) => (v ? [libCandidate(e.id, dir, today, v.id)] : []));
   return changesOf(have ? { cards } : { items: [item], variants, cards });
 }
 
@@ -315,7 +315,7 @@ export function undoMerges(s: Snapshot, day: number): { items: Item[]; cards: Ca
     rootOf.set(twinKey(it), it.id);
     const { aliasOf: _, ...free } = it;
     out.items.push(free);
-    const first = s.variants.filter((v) => v.item === it.id).sort((a, b) => (a.id < b.id ? -1 : 1))[0];
+    const first = best(s.variants.filter((v) => v.item === it.id).sort((a, b) => (a.id < b.id ? -1 : 1)));
     if (first && !s.cards.some((c) => c.itemId === it.id)) out.cards.push(libCandidate(it.id, naturalDir(it.lang!), day, first.id));
   }
   return out;

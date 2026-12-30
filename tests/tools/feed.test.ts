@@ -295,6 +295,46 @@ test('모든 칸의 고침을 엑셀에: 풀이, 품사, 분류, 태그. 열이 
   rmSync(dir, { recursive: true });
 });
 
+test('예문의 쓰임(Example_Note): 밋밋함 D, 다른 뜻 O, 깨짐 X를 예문의 번호로 읽는다. 모르는 꼴, 없는 예문의 번호, 같은 번호 둘은 어디인지 말하고 만들지 않는다', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cems-note-'));
+  const save = (name: string, data: string | Buffer) => { mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); writeFileSync(path.join(dir, name), data); };
+  save('library/설정.json', JSON.stringify(SETTINGS));
+  const head = ['Head', 'Meaning', 'Example1', 'Example2', 'Example3', 'Example_Note\n(예문의 쓰임)', 'ID', 'Changed'];
+  const make = (...notes: string[]) => save('library/a.xlsx', workbook({ One: [head,
+    ['ladder', '사다리', 'The ladder is old.', '', 'She climbed the ladder of success.', notes[0] ?? '', 'en:ladder:uw1', ''], ['kettle', '주전자', 'The kettle is hot.', 'A fine kettle of fish.', '', notes[1] ?? '', 'en:kettle:uw1', ''],
+    ['basket', '바구니', 'The basket case called.', '', '', notes[2] ?? '', 'en:basket:uw1', '']], Gone: [['Removed_ID']] }));
+  save('library/b.xlsx', workbook({ Zh: [['Zi', 'Pinyin', 'Meaning_KO', 'Example_CHT', 'Example2_CHT', 'Example_Note', 'ID'], ['雨傘', 'yǔsǎn', '우산', '我的雨傘。', '這是雨傘。', '1 D', 'zh:雨傘:uw1']], Gone: [['Removed_ID']] }));
+  make('1 D; 3 O 명사: 출세의 길', '2 O', '1 O 표현: 막막한 사람');
+  const done = runIn(dir, 'library');
+  assert.equal(done.status, 0, done.said);
+  const read = async (n: string) => (await readLibFile(new Uint8Array(readFileSync(path.join(dir, DIR, `words-${n}.cemslib`))))).entries;
+  const [ladder, kettle, basket] = await read('en');
+  // 다른 뜻의 예문은 말을 대표하지 않는다(bad): 0.12.0까지의 앱도 문장으로 쓰지 않는다. 번호는 열의 번호이고 자리(문장의 ID)는 그대로다
+  assert.deepEqual(ladder!.ex, [{ text: 'The ladder is old.', dull: true }, { text: 'She climbed the ladder of success.', bad: true, other: true, otherKo: '명사: 출세의 길' }]);
+  assert.deepEqual(kettle!.ex, [{ text: 'The kettle is hot.' }, { text: 'A fine kettle of fish.', bad: true, other: true }]);
+  assert.deepEqual([basket!.ex.length, basket!.tags.includes('use:deck'), ladder!.tags.includes('use:deck')], [1, false, true], '다른 뜻의 예문뿐이면 덱에 들지 않는다');
+  assert.deepEqual((await read('zh'))[0]!.ex.map((x) => x.dull), [true, undefined]);
+  // 깨진 문장은 엑셀의 자리를 지킬 뿐이다: 뒤의 문장의 번호가 바뀌지 않고, 앱은 쓰지 않는다
+  make('1 X; 3 D');
+  assert.equal(runIn(dir, 'library').status, 0);
+  assert.deepEqual((await read('en'))[0]!.ex, [{ text: 'The ladder is old.', bad: true }, { text: 'She climbed the ladder of success.', dull: true }]);
+  make('1 D; 3 O 명사: 출세의 길', '2 O', '1 O 표현: 막막한 사람');
+  // 앱에서 고치거나 뺀 예문의 판정은 함께 지운다: 앞의 글에 대한 것이다
+  const csv = (...lines: Partial<FixRow>[]) => `\ufeff${fixCsv(lines.map((l) => ({ lang: 'en', lemma: '', old: '', at: Date.UTC(2027, 0, 5, 3), ...l }) as FixRow), 540)}`;
+  save('고침.csv', csv({ id: 'en:ladder:uw1', field: 'ex.text', ref: 'v:en:ladder:uw1:1', of: 'The ladder is old.', old: 'The ladder is old.', now: 'That ladder shook in the wind.' }, { id: 'en:kettle:uw1', field: 'ex.removed', ref: 'v:en:kettle:uw1:2', of: 'A fine kettle of fish.', old: 'A fine kettle of fish.', now: '' }));
+  const fixed = runIn(dir, 'library', path.join(dir, '고침.csv'));
+  assert.equal(fixed.status, 0, fixed.said);
+  const [t] = (await readTable(new Uint8Array(readFileSync(path.join(dir, 'library/a.xlsx'))), 'a.xlsx'));
+  assert.deepEqual(t!.rows.slice(1).map((r) => r[5] ?? ''), ['3 O 명사: 출세의 길', '', '1 O 표현: 막막한 사람']);
+  for (const [note, why] of [['1 Q', /One 2행: ladder: Example_Note의 '1 Q'는 모르는 꼴/], ['1 X 깨짐', /모르는 꼴/], ['1 D 싱거움', /모르는 꼴/], ['2 D', /Example_Note의 2번: Example2가 비어 있음/], ['4 D', /Example_Note의 4번: 그런 예문의 열이 없음/], ['1 D; 1 O', /Example_Note에 1번이 둘/], ['밋밋함', /모르는 꼴/]] as const) {
+    make(note);
+    const refused = runIn(dir, 'library');
+    assert.equal(refused.status, 1, note);
+    assert.match(refused.said, why);
+  }
+  rmSync(dir, { recursive: true });
+});
+
 test('고리 한 바퀴: 앱에서 고친 것을 내보내 도구에 넣고, 만든 파일을 받으면 고침이 모두 지워지고 값은 그대로다', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'cems-loop-'));
   const save = (name: string, data: string | Buffer) => { mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); writeFileSync(path.join(dir, name), data); };

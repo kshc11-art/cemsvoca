@@ -118,7 +118,8 @@ export async function learning(page, card = () => ({}), day = '2026-12-24', more
       s.items.push(item);
       s.variants.push(...variants);
       const own = card(e.lemma, today);
-      if (own) s.cards.push({ itemId: e.id, dir: e.lang === 'en' ? 'read' : 'listen', status: 'active', evidenceAt: [today - 20], srcRef: variants[0].id, s: 9, d: 5, lastDay: today - 9, lastGrade: 3, reps: 3, lapses: 0, shown: {}, dueDay: today, ...own });
+      if (own?.passed) Object.assign(item, { passed: own.passed }); // 목록에서 넘긴 말: 카드가 없다
+      else if (own) s.cards.push({ itemId: e.id, dir: e.lang === 'en' ? 'read' : 'listen', status: 'active', evidenceAt: [today - 20], srcRef: variants[0].id, s: 9, d: 5, lastDay: today - 9, lastGrade: 3, reps: 3, lapses: 0, shown: {}, dueDay: today, ...own });
     }
   } }));
   await press(page, '설정');

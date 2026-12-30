@@ -44,7 +44,7 @@ function Draft({ isOpen, filter: start, facets, snapshot, count, onDone, onClose
   const groups = useMemo(() => groupsOf(facets.attrs ?? {}, uploads, chosenOf(f)), [facets.attrs, uploads, f]);
   const saved = snapshot.settings.filters ?? [];
   const mine = saved.find((x) => sameFilter(x.filter, f));
-  const some = useMemo(() => (isOpen ? { empty: count({ status: ['empty'] }), off: count({ off: true }), dup: count({ dup: true }), pattern: count({ kind: ['pattern'] }), phrasal: count({ group: ['phrasal'] }) } : null), [isOpen]);
+  const some = useMemo(() => (isOpen ? { empty: count({ status: ['empty'] }), off: count({ off: true }), passed: count({ passed: true }), dup: count({ dup: true }), pattern: count({ kind: ['pattern'] }), phrasal: count({ group: ['phrasal'] }) } : null), [isOpen]);
   const kept = useRef(0);
   if (isOpen) kept.current = count(f);
   const n = kept.current;
@@ -84,7 +84,7 @@ function Draft({ isOpen, filter: start, facets, snapshot, count, onDone, onClose
       <Group name="태그">{tagList(snapshot).filter((t) => t.n > 0 || stateOf(f, { key: 'tags', v: t.tag })).map((t) => chip(t.tag, { key: 'tags', v: t.tag }, { isLearn: true, n: t.n }))}{chip('태그 없음', { key: 'tags', v: 'none' })}</Group>
       <Group name="표시">
         {chip('북마크', { key: 'star' })}{chip('메모', { key: 'noted' })}{chip('오답노트', { key: 'wrong' })}{(some?.dup || stateOf(f, { key: 'dup' })) && chip('같은 단어', { key: 'dup' })}{chip('놓친 표현', { key: 'lost' })}
-        {(some?.off || stateOf(f, { key: 'off' })) && chip('숨긴 말', { key: 'off' })}
+        {(some?.passed || stateOf(f, { key: 'passed' })) && chip('넘긴 말', { key: 'passed' })}{(some?.off || stateOf(f, { key: 'off' })) && chip('숨긴 말', { key: 'off' })}
       </Group>
       {(isAll ? groups : groups.slice(0, GROUPS_FIRST)).map((g) => (
         <Group key={g.name} name={g.label}>

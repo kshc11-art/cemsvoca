@@ -26,7 +26,7 @@ test('첫날 처음부터 완료까지, 둘째 날에는 어제 뜻을 연 표�
       const word = p.getByRole('button', { name: '還是 뜻' });
       if (!(await word.count())) return;
       await word.tap();
-      assert.match(await p.locator('.gloss').textContent(), /아니면.*내일부터 복습/);
+      assert.match(await p.locator('.slip').textContent(), /아니면.*내일부터 복습/);
       looked = true;
     },
   });

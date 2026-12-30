@@ -55,8 +55,10 @@ function PracticeDone({ practice, summary, onMore, onClose }: DoneProps) {
   const { snapshot } = useAppState();
   const { known, counted, tomorrow, held, missedNoCard, canMore } = summary;
   const minutes = Math.max(1, Math.round((practice.lastMs - practice.logBase) / 60_000));
+  const [item, setItem] = useState<string | null>(null);
   const left = missedNoCard.filter((it) => !snapshot.cards.some((c) => c.itemId === it.id));
   return (
+    <>
     <Frame
       step="practice-done" tone="scene" className="frame-receipt"
       foot={
@@ -78,7 +80,7 @@ function PracticeDone({ practice, summary, onMore, onClose }: DoneProps) {
           <>
             <Cut />
             <h2 className="receipt-sub">복습 밖에서 틀린 표현 {missedNoCard.length}</h2>
-            <p className="receipt-words" data-learn>{missedNoCard.map((it, i) => <span key={it.id} lang={langTag(itemLang(it))}>{i > 0 && ' · '}{it.lemma}</span>)}</p>
+            <p className="receipt-words" data-learn>{missedNoCard.map((it) => <button key={it.id} type="button" className="receipt-word" lang={langTag(itemLang(it))} onClick={() => setItem(it.id)}>{it.lemma}</button>)}</p>
             {left.length > 0
               ? <Button label="복습에 넣기" variant="secondary" size="md" width="100%" onClick={() => app.outside((s, c) => addToReview(s, left.map((it) => it.id), c))} />
               : <p className="note" role="status">내일부터 복습</p>}
@@ -86,5 +88,7 @@ function PracticeDone({ practice, summary, onMore, onClose }: DoneProps) {
         )}
       </Receipt>
     </Frame>
+    <ItemSheet itemId={item} onClose={() => setItem(null)} />
+    </>
   );
 }

@@ -41,7 +41,7 @@ function useStats(span: StatsSpan, lang: Lang | undefined): { stats: Counted | n
   return { stats: found?.stats ?? null, isOld: found !== null && found.key !== key, trouble };
 }
 
-type Words = { title: string; ids: string[] };
+export type Words = { title: string; ids: string[] };
 
 export function Stats() {
   const app = useApp();
@@ -268,8 +268,8 @@ function Rounds({ st }: { st: Counted }) {
   );
 }
 
-/** 수를 누르면: 그 단어들. 줄을 누르면 그 단어, 아래 단추는 그 단어들로 연습 */
-function WordsSheet({ words, onClose }: { words: Words | null; onClose: () => void }) {
+/** 수를 누르면: 그 단어들(통계와 오늘 완료가 함께 쓴다). 줄을 누르면 그 단어, 아래 단추는 그 단어들로 연습 */
+export function WordsSheet({ words, onClose }: { words: Words | null; onClose: () => void }) {
   const app = useApp();
   const { snapshot } = useAppState();
   const [kept, setKept] = useState(words);

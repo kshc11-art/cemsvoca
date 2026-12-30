@@ -1,5 +1,5 @@
 // 단어 넣기의 화면이 쓰는 셈: 물을 것이 없는 줄은 저절로 선택하고, 적던 글은 앱이 닫혀도 남긴다. 찾고 넣는 규칙은 엔진이 정한다.
-import type { Changes, Clock, LibEntry, Snapshot, WordChoice, WordHit, WordLine } from '../engine/index.ts';
+import type { Changes, Clock, Item, LibEntry, Snapshot, WordChoice, WordHit, WordLine } from '../engine/index.ts';
 import { findWords, parseWords, takeWord } from '../engine/index.ts';
 import { NO_CHANGES } from './changes.ts';
 import { STATUS } from './format.ts';
@@ -144,3 +144,6 @@ const LEFT = 'cems.answer';
 const LEFT_MS = 3_600_000;
 export const leaveForAnswer = (isLeaving: boolean, now = Date.now()): void => remember(LEFT, isLeaving ? now : null);
 export const backForAnswer = (now = Date.now()): boolean => { const at = recall<number>(LEFT); return typeof at === 'number' && at > 0 && now - at < LEFT_MS; };
+
+/** 뜻이 여럿일 때 무엇인지 가르는 한 줄: 풀이, 없으면 연어 하나, 없으면 예문 */
+export const hintOf = (of: Item | LibEntry | undefined): string | undefined => of?.extra?.en ?? of?.extra?.colloc?.split(/[,，、;；]/)[0]?.trim() ?? (of && 'ex' in of ? of.ex.find((x) => !x.bad)?.text : undefined);

@@ -129,6 +129,12 @@ test('성조: 보고 누른다. 맞히면 소리를 내고 저절로 다음 문�
   await page.locator('.tone-said b', { hasText: drill.read }).waitFor();
   assert.equal((await page.locator('.tone-slot b').allTextContents()).join(''), drill.read.replace(/[\s']/g, '').toLowerCase(), '본 문제는 적힌 성조');
   assert.equal((await said(page)).at(-1), drill.word);
+  // 틀린 말은 그 자리에서 자세히까지 열린다
+  await page.locator('.drill-learn').getByRole('button', { name: '자세히' }).tap();
+  await page.getByRole('dialog').locator('.item-ko').waitFor();
+  await settled(page);
+  await page.getByRole('dialog').getByRole('button', { name: '닫기' }).tap();
+  await page.waitForFunction(() => !document.querySelector('dialog[open]'));
   await page.waitForTimeout(1500);
   assert.equal(await count(page), `${i + 2} / ${total}`, '틀린 화면은 저절로 넘어가지 않는다');
   await settled(page);
@@ -330,6 +336,7 @@ test('빈칸과 영어의 긴 문장: 읽은 글의 표현을 쳐 넣고, 덩어
   await press(page, '확인');
   await page.locator('.cloze b', { hasText: 'gave up' }).waitFor();
   await page.locator('.cloze-mine del', { hasText: 'gave in' }).waitFor();
+  await page.locator('.drill-learn').getByRole('button', { name: '자세히' }).waitFor();
   await settled(page);
   await press(page, '다시 쓰기');
   await settled(page);

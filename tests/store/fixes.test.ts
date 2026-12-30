@@ -554,7 +554,7 @@ test('옮기다 실패해도 앱은 열리고 앞의 것이 그대로이며, 다
   const spare = await texts('0.5.0');
   const count = failAt(0, 'full');
   await openApp(spare.idb, { builtins: [] }).loadSnapshot();
-  const total = count();
+  const total = count() - 1; // 마지막 쓰기는 옮긴 뒤에 처음 문장을 맞추었다고 적는 줄이다(0.13.0)
   assert.ok(total > 5);
   for (const how of ['full', 'killed'] as const) for (let n = 1; n <= total; n += 1) {
     const stop = failAt(n, how);
@@ -788,7 +788,10 @@ test('무작위로 섞어도: 고친 값이 보이고, 제외한 문장은 나�
       }
       for (const c of now.cards) {
         const k = c.itemId.split(':')[1]!;
-        assert.equal(now.variants.find((v) => v.id === c.srcRef)?.text, first.get(k), `${where}: ${k}의 처음 문장`);
+        const shown = now.variants.find((v) => v.id === c.srcRef)?.text;
+        // 0.13.0: 처음 문장이 새 자료에서 없어지고 그 자리에 전에 없던 문장이 왔으면 카드는 그 문장을 보인다(사용자가 고친 문장은 그대로)
+        if (shown !== undefined && shown !== first.get(k) && op === '판' && !data.get(k)?.ex.some((y) => y.text === first.get(k)) && !lines.has(first.get(k)!)) first.set(k, shown);
+        assert.equal(shown, first.get(k), `${where}: ${k}의 처음 문장`);
         if (usableBefore.has(c.itemId) && op !== '제외') assert.ok(now.variants.some((v) => v.item === c.itemId && !out.has(v.text)), `${where}: ${k}에 물을 문장이 없음`);
       }
       assert.equal(new Set(now.flags.map((g) => g.sentenceRef)).size, now.flags.length);

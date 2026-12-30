@@ -482,7 +482,7 @@ function resolve(lemma: string, reading: string, lesson: number, where: string, 
   if (taught) {
     const phrase = booksOf(lemma).some((v) => ['Phrase', 'Ph', 'Id'].includes(v.POS));
     if (taught.pos === 'Ptc') checks.set(lemma, `조사의 뜻풀이 확인: ${taught.ko}`);
-    // 2권부터 단어표의 병음은 글자마다 띄운 것이 많다: diàn nǎo zhǎn → diànnǎozhǎn, huó dòng zhōng xīn → huódòng zhōngxīn
+    // 2권부터 단어표의 병음은 글자마다 띄운 것이 많다: yǔ sǎn diàn → yǔsǎndiàn, hóng sè yǔ sǎn → hóngsè yǔsǎn
     const parts = taught.read.split(' ');
     const join = (xs: string[]) => xs.map((x, i) => (i && /^[aeoāáǎàēéěèōóǒò]/.test(x) ? `'${x}` : x)).join('');
     const read = lesson >= 200 && (!phrase || parts.length === 4) && parts.length === [...lemma].length && parts.length > 1 && parts.length < 5 ? (parts.length === 4 ? `${join(parts.slice(0, 2))} ${join(parts.slice(2))}` : join(parts)) : taught.read;

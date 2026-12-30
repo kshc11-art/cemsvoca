@@ -403,6 +403,42 @@ test('정렬 여덟: 맞힌 비율과 횟수는 줄 끝에 그 수가 서고, �
   assert.equal((await words(page)).join(), mixes[2]);
 });
 
+test('넘긴 말: 빠른 필터에 서고, 하나씩 복습에 넣거나, 카드 없는 말만 나중에 한 번 확인에 넣고 되돌린다', LIMIT, async () => {
+  const phone = await kit.phone();
+  const page = await phone.open();
+  // 넘긴 말 셋(영어 둘, 중국어 하나), 전에 알았음으로 넘겨 카드만 없는 말 하나, 나머지는 복습 중
+  const passed = ['promise', 'tolerate', '便宜'];
+  await learning(page, (lemma, today) => (passed.includes(lemma) ? { passed: today - 3 } : lemma === 'meeting' ? null : {}));
+  await notebook(page);
+  assert.equal(await numberIn(quick(page, '넘긴 말')), 3);
+  await quick(page, '넘긴 말').tap();
+  await soon(async () => assert.equal(await rows(page).count(), 3));
+  await audit(page, '넘긴 말');
+  await page.getByRole('button', { name: 'promise 복습에 넣기' }).tap();
+  await soon(async () => assert.equal(await rows(page).count(), 2));
+  assert.equal((await card(page, (await rowsIn(page, 'items')).find((it) => it.lemma === 'promise').id, 'read')).status, 'candidate');
+  await quick(page, '전체').tap();
+  await press(page, '선택');
+  const act = page.getByRole('group', { name: '선택한 말' }).getByRole('button', { name: '나중에 한 번 확인' });
+  const pickRow = async (text) => page.getByRole('checkbox', { name: new RegExp(text) }).first().tap();
+  await pickRow('promise');
+  assert.equal(await act.isEnabled(), false, '이미 복습에 있는 말뿐');
+  for (const text of ['meeting', 'tolerate', '便宜']) await pickRow(text);
+  await audit(page, '넷 선택');
+  const old = await rowsIn(page, 'items');
+  await act.tap();
+  await page.locator('.undone', { hasText: '3개 나중에 한 번 확인' }).waitFor();
+  const probes = async () => (await rowsIn(page, 'cards')).filter((c) => c.probe !== undefined);
+  await soon(async () => assert.equal((await probes()).length, 3));
+  const today = (await probes())[0].probe;
+  assert.ok((await probes()).every((c) => c.dueDay >= today + 21 && c.dueDay < today + 35));
+  assert.equal(await quick(page, '넘긴 말').count(), 0);
+  await audit(page, '확인에 넣은 뒤');
+  await page.locator('.undone').getByRole('button', { name: '되돌리기' }).tap();
+  await soon(async () => assert.deepEqual([await probes(), await rowsIn(page, 'items')], [[], old]));
+  assert.equal(await numberIn(quick(page, '넘긴 말')), 2);
+});
+
 test('여러 줄 선택: 태그, 덱, 한 번에 지우고 되돌리기. 지운 말은 필터의 숨긴 말에서 되살린다', { timeout: 120_000 }, async () => {
   const phone = await kit.phone();
   const page = await phone.open();
