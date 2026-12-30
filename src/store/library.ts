@@ -1,8 +1,8 @@
 // 자료실(자료실과 덱 계획 3장의 LibraryStore). 행은 library에, 올린 파일은 uploads에 있고 엔진에 넘기는 Snapshot에는 행을 싣지 않는다.
 // 덱의 조건은 tags 색인으로 찾는다. 한 번 읽은 것은 이 창이 들고 있다가 자료실이 바뀌면 버린다.
-import { byFirst, cardKey, fileTags, freqOf, groupOf, guardRemovals, isSure, libKey, mergeWords, nextUnseen, promote, refix, seedOf, sumOf, tagsFor, usesOf, wordsOrder } from '../engine/index.ts';
+import { byFirst, cardKey, fileTags, freqOf, groupOf, guardRemovals, isSure, libKey, lineFinder, lookOf, mergeWords, nextUnseen, promote, refix, seedOf, sumOf, tagsFor, usesOf, wordsOrder } from '../engine/index.ts';
 import { coveredKeys, sameMeaning } from '../engine/decks.ts';
-import type { Card, Deck, DeckQuery, Group, Item, Known, Lang, LibEntry, LibFile, LibraryStore, Mark, Snapshot, Upload, UploadPlan, Variant } from '../engine/index.ts';
+import type { Card, Deck, DeckQuery, Flag, Group, Item, Known, Lang, LibEntry, LibFile, LibraryStore, LineLook, Mark, Snapshot, Upload, UploadPlan, Variant } from '../engine/index.ts';
 import { ask, LONG_WORK_MS, type StoreName } from './db.ts';
 import { readLibFile } from './libfile.ts';
 import { dropEmpty, exampleOf, FIXED, fixesIn, ownsIn, putMark, putOwn, withFixes } from './owns.ts';
@@ -35,8 +35,10 @@ const QUIZ_READS = 800;
 type Light = Pick<LibEntry, 'key' | 'attrs' | 'z' | 'n' | 'upload'>;
 /** 덱에 무엇이 드는지를 정하는 칸 */
 type Playing = Partial<Pick<Deck, 'query' | 'sort' | 'seed' | 'pick' | 'picked'>>;
+/** 행 하나의 쓸 예문들: 찾는 모양과 문장의 번호 */
+type Lines = { id: string; lines: (LineLook & { ref: string; size: number })[] };
 type Folded = { id: string; lang: Lang; lemma: string; read: string; ko: string; rest: string; rank: number };
-type Cache = { stamp: string; pool: Map<string, string>; tags: Map<string, Set<string>>; light: Map<string, Light>; names: string[] | null; search: Folded[] | null; groups: Map<string, Group> | null; marked: Map<string, LibEntry | undefined>; bands: Map<Lang, Map<string, Set<string>>>; /** 파일이 적어 온 태그 → 행(Upload.tagged) */ tagged: Map<string, Set<string>> | null; /** 읽어 본 행의 품사 */ pos: Map<string, string> };
+type Cache = { stamp: string; pool: Map<string, string>; tags: Map<string, Set<string>>; light: Map<string, Light>; names: string[] | null; search: Folded[] | null; lines: Map<Lang, Lines[]>; groups: Map<string, Group> | null; marked: Map<string, LibEntry | undefined>; bands: Map<Lang, Map<string, Set<string>>>; /** 파일이 적어 온 태그 → 행(Upload.tagged) */ tagged: Map<string, Set<string>> | null; /** 읽어 본 행의 품사 */ pos: Map<string, string> };
 /**
  * 지금의 표시(Mark)를 입혀 본 자료실. 지운(숨긴) 말은 어느 토막에도 없고, 태그는 `tag:<이름>`(표시에 있으면 표시, 없으면 파일의 것: 엔진의 tagsFor), 사용자가 고친 분류의 값은 그 값의 토막이다(엔진의 attrsOf처럼 표시가 이긴다).
  * rows: 분류의 값을 고친 행. names: 자료에는 없고 표시에서만 온 토막
@@ -55,7 +57,7 @@ export function createLibrary({ run, inOrder }: LibraryOptions): { library: Libr
   async function fresh(tx: IDBTransaction): Promise<{ held: Cache; uploads: LibUpload[] }> {
     const uploads = await uploadsIn(tx);
     const stamp = JSON.stringify(uploads.map((u) => [u.id, u.at, u.sha256]));
-    if (cache?.stamp !== stamp) cache = { stamp, pool: new Map(), tags: new Map(), light: new Map(), names: null, search: null, groups: null, marked: new Map(), bands: new Map(), tagged: null, pos: new Map() };
+    if (cache?.stamp !== stamp) cache = { stamp, pool: new Map(), tags: new Map(), light: new Map(), names: null, search: null, lines: new Map(), groups: null, marked: new Map(), bands: new Map(), tagged: null, pos: new Map() };
     return { held: cache, uploads };
   }
   const reading = <T>(work: (tx: IDBTransaction, held: Cache, seen: Seen, uploads: LibUpload[]) => Promise<T>) =>
@@ -435,6 +437,38 @@ export function createLibrary({ run, inOrder }: LibraryOptions): { library: Libr
       return entries(ids);
     },
 
+    /** 한 언어의 문장을 처음 한 번만 읽어 찾는 모양으로 들고 있는다. 그 뒤로는 들고 있는 것을 훑고, 맞는 행만 읽는다 */
+    async searchLines(lang, q, limit) {
+      const ids = await run('readonly', [...FIXED, 'uploads', 'items'], async (tx) => {
+        const { held, uploads } = await fresh(tx);
+        let all = held.lines.get(lang);
+        if (!all) {
+          const list: Lines[] = [];
+          await eachRow(tx, lang, (row) => { const own = linesOf(row); if (own.lines.length) list.push(own); });
+          held.lines.set(lang, all = list);
+        }
+        if (!q.trim()) return [];
+        const { off } = await seenIn(tx, held, uploads);
+        const met = new Set((await ask(tx.objectStore('items').getAllKeys())) as string[]);
+        // 고침과 제외는 자료실과 따로 바뀌므로 찾을 때마다 본다. 그런 행은 몇 되지 않아 그때 다시 읽는다
+        const flags = (await ask<Flag[]>(tx.objectStore('flags').getAll(IDBKeyRange.bound('v:', 'v:\uffff')))).filter((f) => !f.resolved || f.fix);
+        const out = new Set(flags.filter((f) => !f.resolved).map((f) => f.sentenceRef));
+        const changed = [...new Set(flags.map((f) => exampleOf(f.sentenceRef)))].filter((id) => id !== undefined && !met.has(id) && !off.has(id)) as string[];
+        const rows = (await Promise.all(changed.map((id) => ask<LibEntry | undefined>(tx.objectStore('library').get(id))))).filter((row) => row?.lang === lang) as LibEntry[];
+        const now = new Map((await withFixes(tx, rows)).map(({ entry }) => [entry.id, linesOf(entry)]));
+        const match = lineFinder(lang, q);
+        const hits: { id: string; size: number }[] = [];
+        for (const row of all) {
+          if (met.has(row.id) || off.has(row.id)) continue;
+          let size = Infinity;
+          for (const x of (now.get(row.id) ?? row).lines) if (x.size < size && match(x) && !out.has(x.ref)) size = x.size;
+          if (size < Infinity) hits.push({ id: row.id, size });
+        }
+        return hits.sort((a, b) => a.size - b.size || compareText(a.id, b.id)).slice(0, limit).map((h) => h.id);
+      }, LONG_WORK_MS);
+      return entries(ids);
+    },
+
     members,
 
     entries,
@@ -635,6 +669,8 @@ function meant(rows: LibEntry[], { item, lang, kind }: { item: Pick<Item, 'lemma
 const foldedOf = (e: LibEntry): Folded => ({
   id: e.id, lang: e.lang, lemma: fold(e.lemma), read: fold(e.read ?? ''), ko: fold(e.ko), rest: [e.extra?.koAlt ?? '', e.extra?.simp ?? ''].map(fold).join('\n'), rank: (e.sense ?? 1) > 1 ? -1 : e.z ?? 0,
 });
+
+const linesOf = (e: LibEntry): Lines => ({ id: e.id, lines: e.ex.flatMap((x, i) => (x.bad ? [] : [{ ...lookOf(x), ref: `v:${e.id}:${i + 1}`, size: x.text.length }])) });
 
 const compareText = (a: string, b: string) => (a === b ? 0 : a < b ? -1 : 1);
 

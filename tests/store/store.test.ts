@@ -516,7 +516,12 @@ async function deviceOf(kept: KeptRecord, libs = kept.libs): Promise<IDBFactory>
   for (const [i, lib] of libs.entries()) await app.library.saveLibFile(lib, 1, `s${i}`, i + 1);
   for (const day of s.days) await app.saveChanges({ ...NOTHING, day });
   await app.saveChanges({ ...NOTHING, packs: s.packs, items: s.items, variants: s.variants, cards: s.cards, progress: s.progress, flags: s.flags, marks: s.marks, decks: s.decks, log: kept.log, settings: s.settings }, { day: kept.day, practice: kept.flash });
-  return idb;
+  // 그 버전은 하던 하루를 어느 앱이 저장했는지 적지 않았다(app, 0.14.0)
+  const all = await dump(idb);
+  all.stores.running!.rows = all.stores.running!.rows.map((row) => { const { app: _app, ...old } = row as { app?: string }; return old; });
+  const old = newDevice();
+  await fill(all, old);
+  return old;
 }
 
 test('0.10.0의 기록을 처음 열 때 만난 말에 빈도의 단계가 붙는다. 그 밖에는 한 칸도 바뀌지 않고, 다시 열면 쓰지 않는다', async () => {
@@ -905,6 +910,37 @@ for (const version of ['0.12.0', '0.13.0'] as const) test(`${version}에서 하�
     assert.deepEqual(version === '0.12.0' ? now.days.map(({ checkBy: _by, ...r }) => r) : now.days, was.days);
     assert.deepEqual(withoutApp(await app.logSince(0)), withoutApp(left.end.log));
   }
+});
+
+test('0.13.0에서 화자가 셋인 대화의 역할 말하기를 하다 만 하루: 말할 줄이 달라졌으므로 그 단계만 처음부터 한다. 멈추지 않고, 기록은 그대로이며, 0.14.0에서 하다 만 것은 그 자리에서 이어진다', async () => {
+  const kept = keptRecord('0.13.0');
+  const left = kept.role!;
+  const [st, pack] = [left.day.stages[left.day.stageAt]!, Object.values(left.day.packs).find((p) => p.speakers?.length === 3)!];
+  assert.ok(st.sec === 'tryout' && st.kind === 'role' && st.pack === pack.id && st.speaker === pack.speakers![1]!.id && left.day.pos === 1);
+  // 다른 부분으로 옮겨 두고 온 자리도 같다
+  const away: DayState = { ...left.day, parts: { ...left.day.parts!, places: { 'text:zh-TW.dialogue': { stage: st, pos: 1 } } } };
+  const other = openApp(await deviceOf({ ...kept, s: left.s, log: left.log, day: away, flash: null as never }), { builtins: [] });
+  assert.equal((await other.loadSnapshot()).day!.parts!.places!['text:zh-TW.dialogue']!.pos, 0);
+
+  const idb = await deviceOf({ ...kept, s: left.s, log: left.log, day: left.day, flash: null as never });
+  const app = openApp(idb, { builtins: [] });
+  const opened = await app.loadSnapshot();
+  let day = opened.day!;
+  assert.deepEqual(plain(day), { ...left.day, pos: 0 });
+  assert.deepEqual([sorted(opened.snapshot), plain(await app.logSince(0))], [{ ...sorted(left.s), uploads: plain(opened.snapshot.uploads), tally: plain(opened.snapshot.tally), groups: plain(opened.snapshot.groups) }, plain(left.log)]);
+  const said: number[] = [];
+  let ms = day.lastMs;
+  const say = async () => { const step = stepOf(day); assert.ok(step.kind === 'role'); said.push(step.line); day = dispatch(day, { type: 'role', ok: true, at: day.seq }, { ms: ms += 9000, tz: 540 }); await app.saveChanges(day.changes, { day }); };
+  await say();
+  await say();
+  // 이제는 이 앱이 저장한 하루다: 닫았다 열어도 그 자리이다
+  const again = (await openApp(idb, { builtins: [] }).loadSnapshot()).day!;
+  assert.equal(again.pos, 2);
+  while (day.phase === 'lesson' && stepOf(day).kind === 'role') await say();
+  assert.deepEqual(said, pack.lines.flatMap((l, i) => (l.sp === pack.speakers![0]!.id ? [] : [i])));
+  const end = (await openApp(idb, { builtins: [] }).loadSnapshot()).snapshot;
+  assert.ok(end.progress.find((p) => p.packId === pack.id)!.roles[st.speaker] !== undefined);
+  assert.deepEqual(plain(await app.logSince(0)).slice(0, left.log.length), plain(left.log));
 });
 
 for (const version of ['0.9.0', '0.10.0', '0.11.0', '0.12.0', '0.13.0'] as const) test(`${version}의 기록: 열어도 카드, 고침, 기록은 한 칸도 바뀌지 않고 보이는 것이 같으며, 하다 만 것을 이어 마치면 ${version}이 마친 것과 같다`, async () => {

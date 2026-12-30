@@ -11,6 +11,17 @@ export type BookSentence = { id: string; text: string; seg: string[]; read?: str
 
 const bare = (x: string | undefined): string => plain((x ?? '').toLowerCase()).replace(/[^a-zü]/g, '');
 
+/** 문장 하나를 찾는 모양으로: 소문자의 글과 번역, 성조와 빈칸을 뺀 병음(중국어). 저장 층은 낱말 파일의 문장을 이 모양으로 들고 있는다(LibraryStore.searchLines) */
+export type LineLook = { text: string; ko: string; sound: string };
+export const lookOf = (x: Pick<LibExample, 'text' | 'ko' | 'read'>): LineLook => ({ text: x.text.toLowerCase(), ko: (x.ko ?? '').toLowerCase(), sound: x.read ? bare(x.read.join('')) : '' });
+/** 찾는 말의 규칙 하나: 글, 번역, 병음(두 글자부터) 가운데 하나에 들어 있으면 맞는다. 보관함과 저장 층이 함께 쓴다 */
+export function lineFinder(lang: Lang, query: string): (x: LineLook) => boolean {
+  const q = query.trim().toLowerCase();
+  const want = bare(q);
+  const bySound = isZh(lang) && want.length > 1 && /^[a-zü\s\d]+$/.test(plain(q));
+  return (x) => !q || x.text.includes(q) || x.ko.includes(q) || (bySound && x.sound.includes(want));
+}
+
 /**
  * 교재 문장을 낱말 파일의 행에 맞춘다(중국어. 영어에는 교재가 없다). 행의 ID → 붙일 예문.
  * - 글자가 아니라 조각으로 맞춘다: 조각 하나가 그 말과 같을 때만(글자가 걸치기만 한 말에는 붙지 않는다). 읽기가 둘 다 있고 다르면 다른 말이다(성조까지 본다).
@@ -77,11 +88,9 @@ export function sentenceBank(s: Snapshot, o: { lang: Lang; q?: string; from?: Ba
     if (isZh(e.lang) !== zh) continue;
     e.ex.forEach((x, i) => { if (!x.bad) add({ ref: `v:${e.id}:${i + 1}`, lang: e.lang, text: x.text, ko: x.ko ?? '', ...(x.seg ? { seg: x.seg } : {}), ...(x.read ? { read: x.read } : {}), itemId: e.id, word: e.lemma, from: items.has(e.id) ? (x.tb ? 'textbook' : 'example') : 'file', ...(x.ai ? { ai: true as const } : {}) }); });
   }
-  const q = (o.q ?? '').trim().toLowerCase();
-  const sound = bare(q);
-  const match = (h: BankHit) => !q || h.text.toLowerCase().includes(q) || h.ko.toLowerCase().includes(q) || (zh && sound.length > 1 && /^[a-zü\s\d]+$/.test(plain(q)) && bare((h.read ?? []).join('')).includes(sound));
+  const match = lineFinder(o.lang, o.q ?? '');
   const rank = (h: BankHit) => (h.star ? 0 : h.from === 'file' ? 2 : 1);
-  const all = hits.filter((h) => match(h) && (!o.from || o.from.includes(h.from)) && (!o.star || h.star)).sort((a, b) => rank(a) - rank(b) || a.text.length - b.text.length || (a.ref < b.ref ? -1 : 1));
+  const all = hits.filter((h) => match(lookOf(h)) && (!o.from || o.from.includes(h.from)) && (!o.star || h.star)).sort((a, b) => rank(a) - rank(b) || a.text.length - b.text.length || (a.ref < b.ref ? -1 : 1));
   return { hits: all.slice(0, o.limit ?? 50), total: all.length };
 }
 

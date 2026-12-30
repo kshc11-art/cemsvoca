@@ -135,11 +135,30 @@ function folded({ day, practice }: Running, changes: Changes): Partial<Running> 
   return { ...(day && { day: applyToDay(day, changes) }), ...(practice && { practice: kept(practice) }) };
 }
 
+/** 진행 중인 상태의 줄. app: 저장한 앱의 버전(0.14.0부터 적는다) */
+type RunningRow<T> = { name: string; state: T; app?: string };
+
+/**
+ * 0.13.0까지의 앱이 저장한 하루(app이 없는 줄): 화자가 셋 이상인 대화에서 둘째 화자를 맡는 날에 말할 줄이 늘었다(ownLines, 0.14.0). 저장된 자리(몇째 줄)가 다른 줄을 가리키므로
+ * 그 단계만 처음부터 한다. 다른 부분으로 옮기며 두고 온 자리(parts.places)도 같다
+ */
+function rolesAnew(day: DayState): DayState {
+  const isOther = (st: DayState['stages'][number] | undefined): boolean => {
+    const speakers = st?.sec === 'tryout' && st.kind === 'role' ? day.packs[st.pack]?.speakers ?? [] : [];
+    return speakers.length > 2 && st?.sec === 'tryout' && st.kind === 'role' && st.speaker === speakers[1]!.id;
+  };
+  const places = day.parts?.places;
+  return {
+    ...day, ...(day.phase === 'lesson' && isOther(day.stages[day.stageAt]) && { pos: 0 }),
+    ...(places && { parts: { ...day.parts!, places: Object.fromEntries(Object.entries(places).map(([part, at]) => [part, isOther(at.stage) ? { ...at, pos: 0 } : at])) } }),
+  };
+}
+
 /** 진행 중인 상태와 저장 번호. 준 것만 바꾸며 null은 지운다 */
-function putRunning(tx: IDBTransaction, running: Partial<Running>, rev: number): void {
+function putRunning(tx: IDBTransaction, running: Partial<Running>, rev: number, app: string): void {
   const store = tx.objectStore('running');
   for (const [name, state] of Object.entries(running)) {
-    if (state) store.put({ name, state });
+    if (state) store.put({ name, state, app } satisfies RunningRow<unknown>);
     else store.delete(name);
   }
   store.put({ name: REV, n: rev });
@@ -204,8 +223,9 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
       uploads: await Promise.all((await read<Upload>(tx, 'uploads')).map(async (u) => ({ ...u, stored: await ask(tx.objectStore('library').index('upload').count(IDBKeyRange.only(u.id))) }))),
       settings: await readSettings(tx),
     };
-    const state = async <T>(name: keyof Running) => (await ask<{ state: T } | undefined>(tx.objectStore('running').get(name)))?.state ?? null;
-    return { snapshot, day: await state<DayState>('day'), practice: await state<AnyPractice>('practice'), rev: await readRev(tx) };
+    const state = <T>(name: keyof Running) => ask<RunningRow<T> | undefined>(tx.objectStore('running').get(name));
+    const day = await state<DayState>('day');
+    return { snapshot, day: day ? (day.app === undefined ? rolesAnew(day.state) : day.state) : null, practice: (await state<AnyPractice>('practice'))?.state ?? null, rev: await readRev(tx) };
   };
   const readAll = () => run('readonly', READ, readIn, LONG_WORK_MS);
 
@@ -218,7 +238,7 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
         const rev = await readRev(tx);
         if (rev !== seen) throw new StoreError('stale');
         for (const each of batch.changes) await putChanges(tx, each);
-        putRunning(tx, batch.running, rev + 1);
+        putRunning(tx, batch.running, rev + 1, app);
         return rev + 1;
       });
       unsaved = null;
@@ -266,7 +286,7 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
         if (rev !== all.rev) return; // 그 사이 다른 창이 저장했다. 그 창도 열 때 옮긴다
         await putChanges(tx, changes);
         noted(tx);
-        putRunning(tx, running, rev + 1);
+        putRunning(tx, running, rev + 1, app);
       });
       return await readAll();
     } catch (error) {
@@ -286,7 +306,7 @@ export function createStore({ builtins = [], app = '', idb, version }: StoreOpti
         if ((await readRev(tx)) !== all.rev) return; // 그 사이 다른 창이 저장했다. 그 창도 열 때 한다
         await resettle(tx);
         const changes = changedSince(all.snapshot, (await readIn(tx)).snapshot);
-        if (Object.values(changes).some((x) => Array.isArray(x) && x.length)) putRunning(tx, folded(all, changes), all.rev + 1);
+        if (Object.values(changes).some((x) => Array.isArray(x) && x.length)) putRunning(tx, folded(all, changes), all.rev + 1, app);
         tx.objectStore('settings').put({ name: FIRSTS, done: true });
       }, LONG_WORK_MS);
       return await readAll();

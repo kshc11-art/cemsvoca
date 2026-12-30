@@ -47,6 +47,6 @@ export { startQuiz, quizOf, isRetry, answerQuiz, backQuiz, flagQuiz, quizEnd, qu
 export { STATS, statsOf, goalOf, recordsCsv, flagReport, badgeOf, statsReport, dataCheck } from './stats.ts';
 export type { DataIssue } from './stats.ts';
 export { naturalDir } from './decks.ts';
-export { MATCH, matchSentences, sentenceBank, starSentence } from './bank.ts';
-export type { BankHit, BookSentence } from './bank.ts';
+export { MATCH, lineFinder, lookOf, matchSentences, sentenceBank, starSentence } from './bank.ts';
+export type { BankHit, BookSentence, LineLook } from './bank.ts';
 export { ownLines } from './lesson.ts';
