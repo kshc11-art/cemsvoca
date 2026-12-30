@@ -870,8 +870,11 @@ function readExample(e: Row, lesson: number): Example | null {
 type Pack = Row & { id: string; items: Item[]; lines: Row[]; variants: Row[]; tryouts: Row[] };
 const made: { pack: Pack; key: string; lesson: string }[] = [];
 
-/** 3권부터 줄이 길어(25자가 넘는 줄이 절반) 한국어를 보고 한 번에 말할 수 없다. 이만큼에서 나눈다 */
-const CUT = { from: 300, size: 25 };
+/**
+ * 뒤로 갈수록 줄이 길어(3권은 절반이 25자를 넘는다) 한국어를 보고 한 번에 말할 수 없다. 이만큼에서 나눈다.
+ * 2권 9과까지는 나누기 전에 나갔고, 나간 줄은 나누지 않는다: 처음 문장에 그 말이 없어지는 카드가 생긴다
+ */
+const CUT = { from: 210, size: 25 };
 /** 줄을 나누는 자리. 짧은 줄은 그대로. 긴 줄은 문장의 끝에서, 이어서 CUT.size자까지는 한 조각. 문장 하나가 길면 '자름'으로 쉼표에서 */
 function cutsOf(text: string, lesson: number, byHand?: number[]): Range[] {
   if (byHand) {
@@ -1049,7 +1052,7 @@ function addExamples(lesson: string, seen: Map<string, Item>, spent: Set<string>
         if (r) put(x, it, r);
       }
       // 뒤 과에서 단어가 늘면 같은 예문도 달리 나뉜다. 번역을 고치지 않았으면 내보낸 모양 그대로(다시 만들려면 --예문새로)
-      if (!process.argv.includes('--예문새로')) {
+      if (!flags.has('--예문새로')) {
         const ids = new Set(pack.items.map((i) => i.id));
         const good = (id: string) => !judged.bad.has(id) && !judged.bad.has(grammarOf(id));
         pack.variants = old.variants.filter((v) => ids.has(v.item) && good(v.id.slice(`v:${v.item}:`.length))).map((v) => { const x = pack.variants.find((w) => w.id === v.id); return x && x.ko !== v.ko ? x : v; });
@@ -1086,14 +1089,17 @@ function addExamples(lesson: string, seen: Map<string, Item>, spent: Set<string>
 }
 
 // ── 내보내기와 보고 ─────────────────────────────────────
+/** 어디까지 나갔는지. 커밋했지만 아직 main에 넣지 않은 묶음을 다시 나누거나 ID를 바꿀 때 --나간=origin/main */
+const SENT = [...flags].find((a) => a.startsWith('--나간='))?.slice(5) ?? 'HEAD';
+const inGit = (...args: string[]) => spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 1 << 28 });
+if (SENT !== 'HEAD' && inGit('rev-parse', '--verify', `${SENT}^{commit}`).status !== 0) { console.log(`--나간=${SENT}: 없는 커밋`); process.exit(1); }
 /**
- * 이미 내보낸 대화: 비공개 저장소에 커밋된 파일. 커밋하기 전에 고쳐 가며 만든 것은 아직 아무에게도 가지 않았다.
+ * 이미 내보낸 대화: 비공개 저장소에 커밋된 파일(SENT). 커밋하기 전에 고쳐 가며 만든 것은 아직 아무에게도 가지 않았다.
  * git의 폴더가 아니면 놓여 있는 파일이 내보낸 것이다
  */
 function givenPacks(): Pack[] {
-  const git = (...args: string[]) => spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 1 << 28 });
   const file = offeredPath(root, book.out);
-  const text = git('rev-parse', '--verify', 'HEAD').status === 0 ? git('show', `HEAD:./${path.relative(root, file)}`).stdout : existsSync(file) ? readFileSync(file, 'utf8') : '';
+  const text = inGit('rev-parse', '--verify', SENT).status === 0 ? inGit('show', `${SENT}:./${path.relative(root, file)}`).stdout : existsSync(file) ? readFileSync(file, 'utf8') : '';
   return text ? JSON.parse(text).packs : [];
 }
 
@@ -1134,7 +1140,7 @@ function finish(): void {
   }
   // 등록부: 한 번 낸 항목과 묶음의 버전. 내용이 바뀌면 rev를 올리고, 뺀 것도 지우지 않는다
   const file = here('등록부.json');
-  const reg: { items: Record<string, Row>; packs: Record<string, Row> } = existsSync(file) ? read(file) : { items: {}, packs: {} };
+  const reg: { items: Record<string, Row>; packs: Record<string, Row> } = SENT !== 'HEAD' ? JSON.parse(inGit('show', `${SENT}:./${path.relative(root, file)}`).stdout) : existsSync(file) ? read(file) : { items: {}, packs: {} };
   const links = libLinks();
   const defs = new Map(packs.flatMap((p) => p.items).map((it) => [it.id, it]));
   const raised: string[] = [];
