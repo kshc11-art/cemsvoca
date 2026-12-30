@@ -103,7 +103,7 @@ test('목록: 물을 것이 없는 줄은 켜져 있고, 뜻은 둘을 켤 수 �
   await settled(page);
   await press(page, '표현장으로');
   await settled(page);
-  assert.deepEqual(await leaders(page), ['모르는 단어 AI에 묻기 2', '문장 없는 단어 대기 · AI에 묻기 3']);
+  assert.deepEqual(await leaders(page), ['예문 보관함 4', '모르는 단어 AI에 묻기 2', '문장 없는 단어 대기 · AI에 묻기 3']);
 });
 
 test('여러 줄을 검색 칸에 붙여 넣으면 목록으로 넘어가고, 적던 것은 앱이 닫혀도 그 화면에 남는다', LIMIT, async () => {
@@ -245,7 +245,7 @@ test('읽는 도중에 표시만 한 단어의 답을 넣어도 글은 보던 �
   await settled(page);
   await press(page, '닫기');
   await settled(page);
-  assert.deepEqual(await leaders(page), ['모르는 단어 AI에 묻기 1']);
+  assert.deepEqual(await leaders(page), ['예문 보관함 9', '모르는 단어 AI에 묻기 1']);
   await press(page, '오늘 학습 이어 하기');
   await settled(page);
   assert.equal(await where(page), 'read');

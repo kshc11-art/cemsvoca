@@ -271,7 +271,7 @@ test('설정의 연습: 켠 종류만 연습 화면에 서고, 보기의 수·�
   assert.equal(await page.locator('.pref[data-changed]').count(), 8);
   await soon(async () => {
     const { practice } = await prefs();
-    assert.deepEqual({ ...practice, kinds: practice.kinds.includes('pickKo') }, { kinds: false, options: 4, again: 2, hint: false, tones: false, skipLow: true, mixWrong: true, auto: 1, swipe: false });
+    assert.deepEqual({ ...practice, kinds: practice.kinds.includes('pickKo') }, { kinds: false, own: true, options: 4, again: 2, hint: false, tones: false, skipLow: true, mixWrong: true, auto: 1, swipe: false });
   });
   await press(page, '설정으로'); await press(page, '홈으로');
   await page.getByRole('button', { name: /^연습/ }).tap(); await settled(page);
