@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, ChoiceQuiz, DayEvent, DayState, DrillState, FlashState, LibEntry, LogEntry, Quiz, QuizKind, QuizResult, Snapshot, TypedQuiz } from '../../src/engine/index.ts';
-import { QUIZ_KINDS, quizCounts, answerDrill, answerFlash, answerQuiz, applyToDay, applyToPractice, backFlash, backQuiz, dispatch, flagQuiz, hideWord, isRetry, markQuiz, promote, quizAdd, quizCount, quizEnd, quizOf, quizWant, startQuiz } from '../../src/engine/index.ts';
+import { QUIZ_KINDS, quizCounts, answerDrill, answerFlash, answerQuiz, applyToDay, applyToPractice, backFlash, backQuiz, dispatch, flagQuiz, hideWord, isRetry, markQuiz, promote, typedForm, quizAdd, quizCount, quizEnd, quizOf, quizWant, startQuiz } from '../../src/engine/index.ts';
 import { sameMeaning } from '../../src/engine/decks.ts';
 import { at, keptRecord, save, world, type World } from './helpers.ts';
 
@@ -145,6 +145,37 @@ test('쳐 넣은 답: 영어는 대소문자·문장부호·관사를 보지 않
   const heard = (round(x, 'zh-TW', 'dictate') as TypedQuiz[])[0]!;
   const h = all.get(heard.itemId)!;
   assert.deepEqual([heard.show.say, heard.show.word, typed(heard, h.lemma), typed(heard, h.read!)], [h.lemma, undefined, [true, false, false], [true, false, false]]);
+});
+
+test('병음은 음절마다 견준다: 모음으로 시작하는 음절이 이어진 말에서도 틀린 성조는 틀리다. 음절의 사이는 친 대로이고, 가를 수 없는 성조는 맞은 것이 아니다', () => {
+  const ask = (kind: QuizKind, han: string, read: string, tones = true): TypedQuiz => ({
+    form: 'typed', kind, itemId: 'zh:x', lang: 'zh-TW', show: kind === 'pinyin' ? { word: han, ko: '' } : { ko: '' }, tones, hint: { first: '', length: 1 },
+    answer: kind === 'pinyin' ? read : `${han}${kind === 'write' ? '。' : ''} ${read}`, accept: [typedForm('zh-TW', kind, read, true, han), ...(kind === 'pinyin' ? [] : [typedForm('zh-TW', kind, han, true, han)])],
+  });
+  const said = (q: TypedQuiz, text: string) => { const r = markQuiz(q, { form: 'typed', text }); return r.ok ? '맞음' : r.tone ? '성조' : '틀림'; };
+  // [글자, 읽기, 맞는 답들, 성조만 틀린 답들, 음절이 다른 답들]
+  const table: [string, string, string[], string[], string[]][] = [
+    ['我還不餓', 'wǒ hái bú è', ['wo3 hai2 bu2 e4', 'wo3hai2bu2e4', 'wǒ hái bú è', 'wǒháibúè', "wo3'hai2'bu2'e4"], ['wo3 hai2 bu2 e2', 'wo3hai2bu2e2', 'wǒháibúé', 'wohaibue', "wo'hai'bu'e"], ['wo3 hai2 bu2', 'wo3 hai2 bu2 o4']],
+    ['西安', "xī'ān", ["xī'ān", 'xi1an1', 'xi1 an1', 'xīān', 'xī ān'], ['xiān', 'xian1', 'xian', "xi'an", 'xi1an4'], ['xia1', 'xin1an1']],
+    ['先', 'xiān', ['xiān', 'xian1'], ['xian4', 'xian', 'xīān'], ["xī'ān", 'xi1an1', 'xi an1']],
+    ['天安門', "tiān'ānmén", ["tiān'ānmén", 'tian1an1men2', 'tiānānmén'], ['tian1an4men2', 'tiananmen', 'tiānánmén'], ['tia1nan1men2', "tiā'nān'mén"]],
+    ['女兒', "nǚ'ér", ["nǚ'ér", 'nv3er2', 'nü3er2', 'nu:3er2', 'nǚér'], ['nv3er4', 'nver', 'nǚer'], ['nu3er2', 'nver3x']],
+    ['可愛', "kě'ài", ["kě'ài", 'ke3ai4', 'kěài'], ['ke3ai1', 'keai', 'kèài'], ['ke3ei4']],
+    ['然而', "rán'ér", ["rán'ér", 'ran2er2', 'ránér'], ['ran2er4', 'raner', 'ranér'], ["rá'nér", 'ra2ner2']],
+    ['桌子', 'zhuōzi', ['zhuōzi', 'zhuo1zi5', 'zhuo1zi0', 'zhuo1zi'], ['zhuo1zi3', 'zhuozi'], ['zhuo1ze5']],
+  ];
+  for (const kind of ['pinyin', 'dictate', 'write', 'collocType'] as const) for (const [han, read, right, tone, wrong] of table) {
+    const q = ask(kind, han, read);
+    const tell = (list: string[], want: string) => assert.deepEqual(list.map((t) => [t, said(q, t)]), list.map((t) => [t, want]), `${kind} ${han}`);
+    tell(right, '맞음'); tell(tone, '성조'); tell(wrong, '틀림');
+    if (kind !== 'pinyin') assert.equal(said(q, han), '맞음', '글자로 쳐도');
+    // 성조를 보지 않는 설정: 글자와 음절의 사이만 본다
+    const off = ask(kind, han, read, false);
+    assert.deepEqual([...right, ...tone].map((t) => said(off, t)), [...right, ...tone].map(() => '맞음'), `${kind} ${han} 성조 끔`);
+    assert.deepEqual(wrong.map((t) => said(off, t)), wrong.map(() => '틀림'));
+  }
+  // 0.13.0까지의 하다 만 판은 받는 답(accept)이 옛 꼴로 저장되어 있다: 그 문제도 같게 본다
+  assert.equal(said({ ...ask('pinyin', '西安', "xī'ān"), accept: ['xian|?'] }, 'xi1an4'), '성조');
 });
 
 // ── 채점과 일정 ─────────────────────────────────────────
